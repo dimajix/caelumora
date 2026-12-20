@@ -39,16 +39,16 @@ use caelumora_domain::question::{Question, Questions, Response};
 use caelumora_domain::session::SessionId;
 use caelumora_domain::value::name::Name;
 use caelumora_domain::value::operation_name::OperationName;
-use caelumora_kernel::actor::user::UserActor;
-use caelumora_kernel::actor::Shown;
-use caelumora_kernel::channel::ChannelError;
-use caelumora_kernel::command::help::HELP_COMMAND_NAME;
-use caelumora_kernel::command::{CommandReply, RUN_COMMAND_NAME};
-use caelumora_kernel::controller::UserController;
 use caelumora_kernel::error::user_message;
 use caelumora_kernel::event::EventBus;
+use caelumora_kernel::session::actor::user::UserActor;
+use caelumora_kernel::session::actor::Shown;
+use caelumora_kernel::session::channel::ChannelError;
+use caelumora_kernel::session::command::help::HELP_COMMAND_NAME;
+use caelumora_kernel::session::command::{CommandReply, RUN_COMMAND_NAME};
+use caelumora_kernel::session::view::Views;
 use caelumora_kernel::session::SessionLoop;
-use caelumora_kernel::view::Views;
+use caelumora_kernel::user::UserController;
 use std::future;
 use std::iter;
 use std::sync::Arc;
@@ -1066,14 +1066,14 @@ mod tests {
     use caelumora_domain::question::Choice;
     use caelumora_domain::question::Questions;
     use caelumora_domain::tool::ToolResultStatus;
-    use caelumora_kernel::actor::Shown;
-    use caelumora_kernel::channel::ChannelLoop;
     use caelumora_kernel::kernel::Kernel;
-    use caelumora_kernel::procedure::ProcedureError;
+    use caelumora_kernel::lock::ProcedureError;
+    use caelumora_kernel::session::actor::Shown;
+    use caelumora_kernel::session::channel::ChannelLoop;
     use caelumora_kernel::session::testing::spec;
+    use caelumora_kernel::session::view::Viewer;
     use caelumora_kernel::session::{SessionError, SessionLoop};
     use caelumora_kernel::testing::Script;
-    use caelumora_kernel::view::Viewer;
     use caelumora_security::SecurityContext;
     use std::fs::File;
     use std::time::Duration;
@@ -1139,7 +1139,7 @@ mod tests {
         let views = kernel.views(Viewer::new(owner.clone()));
         let bus = Arc::clone(kernel.event_bus());
         let ActorId::User(user) = owner.caller_id else { unreachable!("a user") };
-        let controller = kernel.controller_manager().user_controller(&owner, user).await;
+        let controller = kernel.user_manager().controller(&owner, user).await;
         let user = controller.expect("the owner's controller");
         let begun = Talk::begin(Arc::clone(&session_loop), views, bus, sessions, user).await;
         let (talk, _) = begun.expect("the owner takes part");
@@ -1149,8 +1149,7 @@ mod tests {
     /// The controller of the owner of `running`, the one the talk keeps their rules by.
     async fn owner_controller(running: &Running) -> Arc<UserController> {
         let ActorId::User(owner) = running.owner.caller_id else { unreachable!("a user") };
-        let controllers = running.kernel.controller_manager();
-        let controller = controllers.user_controller(&running.owner, owner).await;
+        let controller = running.kernel.user_manager().controller(&running.owner, owner).await;
         controller.expect("the owner's controller")
     }
 
@@ -1313,7 +1312,7 @@ mod tests {
     /// nowhere.
     #[tokio::test]
     async fn a_thread_is_listed_followed_and_left_for_the_line() {
-        use caelumora_kernel::channel::ThreadSpec;
+        use caelumora_kernel::session::channel::ThreadSpec;
         let (mut talk, session_loop, running) = talking().await;
         let channel = session_loop.channels().into_iter().next().expect("its first channel");
         let ActorId::User(user) = running.owner.caller_id else { unreachable!("a user") };

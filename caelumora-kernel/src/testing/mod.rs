@@ -23,31 +23,35 @@ pub use scripted_agent::{Script, ScriptedAgent, ScriptedAgents};
 pub(crate) use stand_in::StandIn;
 pub use unasked_language_model::with_unasked_language_model;
 
-use crate::actor::user::{ChannelWatch, UserActor};
 use crate::agent::AgentError;
 use crate::backend::Backends;
-use crate::channel::ChannelLoop;
-use crate::command::{CommandContext, CommandExecutor, SessionOperations};
 use crate::component::ComponentRegistry;
-use crate::controller::WorkspaceController;
 use crate::error::refusal;
 use crate::group::GroupManager;
 use crate::kernel::{Kernel, KernelBuilder, ParticipantRuntime};
+use crate::lock::{Conflict, Key, Locks, Procedure};
 use crate::plugin::Plugin;
-use crate::procedure::follower::SessionFollower;
-use crate::procedure::in_session::{ChannelAt, SessionAt};
-use crate::procedure::participant::{take_in, Entry, TakeIn};
-use crate::procedure::session::{
-    establish, record_creation, resume_interrupted, shut_down, Create, Delete, Move, Open, Purge,
+use crate::procedure::project::Move;
+use crate::procedure::template::Create;
+use crate::procedure::workspace::{AttachWorkspace, DetachWorkspace};
+use crate::project::{procedure, ProjectError, ProjectResult};
+use crate::registration::Origin;
+use crate::session::actor::user::{ChannelWatch, UserActor};
+use crate::session::channel::ChannelLoop;
+use crate::session::command::{CommandContext, CommandExecutor, SessionOperations};
+use crate::session::procedure::follower::SessionFollower;
+use crate::session::procedure::in_session::{ChannelAt, SessionAt};
+use crate::session::procedure::participant::{take_in, Entry, TakeIn};
+use crate::session::procedure::{
+    channel, establish, record_creation, resume_interrupted, shut_down, Delete, Open, Purge,
     Restore, Stop,
 };
-use crate::procedure::{channel, project, Conflict, Key, Locks, Procedure};
-use crate::project::{ProjectError, ProjectResult};
-use crate::registration::Origin;
 use crate::session::testing::{SharedLocks, SharedStore};
+use crate::session::view::{ChannelView, SessionView, Viewer};
 use crate::session::{SessionError, SessionLoop, SessionSpec};
 use crate::testing::checks::{Asking, Check};
-use crate::view::{ChannelView, SessionView, Viewer};
+use crate::user::UserManager;
+use crate::workspace::WorkspaceController;
 use anyhow::{Error, Result};
 use async_trait::async_trait;
 use bytes::Bytes;
@@ -72,7 +76,6 @@ use caelumora_domain::confidentiality::{
 use caelumora_domain::config::AppConfig;
 use caelumora_domain::config::{BackendConfig, ContentConfig, WorkspacesConfig};
 use caelumora_domain::event::{EventPublisher, GlobalEvent};
-use caelumora_domain::group::Group;
 use caelumora_domain::inquiry::{Inquiry, InquiryId};
 use caelumora_domain::operation::Invoker;
 use caelumora_domain::privacy::SessionPrivacy;
@@ -106,7 +109,7 @@ use caelumora_security::{
 use caelumora_store::memberships::StoreMemberships;
 use caelumora_store::memory::MemoryStore;
 use caelumora_store::testing::record_users;
-use caelumora_store::{EntityStore, Persistence};
+use caelumora_store::{EntityStore, EntityStores, Persistence};
 use futures::stream;
 use futures::StreamExt;
 use serde_json::json;
@@ -625,7 +628,7 @@ impl World {
     /// controller has read it anew - the next context built of them holds none (issue 516).
     pub async fn take_roles(&self, user: UserId) {
         let system = SecurityContext::system();
-        let controller = self.kernel.controller_manager().user_controller(&system, user).await;
+        let controller = self.kernel.user_manager().controller(&system, user).await;
         let controller = controller.unwrap();
         let users = &self.kernel.entity_stores().users;
         let mut stored = users.get(&system, user).await.unwrap();
@@ -1008,24 +1011,17 @@ pub async fn read(files: &dyn WorkspaceFilesReader, path: &str) -> String {
 /// The controller through which what workspace `id` is changes (issue 344).
 pub async fn workspace(world: &World, id: WorkspaceId) -> Arc<WorkspaceController> {
     let system = SecurityContext::system();
-    world
-        .kernel
-        .controller_manager()
-        .workspace_controller(&system, id)
-        .await
-        .expect("the workspace")
+    world.kernel.workspace_manager().controller(&system, id).await.expect("the workspace")
 }
 
-/// What the tests of other crates do with groups past the builder: a manager of the groups in a
-/// store they opened themselves, for a `ControllerManager` they make without a kernel.
+/// What tests do with groups past the builder: make a manager on its own.
 impl GroupManager {
-    /// The manager of the groups in `store`, announced through `events`, by a lifecycle permitting
+    /// The manager of the groups in `stores`, announced through `events`, by a lifecycle permitting
     /// all (`Lifecycle::permitting`).
-    pub fn permitting(
-        store: &Arc<dyn EntityStore<Group>>,
-        events: Arc<dyn EventPublisher>,
-    ) -> Self {
-        GroupManager::new(Arc::new(Lifecycle::permitting(store, events)))
+    pub fn permitting(stores: &EntityStores, events: Arc<dyn EventPublisher>) -> Self {
+        let groups = Lifecycle::permitting(&stores.groups, Arc::clone(&events));
+        let users = UserManager::permitting(Vec::new(), stores, Arc::clone(&events));
+        Self::new(Arc::new(groups), Arc::new(users), events, &Policies::permitting_all())
     }
 }
 
@@ -1040,7 +1036,7 @@ impl Kernel {
     /// (`Built`).
     ///
     /// # Errors
-    /// As `procedure::session::establish` and taking the founders in.
+    /// As `session::procedure::establish` and taking the founders in.
     pub async fn create_session(
         &self,
         context: &SecurityContext,
@@ -1052,10 +1048,10 @@ impl Kernel {
     }
 
     /// Creates a session from the template `template_id` as `spec` asks, on behalf of `context`
-    /// (`procedure::session::Create::from_template`).
+    /// (`procedure::template::Create::from_template`).
     ///
     /// # Errors
-    /// As `procedure::session::Create`.
+    /// As `procedure::template::Create`.
     pub async fn create_session_from_template(
         &self,
         context: &SecurityContext,
@@ -1066,8 +1062,8 @@ impl Kernel {
         self.procedures().run(creating).await.map_err(SessionError::untyped)
     }
 
-    /// Opens session `id` for `context` (`procedure::session::Open`), and builds again the
-    /// channels left out as it started (`procedure::channel::Start`), as the REST server does.
+    /// Opens session `id` for `context` (`session::procedure::Open`), and builds again the channels
+    /// left out as it started (`session::procedure::channel::Start`), as the REST server does.
     ///
     /// # Errors
     /// As `Open`.
@@ -1085,7 +1081,7 @@ impl Kernel {
         Ok(opened)
     }
 
-    /// Stops session `id` on behalf of `context` (`procedure::session::Stop`).
+    /// Stops session `id` on behalf of `context` (`session::procedure::Stop`).
     ///
     /// # Errors
     /// As `Stop`.
@@ -1093,18 +1089,18 @@ impl Kernel {
         self.procedures().run(Stop::new(context, id)).await.map_err(SessionError::untyped)
     }
 
-    /// Deletes session `id` on behalf of `context` (`procedure::session::Delete`).
+    /// Deletes session `id` on behalf of `context` (`session::procedure::Delete`).
     ///
     /// # Errors
-    /// As `procedure::session::delete`.
+    /// As `session::procedure::delete`.
     pub async fn delete_session(&self, context: &SecurityContext, id: SessionId) -> Result<bool> {
         self.procedures().run(Delete::new(context, id)).await.map_err(SessionError::untyped)
     }
 
-    /// Restores session `id` on behalf of `context` (`procedure::session::Restore`).
+    /// Restores session `id` on behalf of `context` (`session::procedure::Restore`).
     ///
     /// # Errors
-    /// As `procedure::session::restore`.
+    /// As `session::procedure::restore`.
     pub async fn restore_session(
         &self,
         context: &SecurityContext,
@@ -1113,16 +1109,16 @@ impl Kernel {
         self.procedures().run(Restore::new(context, id)).await.map_err(SessionError::untyped)
     }
 
-    /// Purges session `id` on behalf of `context` (`procedure::session::Purge`).
+    /// Purges session `id` on behalf of `context` (`session::procedure::Purge`).
     ///
     /// # Errors
-    /// As `procedure::session::purge`.
+    /// As `session::procedure::purge`.
     pub async fn purge_session(&self, context: &SecurityContext, id: SessionId) -> Result<bool> {
         self.procedures().run(Purge::new(context, id)).await.map_err(SessionError::untyped)
     }
 
     /// Puts session `id` into `project` on behalf of `context`, or into its own with `None`
-    /// (`procedure::session::Move`).
+    /// (`procedure::project::Move`).
     ///
     /// # Errors
     /// As `Move`.
@@ -1133,6 +1129,32 @@ impl Kernel {
         project: Option<ProjectId>,
     ) -> Result<()> {
         self.procedures().run(Move::new(context, id, project)).await.map_err(SessionError::untyped)
+    }
+
+    /// Attaches `workspace` to session `id` on behalf of `context`, shared as `share` says
+    /// (`procedure::workspace::AttachWorkspace`).
+    ///
+    /// # Errors
+    /// As `AttachWorkspace`.
+    pub async fn attach_workspace(
+        &self,
+        context: &SecurityContext,
+        id: SessionId,
+        workspace: WorkspaceId,
+        share: Option<Grant>,
+    ) -> Result<()> {
+        let attaching = AttachWorkspace::new(context, id, workspace, share);
+        self.procedures().run(attaching).await.map_err(SessionError::untyped)
+    }
+
+    /// Takes the workspace attached to session `id` away on behalf of `context`
+    /// (`procedure::workspace::DetachWorkspace`).
+    ///
+    /// # Errors
+    /// As `DetachWorkspace`.
+    pub async fn detach_workspace(&self, context: &SecurityContext, id: SessionId) -> Result<()> {
+        let detaching = DetachWorkspace::new(context, id);
+        self.procedures().run(detaching).await.map_err(SessionError::untyped)
     }
 
     /// Takes `participant` into session `id` by their own act, as `TakeIn::joining` does.
@@ -1150,57 +1172,57 @@ impl Kernel {
         self.procedures().run(joining).await.map_err(SessionError::untyped)
     }
 
-    /// Shuts the sessions down as the process ends (`procedure::session::shut_down`).
+    /// Shuts the sessions down as the process ends (`session::procedure::shut_down`).
     pub async fn shut_down_sessions(&self) {
         shut_down(self.procedures()).await;
     }
 
-    /// Starts the sessions interrupted again (`procedure::session::resume_interrupted`).
+    /// Starts the sessions interrupted again (`session::procedure::resume_interrupted`).
     pub async fn resume_interrupted_sessions(&self) -> usize {
         resume_interrupted(self).await
     }
 
-    /// Deletes the shared project `id` on behalf of `context` (`procedure::project::Delete`).
+    /// Deletes the shared project `id` on behalf of `context` (`project::procedure::Delete`).
     ///
     /// # Errors
-    /// As `procedure::project::Delete`.
+    /// As `project::procedure::Delete`.
     pub async fn delete_project(
         &self,
         context: &SecurityContext,
         id: ProjectId,
     ) -> ProjectResult<bool> {
-        self.procedures().run(project::Delete::new(context, id)).await
+        self.procedures().run(procedure::Delete::new(context, id)).await
     }
 
-    /// Restores the shared project `id` on behalf of `context` (`procedure::project::Restore`).
+    /// Restores the shared project `id` on behalf of `context` (`project::procedure::Restore`).
     ///
     /// # Errors
-    /// As `procedure::project::Restore`.
+    /// As `project::procedure::Restore`.
     pub async fn restore_project(
         &self,
         context: &SecurityContext,
         id: ProjectId,
     ) -> ProjectResult<Project> {
-        self.procedures().run(project::Restore::new(context, id)).await
+        self.procedures().run(procedure::Restore::new(context, id)).await
     }
 
-    /// Purges the shared project `id` on behalf of `context` (`procedure::project::Purge`).
+    /// Purges the shared project `id` on behalf of `context` (`project::procedure::Purge`).
     ///
     /// # Errors
-    /// As `procedure::project::Purge`.
+    /// As `project::procedure::Purge`.
     pub async fn purge_project(
         &self,
         context: &SecurityContext,
         id: ProjectId,
     ) -> ProjectResult<bool> {
-        self.procedures().run(project::Purge::new(context, id)).await
+        self.procedures().run(procedure::Purge::new(context, id)).await
     }
 
     /// Lifts project `id` into `scope` under `name` on behalf of `context`
-    /// (`procedure::project::Lift`).
+    /// (`project::procedure::Lift`).
     ///
     /// # Errors
-    /// As `procedure::project::Lift`.
+    /// As `project::procedure::Lift`.
     pub async fn lift_project(
         &self,
         context: &SecurityContext,
@@ -1208,13 +1230,13 @@ impl Kernel {
         name: &str,
         scope: Scope,
     ) -> ProjectResult<()> {
-        self.procedures().run(project::Lift::new(context, id, name, scope)).await
+        self.procedures().run(procedure::Lift::new(context, id, name, scope)).await
     }
 }
 
 /// Creates `session` with its `channels` on behalf of `context`, as a template would build them,
 /// and starts it - holding it, and rolling its creation back if it fails, as
-/// `procedure::session::Create` does: asked to create it (`CreateSession`) before anything else,
+/// `procedure::template::Create` does: asked to create it (`CreateSession`) before anything else,
 /// its results going to a project of its own, made with it, whatever project it names (issue
 /// 467), and the participants the channels name joining them as their founders once it runs, as a
 /// template's do (issue 420).

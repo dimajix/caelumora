@@ -4,11 +4,11 @@
 #[cfg(any(test, feature = "test-support"))]
 use super::ActingKind;
 use super::{Acting, ChannelRuntime, Kernel};
-use crate::actor::OutboxManager;
-use crate::attachment::AttachmentManager;
-use crate::channel::ChannelLoop;
-use crate::command::CommandExecutor;
-use crate::controller::{ChannelController, SessionController};
+use crate::session::actor::OutboxManager;
+use crate::session::attachment::AttachmentManager;
+use crate::session::channel::{ChannelController, ChannelLoop};
+use crate::session::command::CommandExecutor;
+use crate::session::SessionController;
 use arc_swap::ArcSwap;
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::agent::AgentId;
@@ -122,7 +122,7 @@ impl ParticipantRuntime {
     /// else the store reports.
     pub(crate) async fn agent_attributes(&self, id: AgentId) -> StoreResult<SecurityAttributes> {
         let system = SecurityContext::system();
-        let agent = self.runtime.kernel.controller_manager().agent_controller(&system, id).await?;
+        let agent = self.runtime.kernel.agent_manager().controller(&system, id).await?;
         Ok(agent.security_attributes())
     }
 

@@ -50,27 +50,28 @@ use caelumora_domain::value::name::{Name, NameMatch, ScopedName};
 use caelumora_domain::value::text::{Description, Introduction};
 use caelumora_domain::workspace::{ProcessState, ProcessStatus, Workspace, WorkspaceId};
 use caelumora_entity::scoped::ScopeNotEmpty;
-use caelumora_kernel::actor::user::UserActor;
 use caelumora_kernel::agent::{AgentError, AgentSpec};
-use caelumora_kernel::channel::testing::{as_command_error, given_from};
-use caelumora_kernel::channel::{ChannelError, ChannelLoop, ThreadSpec};
-use caelumora_kernel::command::SHELL_KIND;
 use caelumora_kernel::component::BUNDLE_REF_KIND;
 use caelumora_kernel::event::{EventSubscription, SubscriptionTopic};
-use caelumora_kernel::group::{GroupError, GroupSpec};
-use caelumora_kernel::procedure::participant::{LetGo, TakeIn, TakeIntoThread};
-use caelumora_kernel::procedure::session::{self, AttachWorkspace, DetachWorkspace};
-use caelumora_kernel::procedure::{channel, thread, ProcedureError};
-use caelumora_kernel::project::{ProjectError, ProjectSpec};
+use caelumora_kernel::group::{GroupError, GroupSpec, GroupView};
+use caelumora_kernel::lock::ProcedureError;
+use caelumora_kernel::procedure::workspace::{AttachWorkspace, DetachWorkspace};
+use caelumora_kernel::project::{ProjectError, ProjectSpec, ProjectView};
+use caelumora_kernel::session::actor::user::UserActor;
+use caelumora_kernel::session::channel::testing::{as_command_error, given_from};
+use caelumora_kernel::session::channel::{ChannelError, ChannelLoop, ThreadSpec};
+use caelumora_kernel::session::command::SHELL_KIND;
+use caelumora_kernel::session::procedure::participant::{LetGo, TakeIn, TakeIntoThread};
+use caelumora_kernel::session::procedure::{self, channel, thread};
 use caelumora_kernel::session::testing::{create, ended};
+use caelumora_kernel::session::view::{Reached, Viewer};
 use caelumora_kernel::session::{ChannelSpec, SessionError, SessionLoop, SessionSpec};
 use caelumora_kernel::testing::{
     attributes, denied, file, lines, not_found, permissions, quiet, read, shown, workspace, Checks,
     Script, ScriptedAgents, World, STAFF,
 };
-use caelumora_kernel::view::{GroupView, ProjectView, Reached, Viewer, WorkspaceView};
 use caelumora_kernel::workspace::testing::{files_in, reader_in, shell_in};
-use caelumora_kernel::workspace::WorkspaceSpec;
+use caelumora_kernel::workspace::{WorkspaceSpec, WorkspaceView};
 use caelumora_security::SecurityContext;
 use caelumora_store::testing::record_users;
 use serde_json::json;
@@ -676,11 +677,11 @@ async fn up_to_where_a_channel_was_read_is_marked_by_its_reader_alone() {
         .expect("without what was said");
     let after = side.say_as(world.alice, "after bob", Vec::new()).await;
     let mark = |user: UserId, message: MessageId| {
-        let controllers = world.kernel.controller_manager();
+        let states = world.kernel.user_channel_states();
         let (session, channel) = (session.id(), side.id());
         async move {
-            controllers
-                .user_channel_state_controller(&World::as_user(user), user, channel)
+            states
+                .controller(&World::as_user(user), user, channel)
                 .await
                 .unwrap()
                 .mark_read(&World::as_user(user), session, ThreadId::line(channel), message)
@@ -746,12 +747,10 @@ async fn up_to_where_a_thread_was_read_is_marked_by_its_reader_alone() {
     let thread = session.open_thread(&alice, main.id(), ThreadSpec::new(origin)).await.unwrap();
     let aside = main.said_by(world.alice, thread).await;
     let mark = |user: UserId, message: MessageId| {
-        let controllers = world.kernel.controller_manager();
+        let states = world.kernel.user_channel_states();
         let (session, channel) = (session.id(), main.id());
         async move {
-            let controller = controllers
-                .user_channel_state_controller(&World::as_user(user), user, channel)
-                .await;
+            let controller = states.controller(&World::as_user(user), user, channel).await;
             controller.unwrap().mark_read(&World::as_user(user), session, thread, message).await
         }
     };
@@ -1673,12 +1672,8 @@ async fn an_agent_reads_by_its_owners_role_and_its_limit_together() {
     };
     personalities.update(&World::as_user(world.alice), &mut accounting).await.unwrap();
     let helper = world.agent("accounting-helper", world.alice, &accounting).await;
-    let controller = world
-        .kernel
-        .controller_manager()
-        .agent_controller(&SecurityContext::system(), helper)
-        .await
-        .unwrap();
+    let controller =
+        world.kernel.agent_manager().controller(&SecurityContext::system(), helper).await.unwrap();
     let as_agent = controller.security_context(accounting.limiting_roles());
 
     for (name, roles, readable) in [
@@ -2777,7 +2772,8 @@ async fn a_workspace_is_not_put_into_a_deleted_session() {
 async fn a_controller_is_handed_out_to_whom_may_read_its_document() {
     let world = World::new().await;
     let (alice, bob) = (World::as_user(world.alice), World::as_user(world.bob));
-    let controllers = world.kernel.controller_manager();
+    let states = world.kernel.user_channel_states();
+    let (users, agents) = (world.kernel.user_manager(), world.kernel.agent_manager());
     let not_found =
         |found: Result<(), StoreError>| matches!(found, Err(StoreError::NotFound { .. }));
     let personality = world.personality("plain", None, &[]).await;
@@ -2798,28 +2794,32 @@ async fn a_controller_is_handed_out_to_whom_may_read_its_document() {
         .await
         .unwrap();
 
-    let (found, asked) = world.asked(controllers.agent_controller(&bob, helper)).await;
+    let (found, asked) = world.asked(agents.controller(&bob, helper)).await;
     assert!(not_found(found.map(drop)), "not his agent");
     assert_eq!(asked.permissions(), permissions(&["bob: GetAgent(alice's) no"]));
-    let (found, asked) = world.asked(controllers.workspace_controller(&bob, docs.id)).await;
+    let (found, asked) =
+        world.asked(world.kernel.workspace_manager().controller(&bob, docs.id)).await;
     assert!(not_found(found.map(drop)), "nor her workspace");
     assert_eq!(asked.permissions(), permissions(&["bob: GetWorkspace(alice's) no"]));
-    let (found, asked) = world.asked(controllers.project_controller(&bob, report.id)).await;
+    let (found, asked) =
+        world.asked(world.kernel.project_manager().controller(&bob, report.id)).await;
     assert!(not_found(found.map(drop)), "nor her project");
     assert_eq!(asked.permissions(), permissions(&["bob: GetProject(alice's) no"]));
-    let (found, asked) = world.asked(controllers.user_controller(&bob, world.alice)).await;
+    let (found, asked) = world.asked(users.controller(&bob, world.alice)).await;
     assert!(not_found(found.map(drop)), "nor her profile");
     assert_eq!(asked.permissions(), permissions(&["bob: GetUserProfile(alice's) no"]));
     let channel = ChannelId::new();
-    let (found, asked) =
-        world.asked(controllers.user_channel_state_controller(&bob, world.alice, channel)).await;
+    let (found, asked) = world.asked(states.controller(&bob, world.alice, channel)).await;
     assert!(not_found(found.map(drop)), "nor her state in a channel");
     assert!(asked.permissions().is_empty(), "asked of nobody: it has no attributes");
+    let (read, asked) = world.asked(states.read(&bob, world.alice, channel, |_| ())).await;
+    assert!(not_found(read), "nor does he read it");
+    assert!(asked.permissions().is_empty(), "asked of nobody either");
 
-    let (found, asked) = world.asked(controllers.agent_controller(&alice, helper)).await;
+    let (found, asked) = world.asked(agents.controller(&alice, helper)).await;
     assert!(found.is_ok(), "hers");
     assert_eq!(asked.lines(), lines(&["alice: GetAgent(alice's) yes"]), "reaching it");
-    let (found, asked) = world.asked(controllers.user_controller(&alice, world.alice)).await;
+    let (found, asked) = world.asked(users.controller(&alice, world.alice)).await;
     assert!(found.is_ok(), "her own profile");
     assert_eq!(asked.lines(), lines(&["alice: GetUserProfile(alice's) yes"]), "reaching it");
 }
@@ -2833,12 +2833,8 @@ async fn renaming_an_agent_needs_changing_it() {
     let world = World::new().await;
     let personality = world.personality("plain", None, &[]).await;
     let helper = world.agent("helper", world.alice, &personality).await;
-    let agent = world
-        .kernel
-        .controller_manager()
-        .agent_controller(&SecurityContext::system(), helper)
-        .await
-        .unwrap();
+    let agent =
+        world.kernel.agent_manager().controller(&SecurityContext::system(), helper).await.unwrap();
 
     let (renamed, asked) = world.asked(agent.set_name(&World::as_user(world.bob), "his")).await;
     assert!(matches!(renamed, Err(StoreError::NotFound { .. })), "not his to read: {renamed:?}");
@@ -3102,8 +3098,8 @@ async fn a_project_is_its_owners_and_read_by_its_members() {
 
     let controller = world
         .kernel
-        .controller_manager()
-        .project_controller(&SecurityContext::system(), project.id)
+        .project_manager()
+        .controller(&SecurityContext::system(), project.id)
         .await
         .unwrap();
     controller.set_name(&alice, "annual report").await.expect("hers to rename");
@@ -3268,8 +3264,8 @@ async fn a_project_is_seen_by_who_reads_it() {
         .unwrap();
     world
         .kernel
-        .controller_manager()
-        .project_controller(&SecurityContext::system(), project.id)
+        .project_manager()
+        .controller(&SecurityContext::system(), project.id)
         .await
         .unwrap()
         .set_members(&alice, vec![world.bob])
@@ -3563,8 +3559,8 @@ async fn deleting_a_project_deletes_its_sessions_and_what_lies_in_it_as_far_as_t
     let bob = World::as_user(world.bob);
     world
         .kernel
-        .controller_manager()
-        .project_controller(&SecurityContext::system(), project.id)
+        .project_manager()
+        .controller(&SecurityContext::system(), project.id)
         .await
         .unwrap()
         .set_members(&alice, vec![world.bob])
@@ -4810,7 +4806,7 @@ async fn a_person_not_cleared_for_a_channel_reads_what_was_released_and_acts_now
     let spec = WorkspaceSpec::new("docs", Scope::UserScope { user_id: world.alice }, "main");
     let docs = world.kernel.workspace_manager().create(&alice, spec).await.unwrap();
     let session = world.shared_session(&[], &[]).await;
-    session.attach_workspace(&alice, docs.id, None).await.unwrap();
+    world.kernel.attach_workspace(&alice, session.id(), docs.id, None).await.unwrap();
     let main = Arc::clone(&session.channels()[0]);
     let purpose = (Some("what main is for"), Some("what to know in main"));
     main.controller().set_purpose(&alice, purpose.0, purpose.1).await.unwrap();
@@ -4857,6 +4853,8 @@ async fn a_person_not_cleared_for_a_channel_reads_what_was_released_and_acts_now
     assert!(matches!(read.reading(), Reading::Released(_)), "entry by entry");
     assert!(in_session().await.channel(main.id()).await.is_ok(), "found by its id");
     assert!(in_session().await.channel_named("main").await.is_ok(), "and by its name");
+    let listing = in_session().await.channels_listing(ActorId::User(world.alice)).await;
+    assert!(listing.is_empty(), "not among those that show who takes part in them");
     let texts: Vec<String> = read
         .history_page(None, 10)
         .await
@@ -4891,6 +4889,9 @@ async fn a_person_not_cleared_for_a_channel_reads_what_was_released_and_acts_now
         "and nothing it holds beyond: {shown:?}"
     );
     let as_her = world.kernel.views(Viewer::new(alice.clone()));
+    let listing = as_her.session(session.id()).await.unwrap();
+    let listing = listing.channels_listing(ActorId::User(world.alice)).await;
+    assert_eq!(listing.len(), 1, "which it is where she is cleared");
     let cleared = as_her.channel(session.id(), main.id()).await.unwrap().snapshot(details).await;
     assert!(
         cleared.summary.is_some()
@@ -5202,24 +5203,24 @@ async fn a_session_is_changed_while_it_does_not_run_asking_the_same() {
     let in_turn = async |name: &'static str| {
         let mut each = Vec::new();
         for context in [&bob, &alice] {
-            let changes: [session::Update; 6] = [
-                session::Update::new(context, id, move |session, context| {
+            let changes: [procedure::Update; 6] = [
+                procedure::Update::new(context, id, move |session, context| {
                     Box::pin(async move { session.set_name(&context, name).await })
                 }),
-                session::Update::new(context, id, |session, context| {
+                procedure::Update::new(context, id, |session, context| {
                     Box::pin(async move { session.set_language(&context, Some("de")).await })
                 }),
-                session::Update::new(context, id, |session, context| {
+                procedure::Update::new(context, id, |session, context| {
                     Box::pin(async move { session.set_time_zone(&context, None).await })
                 }),
-                session::Update::new(context, id, |session, context| {
+                procedure::Update::new(context, id, |session, context| {
                     let privacy = session.load().privacy;
                     Box::pin(async move { session.set_privacy(&context, privacy).await })
                 }),
-                session::Update::new(context, id, |session, context| {
+                procedure::Update::new(context, id, |session, context| {
                     Box::pin(async move { session.set_approval_rules(&context, vec![]).await })
                 }),
-                session::Update::new(context, id, |session, context| {
+                procedure::Update::new(context, id, |session, context| {
                     Box::pin(
                         async move { session.set_purpose(&context, Some("what for"), None).await },
                     )
@@ -5299,14 +5300,16 @@ async fn only_its_owner_attaches_a_workspace_to_a_session_they_may_change() {
         .unwrap();
     let session = world.shared_session(&[], &[]).await;
 
-    let (refused, asked) = world.asked(session.attach_workspace(&bob, his.id, None)).await;
+    let (refused, asked) =
+        world.asked(world.kernel.attach_workspace(&bob, session.id(), his.id, None)).await;
     assert!(denied(&refused.unwrap_err()), "bob's own, into alice's session");
     assert_eq!(
         asked.permissions(),
         permissions(&["bob: UpdateSession(alice's) no"]),
         "refused as changing the session"
     );
-    let (refused, asked) = world.asked(session.attach_workspace(&alice, his.id, None)).await;
+    let (refused, asked) =
+        world.asked(world.kernel.attach_workspace(&alice, session.id(), his.id, None)).await;
     assert!(not_found(&refused.unwrap_err()), "bob's, by alice");
     assert_eq!(
         asked.permissions(),
@@ -5317,7 +5320,8 @@ async fn only_its_owner_attaches_a_workspace_to_a_session_they_may_change() {
     lent.security_attributes =
         lent.security_attributes.granting(Subject::Actor(ActorId::User(world.alice)), Grant::Read);
     stores.workspaces.update(&World::system(), &mut lent).await.unwrap();
-    let (refused, asked) = world.asked(session.attach_workspace(&alice, his.id, None)).await;
+    let (refused, asked) =
+        world.asked(world.kernel.attach_workspace(&alice, session.id(), his.id, None)).await;
     assert!(denied(&refused.unwrap_err()), "bob's, which alice reads but may not attach");
     assert_eq!(
         asked.permissions(),
@@ -5325,7 +5329,8 @@ async fn only_its_owner_attaches_a_workspace_to_a_session_they_may_change() {
         "refused as its owner's act"
     );
 
-    let (attached, asked) = world.asked(session.attach_workspace(&alice, hers.id, None)).await;
+    let (attached, asked) =
+        world.asked(world.kernel.attach_workspace(&alice, session.id(), hers.id, None)).await;
     attached.expect("hers, into her session");
     assert_eq!(
         asked.permissions(),
@@ -5347,8 +5352,9 @@ async fn only_its_owner_attaches_a_workspace_to_a_session_they_may_change() {
         "attaching alone shares nothing"
     );
 
-    session
-        .attach_workspace(&alice, hers.id, Some(Grant::Read))
+    world
+        .kernel
+        .attach_workspace(&alice, session.id(), hers.id, Some(Grant::Read))
         .await
         .expect("shared with its members to read");
     let acl = world
@@ -5361,8 +5367,9 @@ async fn only_its_owner_attaches_a_workspace_to_a_session_they_may_change() {
         .security_attributes
         .acl;
     assert_eq!(acl, [AclEntry { subject: members, grant: Grant::Read }]);
-    session
-        .attach_workspace(&alice, hers.id, Some(Grant::Write))
+    world
+        .kernel
+        .attach_workspace(&alice, session.id(), hers.id, Some(Grant::Write))
         .await
         .expect("and widened to write");
     let acl = world
@@ -5377,10 +5384,10 @@ async fn only_its_owner_attaches_a_workspace_to_a_session_they_may_change() {
     assert_eq!(acl, [AclEntry { subject: members, grant: Grant::Write }], "one entry, widened");
 
     assert!(
-        denied(&session.detach_workspace(&bob).await.unwrap_err()),
+        denied(&world.kernel.detach_workspace(&bob, session.id()).await.unwrap_err()),
         "bob does not take it away"
     );
-    session.detach_workspace(&alice).await.expect("alice does");
+    world.kernel.detach_workspace(&alice, session.id()).await.expect("alice does");
     assert_eq!(session.session().workspace, None);
     assert_eq!(
         world
@@ -5418,7 +5425,7 @@ async fn a_workspace_is_used_in_a_channel_by_its_participants_as_its_list_lets_t
         .await
         .unwrap();
     let session = world.shared_session(&[], &[]).await;
-    session.attach_workspace(&alice, docs.id, None).await.unwrap();
+    world.kernel.attach_workspace(&alice, session.id(), docs.id, None).await.unwrap();
     let (session_id, main) = (session.id(), session.channels()[0].id());
     let in_main = |ctx: &SecurityContext| {
         let views = world.kernel.views(Viewer::new(ctx.clone()));
@@ -5511,7 +5518,7 @@ async fn a_process_runs_on_only_while_some_participant_could_start_it_in_its_cha
         .await
         .unwrap();
     let session = world.shared_session(&[], &[]).await;
-    session.attach_workspace(&alice, docs.id, Some(Grant::Read)).await.unwrap();
+    world.kernel.attach_workspace(&alice, session.id(), docs.id, Some(Grant::Read)).await.unwrap();
     let (_, shell) = shell_in(&session, session.channels()[0].id(), &alice).await.unwrap();
     let shell = shell.expect("a shell");
     let id = shell.start("sleep 30").await.unwrap();
@@ -5598,7 +5605,7 @@ async fn a_process_is_ended_in_its_channel_by_who_may_change_the_workspace_there
         .await
         .unwrap();
     let session = world.shared_session(&[], &[]).await;
-    session.attach_workspace(&alice, docs.id, Some(Grant::Read)).await.unwrap();
+    world.kernel.attach_workspace(&alice, session.id(), docs.id, Some(Grant::Read)).await.unwrap();
     let (session_id, main) = (session.id(), session.channels()[0].id());
     // As `run_command` starts them: in the shell of the channel.
     let (_, shell) = shell_in(&session, main, &alice).await.unwrap();
@@ -5664,7 +5671,7 @@ async fn a_person_runs_a_command_in_the_workspace_if_they_may_change_its_files_t
         .await
         .unwrap();
     let session = world.shared_session(&[], &[]).await;
-    session.attach_workspace(&alice, docs.id, Some(Grant::Read)).await.unwrap();
+    world.kernel.attach_workspace(&alice, session.id(), docs.id, Some(Grant::Read)).await.unwrap();
     let main = Arc::clone(&session.channels()[0]);
     world.kernel.open_session(&World::as_user(world.bob), session.id()).await.expect("he opens it");
     let bob = main.user_actor(world.bob).unwrap();
@@ -5883,7 +5890,7 @@ async fn a_team_is_renamed_through_its_controller_by_its_owner_alone() {
         .expect("alice makes a team");
     set_members(&world, &alice, project.id, vec![world.bob]).await.expect("with bob in it");
 
-    let refused = world.kernel.controller_manager().team_controller(&carol, project.id).await;
+    let refused = world.kernel.group_manager().controller(&carol, project.id).await;
     assert!(
         matches!(refused, Err(GroupError::NotFound(id)) if id == project.id),
         "its controller not handed out to a stranger: {:?}",
@@ -5919,7 +5926,7 @@ async fn set_name(
     id: GroupId,
     name: &str,
 ) -> Result<(), GroupError> {
-    world.kernel.controller_manager().team_controller(ctx, id).await?.set_name(ctx, name).await
+    world.kernel.group_manager().controller(ctx, id).await?.set_name(ctx, name).await
 }
 
 /// Makes `members` the members of team `id` on behalf of `ctx`, through its controller (issue 677).
@@ -5929,13 +5936,7 @@ async fn set_members(
     id: GroupId,
     members: Vec<UserId>,
 ) -> Result<(), GroupError> {
-    world
-        .kernel
-        .controller_manager()
-        .team_controller(ctx, id)
-        .await?
-        .set_members(ctx, members)
-        .await
+    world.kernel.group_manager().controller(ctx, id).await?.set_members(ctx, members).await
 }
 /// G1 (issue 286): a team's members read what is shared with it, wherever
 /// they act; who leaves it no longer does, and a stranger never did. Its
@@ -6124,8 +6125,8 @@ async fn sharing_what_the_list_names_already_is_refused_to_a_reader() {
         .unwrap();
     let report = world
         .kernel
-        .controller_manager()
-        .project_controller(&SecurityContext::system(), project.id)
+        .project_manager()
+        .controller(&SecurityContext::system(), project.id)
         .await
         .unwrap();
     report.set_members(&alice, vec![world.bob]).await.expect("he works on it, and reads it");
@@ -6206,7 +6207,7 @@ async fn a_workspace_is_not_used_in_a_channel_by_who_is_not_in_it() {
         .await
         .unwrap();
     let session = world.shared_session(&[], &[waiting]).await;
-    session.attach_workspace(&alice, docs.id, Some(Grant::Write)).await.unwrap();
+    world.kernel.attach_workspace(&alice, session.id(), docs.id, Some(Grant::Write)).await.unwrap();
     // Continued for the agent with its owner's roles, as its controller gives them (issue 304).
     let as_agent = alice
         .next(ActorId::Agent(waiting), ActorId::User(world.alice), ActorId::User(world.alice))
@@ -7469,7 +7470,7 @@ async fn an_invitation_to_a_channel_is_used_up_as_it_is_taken() {
         .join(&World::as_user(world.bob), bob_id, Some(open.id()))
         .await
         .expect_err("no longer his to join");
-    // Asked by the session before the channel is (`procedure::participant`).
+    // Asked by the session before the channel is (`session::procedure::participant`).
     assert!(matches!(refused.downcast_ref(), Some(StoreError::PermissionDenied(_))), "{refused}");
     assert!(!open.participants().iter().any(|p| p.id == bob_id), "he stays out");
     world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();
@@ -7528,7 +7529,8 @@ async fn one_the_channel_cannot_take_in_is_rolled_back_out_of_the_session() {
     assert_eq!(
         asked.permissions(),
         permissions(&[
-            // Whether he may join the session (`procedure::in_session::Reaching::Joining`).
+            // Whether he may join the session
+            // (`session::procedure::in_session::Reaching::Joining`).
             "bob: JoinSession(alice's) yes",
             // Out of the session again: its entry in its name, as the first time, the channel's,
             // whether it may run and be cleared.

@@ -23,8 +23,10 @@ use caelumora_domain::tool::ToolCallResult;
 use caelumora_domain::value::name::Name;
 use caelumora_domain::value::operation_name::OperationName;
 use caelumora_kernel::agent::AgentManager;
-use caelumora_kernel::command::{CallRecord, ChannelCommand, CommandContext, CommandProvider};
 use caelumora_kernel::component::ComponentRegistry;
+use caelumora_kernel::session::command::{
+    CallRecord, ChannelCommand, CommandContext, CommandProvider,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::sync::Arc;

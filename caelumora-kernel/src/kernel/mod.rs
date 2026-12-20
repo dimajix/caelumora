@@ -35,23 +35,21 @@ pub use agent::AgentRuntime;
 pub use builder::KernelBuilder;
 pub use channel::ChannelRuntime;
 
-use crate::actor::AgentKinds;
-use crate::actor::OutboxManager;
 use crate::agent::AgentManager;
-use crate::attachment::AttachmentManager;
-use crate::channel::Participation;
-use crate::command::{command_providers, CommandExecutor};
 use crate::component::BuildContext;
 use crate::component::ComponentBuilder;
-use crate::controller::ControllerManager;
 use crate::event::EventBus;
 use crate::group::GroupManager;
-use crate::procedure::ProcedureExecutor;
+use crate::lock::ProcedureExecutor;
 use crate::project::ProjectManager;
 use crate::seed::{self, SeedSection};
+use crate::session::actor::{AgentKinds, OutboxManager};
+use crate::session::attachment::AttachmentManager;
+use crate::session::channel::{ActorDirectory, ChannelStates, Participation, UserChannelStates};
+use crate::session::command::{command_providers, CommandExecutor};
+use crate::session::view::{Viewer, Views};
 use crate::session::{SessionManager, SessionRegister};
 use crate::user::UserManager;
-use crate::view::{Viewer, Views};
 use crate::workspace::reaper::ProcessReaper;
 use crate::workspace::WorkspaceManager;
 use anyhow::Result;
@@ -93,7 +91,12 @@ pub struct Kernel {
     /// actor (issue 370).
     agent_kinds: Arc<AgentKinds>,
     event_bus: Arc<EventBus>,
-    controller_manager: Arc<ControllerManager>,
+    /// The users and agents the sessions name, as they are in this instance.
+    actor_directory: ActorDirectory,
+    /// The states of the channels, one controller of each in this instance.
+    channel_states: Arc<ChannelStates>,
+    /// The states of the users in channels, one controller of each in this instance.
+    user_channel_states: Arc<UserChannelStates>,
     /// The decisions on participants: whether one may run, take part in a channel, and act for
     /// whom (issue 356).
     participation: Arc<Participation>,
@@ -157,7 +160,7 @@ impl Kernel {
     /// the session does not start then; whatever the store reports reading its owner.
     pub async fn new_command_executor(&self, session: &Session) -> Result<CommandExecutor> {
         let owner = session.security_attributes.owner_id;
-        let security = owner_context(&self.controller_manager, owner).await?;
+        let security = owner_context(&self.user_manager, owner).await?;
         let context = BuildContext::new(security, self.services().clone());
         let mut providers = Vec::new();
         // Each configuration on its own, so that component ids only need to
@@ -215,7 +218,7 @@ impl Kernel {
     }
 
     /// The one writer of user records, which authenticates a login against the configured user
-    /// backends (issues 306, 324).
+    /// backends and hands out the users' controllers.
     pub fn user_manager(&self) -> &Arc<UserManager> {
         &self.user_manager
     }
@@ -247,8 +250,21 @@ impl Kernel {
         &self.component_builder
     }
 
-    pub fn controller_manager(&self) -> &Arc<ControllerManager> {
-        &self.controller_manager
+    /// The users and agents the sessions name, as they are in this instance.
+    #[expect(private_interfaces, reason = "participants are resolved by the kernel alone")]
+    pub fn actor_directory(&self) -> &ActorDirectory {
+        &self.actor_directory
+    }
+
+    /// The states of the channels, one controller of each in this instance.
+    #[expect(private_interfaces, reason = "the states of channels are written by the kernel alone")]
+    pub fn channel_states(&self) -> &Arc<ChannelStates> {
+        &self.channel_states
+    }
+
+    /// The states of the users in channels: up to where each of them read a channel's threads.
+    pub fn user_channel_states(&self) -> &Arc<UserChannelStates> {
+        &self.user_channel_states
     }
 
     /// The decisions on participants: whether one may run, take part in a channel, and act for
@@ -262,7 +278,7 @@ impl Kernel {
         &self.approval_rules
     }
 
-    /// The one owner of workspaces and their places (issue 253).
+    /// The one owner of workspaces and their places, which hands out their controllers.
     pub fn workspace_manager(&self) -> &Arc<WorkspaceManager> {
         &self.workspaces
     }
@@ -273,8 +289,8 @@ impl Kernel {
         &self.procedures
     }
 
-    /// The lifecycles of sessions and their channels, by which the procedures make, delete,
-    /// restore and purge them (issues 593, 639).
+    /// The lifecycles of sessions and their channels, the own projects of sessions, and the one
+    /// controller of each session and channel in this instance.
     pub(crate) fn session_manager(&self) -> &Arc<SessionManager> {
         &self.sessions
     }
@@ -301,21 +317,18 @@ impl Kernel {
         &self.attachments
     }
 
-    /// The one maker of teams (issue 286), whose controllers change them
-    /// (`ControllerManager::team_controller`, issue 677), and what deletes and restores the groups
-    /// of the participants with their session or channel (issue 348).
+    /// The one maker of teams, which hands out the controllers that change them.
     pub fn group_manager(&self) -> &Arc<GroupManager> {
         &self.groups
     }
 
-    /// The one that makes projects - shared ones and the own projects of sessions - and holds their
-    /// lifecycle, by which the procedures of a project and of a session delete, restore and purge
-    /// them (issues 467, 593).
+    /// The one owner of projects, which makes shared ones, holds the lifecycle of every one and
+    /// hands out their controllers.
     pub fn project_manager(&self) -> &Arc<ProjectManager> {
         &self.projects
     }
 
-    /// The one owner of agents' lifecycle (issue 314).
+    /// The one owner of agents' lifecycle, which hands out their controllers and personalities.
     pub fn agent_manager(&self) -> &Arc<AgentManager> {
         &self.agents
     }

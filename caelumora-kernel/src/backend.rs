@@ -647,20 +647,20 @@ mod tests {
         // The hash of "wonderland", made cheaply.
         let hash = "$argon2id$v=19$m=8,t=1,p=1$Y2FlbHVtb3JhLXRlc3RzIQ$O5O4BCrndw3DwlDMCkis9v7MtqH5yH38HhXnJ6aRr2M";
         fs::write(&file, format!("users:\n  - id: {alice}\n    username: alice\n    roles: [hr]\n    password_hash: \"{hash}\"\n")).unwrap();
-        let users = EntityStores::open(&Persistence::in_memory(), &Policies::permitting_all())
-            .unwrap()
-            .users;
+        let stores =
+            EntityStores::open(&Persistence::in_memory(), &Policies::permitting_all()).unwrap();
+        let users = Arc::clone(&stores.users);
         let hr = RoleId::new();
         let roles = Roles::new([(hr, "hr".to_string(), vec![])]).unwrap();
         let confidentiality: Arc<dyn ConfidentialityPolicy> =
             Arc::new(ConfidentialityRules::default().with_roles(roles));
-        let services = Services::empty().with(Arc::clone(&users)).with(confidentiality);
+        let services = Services::empty().with(users).with(confidentiality);
         let configs = [BackendConfig::new("file", json!({ "path": file }))];
         let backends = Backends::built_in()
             .unwrap()
             .make_chain::<dyn UserBackend>("user backend", &configs, &services)
             .unwrap();
-        let manager = UserManager::new(backends, users, Arc::new(()));
+        let manager = UserManager::permitting(backends, &stores, Arc::new(()));
         let found = manager
             .authenticate("alice", &Credential::Password("wonderland"))
             .await
@@ -683,20 +683,20 @@ mod tests {
 
     #[tokio::test]
     async fn accept_any_gives_the_configured_roles_and_refuses_others() {
-        let users = EntityStores::open(&Persistence::in_memory(), &Policies::permitting_all())
-            .unwrap()
-            .users;
+        let stores =
+            EntityStores::open(&Persistence::in_memory(), &Policies::permitting_all()).unwrap();
+        let users = Arc::clone(&stores.users);
         let hr = RoleId::new();
         let roles = Roles::new([(hr, "hr".to_string(), vec![])]).unwrap();
         let confidentiality: Arc<dyn ConfidentialityPolicy> =
             Arc::new(ConfidentialityRules::default().with_roles(roles));
-        let services = Services::empty().with(Arc::clone(&users)).with(confidentiality);
+        let services = Services::empty().with(users).with(confidentiality);
         let configs = [BackendConfig::new("accept_any", json!({ "default_roles": ["hr"] }))];
         let backends = Backends::built_in()
             .unwrap()
             .make_chain::<dyn UserBackend>("user backend", &configs, &services)
             .unwrap();
-        let manager = UserManager::new(backends, users, Arc::new(()));
+        let manager = UserManager::permitting(backends, &stores, Arc::new(()));
         let alice =
             manager.authenticate("alice", &Credential::Password("x")).await.expect("accepted");
         assert_eq!(alice.roles, [hr]);

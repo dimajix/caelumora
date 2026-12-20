@@ -6,9 +6,11 @@
 //! asks: a task ends every other process its storage lists, at each event that can change the
 //! answer and besides every `PROCESSES_CHECKED_EVERY`.
 
+use super::WorkspaceManager;
+use crate::agent::AgentManager;
 use crate::backend::NamedBackends;
-use crate::controller::ControllerManager;
 use crate::event::EventBus;
+use crate::user::UserManager;
 use crate::workspace::storage::{ProcessKey, WorkspaceStorage};
 use caelumora_api::component::{ComponentError, ComponentResult};
 use caelumora_api::workspace::{WorkspaceError, WorkspaceResult};
@@ -22,7 +24,7 @@ use caelumora_domain::store::{StoreResultExt, Stored};
 use caelumora_domain::user::User;
 use caelumora_domain::workspace::Workspace;
 use caelumora_security::SecurityContext;
-use caelumora_store::{EntityStore, EntityStores};
+use caelumora_store::EntityStore;
 use futures::future::join_all;
 use std::fmt;
 use std::sync::{Arc, OnceLock, Weak};
@@ -53,9 +55,12 @@ fn channel_of(scope: &str) -> Option<ChannelId> {
 pub(crate) struct ProcessReaper {
     sessions: Arc<dyn EntityStore<Session>>,
     channels: Arc<dyn EntityStore<Channel>>,
-    /// Where the contexts of a channel's participants are built, with their
-    /// roles as they are now (issue 304), and the workspaces asked.
-    controllers: Arc<ControllerManager>,
+    /// The workspaces asked whether a participant may use them.
+    workspaces: Arc<WorkspaceManager>,
+    /// The agents a channel's participants are, with their personalities.
+    agents: Arc<AgentManager>,
+    /// The users a channel's participants are, with their roles as they are now.
+    users: Arc<UserManager>,
     /// The storages, by name, whose processes it ends.
     storages: Arc<NamedBackends<dyn WorkspaceStorage>>,
     /// The task that ends the processes nobody may run any longer; ends with the reaper.
@@ -69,24 +74,31 @@ impl fmt::Debug for ProcessReaper {
 }
 
 impl ProcessReaper {
-    /// The reaper of the processes of `storages`, asking what `stores` hold and `controllers` give.
+    /// The reaper of the processes of `storages`, asking what `sessions` and `channels` hold and
+    /// `workspaces`, `agents` and `users` give.
+    ///
     /// Where one of the storages has a shell, it starts the task that ends the processes nobody may
     /// run any longer, woken by `events`.
     ///
     /// # Errors
     /// `ComponentError::InvalidConfig` for a storage with a shell outside a
     /// Tokio runtime.
-    pub(crate) fn new(
-        stores: &EntityStores,
+    pub fn new(
+        sessions: Arc<dyn EntityStore<Session>>,
+        channels: Arc<dyn EntityStore<Channel>>,
         events: &EventBus,
-        controllers: Arc<ControllerManager>,
+        workspaces: Arc<WorkspaceManager>,
+        agents: Arc<AgentManager>,
+        users: Arc<UserManager>,
         storages: Arc<NamedBackends<dyn WorkspaceStorage>>,
     ) -> ComponentResult<Arc<Self>> {
         let with_shell = storages.iter().any(|(_, storage)| storage.has_shell());
         let reaper = Arc::new(Self {
-            sessions: Arc::clone(&stores.sessions),
-            channels: Arc::clone(&stores.channels),
-            controllers,
+            sessions,
+            channels,
+            workspaces,
+            agents,
+            users,
             storages,
             checker: OnceLock::new(),
         });
@@ -106,7 +118,7 @@ impl ProcessReaper {
 
     /// Ends every process started in one of `channels`, with what it started, without asking
     /// anything: what stops a session ends what runs in its channels (issue 254).
-    pub(crate) async fn end_processes_in(&self, channels: &[ChannelId]) {
+    pub async fn end_processes_in(&self, channels: &[ChannelId]) {
         let scopes: Vec<String> = channels.iter().copied().map(scope_of).collect();
         for (_, storage) in self.storages.iter() {
             let ending = storage
@@ -120,7 +132,7 @@ impl ProcessReaper {
 
     /// Ends, as Caelumora ends, what the storages ran that does not outlive it (issue 297): each
     /// storage decides what that is (`WorkspaceStorage::shutdown`).
-    pub(crate) async fn shutdown(&self) {
+    pub async fn shutdown(&self) {
         join_all(self.storages.iter().map(|(_, storage)| storage.shutdown())).await;
     }
 
@@ -167,8 +179,7 @@ impl ProcessReaper {
         let Some(session) = self.sessions.get(&system, channel.session_id).await.optional()? else {
             return Ok(false);
         };
-        let Some(workspace) =
-            self.controllers.workspace_controller(&system, *workspace).await.optional()?
+        let Some(workspace) = self.workspaces.controller(&system, *workspace).await.optional()?
         else {
             return Ok(false);
         };
@@ -176,16 +187,16 @@ impl ProcessReaper {
             let as_participant = match participant {
                 // One whose record is gone asks with no roles, as before.
                 Participant::User(user) => {
-                    match self.controllers.user_controller(&system, *user).await.optional()? {
+                    match self.users.controller(&system, *user).await.optional()? {
                         Some(controller) => controller.security_context(),
                         None => SecurityContext::new(ActorId::User(*user)),
                     }
                 }
                 Participant::Agent(agent) => {
-                    match self.controllers.agent_controller(&system, *agent).await.optional()? {
+                    match self.agents.controller(&system, *agent).await.optional()? {
                         Some(agent) => {
                             let personality = self
-                                .controllers
+                                .agents
                                 .live_personality(agent.personality_id())
                                 .await
                                 .optional()?;

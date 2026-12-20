@@ -16,7 +16,7 @@ the rules the graph keeps, is in [CRATES.md](CRATES.md).
 | `caelumora-security` | Who may do what and what may flow where: `SecurityContext`, `ActionType`, the policies (`AccessPolicy`, `ConfidentialityPolicy`, `PrivacyPolicy`, `Policies`) and the `SecretManager`. See [SECURITY.md](SECURITY.md). |
 | `caelumora-store` | The stores behind one checked interface (`EntityStore`, the state, history and transcript stores), opened from a backend; the store in memory and the suite every backend runs. See [STORAGE.md](STORAGE.md). |
 | `caelumora-entity` | The machinery every kind of entity is built on: its `Lifecycle` with what goes with a document, the writing of its document (`LiveDocument`, `StoredDocument`, `Writing`), the `LiveRegistry` and the shared controllers of a kind (`SharedControllers`). It knows no kind: what it needs of one it asks through a trait the kind's owner answers. The kernel and the plugins build their kinds on it; a library does not link it. |
-| `caelumora-kernel` | Where everything runs: sessions, channels, the actors of users and approvers, components, views, the event bus, controllers, workspaces, content storages, user and secret backends. Its centre is the `Kernel`, built once by the `KernelBuilder`. |
+| `caelumora-kernel` | Where everything runs, [by subject](#the-kernels-modules): sessions with their channels, agents, users, groups, workspaces, projects, and beneath them components, the event bus, locks, content storages, secrets. Its centre is the `Kernel`, built once by the `KernelBuilder`. |
 | `caelumora-api` | What a library is given and declares: `ActorRuntime`, `WorkRuntime`, the readers, the components, `LibraryBuilder`, the facets of the models, and the errors they answer in. It depends on the domain alone. |
 | `caelumora-agents` | What an agent does in a channel: both kinds of agent, the one owner of an agent's state in a channel, the turn, and the facets components serve. The essential library (`AgentsLibrary`); without it the program is a chat between users. |
 | `caelumora-rest-api` | The wire of the REST API, so that a client reads it without the server. |
@@ -30,6 +30,20 @@ the rules the graph keeps, is in [CRATES.md](CRATES.md).
 | `caelumora-model`, `-model-ollama`, `-model-comfyui`, `-model-systemone` | The models the platform offers (language, image, decision) as a plugin, and their backends as plugins. See [CONFIGURATION.md](CONFIGURATION.md#the-model). |
 | `caelumora-store-json`, `-store-home`, `-store-postgres`, `-open-terminal` | Plugins that bring backends alone: of the stores ([STORAGE.md](STORAGE.md)) and of the storages of workspaces ([WORKSPACE.md](WORKSPACE.md#storages)). |
 | `caelumora-tool-*`, `-a2a`, `-compaction`, `-functions` | Libraries that bring component kinds alone: tools, external agents, compaction, functions. See [TOOLS.md](TOOLS.md), [AGENT-TURN.md](AGENT-TURN.md#compaction). |
+
+### The kernel's modules
+
+The kernel is cut by subject: `user`, `group`, `agent`, `workspace`, `project` and `session` each
+hold what their kinds have of a manager, controllers, views and procedures. What belongs to a
+session lies in `session`: its channels, the actors, the moderators, the commands, the attachments
+and the views from which everything else is reached.
+
+Beneath the subjects lies what they share: `component`, `event`, `content`, `secret`, the kinds'
+common machinery, and `lock`, which keeps procedures apart. Only `component` reaches back up: its
+registry registers the moderators and commands of `session`. A procedure over several subjects, such
+as creating a session from a template, lies in `procedure`, which calls the subjects and is called
+by none. `kernel` builds it all and is what the rest is reached through (`KernelBuilder`, `Kernel`).
+A plugin's crate is cut the same way for its kind.
 
 ## Plugins
 
@@ -157,9 +171,9 @@ What changes an entity is split by what it changes:
     type). The rest is the kind's `Lifecycle`, which it holds: it stores and announces, asks ahead,
     guards the holder of the scope, purges the dependents, and takes the dependent parts along.
 *   **Its attributes are its controller's**: name, description, rules, participants. A controller
-    holds its document live where running sessions hold it and as stored elsewhere
-    ([STORAGE.md](STORAGE.md#controllers)). The kinds of the configuration (personalities, session
-    templates, component bundles) have none.
+    holds its document live where running sessions hold it and as stored elsewhere, and the kind's
+    manager hands it out ([STORAGE.md](STORAGE.md#controllers)). The kinds of the configuration
+    (personalities, session templates, component bundles) have none.
 *   **What runs is no manager's.** The running sessions are the `SessionRegister`'s, which starts,
     finds and stops them, and makes and deletes nothing. Each running session is owned by the task
     it runs in; the register only finds it, so the kernel and a session make no cycle. The
@@ -187,7 +201,7 @@ of it in the kernel's name.
 and the guard of the holder of its scope, which asks before and after a write. Each of its changes
 is whole or nothing. What depends on the caller's rights to other objects, holds
 objects against other changes, or touches what runs, is a procedure's. The cascade of a holder is
-written once (`procedure::holder`).
+written once (`session::procedure::holder`).
 
 A **procedure** is a guarded structural change: a change of the objects a `Key` names (sessions,
 projects, channels, threads, someone's part in a session) that has to hold some of them against
@@ -216,7 +230,7 @@ other such changes. The conflict decides whether a change is one, not what it ch
 
 What holds nothing against such changes is no procedure: an attribute its controller writes on the
 revision it read, and the ordinary flow of a channel's `run`. A session's attributes are the
-exception (`procedure::session::Update`): nothing in another process follows its controller.
+exception (`session::procedure::Update`): nothing in another process follows its controller.
 
 ## Security and confidentiality
 

@@ -15,11 +15,9 @@ use axum::response::{IntoResponse, Response};
 use caelumora_domain::project::ProjectId;
 use caelumora_domain::session::SessionId;
 use caelumora_domain::user::UserId;
-use caelumora_kernel::controller::ProjectController;
-use caelumora_kernel::procedure::project::{Delete, Lift, Purge, Restore};
-use caelumora_kernel::procedure::session::Move;
-use caelumora_kernel::project::ProjectSpec;
-use caelumora_kernel::view::ProjectView;
+use caelumora_kernel::procedure::project::Move;
+use caelumora_kernel::project::procedure::{Delete, Lift, Purge, Restore};
+use caelumora_kernel::project::{ProjectController, ProjectSpec, ProjectView};
 use caelumora_rest_api::access::AccessEntry;
 use caelumora_rest_api::deleted::{DeletedResponse, ListOptions};
 use caelumora_rest_api::project::{
@@ -256,7 +254,7 @@ async fn controller(
     id: ProjectId,
 ) -> Result<Arc<ProjectController>, ApiError> {
     let context = user.security_context();
-    Ok(state.kernel.controller_manager().project_controller(&context, id).await?)
+    Ok(state.kernel.project_manager().controller(&context, id).await?)
 }
 
 /// Project `id` as the user sees it.

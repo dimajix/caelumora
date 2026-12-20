@@ -1,5 +1,5 @@
 //! Sessions and channels as one viewer sees them at one moment (issue 80): what a client lists and
-//! offers, taken by the kernel's views (`caelumora_kernel::view`, issue 163) for running and
+//! offers, taken by the kernel's views (`session::view`) for running and
 //! stopped sessions alike, and only of what the viewer may read.
 //!
 //! A snapshot answers the access questions that decide what to show or

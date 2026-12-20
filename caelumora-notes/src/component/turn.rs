@@ -154,7 +154,7 @@ mod tests {
     use caelumora_domain::channel::ThreadId;
     use caelumora_domain::confidentiality::Confidentiality;
     use caelumora_domain::work::Work;
-    use caelumora_kernel::channel::ChannelLoop;
+    use caelumora_kernel::session::channel::ChannelLoop;
     use caelumora_kernel::testing::{participant_runtime_in, World};
 
     /// The world with the notes, alice's agent `helper` in the main channel of a session she

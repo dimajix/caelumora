@@ -37,14 +37,14 @@ use caelumora_domain::tool::ToolResultStatus;
 use caelumora_domain::turn::{StagedChange, StagedChanges};
 use caelumora_domain::user::UserId;
 use caelumora_domain::value::operation_name::OperationName;
-use caelumora_kernel::channel::testing::as_command_error;
-use caelumora_kernel::channel::ChannelLoop;
+use caelumora_kernel::session::channel::testing::as_command_error;
+use caelumora_kernel::session::channel::ChannelLoop;
+use caelumora_kernel::session::view::Viewer;
 use caelumora_kernel::session::{ChannelSpec, SessionLoop};
 use caelumora_kernel::testing::{
     approval_put, call_answered, participant_runtime_in, permissions, quiet, Script,
     ScriptedAgents, World,
 };
-use caelumora_kernel::view::Viewer;
 use caelumora_notes::command::AGENT_NOTES_KIND;
 use caelumora_notes::component::notes::NOTES_KIND;
 use caelumora_notes::component::private_notes::PRIVATE_NOTES_KIND;

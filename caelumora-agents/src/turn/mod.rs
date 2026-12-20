@@ -457,7 +457,7 @@ mod tests {
     use caelumora_domain::message::{MessageId, MessageRole};
     use caelumora_domain::tool::testing::make_tool_call;
     use caelumora_domain::tool::{ToolCallResult, ToolResultStatus};
-    use caelumora_kernel::transport::memory::InMemoryEventSender;
+    use caelumora_kernel::session::transport::memory::InMemoryEventSender;
     use tokio::sync::mpsc;
 
     /// A turn runs on the branch it was begun on (issue 602), whatever thread its agent takes part

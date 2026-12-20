@@ -442,9 +442,9 @@ mod tests {
     use caelumora_domain::security::Grant;
     use caelumora_domain::tool::ToolContent;
     use caelumora_domain::workspace::Workspace;
+    use caelumora_kernel::session::view::Viewer;
     use caelumora_kernel::session::SessionLoop;
     use caelumora_kernel::testing::{participant_runtime_in, permissions, World};
-    use caelumora_kernel::view::Viewer;
     use caelumora_kernel::workspace::WorkspaceSpec;
     use futures::stream;
     use std::fs;
@@ -473,7 +473,11 @@ mod tests {
             .await
             .unwrap();
         let session = world.shared_session(&[helper], &[]).await;
-        session.attach_workspace(&alice, docs.id, Some(Grant::Write)).await.unwrap();
+        world
+            .kernel
+            .attach_workspace(&alice, session.id(), docs.id, Some(Grant::Write))
+            .await
+            .unwrap();
         (session, helper, docs)
     }
 

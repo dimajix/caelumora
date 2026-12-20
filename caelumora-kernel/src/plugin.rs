@@ -39,8 +39,8 @@ mod tests {
     use crate::component::BuildContext;
     use crate::kernel::Kernel;
     use crate::seed::SeedSection;
+    use crate::session::view::Viewer;
     use crate::testing::TestKernel;
-    use crate::view::Viewer;
     use async_trait::async_trait;
     use caelumora_api::component::service_of;
     use caelumora_api::component::{ComponentFacets, ComponentKind};

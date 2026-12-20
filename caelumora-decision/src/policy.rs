@@ -40,7 +40,7 @@ use caelumora_domain::prompt_catalogue::{
 use caelumora_domain::value::time_zone::TimeZone;
 use caelumora_kernel::component::ComponentRegistry;
 use caelumora_kernel::kernel::Acting;
-use caelumora_kernel::moderator::{ResponderPolicy, Undecided};
+use caelumora_kernel::session::moderator::{ResponderPolicy, Undecided};
 use caelumora_model::ModelManager;
 use caelumora_security::SecurityContext;
 use serde::{Deserialize, Serialize};
@@ -432,8 +432,8 @@ mod tests {
     use caelumora_domain::user::UserId;
     use caelumora_domain::value::name::Name;
     use caelumora_domain::value::text::Introduction;
-    use caelumora_kernel::channel::ChannelLoop;
     use caelumora_kernel::component::testing::{builder_of, built, descriptor};
+    use caelumora_kernel::session::channel::ChannelLoop;
     use caelumora_kernel::testing::{test_registry, TestKernel};
     use caelumora_model::plugin::ModelPlugin;
     use caelumora_security::confidentiality::{ConfidentialityPolicy, ConfidentialityRules};

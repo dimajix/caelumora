@@ -3,15 +3,19 @@
 
 use super::{Acting, ActingKind};
 use super::{Kernel, ParticipantRuntime};
-use crate::actor::AgentKinds;
-use crate::attachment::AttachmentManager;
-use crate::channel::{ChannelLoop, Participation, ResolvedParticipant};
-use crate::command::CommandExecutor;
+use crate::agent::AgentManager;
 use crate::component::ComponentBuilder;
-use crate::controller::{ChannelController, ControllerManager, SessionController};
 #[cfg(any(test, feature = "test-support"))]
 use crate::event::EventBus;
+use crate::session::actor::AgentKinds;
+use crate::session::attachment::AttachmentManager;
+use crate::session::channel::{
+    ChannelController, ChannelLoop, ChannelStates, Participation, ResolvedParticipant,
+};
+use crate::session::command::CommandExecutor;
+use crate::session::SessionController;
 use crate::session::SessionLoop;
+use crate::user::UserManager;
 use arc_swap::ArcSwap;
 use caelumora_api::component::Services;
 use caelumora_domain::actor::ActorId;
@@ -188,8 +192,20 @@ impl ChannelRuntime {
         self.kernel.history_store()
     }
 
-    pub(crate) fn controller_manager(&self) -> &Arc<ControllerManager> {
-        self.kernel.controller_manager()
+    /// The states of the channels of this instance, the channel's among them.
+    #[expect(private_interfaces, reason = "the states of channels are written by the kernel alone")]
+    pub fn channel_states(&self) -> &ChannelStates {
+        self.kernel.channel_states()
+    }
+
+    /// The agents of this instance, whose manager hands out their controllers.
+    pub fn agent_manager(&self) -> &Arc<AgentManager> {
+        self.kernel.agent_manager()
+    }
+
+    /// The users of this instance, whose manager hands out their controllers.
+    pub fn user_manager(&self) -> &Arc<UserManager> {
+        self.kernel.user_manager()
     }
 
     pub(crate) fn participation(&self) -> &Arc<Participation> {
@@ -215,12 +231,14 @@ impl ChannelRuntime {
     /// A runtime for `channel` of `session`, which is not running - in tests: it has no loop and
     /// no user commands (the domain's `session::testing::bare_session` and
     /// `channel::testing::bare_channel` for ones that hold nothing but their ids). Its controllers
-    /// are its own, not the instance's (`ControllerManager::channel_controller`), which are had
+    /// are its own, not the instance's (`SessionManager::channel_controller`), which are had
     /// asynchronously: so it stays synchronous, as the many helpers of the agents' tests that make
     /// one are (issue 658). Nobody else writes a channel outside a session; started again, it
     /// keeps its controller (`restarted`).
     pub fn outside_a_session(kernel: Arc<Kernel>, session: Session, channel: Channel) -> Self {
-        use crate::group::GroupManager;
+        use crate::group::{GroupManager, ParticipantGroups};
+        use caelumora_entity::document::LiveDocument;
+        use caelumora_entity::lifecycle::Lifecycle;
         let command_executor = Arc::new(CommandExecutor::empty(Arc::clone(kernel.access_policy())));
         let stores = kernel.entity_stores();
         let event_bus = kernel.event_bus();
@@ -228,14 +246,18 @@ impl ChannelRuntime {
         let events = Arc::<EventBus>::clone(event_bus);
         let policies = kernel.policies();
         let policy = Arc::clone(policies.access_policy());
-        let participants = groups.participant_groups();
         let named = Arc::<GroupManager>::clone(groups);
-        let session = SessionController::new(session, events, stores, named, policy, participants);
+        let store = Arc::clone(&stores.sessions);
+        let session = LiveDocument::new(session, store, named, policy, events);
+        let lifecycle = Lifecycle::permitting(&stores.groups, Arc::<EventBus>::clone(event_bus));
+        let participants = Arc::new(ParticipantGroups::new(&Arc::new(lifecycle)));
+        let session = SessionController::new(session, Arc::clone(&participants));
         let events = Arc::<EventBus>::clone(event_bus);
-        let participants = groups.participant_groups();
+        let policy = Arc::clone(policies.access_policy());
         let named = Arc::<GroupManager>::clone(groups);
-        let channel =
-            ChannelController::new(channel, events, stores, named, policies, participants);
+        let store = Arc::clone(&stores.channels);
+        let channel = LiveDocument::new(channel, store, named, policy, events);
+        let channel = ChannelController::new(channel, policies.clone(), participants);
         Self::new(kernel, command_executor, Arc::new(session), Arc::new(channel), Weak::new())
     }
 

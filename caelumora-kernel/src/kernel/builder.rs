@@ -5,29 +5,29 @@
 use super::directories::WorkDirectories;
 use super::extension::Extensions;
 use super::Kernel;
-use crate::actor::AgentKinds;
-use crate::actor::OutboxManager;
 use crate::agent::AgentManager;
-use crate::attachment::AttachmentManager;
 use crate::backend::{Backends, NamedBackends};
-use crate::channel::{ChannelLoop, Participation};
-use crate::command::{CommandExecutor, SessionOperations};
 use crate::component::{ComponentBuilder, ComponentRegistry};
 use crate::content::ContentStorage;
-use crate::controller::ControllerManager;
 use crate::dependent::{KeepsBehind, SessionChannels, States};
 use crate::event::EventBus;
-use crate::group::GroupManager;
+use crate::group::{GroupManager, ParticipantGroups};
 use crate::library::ForLibrary;
+use crate::lock::ProcedureExecutor;
 use crate::plugin::Plugin;
-use crate::procedure::ProcedureExecutor;
 use crate::project::{OwnProject, ProjectManager};
 use crate::registration::{Origin, Registrations};
 use crate::scoped::scope_holders;
 use crate::seed::SeedSection;
+use crate::session::actor::{AgentKinds, OutboxManager};
+use crate::session::attachment::AttachmentManager;
+use crate::session::channel::{
+    ActorDirectory, ChannelLoop, ChannelStates, Participation, UserChannelStates,
+};
+use crate::session::command::{CommandExecutor, SessionOperations};
+use crate::session::view::SessionView;
 use crate::session::{SessionManager, SessionRegister};
 use crate::user::{UserBackend, UserManager};
-use crate::view::SessionView;
 use crate::workspace::reaper::ProcessReaper;
 use crate::workspace::storage::WorkspaceStorage;
 use crate::workspace::{UsableWorkspace, WorkspaceManager, WorkspaceUse};
@@ -101,9 +101,9 @@ pub struct KernelBuilder {
     commands: ComponentConfig,
     approval_rules: Arc<[ApprovalRule]>,
     event_bus: Arc<EventBus>,
-    controller_manager: Arc<ControllerManager>,
     workspaces: Arc<WorkspaceManager>,
-    process_reaper: Arc<ProcessReaper>,
+    /// The storages of workspaces, whose processes the `ProcessReaper` ends.
+    storages: Arc<NamedBackends<dyn WorkspaceStorage>>,
     /// The storages of content (issue 282), which their owners - a
     /// plugin's manager - are made with.
     content_storages: Arc<NamedBackends<dyn ContentStorage>>,
@@ -113,6 +113,9 @@ pub struct KernelBuilder {
     backend_services: Services,
     attachments: Arc<AttachmentManager>,
     groups: Arc<GroupManager>,
+    /// The dependent part by which the groups of participants follow sessions, channels and
+    /// projects, given to the lifecycles and the documents of those kinds alike.
+    participant_groups: Arc<ParticipantGroups>,
     /// The plugins' dependents of agents and channels.
     ///
     /// The lifecycles of those kinds are made with the kernel, once the plugins registered, and
@@ -128,7 +131,6 @@ pub struct KernelBuilder {
     scope_holders: Arc<ScopeHolders>,
     /// The services offered to the component kinds that use them, to the views and to the routes.
     services: Registrations<TypeKey, ErasedArc>,
-    /// The services the libraries provide (`LibraryBuilder::provide`), which a library's kinds may
     /// What the plugins and the kernel bind to an agent's work (issue 516).
     extensions: Extensions,
     /// The texts given to models, to which the plugins and the libraries add theirs (issue 57); a
@@ -291,32 +293,24 @@ impl KernelBuilder {
         let user_manager = Arc::new(UserManager::new(
             user_backends,
             Arc::clone(&entity_stores.users),
-            Arc::<EventBus>::clone(&event_bus),
+            Arc::clone(&entity_stores.user_profiles),
+            Arc::clone(&event_bus),
+            &policies,
         ));
-        // The one lifecycle of groups, the `GroupManager`'s, with the dependent parts by which the
-        // groups of participants follow sessions, channels and projects, which the controllers and
-        // the lifecycles of those kinds are given.
+        // The one lifecycle of groups, the teams' and by which the groups of participants follow
+        // what they belong to.
         let group_lifecycle = Arc::new(Lifecycle::new(
             &entity_stores.groups,
             Arc::<EventBus>::clone(&event_bus),
             Arc::clone(&access_policy),
         ));
-        let groups = Arc::new(GroupManager::new(group_lifecycle));
-        let controller_manager = Arc::new(ControllerManager::new(
-            entity_stores.clone(),
-            Arc::clone(&event_bus),
+        let participant_groups = Arc::new(ParticipantGroups::new(&group_lifecycle));
+        let groups = Arc::new(GroupManager::new(
+            group_lifecycle,
+            Arc::<UserManager>::clone(&user_manager),
+            Arc::<EventBus>::clone(&event_bus),
             &policies,
-            Arc::clone(&storages),
-            &persistence,
-            &groups,
-            &user_manager,
         ));
-        let process_reaper = ProcessReaper::new(
-            &entity_stores,
-            &event_bus,
-            Arc::clone(&controller_manager),
-            Arc::clone(&storages),
-        )?;
         let places: Arc<dyn Dependent<Workspace>> =
             Arc::<NamedBackends<dyn WorkspaceStorage>>::clone(&storages);
         let workspace_lifecycle = Arc::new(
@@ -330,8 +324,10 @@ impl KernelBuilder {
         );
         let workspaces = Arc::new(WorkspaceManager::new(
             Arc::clone(&workspace_lifecycle),
-            Arc::clone(&confidentiality),
-            storages,
+            Arc::clone(&storages),
+            Arc::<GroupManager>::clone(&groups),
+            Arc::clone(&event_bus),
+            &policies,
         ));
         let content_storages = Arc::new(backends.make_named::<dyn ContentStorage>(
             "storage of content",
@@ -373,14 +369,14 @@ impl KernelBuilder {
             commands: config.commands.clone(),
             approval_rules: config.approvals.rules.clone().into(),
             event_bus,
-            controller_manager,
             workspaces,
-            process_reaper,
+            storages,
             content_storages,
             backends,
             backend_services,
             attachments,
             groups,
+            participant_groups,
             plugin_dependents: Vec::new(),
             workspace_lifecycle,
             scoped_lifecycles: Vec::new(),
@@ -573,10 +569,6 @@ impl KernelBuilder {
         &self.secret_manager
     }
 
-    pub fn controller_manager(&self) -> &Arc<ControllerManager> {
-        &self.controller_manager
-    }
-
     /// The storages of content the configuration names (issue 282), to
     /// make the owner of what is kept there with.
     pub fn content_storages(&self) -> &Arc<NamedBackends<dyn ContentStorage>> {
@@ -759,13 +751,46 @@ impl KernelBuilder {
         dependents: Vec<Arc<dyn Dependent<Channel>>>,
     ) -> Arc<Lifecycle<Channel>> {
         let lifecycle = self.lifecycle(&self.entity_stores.channels, dependents);
-        Arc::new(lifecycle.with_part(self.groups.participant_groups()))
+        Arc::new(lifecycle.with_part(Arc::<ParticipantGroups>::clone(&self.participant_groups)))
     }
 
     /// The lifecycle of projects, with the group of their members as their dependent part.
     fn project_lifecycle(&self) -> Arc<Lifecycle<Project>> {
         let lifecycle = self.lifecycle(&self.entity_stores.projects, Vec::new());
-        Arc::new(lifecycle.with_part(self.groups.participant_groups()))
+        Arc::new(lifecycle.with_part(Arc::<ParticipantGroups>::clone(&self.participant_groups)))
+    }
+
+    /// The manager of the agents `agents` keeps, asking the managers of users and groups.
+    fn agent_manager(&self, agents: Arc<Lifecycle<Agent>>) -> AgentManager {
+        AgentManager::new(
+            agents,
+            Arc::clone(&self.entity_stores.personalities),
+            Arc::clone(&self.user_manager),
+            Arc::<GroupManager>::clone(&self.groups),
+            Arc::clone(&self.event_bus),
+            &self.policies,
+        )
+    }
+
+    /// The manager of the projects `projects` keeps, asking the managers of users and groups.
+    fn project_manager(&self, projects: Arc<Lifecycle<Project>>) -> ProjectManager {
+        ProjectManager::new(
+            projects,
+            Arc::clone(&self.participant_groups),
+            Arc::<UserManager>::clone(&self.user_manager),
+            Arc::<GroupManager>::clone(&self.groups),
+            Arc::clone(&self.event_bus),
+            &self.policies,
+        )
+    }
+
+    /// The states of the users in channels, as the stores of the kernel keep them.
+    fn user_channel_states(&self) -> UserChannelStates {
+        UserChannelStates::new(
+            self.persistence.state_store(),
+            Arc::clone(&self.entity_stores.channels),
+            self.persistence.history_store(),
+        )
     }
 
     /// The lifecycle of sessions, with their channels as their dependent (`channels`), and as
@@ -779,7 +804,7 @@ impl KernelBuilder {
             Arc::new(SessionChannels(Arc::clone(channels)));
         let lifecycle = self
             .lifecycle(&self.entity_stores.sessions, vec![session_channels])
-            .with_part(self.groups.participant_groups())
+            .with_part(Arc::<ParticipantGroups>::clone(&self.participant_groups))
             .with_part(Arc::<OwnProject>::clone(own));
         Arc::new(lifecycle)
     }
@@ -862,16 +887,12 @@ impl KernelBuilder {
         })
     }
 
-    /// The kernel, with everything registered.
+    /// Requires that a plugin or the kernel binds every extension a component kind declares: a kind
+    /// is never built without what it needs.
     ///
     /// # Errors
-    /// If a section of the configuration is claimed by no plugin or library; a
-    /// `ComponentError` if `component_defaults` cannot replace a default
-    /// (see `ComponentRegistry::set_defaults`) - the process does not start
-    /// then.
-    pub fn build(mut self) -> Result<Arc<Kernel>> {
-        self.plugin_sections.all_claimed()?;
-        self.library_sections.all_claimed()?;
+    /// Naming the first kind that needs one nothing binds.
+    fn require_extensions_bound(&self) -> Result<()> {
         let unbound = self
             .component_registry
             .extensions_declared()
@@ -882,8 +903,15 @@ impl KernelBuilder {
                 key.name()
             );
         }
-        self.libraries_keep_to_their_side()?;
-        self.component_registry.set_defaults(&self.component_defaults)?;
+        Ok(())
+    }
+
+    /// The texts of the kernel and the plugins with the variants the configuration names, provided
+    /// as a service: nothing is added to them afterwards.
+    ///
+    /// # Errors
+    /// Of a variant that cannot be read, or texts provided already.
+    fn complete_prompts(&mut self) -> Result<Arc<PromptCatalogue>> {
         // The default variant first: the others fall back to it.
         let (defaults, variants): (Vec<_>, Vec<_>) = self
             .prompt_variants
@@ -894,17 +922,41 @@ impl KernelBuilder {
         }
         let prompts = Arc::new(mem::take(&mut self.prompts));
         self.provide(Arc::clone(&prompts))?;
+        Ok(prompts)
+    }
+
+    /// The kernel, with everything registered.
+    ///
+    /// # Errors
+    /// The process does not start then:
+    ///
+    /// - a section of the configuration is claimed by no plugin or library;
+    /// - a `ComponentError` if `component_defaults` cannot replace a default
+    ///   (`ComponentRegistry::set_defaults`), or a storage of workspaces has a shell and no Tokio
+    ///   runtime runs (`ProcessReaper::new`).
+    pub fn build(mut self) -> Result<Arc<Kernel>> {
+        self.plugin_sections.all_claimed()?;
+        self.library_sections.all_claimed()?;
+        self.require_extensions_bound()?;
+        self.libraries_keep_to_their_side()?;
+        self.component_registry.set_defaults(&self.component_defaults)?;
+        let prompts = self.complete_prompts()?;
         let states = Arc::new(States(self.persistence.state_store()));
         let of_agents: [Arc<dyn Dependent<Agent>>; 1] = [Arc::<States>::clone(&states)];
         let agent_lifecycle =
             self.lifecycle(&self.entity_stores.agents, self.dependents_of(of_agents));
         let agent_lifecycle = Arc::new(agent_lifecycle.guarded(&self.scope_holders));
-        let agents = Arc::new(AgentManager::new(
-            Arc::clone(&agent_lifecycle),
-            &self.entity_stores,
-            Arc::clone(self.policies.access_policy()),
-        ));
+        let agents = Arc::new(self.agent_manager(Arc::clone(&agent_lifecycle)));
         self.provide(Arc::clone(&agents))?;
+        let process_reaper = ProcessReaper::new(
+            Arc::clone(&self.entity_stores.sessions),
+            Arc::clone(&self.entity_stores.channels),
+            &self.event_bus,
+            Arc::clone(&self.workspaces),
+            Arc::clone(&agents),
+            Arc::clone(&self.user_manager),
+            Arc::clone(&self.storages),
+        )?;
         let of_channels: [Arc<dyn Dependent<Channel>>; 2] =
             [states, Arc::<AttachmentManager>::clone(&self.attachments)];
         let channel_lifecycle = self.channel_lifecycle(self.dependents_of(of_channels));
@@ -913,7 +965,9 @@ impl KernelBuilder {
         let session_lifecycle = self.session_lifecycle(&channel_lifecycle, &own_projects);
         let scoped = Arc::new(ScopedEntities::new(self.held_kinds(agent_lifecycle)));
         let participation = Arc::new(Participation::new(&self.policies));
-        let projects = Arc::new(ProjectManager::new(project_lifecycle, own_projects));
+        let actor_directory = ActorDirectory::new(&self.user_manager, &agents);
+        let user_channel_states = Arc::new(self.user_channel_states());
+        let projects = Arc::new(self.project_manager(project_lifecycle));
         let component_builder = Arc::new(ComponentBuilder::new(
             Arc::new(self.component_registry),
             Arc::clone(&self.entity_stores.component_bundles),
@@ -931,7 +985,15 @@ impl KernelBuilder {
                 Arc::clone(&self.event_bus),
                 Arc::clone(&self.entity_stores.sessions),
             ));
-            let sessions = Arc::new(SessionManager::new(session_lifecycle, channel_lifecycle));
+            let sessions = Arc::new(SessionManager::new(
+                session_lifecycle,
+                channel_lifecycle,
+                own_projects,
+                Arc::clone(&self.participant_groups),
+                Arc::<GroupManager>::clone(&self.groups),
+                Arc::clone(&self.event_bus),
+                &self.policies,
+            ));
             Kernel {
                 policies: self.policies,
                 state_store: self.persistence.state_store(),
@@ -943,12 +1005,14 @@ impl KernelBuilder {
                 component_builder,
                 agent_kinds: Arc::new(self.agent_kinds),
                 event_bus: self.event_bus,
-                controller_manager: self.controller_manager,
+                actor_directory,
+                channel_states: Arc::new(ChannelStates::new(self.persistence.state_store())),
+                user_channel_states,
                 participation,
                 commands: self.commands,
                 approval_rules: self.approval_rules,
                 workspaces: self.workspaces,
-                process_reaper: self.process_reaper,
+                process_reaper,
                 attachments: self.attachments,
                 groups: self.groups,
                 projects,
@@ -970,8 +1034,8 @@ impl KernelBuilder {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::command::CommandProvider;
-    use crate::moderator::{Moderator, ResponderPolicy};
+    use crate::session::command::CommandProvider;
+    use crate::session::moderator::{Moderator, ResponderPolicy};
     use crate::testing::{Script, ScriptedAgents, TestKernel};
     use crate::user::Credential;
     use caelumora_api::component::{ComponentFacets, ComponentKind, LibraryComponents};
@@ -984,6 +1048,7 @@ mod tests {
     use caelumora_domain::turn::TurnState;
     use caelumora_security::AllowAllPolicy;
     use std::fs;
+    use tokio::runtime::Runtime;
 
     #[tokio::test]
     async fn the_backends_the_configuration_names_are_made_when_the_kernel_is_built() {
@@ -1040,12 +1105,30 @@ mod tests {
         }
     }
 
-    /// Issue 516: a component kind of a library keeps to the agent side - the kernel is not built
-    /// where one, registered either way, provides a facet the kernel builds in its own name, also
-    /// one the kernel's kinds need, or uses a service of the kernel but the texts, nor where a
-    /// library declares a single of the kernel's or offers a service in place of one -, while the
-    /// same kind, registered by the kernel or a plugin, may; and a library's own service is the
-    /// libraries' kinds' to use.
+    /// The processes of a storage with a shell are ended by a task, which needs a runtime.
+    #[test]
+    fn the_kernel_is_not_built_outside_a_runtime_where_a_storage_has_a_shell() {
+        let dir = tempfile::tempdir().unwrap();
+        for (shell, built) in [(false, true), (true, false)] {
+            let root = dir.path().display();
+            let yaml = format!("workspaces:\n  storage:\n    main:\n      type: local\n      root: \"{root}\"\n      shell: {shell}\n");
+            let config = AppConfig::from_yaml(&yaml).unwrap();
+            let runtime = Runtime::new().unwrap();
+            let builder = runtime.block_on(KernelBuilder::from_config(&config, &[])).unwrap();
+            let kernel = builder.build().map(drop);
+            assert_eq!(kernel.is_ok(), built, "with a shell: {shell}, got {kernel:?}");
+            if let Err(refused) = kernel {
+                assert!(refused.to_string().contains("needs a running runtime"), "{refused:#}");
+            }
+        }
+    }
+
+    /// A component kind of a library keeps to the agent side: the kernel is not built where one,
+    /// registered either way, provides a facet the kernel builds in its own name, also one the
+    /// kernel's kinds need, or uses a service of the kernel but the texts, nor where a library
+    /// declares a single of the kernel's or offers a service in place of one. The same kind,
+    /// registered by the kernel or a plugin, may; and a library's own service is the libraries'
+    /// kinds' to use.
     #[test]
     fn the_kernel_is_not_built_where_a_library_reaches_what_is_the_kernel_s() {
         /// A service a library offers its own kinds.

@@ -20,10 +20,12 @@ use caelumora_domain::user::UserId;
 use caelumora_domain::value::language::Language;
 use caelumora_domain::workspace::{WorkspaceChoice, WorkspaceId};
 use caelumora_kernel::kernel::Kernel;
-use caelumora_kernel::procedure::session::{Create, Delete, Open, Stop};
-use caelumora_kernel::procedure::{ProcedureError, ProcedureExecutor};
+use caelumora_kernel::lock::{ProcedureError, ProcedureExecutor};
+use caelumora_kernel::procedure::template::Create;
+use caelumora_kernel::project::ProjectView;
+use caelumora_kernel::session::procedure::{Delete, Open, Stop};
+use caelumora_kernel::session::view::{ChannelView, SessionView, Views};
 use caelumora_kernel::session::{SessionError, SessionLoop, SessionSpec};
-use caelumora_kernel::view::{ChannelView, ProjectView, SessionView, Views};
 use chrono::{DateTime, Local, Utc};
 use std::cmp::Reverse;
 use std::error::Error;
@@ -155,7 +157,7 @@ impl Sessions {
     /// Stops the session `id`, which the terminal leaves for another.
     ///
     /// # Errors
-    /// As `procedure::session::Stop`.
+    /// As `session::procedure::Stop`.
     pub(crate) async fn stop(&self, id: SessionId) -> SessionsResult<()> {
         let stopping = Stop::new(self.views.context(), id);
         let stopped = self.procedures.run(stopping).await;
@@ -414,8 +416,8 @@ pub(crate) mod testing {
     use caelumora_domain::user::testing::make_user;
     use caelumora_domain::workspace::WorkspaceId;
     use caelumora_kernel::kernel::Kernel;
+    use caelumora_kernel::session::view::Viewer;
     use caelumora_kernel::testing::{Script, ScriptedAgents, TestKernel};
-    use caelumora_kernel::view::Viewer;
     use caelumora_notes::plugin::NotesPlugin;
     use caelumora_security::SecurityContext;
     use caelumora_store::testing::record_users;

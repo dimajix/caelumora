@@ -11,8 +11,11 @@ set -eu
 cd "$(git rev-parse --show-toplevel)"
 base=${1:-HEAD}
 found=0
-for file in $(git diff "$base" --name-only --diff-filter=AM -- '*.rs'); do
-    added=$(git diff "$base" -U0 --no-color -- "$file" | LC_ALL=C awk '
+# A renamed file is compared by both its paths, so that only the lines changed in it are added.
+for paths in $(git diff "$base" -M --name-status --diff-filter=AMR -- '*.rs' |
+        awk '{ print ($1 ~ /^R/) ? $2 ":" $3 : $2 }'); do
+    file=${paths#*:}
+    added=$(git diff "$base" -M -U0 --no-color -- "${paths%%:*}" "$file" | LC_ALL=C awk '
         /^@@/ {
             split($3, a, ","); start = substr(a[1], 2) + 0; count = (2 in a) ? a[2] + 0 : 1
             for (i = 0; i < count; i++) printf "%d ", start + i

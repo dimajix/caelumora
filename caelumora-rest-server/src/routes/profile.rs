@@ -9,7 +9,7 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use caelumora_domain::approval::{ApprovalRule, ApprovalRuleId};
 use caelumora_domain::store::{StoreError, StoreResultExt};
-use caelumora_kernel::controller::UserController;
+use caelumora_kernel::user::UserController;
 use caelumora_rest_api::profile::{ApprovalRuleRequest, ProfileRequest, ProfileResponse};
 use std::sync::Arc;
 
@@ -100,8 +100,8 @@ async fn controller_of(
 ) -> Result<Arc<UserController>, ApiError> {
     state
         .kernel
-        .controller_manager()
-        .user_controller(&user.security_context(), user.id)
+        .user_manager()
+        .controller(&user.security_context(), user.id)
         .await
         .map_err(|e| ApiError::internal("profile_failed", "reading the profile", &e.into()))
 }

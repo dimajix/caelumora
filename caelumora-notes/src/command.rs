@@ -13,8 +13,10 @@ use caelumora_domain::operation::{
     Invokers, OperationDescription, Parameter, ParameterKind, Parameters,
 };
 use caelumora_domain::value::operation_name::OperationName;
-use caelumora_kernel::command::{command_error, ChannelCommand, CommandContext, CommandProvider};
 use caelumora_kernel::component::ComponentRegistry;
+use caelumora_kernel::session::command::{
+    command_error, ChannelCommand, CommandContext, CommandProvider,
+};
 use serde::Deserialize;
 use serde_json::Value;
 use std::sync::Arc;

@@ -11,7 +11,7 @@ use super::{
     ProcessKey, WorkspaceStorage,
 };
 use crate::backend::Backends;
-use crate::local_file::{write_whole, WriteFailure};
+use crate::content::local_file::{write_whole, WriteFailure};
 use async_trait::async_trait;
 use caelumora_api::component::{ComponentError, ComponentResult, Params};
 use caelumora_api::content::ByteStream;

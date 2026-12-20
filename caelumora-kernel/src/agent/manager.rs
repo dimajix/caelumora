@@ -1,6 +1,8 @@
-//! `AgentManager`: making, deleting, restoring and purging agents (issues
-//! 227, 314) - their lifecycle. What an agent is - its name - is changed by
-//! its `AgentController`.
+//! `AgentManager`: making, deleting, restoring and purging agents, their lifecycle, and handing out
+//! what this instance holds of each.
+//!
+//! What an agent is, its name, is changed by its `AgentController`, of which there is one per agent
+//! in this instance while it is used (`controller`).
 //!
 //! The `AgentManager` is the owner of an agent on its own - one of a
 //! user's or a group's scope, or a global one, that outlives every session
@@ -16,20 +18,26 @@
 //! `ChannelLoop::follow_agent`), a channel that starts leaves it out, and
 //! the views show it as a former participant, removed as its mark says.
 
-use super::{AgentError, AgentResult, AgentSpec};
-use caelumora_domain::agent::{Agent, AgentId, Personality};
+use super::controller::AgentLoader;
+use super::{AgentController, AgentError, AgentResult, AgentSpec, LivePersonality};
+use crate::event::EventBus;
+use crate::user::UserManager;
+use caelumora_domain::agent::{Agent, AgentId, Personality, PersonalityId};
 use caelumora_domain::removal::Removal;
-use caelumora_domain::store::{StoreError, StoreResultExt, Stored};
+use caelumora_domain::store::{StoreError, StoreResult, StoreResultExt, Stored};
 use caelumora_domain::value::name::ScopedName;
+use caelumora_entity::controller::SharedControllers;
+use caelumora_entity::document::NamedGroups;
 use caelumora_entity::lifecycle::Lifecycle;
+use caelumora_entity::registry::LiveRegistry;
 use caelumora_entity::scoped::found_or_made;
-use caelumora_security::{AccessPolicy, ActionType, Enforcement, SecurityContext};
-use caelumora_store::{EntityStore, EntityStores};
+use caelumora_security::{AccessPolicy, ActionType, Enforcement, Policies, SecurityContext};
+use caelumora_store::EntityStore;
 use std::fmt;
 use std::sync::Arc;
 use tracing::info;
 
-/// The one owner of agents' lifecycle (issue 314).
+/// The one owner of agents' lifecycle, from which this instance gets the agents it holds.
 pub struct AgentManager {
     /// The lifecycle of agents: each made, deleted, restored and purged by it.
     ///
@@ -39,6 +47,10 @@ pub struct AgentManager {
     agents: Arc<Lifecycle<Agent>>,
     personalities: Arc<dyn EntityStore<Personality>>,
     access_policy: Arc<dyn AccessPolicy>,
+    /// The agents' controllers, which follow the changes made of them elsewhere.
+    controllers: SharedControllers<AgentController>,
+    /// The personalities of the agents this instance holds.
+    live_personalities: LiveRegistry<PersonalityId, LivePersonality>,
 }
 
 impl fmt::Debug for AgentManager {
@@ -48,14 +60,78 @@ impl fmt::Debug for AgentManager {
 }
 
 impl AgentManager {
-    /// The manager of the agents `agents` keeps, their personalities read from `stores`, asked by
-    /// `access_policy`.
-    pub(crate) fn new(
+    /// The manager of the agents `agents` keeps, whose personalities lie in `personalities`.
+    ///
+    /// An agent acts with the roles its owner has in `users`, and `groups` tells of the groups the
+    /// access lists name. What changes is announced on `events`, which the controllers follow;
+    /// each is handed out as `policies` let read its agent.
+    pub fn new(
         agents: Arc<Lifecycle<Agent>>,
-        stores: &EntityStores,
-        access_policy: Arc<dyn AccessPolicy>,
+        personalities: Arc<dyn EntityStore<Personality>>,
+        users: Arc<UserManager>,
+        groups: Arc<dyn NamedGroups>,
+        events: Arc<EventBus>,
+        policies: &Policies,
     ) -> Self {
-        Self { agents, personalities: Arc::clone(&stores.personalities), access_policy }
+        let access_policy = Arc::clone(policies.access_policy());
+        let subscriptions = events.subscriptions();
+        let policy = Arc::clone(&access_policy);
+        let store = Arc::clone(agents.store());
+        let loader = AgentLoader::new(store, events, policy, groups, users);
+        Self {
+            agents,
+            personalities,
+            access_policy,
+            controllers: SharedControllers::new(loader, policies, subscriptions),
+            live_personalities: LiveRegistry::default(),
+        }
+    }
+
+    /// Whether agent `id` exists, neither deleted nor purged.
+    ///
+    /// Asked of the store rather than of the controllers: this instance keeps an agent's controller
+    /// while an actor of it runs, also once the agent was deleted.
+    ///
+    /// # Errors
+    /// Whatever the store reports but that there is none.
+    pub async fn exists(&self, id: AgentId) -> StoreResult<bool> {
+        let found = self.agents.store().get(&SecurityContext::system(), id).await;
+        Ok(found.optional()?.is_some())
+    }
+
+    /// The controller of agent `id` in this instance, handed out to `ctx` only if it may read the
+    /// agent, as its store asks it (`SharedControllers::controller`).
+    ///
+    /// The controller is the one its actors hold, or loaded from the store once if none does,
+    /// however many ask at the same time. Whoever holds a controller may read through it, and
+    /// changes through it what its setters let them. The kernel reads of an agent itself, as its
+    /// name, its attributes or the owner of one it builds an actor of, in its own name.
+    ///
+    /// # Errors
+    /// `StoreError::NotFound` if the agent does not exist, and equally if `ctx` may not read it;
+    /// whatever else the store reports.
+    pub async fn controller(
+        &self,
+        ctx: &SecurityContext,
+        id: AgentId,
+    ) -> StoreResult<Arc<AgentController>> {
+        self.controllers.controller(ctx, id).await
+    }
+
+    /// Personality `id` as this instance holds it live, one copy while it is used, as a controller
+    /// is: what the actors of its agents are built from and answer by.
+    ///
+    /// Personalities are changed in the store, and no change of one is announced. The personality
+    /// is read as stored every time it is asked for, and taken over into the copy that lives, for
+    /// every running agent of it. It is read in the kernel's name, whoever asks.
+    ///
+    /// # Errors
+    /// `StoreError::NotFound` if the personality does not exist, in which case the copy that lives,
+    /// if one does, keeps it as it was for the agents that run; or whatever else the store reports.
+    pub async fn live_personality(&self, id: PersonalityId) -> StoreResult<Arc<LivePersonality>> {
+        let system = SecurityContext::system();
+        let read = self.personalities.get(&system, id);
+        LivePersonality::shared_in(&self.live_personalities, id, read).await
     }
 
     /// Makes the agent `spec` asks for on behalf of `context`, whose principal owns it
@@ -194,5 +270,246 @@ impl AgentManager {
             info!(agent = %id, by = %context.caller_id, "Agent purged");
         }
         Ok(purged)
+    }
+}
+
+/// The manager the tests of this crate make on its own.
+#[cfg(test)]
+impl AgentManager {
+    /// The manager of the agents in `stores`, following `events` and asking `policies`, as the
+    /// manager of their owners does. Of the groups the access lists name, everything is permitted.
+    pub fn in_stores(
+        stores: &caelumora_store::EntityStores,
+        events: &Arc<EventBus>,
+        policies: &Policies,
+    ) -> Self {
+        use crate::group::GroupManager;
+        use crate::scoped::scope_holders;
+        let announcing = Arc::<EventBus>::clone(events);
+        let policy = Arc::clone(policies.access_policy());
+        let agents = Lifecycle::new(&stores.agents, announcing, policy);
+        let agents = Arc::new(agents.guarded(&scope_holders(stores)));
+        let users = Arc::new(UserManager::in_stores(stores, events, policies));
+        let announcing = Arc::<EventBus>::clone(events);
+        let groups = Arc::new(GroupManager::permitting(stores, announcing));
+        let personalities = Arc::clone(&stores.personalities);
+        Self::new(agents, personalities, users, groups, Arc::clone(events), policies)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use caelumora_domain::actor::ActorId;
+    use caelumora_domain::agent::testing::make_personality;
+    use caelumora_domain::event::{EventPublisher, GlobalEvent};
+    use caelumora_domain::role::RoleId;
+    use caelumora_domain::security::SecurityAttributes;
+    use caelumora_domain::session::{Session, SessionId};
+    use caelumora_domain::user::testing::make_user;
+    use caelumora_domain::user::{User, UserId, UserUpdateEvent};
+    use caelumora_domain::value::name::Name;
+    use caelumora_entity::testing::eventually;
+    use caelumora_security::OwnershipPolicy;
+    use caelumora_store::testing::stored_agent;
+    use caelumora_store::{EntityStores, Persistence};
+    use std::time::Duration;
+    use tokio::time;
+
+    /// A manager of agents in memory, permitting all, with its stores and the bus it follows.
+    fn manager() -> (EntityStores, Arc<EventBus>, AgentManager) {
+        let policies = Policies::permitting_all();
+        let stores = EntityStores::open(&Persistence::in_memory(), &policies).unwrap();
+        let bus = Arc::new(EventBus::new(&policies));
+        let manager = AgentManager::in_stores(&stores, &bus, &policies);
+        (stores, bus, manager)
+    }
+
+    /// An agent of a user of its own, stored in `stores`.
+    async fn agent_in(stores: &EntityStores) -> Agent {
+        let owner = ActorId::User(UserId::new());
+        stored_agent(stores, "helper", make_personality("plain"), owner).await
+    }
+
+    /// A controller is handed out only to whom may read its agent, as its store asks it: at every
+    /// hand-out, also of one that lives already.
+    #[tokio::test]
+    async fn a_controller_is_handed_out_to_whom_may_read_its_agent() {
+        let policies = Policies::by_default_rules(Arc::new(OwnershipPolicy::new()));
+        let stores = EntityStores::open(&Persistence::in_memory(), &policies).unwrap();
+        let bus = Arc::new(EventBus::new(&policies));
+        let manager = AgentManager::in_stores(&stores, &bus, &policies);
+        let agent = agent_in(&stores).await;
+        let owner = SecurityContext::new(agent.security_attributes.owner_id);
+        let stranger = SecurityContext::new(ActorId::User(UserId::new()));
+
+        let hers = manager.controller(&owner, agent.id).await;
+        assert!(hers.is_ok(), "its owner reads it");
+        let refused = manager.controller(&stranger, agent.id).await;
+        assert!(
+            matches!(refused, Err(StoreError::NotFound { .. })),
+            "a stranger finds none, though it lives"
+        );
+    }
+
+    /// An agent exists until it is deleted, also while this instance holds its controller.
+    #[tokio::test]
+    async fn an_agent_exists_until_it_is_deleted() {
+        let (stores, _, manager) = manager();
+        let agent = agent_in(&stores).await;
+        let system = SecurityContext::system();
+        let held = manager.controller(&system, agent.id).await.unwrap();
+
+        assert!(manager.exists(agent.id).await.unwrap(), "there");
+        assert!(manager.delete(&system, agent.id).await.unwrap());
+        assert!(!manager.exists(agent.id).await.unwrap(), "deleted, though {held:?} is held");
+        assert!(!manager.exists(AgentId::new()).await.unwrap(), "never made");
+    }
+
+    #[tokio::test]
+    async fn an_agent_has_one_controller_in_the_instance_while_it_is_used() {
+        let (stores, _, manager) = manager();
+        let agent = agent_in(&stores).await;
+
+        let first = manager.controller(&SecurityContext::system(), agent.id).await.unwrap();
+        assert!(
+            Arc::ptr_eq(
+                &first,
+                &manager.controller(&SecurityContext::system(), agent.id).await.unwrap()
+            ),
+            "every session gets the same agent controller"
+        );
+
+        // Nobody uses it any more: the next one is loaded again, as stored now.
+        drop(first);
+        let mut renamed = agent.clone();
+        renamed.name.name = Name::new("renamed").unwrap();
+        stores.agents.update(&SecurityContext::system(), &mut renamed).await.unwrap();
+        assert_eq!(
+            manager.controller(&SecurityContext::system(), agent.id).await.unwrap().name(),
+            "renamed"
+        );
+
+        let gone = manager.controller(&SecurityContext::system(), AgentId::new()).await;
+        assert!(
+            matches!(gone, Err(StoreError::NotFound { .. })),
+            "an agent that does not exist has none, got {gone:?}"
+        );
+    }
+
+    /// Changes whose announcements were lost on the bus are read again as stored.
+    #[tokio::test]
+    async fn changes_whose_announcements_were_lost_are_read_again() {
+        let (stores, bus, manager) = manager();
+        let agent = agent_in(&stores).await;
+        let system = SecurityContext::system();
+        let controller = manager.controller(&system, agent.id).await.unwrap();
+
+        // Changed in the store, as elsewhere, and not announced here.
+        let mut renamed = agent.clone();
+        renamed.name.name = Name::new("renamed").unwrap();
+        stores.agents.update(&system, &mut renamed).await.unwrap();
+        // Published before the follower runs again: it falls behind.
+        bus.publish_past_capacity(&GlobalEvent::created::<Session>(&SessionId::new()));
+
+        eventually(|| controller.name() == "renamed", "the name is taken over").await;
+    }
+
+    #[tokio::test]
+    async fn an_announced_change_of_an_agent_reaches_its_live_controller() {
+        let (stores, bus, manager) = manager();
+        let agent = agent_in(&stores).await;
+        let system = SecurityContext::system();
+        let controller = manager.controller(&system, agent.id).await.unwrap();
+
+        // Stored and announced, as another instance would.
+        let elsewhere = Name::new("from elsewhere").unwrap();
+        let mut renamed = Agent::clone(&controller.load());
+        renamed.name.name = elsewhere.clone();
+        stores.agents.update(&system, &mut renamed).await.unwrap();
+        let event = GlobalEvent::renamed::<Agent>(&agent.id, &elsewhere);
+        bus.publish(event, SecurityAttributes::systems());
+
+        eventually(|| controller.name() == "from elsewhere", "the name is taken over").await;
+    }
+
+    #[tokio::test]
+    async fn a_change_made_here_is_not_undone_when_its_announcement_comes_back() {
+        let (stores, _, manager) = manager();
+        let agent = agent_in(&stores).await;
+        let controller = manager.controller(&SecurityContext::system(), agent.id).await.unwrap();
+
+        controller.set_name(&SecurityContext::system(), "first").await.unwrap();
+        controller.set_name(&SecurityContext::system(), "second").await.unwrap();
+        // Both announcements come back through the follower, which reads
+        // the agent anew as stored each time: the last name stays.
+        time::sleep(Duration::from_millis(50)).await;
+        assert_eq!(controller.name(), "second");
+    }
+
+    /// An owner's controller loaded for their agent alone, before anyone asked for a user, follows
+    /// too: the agent acts with the roles announced afterwards.
+    #[tokio::test]
+    async fn an_agent_handed_out_first_acts_with_the_roles_its_owner_is_given_later() {
+        let (stores, bus, manager) = manager();
+        let system = SecurityContext::system();
+        let mut alice = make_user("alice");
+        stores.users.create(&system, &mut alice).await.unwrap();
+        let personality = make_personality("plain");
+        let agent = stored_agent(&stores, "helper", personality, ActorId::User(alice.id)).await;
+        let agent = manager.controller(&system, agent.id).await.unwrap();
+        assert_eq!(agent.security_context(None).roles, [], "none yet");
+
+        alice.roles = vec![RoleId::new()];
+        stores.users.update(&system, &mut alice).await.unwrap();
+        let given = UserUpdateEvent::RolesChanged(alice.roles.clone());
+        let given = GlobalEvent::updated::<User>(&alice.id, &given);
+        bus.publish(given, SecurityAttributes::systems());
+
+        eventually(|| agent.security_context(None).roles == alice.roles, "it has her roles").await;
+    }
+
+    /// The actors of a personality's agents answer from one copy of it, which takes in what is
+    /// stored whenever it is asked for.
+    #[tokio::test]
+    async fn a_personality_has_one_copy_in_the_instance_while_it_is_used() {
+        let (stores, _, manager) = manager();
+        let agent = agent_in(&stores).await;
+        let system = SecurityContext::system();
+
+        let first = manager.live_personality(agent.personality_id).await.unwrap();
+        assert!(
+            Arc::ptr_eq(&first, &manager.live_personality(agent.personality_id).await.unwrap()),
+            "every agent of it gets the same copy"
+        );
+
+        let mut narrowed = Personality::clone(&first.load());
+        narrowed.roles = Some(vec![RoleId::new()]);
+        stores.personalities.update(&system, &mut narrowed).await.unwrap();
+        assert_eq!(first.load().roles, None, "not taken in by itself");
+        manager.live_personality(agent.personality_id).await.unwrap();
+        assert_eq!(
+            first.load().roles,
+            narrowed.roles,
+            "taken in when asked for, for all that hold it"
+        );
+
+        stores
+            .personalities
+            .delete(&system, agent.personality_id, &Removal::now(system.caller_id))
+            .await
+            .unwrap();
+        let deleted = manager.live_personality(agent.personality_id).await;
+        assert!(
+            matches!(deleted, Err(StoreError::NotFound { .. })),
+            "a deleted one is not handed out, got {deleted:?}"
+        );
+        assert_eq!(first.load().roles, narrowed.roles, "but kept for those that hold it");
+
+        let gone = manager.live_personality(PersonalityId::new()).await;
+        assert!(
+            matches!(gone, Err(StoreError::NotFound { .. })),
+            "a personality that does not exist has none, got {gone:?}"
+        );
     }
 }

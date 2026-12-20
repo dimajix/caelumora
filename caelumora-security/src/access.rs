@@ -97,7 +97,7 @@ pub(super) async fn check_one_by_one<P: AccessPolicy + ?Sized>(
 /// question goes here, not onto the entity.
 ///
 /// What a client is shown or offered - may it change a channel, read an agent's context - comes
-/// from a view (`caelumora_kernel::view`, issue 80) that the kernel builds with these questions;
+/// from a view (the kernel's `session::view`) that the kernel builds with these questions;
 /// clients do not ask them themselves.
 #[async_trait]
 pub trait AccessQuestions {

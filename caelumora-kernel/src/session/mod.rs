@@ -1,29 +1,40 @@
-//! Sessions in the kernel: the running session (`SessionLoop`) - how it is built, runs its channels
-//! and holds its workspace -, the register of those that run here with their leases against the
-//! other processes (`SessionRegister`, `SessionLeases`), and the lifecycles of sessions and their
-//! channels (`SessionManager`).
+//! Sessions, with all that lies in them: their channels and the actors in these, the moderators and
+//! commands of a channel, the attachments of its messages, and the views of it all.
+//!
+//! The running session is the `SessionLoop`. The `SessionRegister` knows those that run here, each
+//! leased against the other processes (`SessionLeases`). The `SessionManager` keeps the lifecycles
+//! of sessions and their channels, and the one controller of each, which writes its document. The
+//! procedures of a session and of what lies in it are in `procedure`.
 
+pub mod actor;
+pub mod attachment;
+pub mod channel;
 mod channels;
-mod leases;
+pub mod command;
+mod controller;
 mod manager;
+pub mod moderator;
+pub mod procedure;
 mod register;
 mod spec;
 #[cfg(any(test, feature = "test-support"))]
 pub mod testing;
+pub mod transport;
+pub mod view;
 
 pub(crate) use channels::{reaches, unavailable};
-pub(crate) use leases::SessionLeases;
+pub use controller::SessionController;
 pub(crate) use manager::SessionManager;
 pub(crate) use register::{Found, SessionRegister};
 pub use spec::{ChannelSpec, SessionSpec};
 
-use crate::channel::ChannelLoop;
-use crate::command::CommandExecutor;
-use crate::controller::{ControllerManager, SessionController, WorkspaceController};
 use crate::event::{EventBus, EventSubscription, Following, SubscriptionTopic};
 use crate::kernel::{ChannelRuntime, Kernel};
-use crate::procedure::{ProcedureError, ProcedureExecutor};
-use crate::view::{Viewer, Views};
+use crate::lock::{ProcedureError, ProcedureExecutor};
+use crate::session::channel::ChannelLoop;
+use crate::session::command::CommandExecutor;
+use crate::session::view::{Viewer, Views};
+use crate::workspace::{WorkspaceController, WorkspaceManager};
 use anyhow::{anyhow, Result};
 use arc_swap::ArcSwapOption;
 use caelumora_api::component::ComponentError;
@@ -31,7 +42,7 @@ use caelumora_api::error::component_message;
 use caelumora_api::workspace::{WorkspaceError, WorkspaceResult};
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::agent::Agent;
-use caelumora_domain::channel::{self, Channel, ChannelId, Participant};
+use caelumora_domain::channel::{Channel, ChannelId, Participant, STARTED, STOPPED};
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::event::{Announcing, EntityChange, GlobalEvent};
 use caelumora_domain::privacy::SessionPrivacy;
@@ -192,7 +203,7 @@ enum ChannelEntry {
     /// Left out as the session opened (issues 463, 659), for why it cannot run. Held with its
     /// document as it was then; a channel that does not run is changed only as someone is let go
     /// from the session (issue 590), and its copy renewed with it
-    /// (`procedure::participant::let_go_from_session`).
+    /// (`session::procedure::participant::let_go_from_session`).
     Unavailable { channel: Arc<Channel>, cause: Arc<Unavailable> },
 }
 
@@ -227,7 +238,7 @@ pub(crate) enum ChannelRun {
 /// Why a channel the running session lists does not run (issues 463, 659): what of it cannot be
 /// read - unlike a store that failed, which keeps the session from opening -, so that one channel
 /// that cannot be read does not keep its session closed. It runs again once it can be read, as the
-/// session is opened again (`procedure::channel::Start`).
+/// session is opened again (`session::procedure::channel::Start`).
 #[derive(Debug, thiserror::Error)]
 pub enum Unavailable {
     /// Its components cannot be read: a bundle it names is gone, or no longer its owner's to read.
@@ -241,7 +252,7 @@ pub enum Unavailable {
 impl Unavailable {
     /// Why the channel does not run, as it may be shown: what its components say of themselves
     /// (`component_message`), or that its history cannot be read - never what the store reported.
-    pub(crate) fn message(&self) -> Option<String> {
+    pub fn message(&self) -> Option<String> {
         match self {
             Self::Components(cause) => component_message(cause),
             Self::History(_) => Some(self.to_string()),
@@ -284,7 +295,8 @@ pub struct SessionLoop {
     /// The services it works with, taken from `kernel` once (issue
     /// 229).
     policies: Policies,
-    controllers: Arc<ControllerManager>,
+    sessions: Arc<SessionManager>,
+    workspaces: Arc<WorkspaceManager>,
     events: Arc<EventBus>,
     /// The user commands of every channel of the session.
     commands: Arc<CommandExecutor>,
@@ -300,8 +312,8 @@ pub struct SessionLoop {
     start_rx: Mutex<mpsc::UnboundedReceiver<ChannelId>>,
     /// The events about its participants' names, subscribed to as the session is made, so that
     /// nothing of whom it takes in before it runs is missed; taken by `run`, which follows them.
-    /// Whether its agents exist the session follower follows (`procedure::follower`, issue
-    /// 593); taking them into their controllers is the `ControllerManager`'s (issue 121).
+    /// Whether its agents exist the session follower follows (`session::procedure::follower`).
+    /// Taking them into their controllers is the `UserManager`'s and the `AgentManager`'s.
     subscription: Mutex<EventSubscription>,
     /// What the participants it takes in are followed by on `subscription` (issue 590), from
     /// wherever it takes them in.
@@ -315,12 +327,12 @@ pub struct SessionLoop {
 /// # Errors
 /// Whatever else the store reports.
 async fn held_workspace(
-    controllers: &ControllerManager,
+    workspaces: &WorkspaceManager,
     session_id: SessionId,
     id: Option<WorkspaceId>,
 ) -> StoreResult<Option<Arc<WorkspaceController>>> {
     let Some(id) = id else { return Ok(None) };
-    let held = controllers.workspace_controller(&SecurityContext::system(), id).await.optional()?;
+    let held = workspaces.controller(&SecurityContext::system(), id).await.optional()?;
     if held.is_none() {
         tracing::warn!(
             session = %session_id,
@@ -341,7 +353,7 @@ impl SessionLoop {
     /// What `channel` runs with: the one place a `ChannelRuntime` is made, so that a channel is
     /// given everything of its session, and its own controller, as it is built (issues 361, 374).
     async fn channel_runtime(self: &Arc<Self>, channel: Channel) -> ChannelRuntime {
-        let channel = self.controllers.channel_controller(channel).await;
+        let channel = self.sessions.channel_controller(channel).await;
         ChannelRuntime::new(
             Arc::clone(&self.kernel),
             Arc::clone(&self.commands),
@@ -369,11 +381,11 @@ impl SessionLoop {
     ) -> Result<Arc<Self>> {
         let id = session.id;
         let commands = Arc::new(kernel.new_command_executor(&session).await?);
-        let workspace = held_workspace(kernel.controller_manager(), id, session.workspace).await?;
+        let workspace = held_workspace(kernel.workspace_manager(), id, session.workspace).await?;
         let topics = session.participants.iter().map(SubscriptionTopic::of_participant).collect();
         let subscription = kernel.event_bus().subscribe(SecurityContext::system(), topics);
         let following = subscription.following();
-        let session_controller = kernel.controller_manager().session_controller(session).await;
+        let session_controller = kernel.session_manager().session_controller(session).await;
         let (start_tx, start_rx) = mpsc::unbounded_channel();
 
         let session_loop = Arc::new(Self {
@@ -381,7 +393,8 @@ impl SessionLoop {
             session_controller,
             workspace: ArcSwapOption::new(workspace),
             policies: kernel.policies().clone(),
-            controllers: Arc::clone(kernel.controller_manager()),
+            sessions: Arc::clone(kernel.session_manager()),
+            workspaces: Arc::clone(kernel.workspace_manager()),
             events: Arc::clone(kernel.event_bus()),
             kernel,
             commands,
@@ -450,8 +463,8 @@ impl SessionLoop {
     /// Follows `participant` from now on, on the session's subscription (issue 590) - its names,
     /// and its deletion, which its actor follows once it is taken in (`participant::Follow`) -, so
     /// that nothing of it is missed until it is listed: for a procedure that takes them in, as it
-    /// reads them (`procedure::participant::take_into_session`). A topic followed already is not
-    /// followed twice.
+    /// reads them (`session::procedure::participant::take_into_session`). A topic followed already
+    /// is not followed twice.
     pub(crate) fn follow(&self, participant: &Participant) {
         self.events.follow(&self.following, SubscriptionTopic::of_participant(participant));
     }
@@ -461,7 +474,7 @@ impl SessionLoop {
     ///
     /// Its channels follow the names of its participants: told of a participant renamed, and after
     /// it lost events (issue 585). Whether its agents exist they follow by the session follower
-    /// (`procedure::follower::SessionFollower`, issue 593), which changes no lifecycle of theirs
+    /// (`session::procedure::follower::SessionFollower`), which changes no lifecycle of theirs
     /// from here.
     ///
     /// # Errors
@@ -522,7 +535,7 @@ impl SessionLoop {
         let ChannelEntry::Running { channel, task } = &mut *entry else { return };
         let channel = Arc::clone(channel);
         self.events.announce(
-            GlobalEvent::custom::<Channel>(&(self.id, id), channel::STARTED, &()),
+            GlobalEvent::custom::<Channel>(&(self.id, id), STARTED, &()),
             &*channel.channel(),
         );
         let session = self.id;
@@ -536,7 +549,7 @@ impl SessionLoop {
         *task = Some(ChannelTask { abort, ended });
     }
 
-    /// Announces every channel it started stopped (`channel::STOPPED`), as `channel::STARTED`
+    /// Announces every channel it started stopped (`STOPPED`), as `STARTED`
     /// announced it, for a session whose task has ended - and with it every channel's aborted -,
     /// and takes their tasks: a channel deleted meanwhile is not announced stopped again.
     fn announce_channels_stopped(&self) {
@@ -545,7 +558,7 @@ impl SessionLoop {
             if let ChannelEntry::Running { channel, task } = entry.value_mut() {
                 if task.take().is_some() {
                     self.events.announce(
-                        GlobalEvent::custom::<Channel>(&(self.id, id), channel::STOPPED, &()),
+                        GlobalEvent::custom::<Channel>(&(self.id, id), STOPPED, &()),
                         &*channel.channel(),
                     );
                 }
@@ -554,14 +567,14 @@ impl SessionLoop {
     }
 
     /// Holds the workspace its document names now, live (issue 344): how the running session
-    /// follows the workspace attached to it or taken away (`procedure::session::AttachWorkspace`,
-    /// `DetachWorkspace`), or chosen as it was made (`procedure::session::Create`).
+    /// follows the workspace attached to it or taken away (`procedure::workspace::AttachWorkspace`,
+    /// `DetachWorkspace`), or chosen as it was made (`procedure::template::Create`).
     ///
     /// # Errors
     /// Whatever reading the workspace reports but that it is gone; the session holds what it held.
     pub(crate) async fn follow_workspace(&self) -> StoreResult<()> {
         let named = self.session().workspace;
-        let held = held_workspace(&self.controllers, self.id, named).await?;
+        let held = held_workspace(&self.workspaces, self.id, named).await?;
         self.workspace.store(held);
         Ok(())
     }
@@ -583,7 +596,7 @@ mod tests {
     use super::SessionError;
     use crate::kernel::Kernel;
     use crate::session::testing::*;
-    use crate::view::Viewer;
+    use crate::session::view::Viewer;
     use caelumora_api::actor::Actor;
     use caelumora_domain::actor::ActorId;
     use caelumora_domain::agent::testing::make_personality;
@@ -654,7 +667,7 @@ mod tests {
         let first = session.create_channel(&ctx, spec("first", vec![other])).await.unwrap();
         let second = session.create_channel(&ctx, spec("second", vec![other])).await.unwrap();
 
-        // Stored and announced, as whoever changes users will: the `ControllerManager` has the one
+        // Stored and announced, as whoever changes users will: the `UserManager` has the one
         // controller both actors share read it anew.
         let event = renamed(&kernel, ActorId::User(owner), "renamed").await;
         let renamed = || {
@@ -724,11 +737,8 @@ mod tests {
         session.add_participant(&ctx, agent, into).await.expect("taken in");
         time::sleep(Duration::from_millis(50)).await;
 
-        let controller = kernel
-            .controller_manager()
-            .agent_controller(&SecurityContext::system(), helper.id)
-            .await
-            .unwrap();
+        let controller =
+            kernel.agent_manager().controller(&SecurityContext::system(), helper.id).await.unwrap();
         controller.set_name(&ctx, "Assistant").await.expect("renamed");
         // More than a subscription holds, on a topic the session follows and published before it
         // runs again: the announcement of the rename is lost.

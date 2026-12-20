@@ -33,7 +33,7 @@ use std::sync::Arc;
 
 /// A kind whose documents keep a group of who takes part in them, which an access list names - a
 /// session, a channel, a project (issues 286, 467).
-pub(crate) trait WithParticipants: Holder {
+trait WithParticipants: Holder {
     /// The group of its participants as they are now, lying in the scope it holds.
     fn participant_group(&self) -> Group;
 }
@@ -66,19 +66,19 @@ impl WithParticipants for Project {
 /// - of a channel, its own;
 /// - of a project, its members'.
 #[derive(Debug)]
-pub(crate) struct ParticipantGroups {
+pub struct ParticipantGroups {
     /// The one lifecycle of groups.
     groups: Arc<Lifecycle<Group>>,
 }
 
 impl ParticipantGroups {
     /// The groups kept by `groups`.
-    pub(super) fn new(groups: &Arc<Lifecycle<Group>>) -> Self {
+    pub fn new(groups: &Arc<Lifecycle<Group>>) -> Self {
         Self { groups: Arc::clone(groups) }
     }
 
-    /// Has `removal` take `participant` out of `holder`, a session or a channel, the group of its
-    /// participants letting them go first, and puts them back where `removal` fails.
+    /// Has `removal` take `participant` out of a session or a channel, `group`, the one of its
+    /// participants, letting them go first, and puts them back where `removal` fails.
     ///
     /// Letting them go first means that one removed reaches nothing by the group once the removal
     /// is stored, and that a group that cannot be written refuses the removal. Those a change adds
@@ -97,13 +97,12 @@ impl ParticipantGroups {
     /// # Errors
     /// What writing the group reports, `removal` then not carried out; what `removal` reports, the
     /// participant then back in the group.
-    pub(crate) async fn removing<H: WithParticipants, T>(
+    pub async fn removing<T>(
         &self,
-        holder: &H,
+        group: GroupId,
         participant: ActorId,
         removal: impl Future<Output = StoreResult<T>>,
     ) -> StoreResult<T> {
-        let group = holder.participant_group().id;
         all_or_nothing("removing someone from a session or channel", async |log| {
             if take_out(&self.groups, group, participant).await? {
                 let groups = Arc::clone(&self.groups);

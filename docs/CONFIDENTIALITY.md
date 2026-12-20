@@ -116,18 +116,17 @@ policy allows a channel's owner to reclassify the channel and every message in i
 author their own message. To what is the flow's: a message never above its channel, and only with
 configured compartments.
 
-*   **A channel** (`procedure::channel::Reclassify`) is stored and announced. Lowering it releases
-    what is in it: every message is fitted into the new classification
-    (`Classification::fitted_into`: its
-    level at most the channel's, the channel's compartments added to its audience), since the agents
-    in the channel carry what they know into what they write next. Messages released further before
-    keep their wider audience. This is recorded as one entry in the channel's history, which every
-    message said so far is read through - the channel's own word, told to every participant
-    (`ActorEvent::ChannelFitted`) -; the agents' state keeps the messages as they were,
-    whose labels never exceed the channel's anyway. Raising a channel above someone in it is refused
-    rather than anyone removed (see [Clearances](#clearances)) - anyone its document lists as a
-    participant, whether their actor runs or not; an internal actor of the channel, which nothing
-    clears, is not asked.
+*   **A channel** (`session::procedure::channel::Reclassify`) is stored and announced. Lowering it
+    releases what is in it: every message is fitted into the new classification
+    (`Classification::fitted_into`: its level at most the channel's, the channel's compartments
+    added to its audience), since the agents in the channel carry what they know into what they
+    write next. Messages released further before keep their wider audience. This is recorded as one
+    entry in the channel's history, which every message said so far is read through - the channel's
+    own word, told to every participant (`ActorEvent::ChannelFitted`) -; the agents' state keeps the
+    messages as they were, whose labels never exceed the channel's anyway. Raising a channel above
+    someone in it is refused rather than anyone removed (see [Clearances](#clearances)) - anyone its
+    document lists as a participant, whether their actor runs or not; an internal actor of the
+    channel, which nothing clears, is not asked.
 
     A turn that is running keeps the classification it began with, and what it saw is released by
     nobody: the owner decided on what the channel held, not on what the turn read elsewhere. So
@@ -349,8 +348,8 @@ one that lets fewer takes back what it let go. How an agent reads other channels
 A release holds for every reader (issue 655): a person who may read a channel (`GetChannel`) but is
 not cleared for it reads what of it was released to them as an agent does - their bound is their
 clearances (`ConfidentialityQuestions::cleared_reading`) as an agent's is its place, and one rule
-decides how far either reads (`view::channel_reading`): the whole if the bound admits the channel's
-classification, else in part, what it admits.
+decides how far either reads (`session::view::channel_reading`): the whole if the bound admits the
+channel's classification, else in part, what it admits.
 
 *   **Reached where something was released.** A channel read in part is reached - listed among the
     session's channels, found by its id or its name - only if one entry of its history was released

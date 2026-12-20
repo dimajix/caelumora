@@ -2,8 +2,8 @@
 //! holding those that do not run.
 
 use super::{ChannelEntry, ChannelRun, Listed, SessionError, SessionLoop, Unavailable};
-use crate::channel::{ChannelError, ChannelLoop, Ending};
-use crate::view::{channel_reading, ReadingBasis};
+use crate::session::channel::{ChannelError, ChannelLoop, Ending};
+use crate::session::view::{channel_reading, ReadingBasis};
 use anyhow::{Error, Result};
 use caelumora_api::error::describe_chain;
 use caelumora_domain::actor::ActorId;
@@ -76,9 +76,9 @@ impl SessionLoop {
     }
 
     /// Has every channel of the session follow whether its agents exist (issue 314), for
-    /// `procedure::participant::Follow` and a session as it starts (`procedure::session::open`) -
-    /// those of `only`, or every agent if `None`: a deleted one rests in them, a restored one runs
-    /// again (`ChannelLoop::follow_agents`).
+    /// `session::procedure::participant::Follow` and a session as it starts
+    /// (`session::procedure::started`) - those of `only`, or every agent if `None`: a deleted one
+    /// rests in them, a restored one runs again (`ChannelLoop::follow_agents`).
     pub(crate) async fn follow_agents(&self, only: Option<&HashSet<AgentId>>) {
         for channel in self.channels() {
             channel.follow_agents(only).await;
@@ -116,7 +116,7 @@ impl SessionLoop {
     }
 
     /// The channel `channel_id`, if the user `context` acts for may read it, as
-    /// `procedure::session::Open` opens a session (issues 70, 102): reached to act in it
+    /// `session::procedure::Open` opens a session: reached to act in it
     /// (`reaches`, issue 304), by `GetChannel` and their clearance for it as a whole - one they
     /// read only in part is not reached (issue 655).
     ///
@@ -139,8 +139,8 @@ impl SessionLoop {
     }
 
     /// The loop of the channel `channel_id` if `run` says it runs: for whoever reaches a channel of
-    /// the session - who reads it (`channel_for`), who joins it (`procedure::in_session`), who
-    /// makes it and checks that every channel runs (`procedure::session`).
+    /// the session - who reads it (`channel_for`), who joins it (`session::procedure::in_session`),
+    /// who makes it and checks that every channel runs (`session::procedure`).
     ///
     /// # Errors
     /// `SessionError::ChannelUnavailable` if it does not (issue 463).
@@ -183,10 +183,10 @@ impl SessionLoop {
     /// Stops channel `channel_id` and takes it out of the session's channels - as it is deleted,
     /// and for the compensation of creating or restoring it: its actors leave, given the time to
     /// end by themselves - whoever did not aborted after `STOP_GRACE` - before its task is aborted
-    /// and waited for (issue 187); they store their state on their way out, which stays.
-    /// Announced as stopped where it was started; one whose task never started is never to run.
-    /// One that does not run (issue 463) is only taken out of the session's channels: nobody builds
-    /// it again meanwhile, as building it again (`procedure::channel::Start`) holds it as deleting
+    /// and waited for; they store their state on their way out, which stays. Announced
+    /// as stopped where it was started; one whose task never started is never to run. One that does
+    /// not run is only taken out of the session's channels: nobody builds it again
+    /// meanwhile, as building it again (`session::procedure::channel::Start`) holds it as deleting
     /// it does.
     pub(crate) async fn remove_channel(&self, channel_id: ChannelId) {
         let Some((_, ChannelEntry::Running { channel: running, task })) =
@@ -207,8 +207,8 @@ impl SessionLoop {
     }
 
     /// Builds `channel`, which the session lists, and has the session run it - in place of one it
-    /// held as not running (issue 463), if any -, as it opens, and as a procedure creates,
-    /// restores or builds again a channel (`procedure::channel`); removed by `remove_channel`.
+    /// held as not running, if any -, as it opens, and as a procedure creates, restores
+    /// or builds again a channel (`session::procedure::channel`); removed by `remove_channel`.
     ///
     /// # Errors
     /// Whatever building it reports - what of it cannot be read among it (`unavailable`); the
@@ -227,8 +227,9 @@ impl SessionLoop {
     }
 
     /// Holds `channel`, which the session lists, as not running for `cause` (issues 463, 659) - as
-    /// it opens, as building it again fails anew (`procedure::channel::Start`), and renewed as
-    /// someone is let go from it (`procedure::participant::let_go_from_session`).
+    /// it opens, as building it again fails anew (`session::procedure::channel::Start`), and
+    /// renewed as someone is let go from it
+    /// (`session::procedure::participant::let_go_from_session`).
     pub(crate) fn hold_unavailable(&self, channel: Channel, cause: Arc<Unavailable>) {
         self.channels
             .insert(channel.id, ChannelEntry::Unavailable { channel: Arc::new(channel), cause });
@@ -259,18 +260,17 @@ impl SessionLoop {
 #[cfg(test)]
 mod tests {
     use super::unavailable;
-    use crate::channel::testing::under_hold;
-    use crate::channel::ChannelError;
-    use crate::channel::ChannelLoop;
     use crate::error::is_forbidden;
-    use crate::moderator::broadcast_policy::BROADCAST_POLICY_KIND;
-    use crate::moderator::random_policy::RANDOM_POLICY_KIND;
-    use crate::procedure::Key;
+    use crate::lock::Key;
+    use crate::session::channel::testing::under_hold;
+    use crate::session::channel::{ChannelError, ChannelLoop};
+    use crate::session::moderator::broadcast_policy::BROADCAST_POLICY_KIND;
+    use crate::session::moderator::random_policy::RANDOM_POLICY_KIND;
     use crate::session::testing::*;
+    use crate::session::view::Viewer;
     use crate::session::ChannelRun;
     use crate::session::{ChannelSpec, SessionError, SessionLoop, Unavailable};
     use crate::testing::World;
-    use crate::view::Viewer;
     use anyhow::Error;
     use anyhow::Result;
     use caelumora_api::component::ComponentError;
@@ -338,9 +338,9 @@ mod tests {
     /// run is answered that it does not run, as a running session answers.
     #[tokio::test]
     async fn a_channel_whose_history_cannot_be_read_is_left_out_as_its_session_opens() {
-        use crate::channel::ThreadSpec;
-        use crate::procedure::participant::LetGo;
-        use crate::procedure::{channel, thread};
+        use crate::session::channel::ThreadSpec;
+        use crate::session::procedure::participant::LetGo;
+        use crate::session::procedure::{channel, thread};
         use caelumora_domain::channel::{ThreadId, ThreadOrigin};
         use caelumora_domain::confidentiality::{Classification, Confidentiality};
         use caelumora_domain::message::MessageId;
@@ -415,8 +415,8 @@ mod tests {
     /// and it is held as one that cannot run as the session opens.
     #[tokio::test]
     async fn a_channel_whose_history_cannot_be_read_is_restored_in_a_session_that_does_not_run() {
-        use crate::procedure::channel;
-        use crate::procedure::participant::LetGo;
+        use crate::session::procedure::channel;
+        use crate::session::procedure::participant::LetGo;
         let world = World::new().await;
         let alice = World::as_user(world.alice);
         let session = world.session_of(&[world.bob], &[], &[]).await;
@@ -448,8 +448,8 @@ mod tests {
     /// it: it stays deleted, listing whom the session let go meanwhile.
     #[tokio::test]
     async fn a_channel_whose_history_cannot_be_read_is_not_restored_in_a_session_that_runs() {
-        use crate::procedure::channel;
-        use crate::procedure::participant::LetGo;
+        use crate::session::procedure::channel;
+        use crate::session::procedure::participant::LetGo;
         let world = World::new().await;
         let alice = World::as_user(world.alice);
         let session = world.session_of(&[world.bob], &[], &[]).await;
@@ -890,8 +890,8 @@ mod tests {
         let mut rx = kernel.event_bus().subscribe_all();
 
         // Queued to be started, but stopped and taken out before `run` gets to it, as deleting it
-        // does (`procedure::channel::Delete`) - by its building block, as the loop runs in no
-        // manager that a procedure would reach it by.
+        // does (`session::procedure::channel::Delete`), here by its building block, as the loop
+        // runs in no manager that a procedure would reach it by.
         let stopping = Arc::clone(&session_loop);
         let key = Key::Channel(session.id, channel_id);
         under_hold(kernel.procedures(), key, async move {

@@ -1,9 +1,8 @@
-//! Workspaces and their places (issues 251, 253). Their lifecycle - made,
-//! deleted, restored and purged, each with its place in its storage - is
-//! the `WorkspaceManager`'s (`manager`). What a workspace is - its name,
-//! description, classification and access list - its controller changes
-//! (`controller::WorkspaceController`, issue 344). Reading the documents is
-//! the views' (`view::WorkspaceView`).
+//! Workspaces and their places.
+//!
+//! Their lifecycle, made, deleted, restored and purged, each with its place in its storage, is the
+//! `WorkspaceManager`'s. What a workspace is, its name, description, classification and access
+//! list, its `WorkspaceController` changes. Reading the documents is the `WorkspaceView`'s.
 //!
 //! A workspace is used in one of two ways, each asked by its controller
 //! before anything else (issue 251, decisions 10 to 12):
@@ -26,6 +25,7 @@
 //! kernel's extensions, a reader and a writer (`extension`, issue 516). Where a workspace's place
 //! lies, and how its files and its shell are reached, is its storage's (`storage`).
 
+mod controller;
 mod extension;
 mod manager;
 pub(crate) mod reaper;
@@ -33,10 +33,13 @@ mod spec;
 pub mod storage;
 #[cfg(any(test, feature = "test-support"))]
 pub mod testing;
+mod view;
 
+pub use controller::WorkspaceController;
 pub(crate) use extension::{UsableWorkspace, WorkspaceUse};
 pub use manager::WorkspaceManager;
 pub use spec::WorkspaceSpec;
+pub use view::WorkspaceView;
 
 use caelumora_api::workspace::{WorkspaceError, WorkspaceResult};
 use caelumora_domain::confidentiality::Classification;

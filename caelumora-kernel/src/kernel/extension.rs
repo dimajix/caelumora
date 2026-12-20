@@ -6,7 +6,7 @@
 //! of a kind (`Committing`, issue 518), which is handed to it when the turn completes.
 
 use crate::registration::{Origin, Registrations};
-use crate::view::SessionView;
+use crate::session::view::SessionView;
 use anyhow::{bail, Result};
 use caelumora_api::component::Face;
 use caelumora_api::error::RegisteredTwice;

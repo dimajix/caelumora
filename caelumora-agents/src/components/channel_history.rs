@@ -220,7 +220,7 @@ mod tests {
     use caelumora_domain::scope::Scope;
     use caelumora_domain::tool::testing::make_tool_call;
     use caelumora_domain::tool::ToolCall;
-    use caelumora_kernel::command::SHELL_KIND;
+    use caelumora_kernel::session::command::SHELL_KIND;
     use caelumora_kernel::testing::World;
     use caelumora_kernel::workspace::WorkspaceSpec;
     use serde_json::Value;
@@ -307,7 +307,7 @@ mod tests {
         let session = world.shared_session(&[helper], &[]).await;
         let docs = WorkspaceSpec::new("docs", Scope::UserScope { user_id: world.alice }, "shell");
         let docs = world.kernel.workspace_manager().create(&alice, docs).await.unwrap();
-        session.attach_workspace(&alice, docs.id, None).await.unwrap();
+        world.kernel.attach_workspace(&alice, session.id(), docs.id, None).await.unwrap();
         let main = &session.channels()[0];
         let mut admitted = main.observe();
         let hers = main.user_actor(world.alice).unwrap();

@@ -17,7 +17,7 @@ actors. The domain builds the session and its channels from the users it is give
 (`SessionTemplate::build`). The kernel then finds the owner and the personalities, stores and starts
 the session, finds or makes each agent in exactly the scope the template asks for, and takes it in
 as anyone is taken into a running session. If that fails, the session is taken back
-(`procedure::session::Create`). REST and the terminal make sessions this way.
+(`procedure::template::Create`). REST and the terminal make sessions this way.
 
 Every channel is a document of its own; the session lists its channels by id, in order. Creating a
 session stores its channels with it, deleting it keeps them - hidden with it, since a channel is
@@ -62,7 +62,8 @@ announces nothing.
 What a holder holds is the domain's to say (`Holding`): what lies in the scope it holds, for every
 kind with a scope, and what lies in it by a value of its own, such as a session in its project or a
 channel in its session. A session, a channel and a project go with what lies in them, their
-dependent parts and their dependents by one cascade (`procedure::holder`), the same for each:
+dependent parts and their dependents by one cascade (`session::procedure::holder`), the same for
+each:
 
 *   marked with its parts, then what lies within it (a project's sessions) and what lies in the
     scopes it holds (its own and its parts', such as a session's own project's) is deleted;
@@ -115,9 +116,9 @@ place, and one zone in a session keeps the times read from another of its channe
 ### Creating and deleting channels
 
 Channels can be created in, deleted from and restored to a session, running or not, which is not
-started for it (`procedure::channel::Create`, `Delete`, `Restore`, issue 659). Each asks first, in
-the order of issue 304 - creating what the request asks for, then `CreateChannel`, then the
-founders' admission; deleting whether the caller reaches the channel, then `DeleteChannel`;
+started for it (`session::procedure::channel::Create`, `Delete`, `Restore`, issue 659). Each asks
+first, in the order of issue 304 - creating what the request asks for, then `CreateChannel`, then
+the founders' admission; deleting whether the caller reaches the channel, then `DeleteChannel`;
 restoring `ReadDeleted`, then `Restore`, then whether its participants may take part again -, then
 carries the change out one step after the other - by the stores, the session's controller
 (`SessionAt::controller`) and, where the session runs, its loop, which runs the channels
@@ -171,11 +172,11 @@ grace.
 ### Shutting down
 
 As Caelumora ends - SIGINT or SIGTERM to the server, a signal, `/exit` or an error to the TUI -
-the sessions are shut down in order (`procedure::session::shut_down`, issue 297). From then on the
+the sessions are shut down in order (`session::procedure::shut_down`, issue 297). From then on the
 kernel's `ProcedureExecutor` admits no procedure: a request that reaches a session - opening one
 that runs too - is refused (`ProcedureError::ShuttingDown`, issue 593), as one that would start a
 session another process runs is (`ProcedureError::RunsElsewhere`, issue 554). Once the procedures
-under way are done, every running session is stopped as `procedure::session::Stop` stops it, all at
+under way are done, every running session is stopped as `session::procedure::Stop` stops it, all at
 once, so that each actor keeps what it is in the middle of. Of the processes, only what does not
 outlive Caelumora ends: each storage decides (`WorkspaceStorage::shutdown`) - the `local` shell
 ends its processes, an Open Terminal instance keeps them, which the model can follow after a restart
@@ -186,7 +187,7 @@ leaves between SIGTERM and SIGKILL; what is still under way then ends with Caelu
 
 What a shutdown or a crash interrupted goes on by itself when the server starts again (issue
 [388](../issues/388-resume-interrupted-work-after-a-restart.md)). Once it is seeded, the server has
-`procedure::session::resume_interrupted` start every session in which an agent's stored state has
+`session::procedure::resume_interrupted` start every session in which an agent's stored state has
 work under way: a turn stored at a step it goes on from, what it took in and is yet to answer where
 no turn waits (`Batch`, issue 645), or a remote task the remote agent works on. The state store
 keeps an index of them (see [STORAGE.md](STORAGE.md#work-under-way)), so nothing else is loaded.
@@ -280,10 +281,10 @@ theirs to an approval, a call they made.
 
 A thread is **opened** at a message of another thread of its channel (`ThreadOrigin`), its
 **circle** open or closed (see below), with its **founders**, as its `ThreadSpec` asks
-(`procedure::thread::Open`, issue 593, which holds the new thread, the one it is opened at and its
-founders until they are taken in): a founder new to the channel takes part in the thread alone, one
-who takes part in the channel already takes part in it as well (issue 602). Opening goes through the
-session, as every way into a channel does (see [Taking someone into the
+(`session::procedure::thread::Open`, issue 593, which holds the new thread, the one it is opened at
+and its founders until they are taken in): a founder new to the channel takes part in the thread
+alone, one who takes part in the channel already takes part in it as well (issue 602). Opening goes
+through the session, as every way into a channel does (see [Taking someone into the
 session](#taking-someone-into-the-session)): a founder is mostly new to the session. Whoever reads
 the channel may open a thread (`OpenThreadChannel`), founded with whom they act for or agents of
 their own - taken into the session and the channel in the kernel's name, without the right to change
@@ -292,36 +293,37 @@ person and an agent alike open a thread at any open thread, the line or another 
 person may branch is the frontends' choice - the REST API opens a thread at a message of the line
 alone (see [REST-SERVER.md](REST-SERVER.md)), and the web UI follows it. A person opens it at a
 message said there (`MessageNotFound` otherwise, as far as their view of the history reaches, issue
-595), asked by the procedure a frontend opens a thread by (`procedure::thread::Open`), not by the
-building block a plugin opens one of: a sub-agent's thread hangs at the call that starts it. Of an
-agent, whether the origin's message is in its thread is not asked there: a tool opens a thread while
-the message with its call may still be on its way into the channel, which takes what was sent first
-and so records it before the opening. So does a person's command, which sends the message with their
-call as it begins and goes on once their actor forwarded it into the channel's inbox - failing where
-the actor ends before - (issue 690), their actor having asked ahead whether they may say anything
-(`require_may_say`), as the channel asks again as the message comes; a refusal the asking ahead
-cannot foresee - the channel lowered or the thread closed between the two - leaves the thread hung
-at a message never recorded, which every reader of where a thread hangs takes as it takes one gone:
-the agent's branch forks whole (`Transcript::fork`), nobody is drawn in, a frontend marks the thread
-at no message. The opening and the closing of a thread are announced in the line (`ThreadOpened`,
-`ThreadClosed`), of the whole channel and told to its users; every thread is kept in the channel's
-state (`ChannelState::threads`), the closed ones as closed, from which the channel builds the open
-ones again as it starts; every actor starts again in the threads its ranges of attendance hold open,
-in the line if each of them was closed - and one without such a range joins where it last took part
-(`ChannelLoop::start_member`, issue 659). Every founder new to the channel is asked before the
-thread is there; one that cannot be taken in after all - whose actor cannot start - rolls the
-opening back: whoever was taken in is taken out again as if never taken in, the thread closed in the
-opener's name as a thread is closed, refused while anyone still takes part in it.
+595), asked by the procedure a frontend opens a thread by (`session::procedure::thread::Open`), not
+by the building block a plugin opens one of: a sub-agent's thread hangs at the call that starts it.
+Of an agent, whether the origin's message is in its thread is not asked there: a tool opens a thread
+while the message with its call may still be on its way into the channel, which takes what was sent
+first and so records it before the opening. So does a person's command, which sends the message with
+their call as it begins and goes on once their actor forwarded it into the channel's inbox - failing
+where the actor ends before - (issue 690), their actor having asked ahead whether they may say
+anything (`require_may_say`), as the channel asks again as the message comes; a refusal the asking
+ahead cannot foresee - the channel lowered or the thread closed between the two - leaves the thread
+hung at a message never recorded, which every reader of where a thread hangs takes as it takes one
+gone: the agent's branch forks whole (`Transcript::fork`), nobody is drawn in, a frontend marks the
+thread at no message. The opening and the closing of a thread are announced in the line
+(`ThreadOpened`, `ThreadClosed`), of the whole channel and told to its users; every thread is kept
+in the channel's state (`ChannelState::threads`), the closed ones as closed, from which the channel
+builds the open ones again as it starts; every actor starts again in the threads its ranges of
+attendance hold open, in the line if each of them was closed - and one without such a range joins
+where it last took part (`ChannelLoop::start_member`, issue 659). Every founder new to the channel
+is asked before the thread is there; one that cannot be taken in after all - whose actor cannot
+start - rolls the opening back: whoever was taken in is taken out again as if never taken in, the
+thread closed in the opener's name as a thread is closed, refused while anyone still takes part in
+it.
 
 A thread is **closed** by whoever opened it, or whoever may change the channel
-(`procedure::thread::Close`, which holds it until the channel closed it), once nobody takes part in
-it - no actor runs in it, no participant listed without an actor attends it -, so that nobody is
-left in a thread closed: whoever takes part is let go first. Letting someone go holds the threads
-they take part in until they have left (`procedure::participant::LetGo`, issue 593), as having an
-agent follow its deletion or restoring does the thread it rejoins, so that the channel closes a
-thread only once whoever left it has left: what they still sent until their task ended enters the
-thread, and their leave is recorded there; from then on what is sent into it is not let in. The line
-is never closed.
+(`session::procedure::thread::Close`, which holds it until the channel closed it), once nobody takes
+part in it - no actor runs in it, no participant listed without an actor attends it -, so that
+nobody is left in a thread closed: whoever takes part is let go first. Letting someone go holds the
+threads they take part in until they have left (`session::procedure::participant::LetGo`, issue
+593), as having an agent follow its deletion or restoring does the thread it rejoins, so that the
+channel closes a thread only once whoever left it has left: what they still sent until their task
+ended enters the thread, and their leave is recorded there; from then on what is sent into it is not
+let in. The line is never closed.
 
 A thread is opened and closed in a session that does not run as well, without starting it (issue
 659): the channel's state records its opening, its founders' joins and its closing at once, in the
@@ -346,31 +348,31 @@ agents are owned in the tree of a first opener, delegations let go not counted
 [COMMANDS.md](COMMANDS.md#sub-agents)).
 
 A participant of the channel is **taken into a further thread** of it, and **let go from one
-thread** alone, staying in its others (issue 602): `procedure::participant::TakeIntoThread` - added
-by whoever may change the channel, or joining by their own act where they may read it - and
-`LetGoFromThread` - removed, or leaving as leaving the channel is asked, as who removes themselves
-does -, each holding the participant, the channel and the thread; the channel's document is not
-changed, which lists who takes part in the channel, not where. Whether someone may come into a
-thread or leave one, the channel's state asks of their memberships as it records the join or the
-leave (`ChannelStateController::join_thread`, `leave_thread`, by `require_entering`,
-`require_leaving`, issue 659), whether the channel runs or not: where it does not, the join or the
-leave is recorded at once; a running channel asks the same ahead, and its `run` records it and takes
-the actor, if one runs, into the thread's moderator and its threads, or out of them - one whose
-actor does not run joins and leaves all the same -, right where the join or the leave is announced
-in that thread, which its range of attendance there follows (`Attendance`: a range per participant
-and thread); a leave reaches whoever left as well. It hears the thread from its join on; what was
-said there before, it is not given. An agent's branch of the thread forks as its branch of the
-thread's origin stood at the message the thread hangs at (`ThreadOrigin`, `Transcript::fork`) -
-stable, however far that branch went on since -, or begins at the root without a branch there; let
-go, its turn running there ends (`Turns::cancel` of the thread), and what it kept of the thread
-goes - both as the agent takes its own join or leave in (`Threads::follow`, see
-[AGENT-TURN.md](AGENT-TURN.md)). Refused are a thread it takes part in already (`AlreadyInThread`),
-the last thread it takes part in, which it leaves by leaving the channel (`LastThread`), a thread
-whose circle is closed (`ClosedCircle`), and a further thread for an external agent, which keeps one
-remote state in its channel (`InOneThreadAlone`) - as its kind of agent is registered
-(`Threads::One`), so that it is known also where its actor does not run. Letting someone go from the
-channel lets them go from every thread, and their leave is announced in each they have a membership
-in as the leave is recorded (`ChannelStateController::leave`).
+thread** alone, staying in its others (issue 602):
+`session::procedure::participant::TakeIntoThread` - added by whoever may change the channel, or
+joining by their own act where they may read it - and `LetGoFromThread` - removed, or leaving as
+leaving the channel is asked, as who removes themselves does -, each holding the participant, the
+channel and the thread; the channel's document is not changed, which lists who takes part in the
+channel, not where. Whether someone may come into a thread or leave one, the channel's state asks of
+their memberships as it records the join or the leave (`ChannelStateController::join_thread`,
+`leave_thread`, by `require_entering`, `require_leaving`, issue 659), whether the channel runs or
+not: where it does not, the join or the leave is recorded at once; a running channel asks the same
+ahead, and its `run` records it and takes the actor, if one runs, into the thread's moderator and
+its threads, or out of them - one whose actor does not run joins and leaves all the same -, right
+where the join or the leave is announced in that thread, which its range of attendance there follows
+(`Attendance`: a range per participant and thread); a leave reaches whoever left as well. It hears
+the thread from its join on; what was said there before, it is not given. An agent's branch of the
+thread forks as its branch of the thread's origin stood at the message the thread hangs at
+(`ThreadOrigin`, `Transcript::fork`) - stable, however far that branch went on since -, or begins at
+the root without a branch there; let go, its turn running there ends (`Turns::cancel` of the
+thread), and what it kept of the thread goes - both as the agent takes its own join or leave in
+(`Threads::follow`, see [AGENT-TURN.md](AGENT-TURN.md)). Refused are a thread it takes part in
+already (`AlreadyInThread`), the last thread it takes part in, which it leaves by leaving the
+channel (`LastThread`), a thread whose circle is closed (`ClosedCircle`), and a further thread for
+an external agent, which keeps one remote state in its channel (`InOneThreadAlone`) - as its kind of
+agent is registered (`Threads::One`), so that it is known also where its actor does not run. Letting
+someone go from the channel lets them go from every thread, and their leave is announced in each
+they have a membership in as the leave is recorded (`ChannelStateController::leave`).
 
 Whether who takes part in a thread may grow is its **circle** (`Circle`, issues 557, 602), fixed as
 it is opened. A thread whose circle is **open** - one a person opens, and the line - **draws in** of
@@ -434,16 +436,16 @@ record (issue 645). Its moderator and classification default as in a template (s
 A channel is built and stored empty, and its founders join it by the one way in, as anyone added
 later does (`participant::take_in`, issue 420): each taken in, its actor started, and its joining
 recorded in the channel's history - its `ParticipantJoined`, in the creator's name; nothing of the
-history is shared with a founder, which is given what is said from its join on.
-So every participant of a channel has its join in the history, and the history alone says who
-took part when. Founding asks nothing beyond what anyone taken in is asked: naming the founders was
-creating the channel (`CreateChannel`), so changing it is not asked, and it is reachable from
-creating a channel alone - a requested one (`procedure::channel::Create`) and those of a template,
-whose users and agents join the channels that name them once the session is made. Each founder's
-clearance is asked before anything is stored, and again as they join; if one cannot join, the
-channel is taken back. A channel's `run` applies the joins that wait as it begins, before it routes
-anything, so that what a founder says comes after the joins of all who hear it. A channel started
-again or restored records no joins: its participants' are in its history.
+history is shared with a founder, which is given what is said from its join on. So every participant
+of a channel has its join in the history, and the history alone says who took part when. Founding
+asks nothing beyond what anyone taken in is asked: naming the founders was creating the channel
+(`CreateChannel`), so changing it is not asked, and it is reachable from creating a channel alone -
+a requested one (`session::procedure::channel::Create`) and those of a template, whose users and
+agents join the channels that name them once the session is made. Each founder's clearance is asked
+before anything is stored, and again as they join; if one cannot join, the channel is taken back. A
+channel's `run` applies the joins that wait as it begins, before it routes anything, so that what a
+founder says comes after the joins of all who hear it. A channel started again or restored records
+no joins: its participants' are in its history.
 
 A request that cannot be met is refused before anything is stored: no name, a name the session
 already has, someone who is not a participant of the session, or a classification the policy
@@ -546,12 +548,12 @@ it.
     (`SessionError::ChannelUnavailable`) - to whoever may read it; to anyone else it is not there.
     Its components are not changed after it was made: it runs again once they can be read, as
     the session is opened again - also while it runs, as the REST server opens it for every
-    request (`procedure::channel::Start`, after the opening, issue 593). Requests at the same time
-    build it again one after the other, and one that has just started the session tries it again
-    at once: a channel that stays unavailable costs a try each, which is rare and cheap, and who
-    asks after its bundle was shared again finds it built. A channel whose history cannot be read -
-    what is kept of its state broken (`StoreError::Unreadable`), a fold of its history mended as it
-    is loaded but its history itself not - is left out by the same rule (issue 659,
+    request (`session::procedure::channel::Start`, after the opening, issue 593). Requests at the
+    same time build it again one after the other, and one that has just started the session tries it
+    again at once: a channel that stays unavailable costs a try each, which is rare and cheap, and
+    who asks after its bundle was shared again finds it built. A channel whose history cannot be
+    read - what is kept of its state broken (`StoreError::Unreadable`), a fold of its history
+    mended as it is loaded but its history itself not - is left out by the same rule (issue 659,
     `Unavailable::History`), shown as one whose history cannot be read, without what the store
     reported; it runs again once what is kept of it is mended, as the session is opened again. A
     store that fails (`StoreError::Backend`) keeps the session from opening, as it does for a
@@ -892,39 +894,40 @@ is permitted and can succeed.
 
 Participants of the session can be added to and removed from a channel, and leave it. Taking someone
 in and letting them go are procedures (issue 593, see [ARCHITECTURE.md](ARCHITECTURE.md)):
-`procedure::participant::TakeIn` (added, or joining by their own act), into the session and with a
-channel named into that channel at once, and `procedure::participant::LetGo` (removed, or leaving),
-from the session with every channel of it, or from one channel. Each holds the participant
-(`Key::Participant`) and the channels it changes until the channel's `run` has carried the change
-out - the newcomer's actor started and its join announced, the leaver's actor ended and its leave
-announced -, a session that does not run not started (issue 659). Taking in is one function of the
-procedures, `procedure::participant::take_in`, for anyone who comes in - added, joining, founding a
-channel or a thread -: acting across the session and its channels, it enforces what taking someone
-in asks, asking it once, whose participant they are first - what the session asks of them, then the
-channel, then whether they can run and may take part (`Participation::require_admitted`) -, lists
-them in the session unless they are in it, then in the channel, by the controllers of the two, and
-has a running channel start their actor (`ChannelLoop::add_actor`); one that does not run has their
-join recorded at once in its history, as its `run` records it, and starts their actor as it is
-built - one that cannot run left out then, without an error now (issue 659). Whether it runs or not,
-one let go from it before whose leave its history did not record has that leave recorded first, in
-the kernel's name, as the channel's state records the join (`ChannelStateController::join`). The
-procedure's compensation takes each step back if a later one fails. Whoever takes someone into a
-channel goes through the session's part, also for one in the session already. Letting go is one
-function as well, `procedure::participant::let_go_from_session` - or `let_go_from_channel` from one
-channel alone -: it asks whether they take part and may leave, then takes them off the session's
-list and out of every channel of it - a running one until their actor ended
-(`ChannelLoop::remove_actor`), one that does not run in its stored document, the copy a running
-session holds, and its history, their leave recorded at once (issue 659); creating a channel holds
-the channel and its founders (`procedure::channel::Create`). Like renaming, the change is made by
-the channel's one writer, the `ChannelController`, by the rules of the channel's document: who comes
-in is no longer a former participant and has their invitation used up (`Channel::take_in`), who is
-removed is kept as a former participant (`Channel::let_go`, issue 164). It stores the channel -
-asked as `UpdateChannel` of whoever changes it, by default its owner, and in the kernel's name for
-one who joined, founded or left it -, lets the group of its participants follow - taking one who
-leaves out of it first (issue 679) - and announces who joined or left. One whose actor then cannot
-start has the addition rolled back as the channel had them before (`Channel::undo_take_in`),
-announced as a leave. The changes of one participant - taken in, let go, its actor following its
-agent's deletion and restoring - are made one at a time, by procedures that hold the participant
+`session::procedure::participant::TakeIn` (added, or joining by their own act), into the session and
+with a channel named into that channel at once, and `session::procedure::participant::LetGo`
+(removed, or leaving), from the session with every channel of it, or from one channel. Each holds
+the participant (`Key::Participant`) and the channels it changes until the channel's `run` has
+carried the change out - the newcomer's actor started and its join announced, the leaver's actor
+ended and its leave announced -, a session that does not run not started (issue 659). Taking in is
+one function of the procedures, `session::procedure::participant::take_in`, for anyone who comes
+in - added, joining, founding a channel or a thread -: acting across the session and its channels,
+it enforces what taking someone in asks, asking it once, whose participant they are first - what the
+session asks of them, then the channel, then whether they can run and may take part
+(`Participation::require_admitted`) -, lists them in the session unless they are in it, then in the
+channel, by the controllers of the two, and has a running channel start their actor
+(`ChannelLoop::add_actor`); one that does not run has their join recorded at once in its history, as
+its `run` records it, and starts their actor as it is built - one that cannot run left out then,
+without an error now (issue 659). Whether it runs or not, one let go from it before whose leave its
+history did not record has that leave recorded first, in the kernel's name, as the channel's state
+records the join (`ChannelStateController::join`). The procedure's compensation takes each step back
+if a later one fails. Whoever takes someone into a channel goes through the session's part, also for
+one in the session already. Letting go is one function as well,
+`session::procedure::participant::let_go_from_session` - or `let_go_from_channel` from one channel
+alone -: it asks whether they take part and may leave, then takes them off the session's list and
+out of every channel of it - a running one until their actor ended (`ChannelLoop::remove_actor`),
+one that does not run in its stored document, the copy a running session holds, and its history,
+their leave recorded at once (issue 659); creating a channel holds the channel and its founders
+(`session::procedure::channel::Create`). Like renaming, the change is made by the channel's one
+writer, the `ChannelController`, by the rules of the channel's document: who comes in is no longer a
+former participant and has their invitation used up (`Channel::take_in`), who is removed is kept as
+a former participant (`Channel::let_go`, issue 164). It stores the channel - asked as
+`UpdateChannel` of whoever changes it, by default its owner, and in the kernel's name for one who
+joined, founded or left it -, lets the group of its participants follow - taking one who leaves out
+of it first (issue 679) - and announces who joined or left. One whose actor then cannot start has
+the addition rolled back as the channel had them before (`Channel::undo_take_in`), announced as a
+leave. The changes of one participant - taken in, let go, its actor following its agent's deletion
+and restoring - are made one at a time, by procedures that hold the participant
 (`Key::Participant`), or the session as it starts, or - for an agent just made, whom nobody knows
 yet - the thread it founds; so that two who add the same participant at once take them in once, and
 a rollback never takes out one whose actor another started. Events only announce; nothing changes a
@@ -951,11 +954,11 @@ Who is not in the session yet is taken into it first, and with a channel named i
 once - by whoever may change the session (`TakeIn::added`), who reaches it as reading any session,
 or by their own act where an entry of the session's access list grants them `Join`
 (`TakeIn::joining`), who reaches it as one who may join or read it
-(`procedure::in_session::Reaching::Joining`): who joins reads nothing of it before they did. Neither
-starts a session that does not run (issue 659). Who
-joins takes in themselves or their own agent, never someone else. A third way in is founding a
-thread (`procedure::thread::Open`, see [Its threads](#its-threads)): its founders, the opener's own,
-are taken into the session and the channel in the kernel's name, opening the thread being
+(`session::procedure::in_session::Reaching::Joining`): who joins reads nothing of it before they
+did. Neither starts a session that does not run (issue 659). Who joins takes in themselves or their
+own agent, never someone else. A third way in is founding a thread
+(`session::procedure::thread::Open`, see [Its threads](#its-threads)): its founders, the opener's
+own, are taken into the session and the channel in the kernel's name, opening the thread being
 permitted.
 
 *   **Everything is asked before anything is stored**: changing the session and the channel - or,
@@ -1003,10 +1006,10 @@ agent said and saw stays readable for whoever may read its context.
 Deleting an agent (`AgentManager::delete`) marks it and changes no channel: it rests in every
 channel it takes part in until it is restored. The channels follow its mark instead:
 
-*   the session follower, told of the deletion (`procedure::follower::SessionFollower`, issue
-    593) - which every program that runs sessions starts with its kernel, the server program and
-    the terminal -, has the agent's actor leave each channel of a running session that
-    lists it, in the kernel's name, by a procedure that holds the agent there
+*   the session follower, told of the deletion (`session::procedure::follower::SessionFollower`,
+    issue 593) - which every program that runs sessions starts with its kernel, the server program
+    and the terminal -, has the agent's actor leave each channel of a running session that lists it,
+    in the kernel's name, by a procedure that holds the agent there
     (`participant::Follow`), and announces it as a leave (`channel::LEFT`);
 *   a channel that starts leaves it out, as any participant that no longer exists -
     `ResolvedParticipant::resolve` asks the store whether it exists, not the controllers, which keep
@@ -1015,16 +1018,16 @@ channel it takes part in until it is restored. The channels follow its mark inst
     what it said keeps its sender.
 
 The follower follows every agent's deletion and restoring, and after it lost events looks at the
-agents of every running session again; a session looks at all its agents as it starts, as opening
-it does (`procedure::session::open`), so that a deletion or a restore while its channels were built
-is not missed. A user's deletion is not followed: a user acts only through a frontend, which shuts
-a deleted record out - the REST server at the latest as it renews the token (see
+agents of every running session again; a session looks at all its agents as it starts, as opening it
+does (`session::procedure::started`), so that a deletion or a restore while its channels were built
+is not missed. A user's deletion is not followed: a user acts only through a frontend, which shuts a
+deleted record out - the REST server at the latest as it renews the token (see
 [REST-SERVER.md](REST-SERVER.md#renewal)), the terminal as it starts -, while an agent acts on its
 own in every channel it takes part in. One thing of a deleted user goes on in a running channel
 until it starts again, and is accepted: its actor answers approvals by the user's standing rules -
 no API deletes a user, only an operator in the store, and rarely while a session of theirs runs. A
-session subscribes to the events of its participants as it is made, and follows each one it takes
-in as it takes them in, for their renames (see [`@`-Mentions](#-mentions)).
+session subscribes to the events of its participants as it is made, and follows each one it takes in
+as it takes them in, for their renames (see [`@`-Mentions](#-mentions)).
 
 Restoring the agent is refused if another agent took its name in its scope meanwhile. Otherwise it
 takes part again in every channel it rested in: the follower has its actor built anew, given the
@@ -1394,13 +1397,13 @@ its recipient is let go, since closing the thread ends the agent with it; no oth
 delegation let go takes no brief (`DelegationLetGo`); the channel announces it
 (`channel::DELEGATION_LET_GO`, with the thread) once stored, and again as it starts while the thread
 is not closed, and the session follower closes the thread with the agent it owns, in the kernel's
-name (`procedure::follower::SessionFollower`, `thread::Close`) - as a consequence of what the giver
-did with its own sub-agent, which it might have ended itself; having lost events, it closes every
-thread of the running sessions whose delegation is let go, and so does a session as it starts,
-whose channels announced it before the session ran, where the follower finds no session to close it
-in (`procedure::session::started`, `follower::close_delegations_let_go`, issue 659). So that a
-brief delegated in the turn that read the answer is recorded before that turn ends - `run` takes
-events before changes -, delegating returns only once `run` recorded the brief.
+name (`session::procedure::follower::SessionFollower`, `thread::Close`) - as a consequence of what
+the giver did with its own sub-agent, which it might have ended itself; having lost events, it
+closes every thread of the running sessions whose delegation is let go, and so does a session as it
+starts, whose channels announced it before the session ran, where the follower finds no session to
+close it in (`session::procedure::started`, `follower::close_delegations_let_go`, issue 659). So
+that a brief delegated in the turn that read the answer is recorded before that turn ends - `run`
+takes events before changes -, delegating returns only once `run` recorded the brief.
 
 The channel knows nothing of what delegates: it offers the building blocks - opening a thread with
 its founders, delegating into it, closing it - and sub-agents are made of them, in a crate of their

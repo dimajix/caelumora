@@ -14,7 +14,7 @@ use caelumora_domain::inquiry::InquiryReply;
 use caelumora_domain::tool::{ToolCallResult, ToolResultStatus};
 use caelumora_domain::turn::GivenUpReason;
 use caelumora_domain::user::UserId;
-use caelumora_kernel::channel::ChannelLoop;
+use caelumora_kernel::session::channel::ChannelLoop;
 use caelumora_kernel::testing::{approval_put, World};
 use serde_json::json;
 use std::time::Duration;

@@ -2,11 +2,11 @@
 //! other processes that share the stores and stops, and where a session is found - running here,
 //! or stored (issues 554, 601, 639).
 
-use super::{SessionError, SessionLeases, SessionLoop};
-use crate::channel::Ending;
+use super::{SessionError, SessionLoop};
 use crate::event::EventBus;
 use crate::kernel::Kernel;
-use crate::procedure::ProcedureError;
+use crate::lock::{ProcedureError, SessionLeases};
+use crate::session::channel::Ending;
 use anyhow::Result;
 use caelumora_domain::channel::Channel;
 use caelumora_domain::event::{Announcing, GlobalEvent};
@@ -66,7 +66,7 @@ pub(crate) enum Found {
 
 impl Found {
     /// The session as it is now.
-    pub(crate) fn session(&self) -> Session {
+    pub fn session(&self) -> Session {
         match self {
             Found::Running(session_loop) => (*session_loop.session()).clone(),
             Found::Stored(session) => session.clone(),
@@ -74,7 +74,7 @@ impl Found {
     }
 
     /// The session's attributes as they are now, without the rest of it.
-    pub(crate) fn attributes(&self) -> SecurityAttributes {
+    pub fn attributes(&self) -> SecurityAttributes {
         match self {
             Found::Running(session_loop) => session_loop.session().security_attributes.clone(),
             Found::Stored(session) => session.security_attributes.clone(),
@@ -86,7 +86,7 @@ impl SessionRegister {
     /// The register of the kernel `kernel` - made with it, which holds it -, of the sessions
     /// `stored` keeps, leased against the other processes that share them by `locks`, if any do,
     /// asked by `policies` and announced on `events`.
-    pub(crate) fn new(
+    pub fn new(
         kernel: Weak<Kernel>,
         locks: Option<Arc<dyn SessionLocks>>,
         policies: &Policies,
@@ -118,7 +118,7 @@ impl SessionRegister {
     /// `ProcedureError::Gone` once its kernel is gone, as the process ends;
     /// `ProcedureError::RunsElsewhere` if another process holds it, which a procedure that locked
     /// it rules out; whatever building the loop fails with (`SessionLoop::new`).
-    pub(crate) async fn start(
+    pub async fn start(
         &self,
         session: Session,
         channels: Vec<Channel>,
@@ -152,7 +152,7 @@ impl SessionRegister {
 
     /// The leases of this process on sessions against the others that share the stores (issue
     /// 554), which the procedures' locks share with the sessions that run here (issue 659).
-    pub(crate) fn leases(&self) -> &SessionLeases {
+    pub fn leases(&self) -> &SessionLeases {
         &self.leases
     }
 
@@ -164,7 +164,7 @@ impl SessionRegister {
     /// # Errors
     /// `SessionError::NotFound` if there is no such session or `context`
     /// may not read it, alike whether it runs.
-    pub(crate) async fn find(&self, context: &SecurityContext, id: SessionId) -> Result<Found> {
+    pub async fn find(&self, context: &SecurityContext, id: SessionId) -> Result<Found> {
         match self.running(id) {
             Some(session_loop) => {
                 let attributes = session_loop.session().security_attributes.clone();
@@ -184,7 +184,7 @@ impl SessionRegister {
     }
 
     /// The sessions that run: not one whose task ended with the runtime it ran in.
-    pub(crate) fn running_ids(&self) -> Vec<SessionId> {
+    pub fn running_ids(&self) -> Vec<SessionId> {
         self.sessions
             .iter()
             .filter(|entry| entry.value().strong_count() > 0)
@@ -200,11 +200,7 @@ impl SessionRegister {
     /// then the session (issue 593), and its lease for this process released. Nobody finds it
     /// running meanwhile. What runs in its channels besides - the commands - is the caller's to
     /// end.
-    pub(crate) async fn stop_running(
-        &self,
-        id: SessionId,
-        ending: Ending,
-    ) -> Option<Arc<SessionLoop>> {
+    pub async fn stop_running(&self, id: SessionId, ending: Ending) -> Option<Arc<SessionLoop>> {
         let handle = self.handles.remove(&id).map(|(_, handle)| handle);
         let removed = self.sessions.remove(&id).and_then(|(_, s)| s.upgrade());
         if let Some(session_loop) = &removed {
@@ -228,23 +224,23 @@ impl SessionRegister {
     }
 
     /// The kernel it starts its sessions in - for an undo that repeats procedures, and so holds it
-    /// (`procedure::session::record_creation`).
+    /// (`session::procedure::record_creation`).
     ///
     /// # Errors
     /// `ProcedureError::Gone` once it is gone, as the process ends.
-    pub(crate) fn kernel(&self) -> Result<Arc<Kernel>, ProcedureError> {
+    pub fn kernel(&self) -> Result<Arc<Kernel>, ProcedureError> {
         self.kernel.upgrade().ok_or(ProcedureError::Gone)
     }
 
     /// The loop of session `id`, if it runs: not if its task ended with the runtime it ran in.
-    pub(crate) fn running(&self, id: SessionId) -> Option<Arc<SessionLoop>> {
+    pub fn running(&self, id: SessionId) -> Option<Arc<SessionLoop>> {
         self.sessions.get(&id).and_then(|entry| entry.upgrade())
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use crate::channel::Ending;
+    use crate::session::channel::Ending;
     use crate::session::testing::{running_session_of_a_user, test_kernel};
     use std::sync::Arc;
     use tokio::runtime::Runtime;

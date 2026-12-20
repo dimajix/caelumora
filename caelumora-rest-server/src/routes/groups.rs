@@ -13,8 +13,7 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use caelumora_domain::group::GroupId;
 use caelumora_domain::user::UserId;
-use caelumora_kernel::group::GroupSpec;
-use caelumora_kernel::view::GroupView;
+use caelumora_kernel::group::{GroupSpec, GroupView};
 use caelumora_rest_api::deleted::{DeletedResponse, ListOptions};
 use caelumora_rest_api::group::{CreateGroupRequest, GroupResponse, RenameGroupRequest};
 use std::sync::Arc;
@@ -77,7 +76,7 @@ pub(super) async fn rename_group(
     Json(request): Json<RenameGroupRequest>,
 ) -> Result<Json<GroupResponse>, ApiError> {
     let ctx = user.security_context();
-    let team = state.kernel.controller_manager().team_controller(&ctx, group_id).await?;
+    let team = state.kernel.group_manager().controller(&ctx, group_id).await?;
     team.set_name(&ctx, &request.name).await?;
     Ok(Json(readable(&state, &user, group_id).await?))
 }
@@ -91,7 +90,7 @@ pub(super) async fn set_members(
     Json(members): Json<Vec<UserId>>,
 ) -> Result<Json<GroupResponse>, ApiError> {
     let ctx = user.security_context();
-    let team = state.kernel.controller_manager().team_controller(&ctx, group_id).await?;
+    let team = state.kernel.group_manager().controller(&ctx, group_id).await?;
     team.set_members(&ctx, members).await?;
     Ok(Json(readable(&state, &user, group_id).await?))
 }

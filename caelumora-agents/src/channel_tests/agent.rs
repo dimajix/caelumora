@@ -34,8 +34,10 @@ use caelumora_domain::transcript::TranscriptEntry;
 use caelumora_domain::turn::{GivenUpReason, TurnState};
 use caelumora_domain::work::TurnId;
 use caelumora_functions::calculator::CALCULATOR_KIND;
-use caelumora_kernel::actor::user::UserActor;
-use caelumora_kernel::procedure::participant::{LetGo, LetGoFromThread, TakeIn, TakeIntoThread};
+use caelumora_kernel::session::actor::user::UserActor;
+use caelumora_kernel::session::procedure::participant::{
+    LetGo, LetGoFromThread, TakeIn, TakeIntoThread,
+};
 use caelumora_kernel::session::testing::{create, spec};
 use caelumora_kernel::session::SessionLoop;
 use caelumora_kernel::testing::approval_put;

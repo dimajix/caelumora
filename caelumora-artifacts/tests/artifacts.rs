@@ -25,6 +25,7 @@ use caelumora_agents::tool::{Invocation, ToolError, ToolProvider};
 use caelumora_api::content::ByteStream;
 use caelumora_api::error::ContentError;
 use caelumora_api::error::StorageGone;
+use caelumora_api::library::Library;
 use caelumora_api::reader::ViewError;
 use caelumora_api::workspace::files::WorkspacePath;
 use caelumora_artifacts::artifact::{
@@ -59,16 +60,14 @@ use caelumora_domain::value::text::Description;
 use caelumora_domain::workspace::Workspace;
 use caelumora_entity::scoped::ScopeNotEmpty;
 use caelumora_kernel::component::testing::{built, descriptor};
-use caelumora_kernel::event::{EventBus, EventSubscription, SubscriptionTopic};
+use caelumora_kernel::event::{EventSubscription, SubscriptionTopic};
 use caelumora_kernel::group::GroupSpec;
 use caelumora_kernel::kernel::Kernel;
 use caelumora_kernel::plugin::Plugin;
-use caelumora_kernel::project::ProjectSpec;
+use caelumora_kernel::project::{ProjectSpec, ProjectView};
+use caelumora_kernel::session::view::{EntityView, Viewer};
 use caelumora_kernel::session::{ChannelSpec, SessionError, SessionLoop};
-use caelumora_kernel::testing::{lines, permissions, quiet, TestKernel, World, STAFF};
-use caelumora_kernel::user::accept_any::AcceptAnyUserBackend;
-use caelumora_kernel::user::UserManager;
-use caelumora_kernel::view::{EntityView, ProjectView, Viewer};
+use caelumora_kernel::testing::{lines, permissions, quiet, TestKernel, World};
 use caelumora_kernel::workspace::testing::{files_in, reader_in};
 use caelumora_kernel::workspace::WorkspaceSpec;
 use caelumora_rest_server::auth::{Auth, TokenService};
@@ -82,7 +81,6 @@ use caelumora_store::{EntityStore, Persistence};
 use futures::stream;
 use futures::StreamExt;
 use serde_json::{json, Value};
-use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
 use std::sync::atomic::Ordering;
@@ -160,7 +158,7 @@ async fn with_the_tool(
         .await
         .unwrap();
     let session = world.shared_session(&[helper], &[]).await;
-    session.attach_workspace(&alice, docs.id, Some(Grant::Write)).await.unwrap();
+    world.kernel.attach_workspace(&alice, session.id(), docs.id, Some(Grant::Write)).await.unwrap();
     let tool =
         built::<dyn ToolProvider>(&world.kernel, descriptor("artifacts", ARTIFACTS_KIND, params))
             .await
@@ -574,20 +572,12 @@ fn an_artifacts_errors_are_told_the_model_as_a_storages_are() {
 
 // --- The routes -----------------------------------------------------------
 
-/// The API of `world` with the plugin's routes, which lets anybody log in - as one of the staff.
+/// The API of `world` with the plugin's routes, whose kernel names the user backends.
 fn api_of(world: &World) -> Router {
-    let users = Arc::clone(&world.kernel.entity_stores().users);
-    let backend =
-        AcceptAnyUserBackend::with_roles(Arc::clone(&users), BTreeMap::new(), vec![*STAFF]);
     let auth = Arc::new(Auth {
         tokens: TokenService::new(b"0123456789abcdef0123456789abcdef", &AuthConfig::default())
             .unwrap(),
-        users: Arc::new(UserManager::new(
-            vec![Arc::new(backend)],
-            users,
-            Arc::<EventBus>::clone(world.kernel.event_bus()),
-        )),
-        controllers: Arc::clone(world.kernel.controller_manager()),
+        users: Arc::clone(world.kernel.user_manager()),
     });
     let state = Arc::new(AppState {
         auth,
@@ -632,7 +622,13 @@ async fn get(api: &Router, cookie: &str, uri: &str) -> (StatusCode, Vec<u8>) {
 /// content, and the artifacts of a channel.
 #[tokio::test]
 async fn the_routes_serve_artifacts_as_the_web_ui_knows_them() {
-    let world = world().await;
+    let libraries: [&dyn Library; 2] = [&AgentsLibrary, &ArtifactsLibrary];
+    let anybody_on_the_staff = |config: &mut AppConfig| {
+        let params = json!({ "default_roles": ["staff"] });
+        config.users.backends = vec![BackendConfig::new("accept_any", params)];
+    };
+    let world =
+        World::configured(&[&ArtifactsPlugin], &libraries, |_| Ok(()), anybody_on_the_staff).await;
     let api = api_of(&world);
     let anonymous =
         api.clone().oneshot(Request::get("/artifacts").body(Body::empty()).unwrap()).await.unwrap();
@@ -649,7 +645,7 @@ async fn the_routes_serve_artifacts_as_the_web_ui_knows_them() {
         .await
         .unwrap();
     let session = world.shared_session(&[], &[]).await;
-    session.attach_workspace(&alice, docs.id, Some(Grant::Write)).await.unwrap();
+    world.kernel.attach_workspace(&alice, session.id(), docs.id, Some(Grant::Write)).await.unwrap();
     let (session_id, main) = (session.id(), session.channels()[0].id());
     let (_, files) = files_in(&session, main, &alice).await.unwrap();
     let at = WorkspacePath::parse("report.csv").unwrap();
@@ -758,7 +754,7 @@ async fn an_artifact_shared_with_a_team_is_among_its_members_artifacts() {
         .await
         .unwrap();
     let session = world.shared_session(&[], &[]).await;
-    session.attach_workspace(&alice, docs.id, Some(Grant::Write)).await.unwrap();
+    world.kernel.attach_workspace(&alice, session.id(), docs.id, Some(Grant::Write)).await.unwrap();
     let (session_id, main) = (session.id(), session.channels()[0].id());
     let (_, files) = files_in(&session, main, &alice).await.expect("hers to use");
     let at = WorkspacePath::parse("report.md").unwrap();
@@ -789,7 +785,7 @@ async fn an_artifact_shared_with_a_team_is_among_its_members_artifacts() {
         .create(&alice, GroupSpec::new("project", Scope::UserScope { user_id: world.alice }))
         .await
         .unwrap();
-    let team = world.kernel.controller_manager().team_controller(&alice, project.id).await.unwrap();
+    let team = world.kernel.group_manager().controller(&alice, project.id).await.unwrap();
     team.set_members(&alice, vec![world.carol]).await.unwrap();
     let the_team = AclEntry { subject: Subject::Group(project.id), grant: Grant::Read };
     let with_the_team =
@@ -875,7 +871,7 @@ async fn an_artifact_is_published_in_a_channel_for_its_publisher_and_read_by_who
         .await
         .unwrap();
     let session = world.shared_session(&[], &[]).await;
-    session.attach_workspace(&alice, docs.id, Some(Grant::Write)).await.unwrap();
+    world.kernel.attach_workspace(&alice, session.id(), docs.id, Some(Grant::Write)).await.unwrap();
     let (session_id, main) = (session.id(), session.channels()[0].id());
     let in_main = |ctx: &SecurityContext| {
         let views = world.kernel.views(Viewer::new(ctx.clone()));
@@ -1033,7 +1029,7 @@ async fn session_with_artifacts(world: &World) -> (Arc<SessionLoop>, Artifact, A
         .await
         .unwrap();
     let session = world.shared_session(&[], &[]).await;
-    session.attach_workspace(&alice, docs.id, Some(Grant::Write)).await.unwrap();
+    world.kernel.attach_workspace(&alice, session.id(), docs.id, Some(Grant::Write)).await.unwrap();
     let (session_id, main) = (session.id(), session.channels()[0].id());
     let (_, files) = files_in(&session, main, &alice).await.unwrap();
     let at = WorkspacePath::parse("out/report.csv").unwrap();
@@ -1170,7 +1166,7 @@ async fn what_goes_and_comes_back_with_a_session_is_announced_to_whoever_reads_i
         .await
         .unwrap();
     let session = world.shared_session(&[], &[]).await;
-    session.attach_workspace(&alice, docs.id, Some(Grant::Write)).await.unwrap();
+    world.kernel.attach_workspace(&alice, session.id(), docs.id, Some(Grant::Write)).await.unwrap();
     let (session_id, main) = (session.id(), session.channels()[0].id());
     let (_, files) = files_in(&session, main, &alice).await.unwrap();
     let at = WorkspacePath::parse("out/report.csv").unwrap();
@@ -1233,7 +1229,7 @@ async fn drafts_of_an_artifact_stay_with_the_channel_they_were_published_in() {
         .await
         .unwrap();
     let session = world.shared_session(&[], &[]).await;
-    session.attach_workspace(&alice, docs.id, Some(Grant::Write)).await.unwrap();
+    world.kernel.attach_workspace(&alice, session.id(), docs.id, Some(Grant::Write)).await.unwrap();
     let drafts = session
         .create_channel(&alice, ChannelSpec { components: quiet(), ..ChannelSpec::new("drafts") })
         .await
@@ -1381,7 +1377,7 @@ async fn an_artifact_of_a_lifted_project_drops_its_channel_once_the_session_is_p
         .await
         .unwrap();
     let session = world.shared_session(&[], &[]).await;
-    session.attach_workspace(&alice, docs.id, Some(Grant::Write)).await.unwrap();
+    world.kernel.attach_workspace(&alice, session.id(), docs.id, Some(Grant::Write)).await.unwrap();
     let session_id = session.id();
     let main = session.channels()[0].id();
     let (_, files) = files_in(&session, main, &alice).await.expect("hers to use");
@@ -1436,8 +1432,8 @@ async fn an_artifact_of_a_shared_project_outlives_the_session_it_was_published_i
         .unwrap();
     world
         .kernel
-        .controller_manager()
-        .project_controller(&alice, project.id)
+        .project_manager()
+        .controller(&alice, project.id)
         .await
         .unwrap()
         .set_members(&alice, vec![world.bob, world.carol])
@@ -1453,7 +1449,7 @@ async fn an_artifact_of_a_shared_project_outlives_the_session_it_was_published_i
         .await
         .unwrap();
     let session = world.shared_session(&[], &[]).await;
-    session.attach_workspace(&alice, docs.id, Some(Grant::Write)).await.unwrap();
+    world.kernel.attach_workspace(&alice, session.id(), docs.id, Some(Grant::Write)).await.unwrap();
     world.kernel.move_session(&alice, session.id(), Some(project.id)).await.unwrap();
     let (session_id, main) = (session.id(), session.channels()[0].id());
     let (_, files) = files_in(&session, main, &alice).await.unwrap();

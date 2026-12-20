@@ -206,7 +206,7 @@ mod tests {
     use caelumora_domain::tool::testing::{make_tool_call, make_tool_description};
     use caelumora_domain::tool::{ToolCall, ToolSet};
     use caelumora_domain::work::Work;
-    use caelumora_kernel::transport::InMemoryEventSender;
+    use caelumora_kernel::session::transport::InMemoryEventSender;
     use futures::future;
     use futures::stream::{self, BoxStream, StreamExt};
     use tokio::sync::mpsc;

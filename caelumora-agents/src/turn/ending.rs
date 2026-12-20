@@ -157,7 +157,7 @@ mod tests {
     use caelumora_domain::message::{MessageId, MessageRole};
     use caelumora_domain::tool::testing::{make_tool_call, make_tool_description};
     use caelumora_domain::tool::{ToolCall, ToolCallResult, ToolResultStatus};
-    use caelumora_kernel::transport::memory::InMemoryEventSender;
+    use caelumora_kernel::session::transport::memory::InMemoryEventSender;
     use chrono::Utc;
     use serde_json::Value;
     use tokio::sync::mpsc;

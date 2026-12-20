@@ -100,3 +100,5 @@ it stays with epic 632.
 - **2026-12-19** — [703](703-what-goes-with-an-entity-is-one-concept.md) renamed what goes with an
   entity before step 4. Its step 2 belongs to this epic: once the cascade of a holder no longer
   takes the `&Kernel`, `Within` merges into `HeldKind`, and `ScopedEntities` and `Cascaded` go.
+- **2026-12-20** — Step 4 ([695](695-the-kernel-transposed-from-layers-to-subjects.md)) done
+  and accepted.

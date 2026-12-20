@@ -3,8 +3,8 @@
 
 use super::work::AgentWork;
 use super::{Kernel, ParticipantRuntime};
+use crate::agent::{AgentController, LivePersonality};
 use crate::component::BuildContext;
-use crate::controller::{AgentController, LivePersonality};
 use async_trait::async_trait;
 use caelumora_api::component::ComponentContainer;
 use caelumora_api::component::ComponentResult;
@@ -68,7 +68,7 @@ impl AgentRuntime {
     /// If `participant` is no agent's: the kernel makes the runtime of an agent alone.
     pub fn in_test(participant: ParticipantRuntime) -> Self {
         use super::ActingKind;
-        use crate::channel::ResolvedKind;
+        use crate::session::channel::ResolvedKind;
         let (agent, personality) = match &participant.acting.0 {
             ActingKind::Participant { participant: resolved, .. } => match resolved.kind() {
                 ResolvedKind::Agent(agent, personality) => {
@@ -96,7 +96,6 @@ impl AgentRuntime {
     /// If `participant`'s actor is no agent.
     #[expect(clippy::expect_used, reason = "test code: what fails here fails the test")]
     fn made_up(participant: &ParticipantRuntime) -> (Arc<AgentController>, Arc<LivePersonality>) {
-        use crate::group::GroupManager;
         use caelumora_domain::agent::testing::make_personality;
         use caelumora_domain::scope::Scope;
         use caelumora_domain::user::UserId;
@@ -107,11 +106,8 @@ impl AgentRuntime {
             ScopedName::new("agent", Scope::GlobalScope).expect("a test's name of an agent is one");
         let owner = ActorId::User(UserId::new());
         let agent = Agent { id, ..Agent::new(name, personality.id, owner) };
-        let kernel = participant.kernel();
-        let policy = Arc::clone(kernel.access_policy());
-        let stores = kernel.entity_stores();
-        let groups = Arc::<GroupManager>::clone(kernel.group_manager());
-        let agent = AgentController::new(agent, None, Arc::new(()), stores, groups, policy);
+        let stores = participant.kernel().entity_stores();
+        let agent = AgentController::permitting(agent, None, stores);
         (Arc::new(agent), Arc::new(LivePersonality::new(personality)))
     }
 }
@@ -169,7 +165,7 @@ impl ActorRuntime for AgentRuntime {
     async fn memberships(&self) -> StoreResult<BTreeMap<ThreadId, Position>> {
         let (channel, actor) = (self.participant.channel_id, self.participant.actor);
         let memberships = |state: &ChannelState| state.attendance().memberships(actor);
-        self.kernel.controller_manager().read_channel_state(channel, memberships).await
+        self.kernel.channel_states().read(channel, memberships).await
     }
 
     async fn transcript_message(&self, id: MessageId) -> StoreResult<Option<Message>> {

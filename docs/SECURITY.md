@@ -311,9 +311,9 @@ asked by the one `CheckedStore` over a backend's storage - no backend asks a pol
 *   **The clearance** is asked next of what is classified - a channel, a workspace, a skill, an
     artifact (`Stored::classification`, issue 322): who is not cleared for it does not find it
     either, for every access below, the deleted included. What the views read in the kernel's
-    name they reach themselves: a channel from the reader's place (`view::channel_reading`) - an
-    agent, or a person, may read in part one they are not cleared for as a whole - what of it was
-    released to them (issue 655) -, and act nowhere in it.
+    name they reach themselves: a channel from the reader's place
+    (`session::view::channel_reading`) - an agent, or a person, may read in part one they are not
+    cleared for as a whole - what of it was released to them (issue 655) -, and act nowhere in it.
 *   **Lists** are filtered by what the caller reaches: what they may read and are cleared for. What
     a list returns is the store's to decide; a view does not filter it again.
 *   **Changes and deletions** are checked against the attributes *as stored*, never against those of
@@ -332,7 +332,7 @@ asked by the one `CheckedStore` over a backend's storage - no backend asks a pol
 What is not a store call asks first and acts afterwards. The `SessionRegister` finds a session for a
 caller in one place and checks a running session like a stored one - `GetSession`, answering "not
 found" alike whether it runs or not. Stopping and deleting check before they stop anything, in the
-procedures of a session (`procedure::session::Stop`, `delete`, issue 593); restoring and purging
+procedures of a session (`session::procedure::Stop`, `delete`, issue 593); restoring and purging
 reach only what was deleted: restoring asks `Restore` ahead by the session's lifecycle, since its
 dependent parts come back before it (issue 639), and the store asks again; purging leaves `Purge` to
 the store. A rename is stored first - which is where it is checked - and changes the live entity
@@ -459,7 +459,7 @@ names the group of its members for reading, and the participants of each session
 session put into a project shares it with them in the kernel's name, since changing the session was
 asked (`UpdateSession`, and reading the project, `GetProject`), and the entry goes as the session
 leaves. Deleting a project deletes the sessions in it as deleting one does
-(`procedure::session::delete`), each in the deleter's name, as what lies in a scope is (issue 320);
+(`session::procedure::delete`), each in the deleter's name, as what lies in a scope is (issue 320);
 the group of its members goes and comes back with the project in the kernel's name, as the
 participants' groups do.
 
@@ -596,8 +596,8 @@ into the session (`channel::require_opening`).
 
 One enforcing site turns a refusal into an outcome of its own rather than an error: the
 `ToolExecutor`, which answers a call refused by the policy as forbidden. It asks as every act does,
-so that the refusal is logged alike. `procedure::channel::reclassify` asks `may_publish` of the old
-classification into the new one to learn whether the channel was lowered: a question, not a
+so that the refusal is logged alike. `session::procedure::channel::reclassify` asks `may_publish` of
+the old classification into the new one to learn whether the channel was lowered: a question, not a
 permission, and the same one an agent asks at its next step, so that both agree on what was lowered.
 
 ### Access questions
@@ -783,9 +783,9 @@ event bus choosing whom an event reaches.
 
 ## Views
 
-What a frontend reads, it reads through the kernel's **views** (`caelumora_kernel::view`): the
-sessions, their channels and their participants as one viewer navigates them. A view is a node the
-viewer stands on; its methods are the edges to the next ones, and each edge asks its own access
+What a frontend reads, it reads through the kernel's **views** (`caelumora_kernel::session::view`):
+the sessions, their channels and their participants as one viewer navigates them. A view is a node
+the viewer stands on; its methods are the edges to the next ones, and each edge asks its own access
 question, in the viewer's name:
 
 *   `Kernel::views(viewer)` is the root, from which the sessions the viewer may read are
@@ -850,8 +850,8 @@ not a command, which is its owner's, the manager's, nor a running session or cha
 session register holds; a plugin's command is handed what it acts on by its context
 (`CommandContext::session_loop`, `channel_loop`). An act never relies on a node: it checks its own
 permission when it acts. Where it acts in a channel, it asks first whether the caller may read the
-channel, as the views reach one: `view::channel_reading`, the one place that decides how a channel
-is read.
+channel, as the views reach one: `session::view::channel_reading`, the one place that decides how a
+channel is read.
 
 The agent side reads through **readers** (`SessionReader`, `ChannelReader`, `ParticipantReader`,
 issue [516](../issues/516-the-runtime-trusts-the-agents-linked-into-it.md)): the part of the views
@@ -870,7 +870,9 @@ Where users come from and how their credentials are verified is pluggable, in th
 secrets. A `UserBackend` is one source of users; the `UserManager` holds an ordered chain of them,
 configured in the `users` section, each of a type that a plugin may add (see
 [CONFIGURATION.md](CONFIGURATION.md#backends)). The kernel makes the manager when it is built and
-offers it (`Kernel::user_manager`), since it records users on the kernel's event bus.
+offers it (`Kernel::user_manager`), since it records users on the kernel's event bus. It hands out
+the controller of a user (`UserManager::controller`) only to whom may read the user's profile,
+which the controller shows.
 
 Looking a user up and verifying a credential are separate acts. Verification never hands out
 the stored credential, so backends that verify by binding (LDAP) fit the same trait as backends that

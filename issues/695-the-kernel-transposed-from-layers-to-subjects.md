@@ -1,6 +1,6 @@
 # 695 — The kernel transposed from layers to subjects
 
-**Status:** open
+**Status:** done
 **Type:** refactoring
 **Priority:** medium
 **Area:** Code structure
@@ -78,3 +78,23 @@ reviewed without a crate moving.
   *   A service, a loader and a controller get the stores they use, not `EntityStores` or
       `Persistence`: the `ControllerManager` takes `&Persistence` for two stores, and its loaders
       copy every entity store to hand on.
+- **2026-12-20** — The plan decided by the maintainer, with four points beyond the description:
+  *   `SharedControllers` begins to follow by itself at its first hand-out, rather than its subject
+      starting it, so that no controller is loaded before its changes are followed.
+  *   A controller is given its `LiveDocument` made, as `ArtifactController::new` is, and takes no
+      stores, groups or event bus of its own; the `UserController`, which has none, its two stores.
+  *   What the `ControllerManager` held of the sessions goes to four types: the `SessionManager`
+      (the one controller of each session and channel), `ChannelStates`, `UserChannelStates`
+      (public, each state reached by its user alone) and the `ActorDirectory`.
+  *   Paths follow the modules, with no re-export under the old ones.
+- **2026-12-20** — Implemented on the branch `issue-695-kernel-by-subject`, moves and changes of
+  content in commits of their own: the subjects `user`, `group`, `agent`, `workspace`, `project`
+  and `session`, each with its manager, controllers, views and procedures; `lock` with what keeps
+  procedures apart; `procedure` with those over several subjects, which calls the subjects and is
+  called by none. The `ControllerManager` is gone. Three changes of behaviour, beside *Done when*:
+  each kind begins to follow at its own first hand-out, not all four together; a storage with a
+  shell outside a runtime fails in `KernelBuilder::build`, not in `KernelBuilder::new`; and a long
+  wait at a lock is logged after ten seconds, not six. Awaiting the maintainer's acceptance.
+- **2026-12-20** — Accepted by the maintainer, the three changes of behaviour included. The methods
+  of public types that keep a reach of their own are left to issue
+  [706](706-a-members-reach-is-its-types.md).

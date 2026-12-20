@@ -114,7 +114,7 @@ facet trait lives next to the code that uses it, not among the implementations -
 | Facet | What it contributes | Where the trait lives |
 |---|---|---|
 | `ToolProvider` | tools the model may call, and those a person may invoke of the agent, each a `Tool` declaring who may invoke it (`Invokers`, issue 645) | `crate::tool` |
-| `CommandProvider` | user commands run on the channel (`ChannelCommand`) | `crate::command` |
+| `CommandProvider` | user commands run on the channel (`ChannelCommand`) | `session::command` of the kernel |
 | `FunctionProvider` | operations that need no host (`Function`, issue 645): an agent's model is offered them as tools, a person gives them as commands - each host takes them where it takes its own kind | `caelumora_api::function` |
 | `ActivityProvider` | when an operation of a component is due of the agent's own accord, before a model call - compacting its context -, and which operation that is (a `Tool`, issue 645) | `crate::activity` |
 | `PromptProvider` | prompt parts, of agents and external agents alike | `crate::prompt` |
@@ -126,8 +126,8 @@ facet trait lives next to the code that uses it, not among the implementations -
 | `ExternalAgent` | the remote agent an external personality's agents are | `crate::external` |
 | `PerceiveInProcessor` | filtering of incoming messages, of agents and external agents alike | `crate::message` |
 | `EmitOutProcessor` | filtering of the messages an agent emits | `crate::message` |
-| `Moderator` | whom a channel's events go to, who is asked to respond, what it tells of its own | `crate::moderator` |
-| `ResponderPolicy` | whom the `policy_moderator` asks when nobody was mentioned | `crate::moderator` |
+| `Moderator` | whom a channel's events go to, who is asked to respond, what it tells of its own | `session::moderator` of the kernel |
+| `ResponderPolicy` | whom the `policy_moderator` asks when nobody was mentioned | `session::moderator` of the kernel |
 | `CompactionStrategy` | what stands in the place of the older part of an agent's context when it is compacted | `caelumora_compaction` |
 | `KnowledgeRestorer` | what the agent knew of a component's - a skill loaded, a file read -, given again after a compaction | `caelumora_compaction` |
 
@@ -357,7 +357,7 @@ the call (issue 516).
 
 The built-in components live **one file per component kind**, named after the kind
 (`ask_user.rs`, `planning.rs`, ...), in the module of the facet that is their purpose. Those of
-`command/` and `moderator/` are the kernel's own, in `caelumora-kernel/src/`
+`command/` and `moderator/` are the kernel's own, in `caelumora-kernel/src/session/`
 (`ComponentRegistry::built_in`); the others are an agent's, in `caelumora-agents/src/`, registered
 by the agents' library (`caelumora_agents::library::register_components`, issue 370). That module's
 `mod.rs` holds the facet trait and `register_all`; beside the components' files stand the modules
@@ -481,9 +481,9 @@ Components follow one convention:
 *   **Parameters:** the turn is always the parameter `turn`.
 
 What components share lives beside the facet: `tool::text_argument` and `id_argument` for tool
-parameters, `view::ViewError`, which a tool passes on with `?`; and in the API what describes an
-operation a model is offered - a tool or a function - by the texts of the catalogue
-(`caelumora_api::operation::described`, `tool_text`).
+parameters; and in the API `caelumora_api::reader::ViewError`, which a tool passes on with `?`,
+and what describes an operation a model is offered - a tool or a function - by the texts of the
+catalogue (`caelumora_api::operation::described`, `tool_text`).
 
 ## Plugins and libraries
 

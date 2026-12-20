@@ -12,6 +12,7 @@
 //! built, once for the process, and handed to their owners by name (`NamedBackends`).
 
 mod local;
+pub(crate) mod local_file;
 
 pub use local::LocalContentStorage;
 

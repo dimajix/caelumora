@@ -96,8 +96,8 @@ What no tool checks:
     type's ([Visibility](#visibility)).
 *   **A crate-private trait with a public blanket implementation**
     (`impl<P: InSession> Procedure for P`) is declared `pub` in a `pub(crate)` module, and what of
-    it is used outside is re-exported where it is used (`procedure::SessionAt`); not as a sealed
-    trait with exceptions of the lints.
+    it is used outside is re-exported where it is used (`session::procedure::SessionAt`); not as a
+    sealed trait with exceptions of the lints.
 *   **Whether the values of a tuple binding belong together** is the reviewer's to judge
     ([Small return values](#small-return-values)).
 
@@ -198,7 +198,7 @@ What a manager and a `Lifecycle` are is in
     parts share and the exports; test helpers for other modules are its `testing.rs`.
 *   Its methods are the verbs of the lifecycle without the kind: `create`, `delete`, `restore`,
     `purge`; a register's are `start`, `stop`. A verb that is a procedure is a type in the kind's
-    module `procedure` (`procedure::session::Open`).
+    module `procedure` (`session::procedure::Open`). `controller` hands out the kind's controller.
 *   Its error type makes the store's `NotFound` of its kind its own `NotFound(id)`, in a
     `From<StoreError>` written by hand (`StoreError::not_found`); a `NotFound` of another kind or of
     a lookup by name stays the store's.
@@ -296,7 +296,7 @@ A running object (`SessionLoop`, `ChannelLoop`, `ParticipantRuntime`) and the en
     behind it. A component is handed a narrow context, not its actor's runtime; an actor its own
     channel, not the session. A procedure alone is handed the `Kernel` as it is carried out; its
     undo holds what the undo touches, but an undo that is itself such an action holds the kernel
-    (`procedure::session::record_creation`).
+    (`session::procedure::record_creation`).
 *   A type or function that asks both policies takes and holds `Policies` (`may_reach`,
     `channel_reading`); who hands them out lends `policies()` beside `access_policy()` and
     `confidentiality()`. A kernel component takes each policy from its
@@ -403,7 +403,7 @@ is a [finding](../AGENTS.md#findings), and no visibility is widened for it.
 
 *   **Placement:** unit tests in `#[cfg(test)] mod tests` at the end of the file; integration tests
     in the crate's `tests/`, or `examples/` where they document. Actor tests of a running channel in
-    the kernel's `channel/tests/`, agents' in `caelumora-agents`' `channel_tests/`.
+    the kernel's `session/channel/tests/`, agents' in `caelumora-agents`' `channel_tests/`.
 *   **Shared fixtures** live in a `testing` module of the module they build, never loose in
     `lib.rs`: `#[cfg(test)] mod testing` with `pub(super)` items for its own subtree,
     `#[cfg(test)] pub(crate)` for the crate, `#[cfg(any(test, feature = "test-support"))] pub`

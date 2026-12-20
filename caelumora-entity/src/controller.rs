@@ -10,7 +10,7 @@ use caelumora_domain::event::GlobalEvent;
 use caelumora_domain::store::{NoEntity, StoreResult, Stored};
 use caelumora_security::{Policies, SecurityContext};
 use std::fmt::{self, Debug};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use tokio::sync::broadcast::error::RecvError;
 use tokio::sync::broadcast::Receiver;
 use tracing::warn;
@@ -73,13 +73,17 @@ pub trait ControllerLoader<C: SharedController>: Send + Sync {
 /// The shared controllers of one kind in this instance.
 ///
 /// They are held weakly in their registry and made by their kind's loader once, however many ask at
-/// the same time. They follow the kind's events from the start (`follow`). Each is handed out only
-/// to a context that may read what it shows, as its store asks it (`controller`).
+/// the same time. They follow the kind's events from the first hand-out on (`follow`). Each is
+/// handed out only to a context that may read what it shows, as its store asks it (`controller`).
 pub struct SharedControllers<C: SharedController> {
     registry: Arc<LiveRegistry<IdOf<C>, C>>,
     loader: Box<dyn ControllerLoader<C>>,
     /// What the store asks of whoever reads what a controller shows, asked at every hand-out.
     policies: Policies,
+    /// Subscribes to the events the controllers follow.
+    events: Box<dyn Fn() -> Receiver<Arc<GlobalEvent>> + Send + Sync>,
+    /// Set once the controllers follow their events.
+    followed: OnceLock<()>,
 }
 
 impl<C: SharedController> Debug for SharedControllers<C> {
@@ -90,23 +94,22 @@ impl<C: SharedController> Debug for SharedControllers<C> {
 }
 
 impl<C: SharedController> SharedControllers<C> {
-    /// An empty set, each controller made by `loader` as it is first asked for and handed out as
-    /// `policies` let read what it shows.
-    pub fn new(loader: impl ControllerLoader<C> + 'static, policies: &Policies) -> Self {
-        Self { registry: Arc::default(), loader: Box::new(loader), policies: policies.clone() }
-    }
-
-    /// Follows `events` for the live controllers of its kind, in a task of its own, until the bus
-    /// closes.
+    /// An empty set, following what `events` subscribes to from its first hand-out on.
     ///
-    /// The live controller an event is about (`SharedController::changed`) reads its document
-    /// again. Where the receiver fell behind, every live controller reads its document again.
-    ///
-    /// It is called once, before any controller is loaded, so that nothing announced after a load
-    /// is missed. An event that arrives while a controller is loaded waits for it, since the
-    /// registry is held meanwhile.
-    pub fn follow(&self, events: Receiver<Arc<GlobalEvent>>) {
-        tokio::spawn(Self::following(Arc::clone(&self.registry), events));
+    /// Each controller is made by `loader` as it is first asked for, and handed out as `policies`
+    /// let read what it shows. `events` is asked once, within a Tokio runtime.
+    pub fn new(
+        loader: impl ControllerLoader<C> + 'static,
+        policies: &Policies,
+        events: impl Fn() -> Receiver<Arc<GlobalEvent>> + Send + Sync + 'static,
+    ) -> Self {
+        Self {
+            registry: Arc::default(),
+            loader: Box::new(loader),
+            policies: policies.clone(),
+            events: Box::new(events),
+            followed: OnceLock::new(),
+        }
     }
 
     /// The controller of `id`, handed to `ctx` only if it may read what it shows.
@@ -121,9 +124,24 @@ impl<C: SharedController> SharedControllers<C> {
     /// `StoreError::NotFound` if the document does not exist, and equally if `ctx` may not read
     /// what it shows; whatever else the store reports.
     pub async fn controller(&self, ctx: &SecurityContext, id: IdOf<C>) -> StoreResult<Arc<C>> {
+        self.follow();
         let controller = self.registry.get_or_load(id.clone(), || self.loader.load(id)).await?;
         caelumora_store::require_readable(&self.policies, ctx, &*controller.shown()).await?;
         Ok(controller)
+    }
+
+    /// Has the live controllers follow their events, in a task of its own, until the bus closes.
+    ///
+    /// The live controller an event is about (`SharedController::changed`) reads its document
+    /// again. Where the receiver fell behind, every live controller reads its document again.
+    ///
+    /// They follow once, before any controller is loaded, so that nothing announced after a load is
+    /// missed. An event that arrives while a controller is loaded waits for it, since the registry
+    /// is held meanwhile.
+    fn follow(&self) {
+        self.followed.get_or_init(|| {
+            tokio::spawn(Self::following(Arc::clone(&self.registry), (self.events)()));
+        });
     }
 
     /// What `follow` runs: each event read until the bus closes.
@@ -173,6 +191,7 @@ impl<C: SharedController> SharedControllers<C> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::testing::eventually;
     use arc_swap::ArcSwap;
     use caelumora_domain::actor::ActorId;
     use caelumora_domain::agent::testing::make_personality;
@@ -187,9 +206,8 @@ mod tests {
     use caelumora_store::testing::stored_agent;
     use caelumora_store::{EntityStore, EntityStores, Persistence};
     use std::sync::atomic::{AtomicUsize, Ordering};
-    use std::time::Duration;
     use tokio::sync::broadcast::{self, Sender};
-    use tokio::{task, time};
+    use tokio::task;
     use uuid::Uuid;
 
     /// A controller of a document of kind `T` as a test holds it: the document as last read, and
@@ -248,15 +266,17 @@ mod tests {
         }
     }
 
-    /// The shared controllers of `store`, handed out as `policies` let, and how often their loader
-    /// made one.
+    /// The shared controllers of `store`, handed out as `policies` let and following `events`, and
+    /// how often their loader made one.
     fn shared<T: Stored<Parent = NoEntity>>(
         store: &Arc<dyn EntityStore<T>>,
         policies: &Policies,
+        events: &Sender<Arc<GlobalEvent>>,
     ) -> (SharedControllers<Held<T>>, Arc<AtomicUsize>) {
         let loads = Arc::new(AtomicUsize::new(0));
         let loader = Loader { store: Arc::clone(store), loads: Arc::clone(&loads) };
-        (SharedControllers::new(loader, policies), loads)
+        let events = events.clone();
+        (SharedControllers::new(loader, policies, move || events.subscribe()), loads)
     }
 
     /// The agent `name` of `owner`, stored in `stores`.
@@ -270,17 +290,6 @@ mod tests {
         events.send(Arc::new(GlobalEvent::renamed::<Agent>(&id, &name))).unwrap();
     }
 
-    /// Waits until `done` holds, as the following works in a task of its own.
-    async fn eventually(done: impl Fn() -> bool) {
-        time::timeout(Duration::from_secs(2), async {
-            while !done() {
-                time::sleep(Duration::from_millis(5)).await;
-            }
-        })
-        .await
-        .expect("in time");
-    }
-
     /// A controller is made once however many ask at the same time, and handed out only to whom may
     /// read what it shows, at every hand-out; the kernel reads in its own name, and one whose
     /// document is not there is not found.
@@ -290,7 +299,8 @@ mod tests {
         let stores = EntityStores::open(&Persistence::in_memory(), &policies).unwrap();
         let owner = ActorId::User(UserId::new());
         let helper = agent(&stores, "helper", owner).await;
-        let (controllers, loads) = shared(&stores.agents, &policies);
+        let (events, _) = broadcast::channel(16);
+        let (controllers, loads) = shared(&stores.agents, &policies, &events);
         let system = SecurityContext::system();
 
         let (first, second) = tokio::join!(
@@ -311,21 +321,22 @@ mod tests {
         assert_eq!(loads.load(Ordering::SeqCst), 1, "nothing made of what is not there");
     }
 
-    /// A live controller that follows reads its document again on every change announced about it,
+    /// A live controller reads its document again on every change announced about it,
     /// and on none of another id or of another kind's document of the same id.
     #[tokio::test]
     async fn a_live_controller_reads_anew_what_is_announced_about_it() {
         let policies = Policies::permitting_all();
         let stores = EntityStores::open(&Persistence::in_memory(), &policies).unwrap();
         let owner = ActorId::User(UserId::new());
-        let (events, receiver) = broadcast::channel(16);
-        let (controllers, _) = shared(&stores.agents, &policies);
-        controllers.follow(receiver);
+        let (events, _) = broadcast::channel(16);
+        let (controllers, _) = shared(&stores.agents, &policies, &events);
+        assert_eq!(events.receiver_count(), 0, "following nothing before the first hand-out");
         let system = SecurityContext::system();
         let helper = agent(&stores, "helper", owner).await;
         let last = agent(&stores, "last", owner).await;
         let helper = controllers.controller(&system, helper.id).await.unwrap();
         let last = controllers.controller(&system, last.id).await.unwrap();
+        assert_eq!(events.receiver_count(), 1, "following once, however many are handed out");
 
         let same_id = ProjectId::from(Uuid::from(helper.id()));
         let name = Name::new("renamed").unwrap();
@@ -335,7 +346,7 @@ mod tests {
         // Read in order: once the last is read again, so is everything before it.
         renamed(&events, last.id());
 
-        eventually(|| last.reloads() == 1).await;
+        eventually(|| last.reloads() == 1, "the last change is read").await;
         assert_eq!(helper.reloads(), 1, "for the one change announced about it");
     }
 
@@ -346,12 +357,10 @@ mod tests {
         let policies = Policies::permitting_all();
         let stores = EntityStores::open(&Persistence::in_memory(), &policies).unwrap();
         let owner = ActorId::User(UserId::new());
-        let (agent_events, agent_receiver) = broadcast::channel(1);
-        let (_project_events, project_receiver) = broadcast::channel(16);
-        let (agents, _) = shared(&stores.agents, &policies);
-        let (projects, _) = shared(&stores.projects, &policies);
-        agents.follow(agent_receiver);
-        projects.follow(project_receiver);
+        let (agent_events, _) = broadcast::channel(1);
+        let (project_events, _) = broadcast::channel(16);
+        let (agents, _) = shared(&stores.agents, &policies, &agent_events);
+        let (projects, _) = shared(&stores.projects, &policies, &project_events);
         let system = SecurityContext::system();
         let helper = agent(&stores, "helper", owner).await;
         let other = agent(&stores, "other", owner).await;
@@ -368,7 +377,7 @@ mod tests {
         renamed(&agent_events, helper.id());
 
         // Caught up, then read again for the last: everything of the lag is done.
-        eventually(|| helper.reloads() == 2).await;
+        eventually(|| helper.reloads() == 2, "read anew, and for its own change").await;
         assert_eq!(other.reloads(), 1, "every live one of the kind read anew");
         assert_eq!(project.reloads(), 0, "none of another kind");
     }

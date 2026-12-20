@@ -84,18 +84,19 @@ use caelumora_domain::work::TurnId;
 use caelumora_domain::workspace::WorkspaceChoice;
 use caelumora_functions::echo::ECHO_KIND;
 use caelumora_functions::library::FunctionsLibrary;
-use caelumora_kernel::actor::user::ChannelWatch;
-use caelumora_kernel::channel::testing::as_command_error;
-use caelumora_kernel::channel::{ChannelError, ChannelLoop};
+use caelumora_kernel::agent::AgentView;
 use caelumora_kernel::component::BUNDLE_REF_KIND;
 use caelumora_kernel::project::ProjectSpec;
+use caelumora_kernel::session::actor::user::ChannelWatch;
+use caelumora_kernel::session::channel::testing::as_command_error;
+use caelumora_kernel::session::channel::{ChannelError, ChannelLoop};
+use caelumora_kernel::session::view::{ChannelView, Viewer};
 use caelumora_kernel::session::{ChannelSpec, SessionError, SessionLoop, SessionSpec};
 use caelumora_kernel::testing::{
     approval_put, asked_for, attributes, call_answered, denied, lines, not_found, permissions,
     quiet, shown, shown_where, workspace, World, STAFF,
 };
-use caelumora_kernel::view::{AgentView, ChannelView, Viewer, WorkspaceView};
-use caelumora_kernel::workspace::WorkspaceSpec;
+use caelumora_kernel::workspace::{WorkspaceSpec, WorkspaceView};
 use futures::stream;
 use futures::stream::BoxStream;
 use futures::StreamExt;
@@ -2171,7 +2172,7 @@ async fn a_persons_invocation_decides_only_where_one_answer_does() {
 #[tokio::test]
 async fn a_call_nobody_could_approve_is_denied_at_once_and_holds_nothing() {
     use caelumora_domain::tool::ToolResultStatus;
-    use caelumora_kernel::channel::testing::settled;
+    use caelumora_kernel::session::channel::testing::settled;
     let (world, session, main, helper) = with_a_call_to_approve_deciding_by(None).await;
     main.user_actor(world.alice)
         .unwrap()
@@ -2264,8 +2265,8 @@ async fn a_persons_rule_answers_for_them_as_they_would() {
     let (world, session, main, _) = with_a_call_to_approve().await;
     let hers = world
         .kernel
-        .controller_manager()
-        .user_controller(&World::as_user(world.alice), world.alice)
+        .user_manager()
+        .controller(&World::as_user(world.alice), world.alice)
         .await
         .unwrap();
     let rule = sleeping(RuleDecision::Allow, Reach::Session(session.id()));
@@ -2303,8 +2304,8 @@ async fn a_rule_answers_only_where_its_person_may_approve() {
     let (world, session, main, _) = with_a_call_to_approve().await;
     let his = world
         .kernel
-        .controller_manager()
-        .user_controller(&World::as_user(world.bob), world.bob)
+        .user_manager()
+        .controller(&World::as_user(world.bob), world.bob)
         .await
         .unwrap();
     his.add_approval_rule(
@@ -2331,8 +2332,8 @@ async fn a_rule_out_of_its_reach_does_not_answer() {
     let (world, session, main, _) = with_a_call_to_approve().await;
     let hers = world
         .kernel
-        .controller_manager()
-        .user_controller(&World::as_user(world.alice), world.alice)
+        .user_manager()
+        .controller(&World::as_user(world.alice), world.alice)
         .await
         .unwrap();
     let alice = World::as_user(world.alice);
@@ -2358,8 +2359,8 @@ async fn a_rule_of_a_place_outweighs_a_persons_rule() {
     let alice = World::as_user(world.alice);
     let hers = world
         .kernel
-        .controller_manager()
-        .user_controller(&World::as_user(world.alice), world.alice)
+        .user_manager()
+        .controller(&World::as_user(world.alice), world.alice)
         .await
         .unwrap();
     hers.add_approval_rule(&alice, sleeping(RuleDecision::Allow, Reach::Everywhere)).await.unwrap();
@@ -2377,8 +2378,8 @@ async fn a_rule_of_a_place_outweighs_a_persons_rule() {
     let alice = World::as_user(world.alice);
     let hers = world
         .kernel
-        .controller_manager()
-        .user_controller(&World::as_user(world.alice), world.alice)
+        .user_manager()
+        .controller(&World::as_user(world.alice), world.alice)
         .await
         .unwrap();
     hers.add_approval_rule(&alice, sleeping(RuleDecision::Allow, Reach::Everywhere)).await.unwrap();
@@ -2417,8 +2418,8 @@ async fn a_rule_derived_from_a_command_answers_only_the_commands_like_it() {
         let alice = World::as_user(world.alice);
         let hers = world
             .kernel
-            .controller_manager()
-            .user_controller(&World::as_user(world.alice), world.alice)
+            .user_manager()
+            .controller(&World::as_user(world.alice), world.alice)
             .await
             .unwrap();
         hers.add_approval_rule(&alice, rule.clone()).await.unwrap();
@@ -2474,8 +2475,8 @@ async fn a_rule_that_denies_a_command_asks_for_a_line_it_cannot_judge() {
     let alice = World::as_user(world.alice);
     let hers = world
         .kernel
-        .controller_manager()
-        .user_controller(&World::as_user(world.alice), world.alice)
+        .user_manager()
+        .controller(&World::as_user(world.alice), world.alice)
         .await
         .unwrap();
     hers.add_approval_rule(&alice, every_command.clone()).await.unwrap();
@@ -2493,8 +2494,8 @@ async fn a_rule_that_denies_a_command_asks_for_a_line_it_cannot_judge() {
     let alice = World::as_user(world.alice);
     let hers = world
         .kernel
-        .controller_manager()
-        .user_controller(&World::as_user(world.alice), world.alice)
+        .user_manager()
+        .controller(&World::as_user(world.alice), world.alice)
         .await
         .unwrap();
     hers.add_approval_rule(&alice, commands(&["rm"], RuleDecision::Deny)).await.unwrap();
@@ -4628,7 +4629,7 @@ async fn a_workspace_of_a_session_s_scope_is_made_with_it_and_goes_with_it() {
         workspace(&world, mine).await.files(&alice).await.is_ok(),
         "used directly, wherever who may use it acts (issue 23)"
     );
-    let refused = second.attach_workspace(&alice, mine, None).await.unwrap_err();
+    let refused = world.kernel.attach_workspace(&alice, second.id(), mine, None).await.unwrap_err();
     assert!(
         matches!(
             refused.downcast_ref::<SessionError>(),
@@ -5074,8 +5075,7 @@ async fn a_bystander_asks_an_agent_for_its_operation() {
 /// alice's rule allowing every call (issue 645), added to her profile.
 async fn allowing_everything(world: &World) {
     let alice = World::as_user(world.alice);
-    let hers =
-        world.kernel.controller_manager().user_controller(&alice, world.alice).await.unwrap();
+    let hers = world.kernel.user_manager().controller(&alice, world.alice).await.unwrap();
     let everything = ToolMatcher::everything();
     let rule = ApprovalRule::new(everything, RuleDecision::Allow, Reach::Everywhere, None).unwrap();
     hers.add_approval_rule(&alice, rule).await.expect("hers to set");

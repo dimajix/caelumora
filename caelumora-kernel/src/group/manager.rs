@@ -1,37 +1,38 @@
-//! `GroupManager`: making, deleting, restoring and purging teams.
+//! `GroupManager`: making, deleting, restoring and purging teams, and handing out their
+//! controllers.
 //!
 //! The attributes of a team are changed by its controller (`TeamController`). The groups of
 //! participants and members go with their session, channel or project by the same lifecycle, as
-//! their dependent parts (`ParticipantGroups`). It makes the part once and hands it to the
-//! lifecycles and the documents of those kinds alike (`participant_groups`).
+//! their dependent parts (`ParticipantGroups`).
 //!
 //! It tells of the groups an access list names what the writing of a document asks (`NamedGroups`).
 
-use super::participants::ParticipantGroups;
-use super::{GroupError, GroupResult, GroupSpec};
+use super::{GroupError, GroupResult, GroupSpec, TeamController};
 use async_trait::async_trait;
+use caelumora_domain::event::EventPublisher;
 use caelumora_domain::group::{Group, GroupId};
 use caelumora_domain::removal::Removal;
 use caelumora_domain::store::{StoreResult, StoreResultExt};
 use caelumora_domain::value::name::ScopedName;
-use caelumora_entity::document::NamedGroups;
+use caelumora_entity::document::{NamedGroups, NamedUsers, StoredDocument};
 use caelumora_entity::lifecycle::Lifecycle;
-use caelumora_security::SecurityContext;
+use caelumora_security::{AccessPolicy, Policies, SecurityContext};
 use caelumora_store::Deleted;
 use std::fmt;
 use std::sync::Arc;
 use tracing::info;
 
-/// The one maker of teams, holding the one lifecycle of groups and the dependent part by which the
-/// groups of participants follow sessions, channels and projects.
+/// The one maker of teams, by the one lifecycle of groups; it hands out the teams' controllers.
 pub struct GroupManager {
     /// The lifecycle of groups: each made, deleted, restored and purged by it, announced as each is
     /// (issue 593) - the one there is.
     groups: Arc<Lifecycle<Group>>,
-    /// The dependent part by which the group of the participants of a session, a channel or a
-    /// project follows it, made once and given to the lifecycles and the documents of those kinds
-    /// alike (`participant_groups`).
-    participant_groups: Arc<ParticipantGroups>,
+    /// The users, asked whether each member a team is given exists.
+    users: Arc<dyn NamedUsers>,
+    /// Where a change of a team is announced.
+    events: Arc<dyn EventPublisher>,
+    /// Asked whether a team may be changed ahead of the store, by its controller.
+    access_policy: Arc<dyn AccessPolicy>,
 }
 
 impl fmt::Debug for GroupManager {
@@ -41,20 +42,47 @@ impl fmt::Debug for GroupManager {
 }
 
 impl GroupManager {
-    /// The manager of the groups `groups` keeps, and of the dependent part by which the groups of
-    /// participants follow sessions, channels and projects.
-    pub(crate) fn new(groups: Arc<Lifecycle<Group>>) -> Self {
-        Self { participant_groups: Arc::new(ParticipantGroups::new(&groups)), groups }
+    /// The manager of the groups `groups` keeps, a change of a team announced on `events`.
+    ///
+    /// `users` tells whether a member a team is given exists. `policies` are asked by a team's
+    /// controller where it asks ahead of the store.
+    pub fn new(
+        groups: Arc<Lifecycle<Group>>,
+        users: Arc<dyn NamedUsers>,
+        events: Arc<dyn EventPublisher>,
+        policies: &Policies,
+    ) -> Self {
+        Self { groups, users, events, access_policy: Arc::clone(policies.access_policy()) }
     }
 
-    /// The dependent part by which the groups of participants follow what they belong to: a
-    /// session, a channel, or a project as its members' group.
+    /// The controller of team `id`, handed to `ctx` only if it reaches the team, read and cleared
+    /// for as the views reach it.
     ///
-    /// It is the one their lifecycles and their documents are given, and by which the controllers
-    /// of sessions and channels let someone go from the group first
-    /// (`ParticipantGroups::removing`).
-    pub(crate) fn participant_groups(&self) -> Arc<ParticipantGroups> {
-        Arc::clone(&self.participant_groups)
+    /// It is made anew at every hand-out, since nothing of a team is live. Whoever changes the team
+    /// through it is asked as they do.
+    ///
+    /// # Errors
+    /// `NotFound` if there is no such group, and equally if `ctx` does not reach it; `NotATeam`
+    /// for a group that is no team, which changes with what it belongs to; whatever else the store
+    /// reports.
+    pub async fn controller(
+        self: &Arc<Self>,
+        ctx: &SecurityContext,
+        id: GroupId,
+    ) -> GroupResult<TeamController> {
+        let store = self.groups.store();
+        let team = store.get(ctx, id).await?;
+        if !team.is_team() {
+            return Err(GroupError::NotATeam(id));
+        }
+        let document = StoredDocument::new(
+            &team,
+            Arc::clone(store),
+            Arc::<Self>::clone(self),
+            Arc::clone(&self.access_policy),
+            Arc::clone(&self.events),
+        );
+        Ok(TeamController::new(document, Arc::clone(&self.users)))
     }
 
     /// Makes the team `spec` asks for, of the user `ctx` acts for - in the global scope or their
@@ -161,7 +189,6 @@ mod tests {
     use caelumora_domain::security::SecurityAttributes;
     use caelumora_domain::store::{StoreError, Stored};
     use caelumora_domain::user::UserId;
-    use caelumora_security::Policies;
     use caelumora_store::documents::Document;
     use caelumora_store::memory::MemoryStore;
     use caelumora_store::{EntityStores, Persistence, PersistenceBackend};
@@ -175,8 +202,9 @@ mod tests {
     async fn a_group_is_gone_once_its_store_keeps_none() {
         let memory = Arc::new(MemoryStore::new());
         let stores = Persistence::over(Arc::<MemoryStore>::clone(&memory)).unwrap();
-        let groups = EntityStores::open(&stores, &Policies::permitting_all()).unwrap().groups;
-        let manager = GroupManager::permitting(&groups, Arc::new(()));
+        let stores = EntityStores::open(&stores, &Policies::permitting_all()).unwrap();
+        let manager = GroupManager::permitting(&stores, Arc::new(()));
+        let groups = stores.groups;
         let system = SecurityContext::system();
         let owner = UserId::new();
         let team = |name: &str| {

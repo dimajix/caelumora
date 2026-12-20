@@ -73,11 +73,11 @@ mod tests {
     use caelumora_domain::component::ComponentConfig;
     use caelumora_domain::config::AppConfig;
     use caelumora_domain::type_map::TypeKey;
-    use caelumora_kernel::channel::ChannelLoop;
     use caelumora_kernel::component::testing::builder_of;
     use caelumora_kernel::component::BuildContext;
-    use caelumora_kernel::moderator::policy_moderator::POLICY_MODERATOR_KIND;
-    use caelumora_kernel::moderator::round_robin_policy::ROUND_ROBIN_POLICY_KIND;
+    use caelumora_kernel::session::channel::ChannelLoop;
+    use caelumora_kernel::session::moderator::policy_moderator::POLICY_MODERATOR_KIND;
+    use caelumora_kernel::session::moderator::round_robin_policy::ROUND_ROBIN_POLICY_KIND;
     use caelumora_kernel::testing::TestKernel;
     use caelumora_security::SecurityContext;
     use serde_json::Value;

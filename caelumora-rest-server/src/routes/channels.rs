@@ -24,14 +24,16 @@ use caelumora_domain::query::Filter;
 use caelumora_domain::session::SessionId;
 use caelumora_domain::snapshot::Detail;
 use caelumora_domain::value::name::Name;
-use caelumora_kernel::actor::user::{ChannelWatch, Lagged, UserActor};
-use caelumora_kernel::actor::Shown;
-use caelumora_kernel::channel::{ChannelLoop, ThreadSpec};
-use caelumora_kernel::procedure::channel::{Create, Delete, Reclassify, Restore};
-use caelumora_kernel::procedure::participant::{LetGo, LetGoFromThread, TakeIn, TakeIntoThread};
-use caelumora_kernel::procedure::thread;
+use caelumora_kernel::session::actor::user::{ChannelWatch, Lagged, UserActor};
+use caelumora_kernel::session::actor::Shown;
+use caelumora_kernel::session::channel::{ChannelLoop, ThreadSpec};
+use caelumora_kernel::session::procedure::channel::{Create, Delete, Reclassify, Restore};
+use caelumora_kernel::session::procedure::participant::{
+    LetGo, LetGoFromThread, TakeIn, TakeIntoThread,
+};
+use caelumora_kernel::session::procedure::thread;
+use caelumora_kernel::session::view::{Reached, SessionView, Views};
 use caelumora_kernel::session::ChannelSpec;
-use caelumora_kernel::view::{Reached, SessionView, Views};
 use caelumora_rest_api::actor::ActorPath;
 use caelumora_rest_api::channel::{
     AddParticipantRequest, ChannelParticipantResponse, ChannelResponse, ChannelSnapshot,
@@ -183,10 +185,9 @@ pub(super) async fn mark_read(
     user: AuthenticatedUser,
     Json(payload): Json<ReadRequest>,
 ) -> Result<StatusCode, ApiError> {
-    let controllers = state.kernel.controller_manager();
+    let states = state.kernel.user_channel_states();
     let context = user.security_context();
-    let controller =
-        controllers.user_channel_state_controller(&context, user.id, channel_id).await?;
+    let controller = states.controller(&context, user.id, channel_id).await?;
     let line = ThreadId::line(channel_id);
     controller.mark_read(&context, session_id, line, payload.message_id).await?;
     Ok(StatusCode::NO_CONTENT)
@@ -200,10 +201,9 @@ pub(super) async fn mark_thread_read(
     user: AuthenticatedUser,
     Json(payload): Json<ReadRequest>,
 ) -> Result<StatusCode, ApiError> {
-    let controllers = state.kernel.controller_manager();
+    let states = state.kernel.user_channel_states();
     let context = user.security_context();
-    let controller =
-        controllers.user_channel_state_controller(&context, user.id, channel_id).await?;
+    let controller = states.controller(&context, user.id, channel_id).await?;
     controller.mark_read(&context, session_id, thread, payload.message_id).await?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -1022,8 +1022,8 @@ mod tests {
     use caelumora_domain::message::testing::make_message;
     use caelumora_domain::security::{Refused, SecurityAttributes};
     use caelumora_domain::store::Stored;
-    use caelumora_kernel::channel::ChannelError;
-    use caelumora_kernel::view::{AgentContextError, Viewer};
+    use caelumora_kernel::session::channel::ChannelError;
+    use caelumora_kernel::session::view::{AgentContextError, Viewer};
     use caelumora_security::{ActionType, SecurityContext, READ_CONTEXT};
     use caelumora_store::testing::stored_agent;
     use serde_json::{json, Value};
@@ -1483,7 +1483,7 @@ mod tests {
     #[tokio::test]
     async fn a_thread_takes_participants_in_lets_them_go_and_is_stopped_alone() {
         use caelumora_domain::channel::ThreadOrigin;
-        use caelumora_kernel::channel::ThreadSpec;
+        use caelumora_kernel::session::channel::ThreadSpec;
         let state = state();
         let api = api(Arc::clone(&state), &[]);
         let cookie = login(&api, "alice").await;
@@ -1554,7 +1554,7 @@ mod tests {
     #[tokio::test]
     async fn a_message_and_a_command_happen_in_the_thread_they_name() {
         use caelumora_domain::channel::ThreadOrigin;
-        use caelumora_kernel::channel::ThreadSpec;
+        use caelumora_kernel::session::channel::ThreadSpec;
         let state = state();
         let api = api(Arc::clone(&state), &[]);
         let cookie = login(&api, "alice").await;

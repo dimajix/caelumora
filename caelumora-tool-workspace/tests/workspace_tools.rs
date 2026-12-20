@@ -25,8 +25,8 @@ use caelumora_domain::tool::ToolResultStatus;
 use caelumora_domain::user::UserId;
 use caelumora_domain::value::operation_name::OperationName;
 use caelumora_kernel::component::ComponentRegistry;
+use caelumora_kernel::session::view::Viewer;
 use caelumora_kernel::testing::{Checks, World};
-use caelumora_kernel::view::Viewer;
 use caelumora_kernel::workspace::WorkspaceSpec;
 use caelumora_tool_workspace::component::WORKSPACE_KIND;
 use caelumora_tool_workspace::library::WorkspaceToolLibrary;
@@ -175,7 +175,7 @@ async fn an_agent_is_offered_the_workspace_tools_its_list_lets_it_call_in_its_ch
         .await
         .unwrap();
     let session = world.shared_session(&[helper], &[]).await;
-    session.attach_workspace(&alice, docs.id, Some(Grant::Read)).await.unwrap();
+    world.kernel.attach_workspace(&alice, session.id(), docs.id, Some(Grant::Read)).await.unwrap();
     let main = Arc::clone(&session.channels()[0]);
     world.kernel.open_session(&bob, session.id()).await.expect("he opens it");
     let mut watch = main.user_actor(world.bob).expect("he takes part").watch();
@@ -247,7 +247,7 @@ async fn an_agent_is_offered_the_workspace_tools_its_list_lets_it_call_in_its_ch
         ),
         "what only reads"
     );
-    session.attach_workspace(&alice, docs.id, Some(Grant::Write)).await.unwrap();
+    world.kernel.attach_workspace(&alice, session.id(), docs.id, Some(Grant::Write)).await.unwrap();
     let (changing, unavailable) = offered().await;
     assert_eq!(
         (changing.len(), unavailable),
@@ -314,7 +314,7 @@ async fn a_person_does_not_have_an_agent_carry_out_a_tool_of_the_workspace() {
         .await
         .unwrap();
     let session = world.shared_session(&[helper, greeter], &[]).await;
-    session.attach_workspace(&alice, docs.id, Some(Grant::Write)).await.unwrap();
+    world.kernel.attach_workspace(&alice, session.id(), docs.id, Some(Grant::Write)).await.unwrap();
     let main = Arc::clone(&session.channels()[0]);
     let actor = main.user_actor(world.alice).expect("she takes part");
     let place = world.files.path().join("shell").join(docs.id.to_string());

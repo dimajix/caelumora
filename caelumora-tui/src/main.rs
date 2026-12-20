@@ -35,15 +35,13 @@ use caelumora_domain::component::ComponentBundle;
 use caelumora_domain::config::AppConfig;
 use caelumora_domain::template::SessionTemplate;
 use caelumora_functions::library::FunctionsLibrary;
-use caelumora_kernel::controller::UserController;
 use caelumora_kernel::event::EventBus;
 use caelumora_kernel::kernel::{Kernel, KernelBuilder};
 use caelumora_kernel::plugin::Plugin;
-use caelumora_kernel::procedure::follower::SessionFollower;
-use caelumora_kernel::procedure::session;
-use caelumora_kernel::session::SessionLoop;
-use caelumora_kernel::user::Credential;
-use caelumora_kernel::view::{Viewer, Views};
+use caelumora_kernel::session::procedure::follower::SessionFollower;
+use caelumora_kernel::session::view::{Viewer, Views};
+use caelumora_kernel::session::{procedure, SessionLoop};
+use caelumora_kernel::user::{Credential, UserController};
 use caelumora_logging::{init, LogTarget};
 use caelumora_memory::library::MemoryLibrary;
 use caelumora_memory::plugin::MemoryPlugin;
@@ -276,7 +274,7 @@ async fn sessions_for(
         .id;
     // Read in their own name: their profile, which the controller holds, is theirs.
     let own = SecurityContext::new(ActorId::User(owner));
-    let controller = kernel.controller_manager().user_controller(&own, owner).await?;
+    let controller = kernel.user_manager().controller(&own, owner).await?;
     let security = controller.security_context();
     let place = match config.workspaces.storage.contains_key(HERE) {
         true => Some(place_of(kernel, &security, owner, here).await?),
@@ -354,7 +352,7 @@ async fn main() -> Result<()> {
         talk(session_loop, views, sessions, controller, bus, screen.as_mut(), signalled).await;
     // The terminal given back first: the shutdown may take a while.
     drop(screen);
-    session::shut_down(kernel.procedures()).await;
+    procedure::shut_down(kernel.procedures()).await;
     talked
 }
 
@@ -584,8 +582,7 @@ mod tests {
         let signalled = future::pending();
         // The owner's controller: whose rules matter not, the talk never beginning.
         let ActorId::User(owner_id) = owner.caller_id else { unreachable!("a user") };
-        let controllers = kernel.controller_manager();
-        let user = controllers.user_controller(&owner, owner_id).await.expect("theirs");
+        let user = kernel.user_manager().controller(&owner, owner_id).await.expect("theirs");
         let talked = talk(session_loop, views, sessions, user, bus, &mut screen, signalled).await;
         let error = talked.expect_err("no channel to talk in");
         assert!(error.to_string().contains("takes part in no channel"), "{error}");

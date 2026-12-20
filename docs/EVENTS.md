@@ -124,11 +124,11 @@ what it keeps (issue 502) - a loss between instances will be the rule, not the e
 
 *   each kind of shared controller (agents, users, workspaces, projects) follows by a
     subscription of its own, and reads every live controller of its kind again as stored
-    (`SharedControllers::follow`, see [STORAGE.md](STORAGE.md#following-changes));
+    (`SharedControllers`, see [STORAGE.md](STORAGE.md#following-changes));
 *   the session follower looks at the agents of every running session again, and at the
-    delegations let go in their channels (`procedure::follower::SessionFollower`, issues 593,
-    598), and a running session has its channels build the handles of their participants anew from
-    their actors - whom it takes in it follows as it takes them in, which loses nothing - (see
+    delegations let go in their channels (`session::procedure::follower::SessionFollower`, issues
+    593, 598), and a running session has its channels build the handles of their participants anew
+    from their actors - whom it takes in it follows as it takes them in, which loses nothing - (see
     [CHANNELS.md](CHANNELS.md)); its own document it does not read again, since a session runs in
     one instance and its controller is the one writer of it there, which holds every change of it
     live already;

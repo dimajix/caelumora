@@ -4,7 +4,7 @@
 
 use super::{ContentResult, ContentStorage};
 use crate::backend::Backends;
-use crate::local_file::{write_whole, WriteFailure};
+use crate::content::local_file::{write_whole, WriteFailure};
 use async_trait::async_trait;
 use caelumora_api::component::Params;
 use caelumora_api::content::ByteStream;

@@ -7,7 +7,7 @@ use anyhow::{Context, Result};
 use caelumora_domain::command::default_commands;
 use caelumora_domain::component::{ComponentConfig, ComponentDescriptor};
 use caelumora_domain::config::{parse_yaml, AppConfig};
-use caelumora_kernel::command::SHELL_KIND;
+use caelumora_kernel::session::command::SHELL_KIND;
 use caelumora_notes::command::AGENT_NOTES_KIND;
 use caelumora_store_home::HOME;
 use serde_json::{json, Value};
@@ -324,7 +324,7 @@ mod tests {
         use caelumora_domain::scope::Scope;
         use caelumora_domain::value::name::Name;
         use caelumora_kernel::component::BuildContext;
-        use caelumora_kernel::procedure::session;
+        use caelumora_kernel::session::procedure;
         use caelumora_logging::LogTarget;
         use caelumora_model_ollama::plugin::with_local_model;
         use caelumora_security::SecurityContext;
@@ -360,6 +360,6 @@ mod tests {
         let context = BuildContext::new(SecurityContext::system(), kernel.services().clone());
         let built = kernel.component_builder().build(&helper.components, asked, &context).await;
         built.expect("the helper's components built");
-        session::shut_down(kernel.procedures()).await;
+        procedure::shut_down(kernel.procedures()).await;
     }
 }

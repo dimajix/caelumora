@@ -3,7 +3,7 @@
 //! the kernel is built, and read once it is.
 
 use crate::registration::{Origin, Registrations};
-use crate::{command, moderator};
+use crate::session::{command, moderator};
 use caelumora_api::component::{
     async_factory, factory, ComponentContext, ComponentFacets, ComponentFactory, ComponentGraph,
     ComponentKind, ComponentKinds, Face, LibraryComponents, Services,

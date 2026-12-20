@@ -588,8 +588,8 @@ mod tests {
     use caelumora_domain::user::UserId;
     use caelumora_domain::value::name::Name;
     use caelumora_domain::work::Work;
-    use caelumora_kernel::controller::SessionController;
     use caelumora_kernel::kernel::ChannelRuntime;
+    use caelumora_kernel::session::SessionController;
     use caelumora_kernel::testing::{participant_runtime_in, TestKernel, World};
     use caelumora_security::confidentiality::{ConfidentialityPolicy, ConfidentialityRules};
     use caelumora_security::{

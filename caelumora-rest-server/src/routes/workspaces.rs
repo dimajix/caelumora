@@ -23,10 +23,8 @@ use caelumora_domain::channel::ChannelId;
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::session::SessionId;
 use caelumora_domain::workspace::{ProcessState, WorkspaceId};
-use caelumora_kernel::controller::WorkspaceController;
-use caelumora_kernel::procedure::session::{AttachWorkspace, DetachWorkspace};
-use caelumora_kernel::view::WorkspaceView;
-use caelumora_kernel::workspace::WorkspaceSpec;
+use caelumora_kernel::procedure::workspace::{AttachWorkspace, DetachWorkspace};
+use caelumora_kernel::workspace::{WorkspaceController, WorkspaceSpec, WorkspaceView};
 use caelumora_rest_api::access::AccessEntry;
 use caelumora_rest_api::channel::ChannelResponse;
 use caelumora_rest_api::deleted::{DeletedResponse, ListOptions};
@@ -314,7 +312,7 @@ async fn controller(
     id: WorkspaceId,
 ) -> Result<Arc<WorkspaceController>, ApiError> {
     let context = user.security_context();
-    Ok(state.kernel.controller_manager().workspace_controller(&context, id).await?)
+    Ok(state.kernel.workspace_manager().controller(&context, id).await?)
 }
 
 /// The user's workspace `id`, as they see it.

@@ -11,8 +11,7 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use caelumora_domain::agent::AgentId;
-use caelumora_kernel::agent::AgentSpec;
-use caelumora_kernel::view::AgentView;
+use caelumora_kernel::agent::{AgentSpec, AgentView};
 use caelumora_rest_api::agent::{
     AgentChannelResponse, AgentResponse, CreateAgentRequest, PersonalityResponse,
     RenameAgentRequest,
@@ -91,7 +90,7 @@ pub(super) async fn rename_agent(
     Json(request): Json<RenameAgentRequest>,
 ) -> Result<Json<AgentResponse>, ApiError> {
     let context = user.security_context();
-    let agent = state.kernel.controller_manager().agent_controller(&context, agent_id).await?;
+    let agent = state.kernel.agent_manager().controller(&context, agent_id).await?;
     agent.set_name(&context, &request.name).await?;
     Ok(Json(readable(&state, &user, agent_id).await?))
 }

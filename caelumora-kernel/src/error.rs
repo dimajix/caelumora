@@ -7,10 +7,10 @@
 //! log only.
 
 use crate::agent::AgentError;
-use crate::channel::ChannelError;
 use crate::project::ProjectError;
+use crate::session::channel::ChannelError;
+use crate::session::view::AgentContextError;
 use crate::session::SessionError;
-use crate::view::AgentContextError;
 use caelumora_api::error::{component_message, store_message, user_message_with};
 use caelumora_domain::security::Refused;
 use caelumora_entity::scoped::ScopeNotEmpty;

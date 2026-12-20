@@ -43,9 +43,9 @@ use caelumora_domain::tool::{ToolCall, ToolCallResult};
 use caelumora_domain::turn::{GivenUpReason, StagedChange, TurnState};
 use caelumora_domain::user::UserId;
 use caelumora_domain::work::{TurnId, Work};
-use caelumora_kernel::channel::ChannelLoop;
 use caelumora_kernel::component::ComponentRegistry;
 use caelumora_kernel::kernel::{AgentRuntime, ParticipantRuntime};
+use caelumora_kernel::session::channel::ChannelLoop;
 use caelumora_kernel::session::testing::detached_participant_in;
 use caelumora_kernel::session::SessionLoop;
 use caelumora_kernel::testing::TestKernel;
@@ -206,7 +206,7 @@ pub async fn asked_for_a_call(
         .await
         .unwrap();
     let session = world.shared_session(&[helper], &[]).await;
-    session.attach_workspace(&alice, docs.id, Some(Grant::Write)).await.unwrap();
+    world.kernel.attach_workspace(&alice, session.id(), docs.id, Some(Grant::Write)).await.unwrap();
     let main = Arc::clone(&session.channels()[0]);
 
     let place = world.files.path().join("shell").join(docs.id.to_string());

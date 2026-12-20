@@ -25,11 +25,11 @@ use caelumora_domain::turn::GivenUpReason;
 use caelumora_domain::user::UserId;
 use caelumora_domain::value::name::Name;
 use caelumora_domain::work::TurnId;
-use caelumora_kernel::actor::user::{ChannelWatch, Lagged, UserActor};
-use caelumora_kernel::actor::Shown;
-use caelumora_kernel::channel::{ChannelLoop, ChannelParticipant};
-use caelumora_kernel::command::ended_told;
-use caelumora_kernel::view::{ChannelView, Views};
+use caelumora_kernel::session::actor::user::{ChannelWatch, Lagged, UserActor};
+use caelumora_kernel::session::actor::Shown;
+use caelumora_kernel::session::channel::{ChannelLoop, ChannelParticipant};
+use caelumora_kernel::session::command::ended_told;
+use caelumora_kernel::session::view::{ChannelView, Views};
 use std::collections::{HashMap, HashSet};
 use std::iter;
 use std::sync::Arc;
@@ -1255,9 +1255,9 @@ pub(crate) mod testing {
     use caelumora_domain::message::testing::make_message;
     use caelumora_domain::message::{Message, MessageId};
     use caelumora_domain::tool::testing::make_tool_call;
-    use caelumora_kernel::actor::Shown;
-    use caelumora_kernel::channel::{ChannelLoop, ThreadSpec};
     use caelumora_kernel::kernel::Kernel;
+    use caelumora_kernel::session::actor::Shown;
+    use caelumora_kernel::session::channel::{ChannelLoop, ThreadSpec};
     use caelumora_kernel::session::SessionLoop;
     use caelumora_security::SecurityContext;
     use caelumora_store::testing::stored_agent;
@@ -1405,14 +1405,14 @@ mod tests {
     use caelumora_domain::question::Questions;
     use caelumora_domain::tool::testing::make_tool_call;
     use caelumora_domain::tool::{ToolCall, ToolCallResult, ToolResultStatus};
-    use caelumora_kernel::channel::{ChannelError, ThreadSpec};
     use caelumora_kernel::kernel::Kernel;
+    use caelumora_kernel::session::channel::{ChannelError, ThreadSpec};
     use caelumora_kernel::session::testing::{
         owned_kernel, running_session_of_a_user, spec, test_kernel,
     };
+    use caelumora_kernel::session::view::Viewer;
     use caelumora_kernel::session::SessionLoop;
     use caelumora_kernel::testing::{Script, ScriptedAgents, TestKernel};
-    use caelumora_kernel::view::Viewer;
     use caelumora_security::confidentiality::ConfidentialityRules;
     use caelumora_security::SecurityContext;
     use std::time::Duration;

@@ -1274,9 +1274,9 @@ implementation, and therefore cannot diverge.
 
 ## Asking what an agent saw
 
-What an agent saw is read through the views (`caelumora_kernel::view`), from the participant of the
-channel that produced the message: the channel's history holds it once, and only its sender is
-given what it was produced from.
+What an agent saw is read through the views (`caelumora_kernel::session::view`), from the
+participant of the channel that produced the message: the channel's history holds it once, and only
+its sender is given what it was produced from.
 
 *   `ParticipantView::context()` asks `ReadContextAgent`. Under the ownership policy only the
     agent's owner may, since a context holds more than the conversation: the system prompt, internal
