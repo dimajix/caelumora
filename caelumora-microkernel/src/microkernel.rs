@@ -1,0 +1,128 @@
+//! The start of a program: its plugins listed, their services made, then opened, and its frontends
+//! built.
+
+use crate::error::{OpenError, WiringError};
+use crate::opening::Opens;
+use crate::plugin::{register, Plugin};
+use crate::reach::Client;
+use crate::wiring::{Interface, Made, Providers, Wiring};
+use std::sync::Arc;
+
+/// The composition of a program: its plugins, each with the circle and role the program gives it.
+#[derive(Default)]
+pub struct MicrokernelBuilder<'m> {
+    plugins: Vec<(&'m dyn Plugin, Client)>,
+}
+
+impl<'m> MicrokernelBuilder<'m> {
+    /// A composition of no plugin yet.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Lists a plugin of the platform: what it registers is a `Service` of the platform.
+    pub fn platform(mut self, plugin: &'m dyn Plugin) -> Self {
+        self.plugins.push((plugin, Client::SERVICE));
+        self
+    }
+
+    /// Checks what the plugins declare, then makes every service after those it uses.
+    ///
+    /// No factory runs unless every declaration holds. Nothing is opened.
+    ///
+    /// # Errors
+    /// What a plugin registers is refused, or a service cannot be made:
+    ///
+    /// - what a plugin's `register` answers;
+    /// - `RegisteredTwice` for a service or an interface registered twice;
+    /// - `Missing` or `Unreachable` for an interface used that no service provides, or whose reach
+    ///   does not admit the service;
+    /// - `Cycle` for services that use each other;
+    /// - `NotProvided` for an interface declared and not made, or what the factory answers.
+    pub fn build(self) -> Result<WiredMicrokernel, WiringError> {
+        let mut services = Vec::new();
+        for (plugin, client) in self.plugins {
+            register(plugin, client, &mut services)?;
+        }
+        let providers = Providers::of(&services)?;
+        let mut made = Made::default();
+        let mut openings = Vec::new();
+        for index in providers.order(&services)? {
+            let service = &services[index];
+            for opening in made.make(service)? {
+                openings.push((service.name.clone(), opening));
+            }
+        }
+        Ok(WiredMicrokernel { microkernel: Microkernel { providers, made }, openings })
+    }
+}
+
+/// The services made, nothing of them opened.
+pub struct WiredMicrokernel {
+    microkernel: Microkernel,
+    /// What the services open, each with the name of its service, in the order they were made.
+    openings: Vec<(String, Arc<dyn Opens>)>,
+}
+
+impl WiredMicrokernel {
+    /// Opens what the services open, one after the other, in the order the services were made.
+    ///
+    /// # Errors
+    /// The first that fails, naming its service; nothing after it is opened.
+    pub async fn open(self) -> Result<Microkernel, OpenError> {
+        for (service, opening) in self.openings {
+            opening.open().await.map_err(|source| OpenError { service, source })?;
+        }
+        Ok(self.microkernel)
+    }
+}
+
+/// The running microkernel: its services made and opened.
+pub struct Microkernel {
+    providers: Providers,
+    made: Made,
+}
+
+impl Microkernel {
+    /// Builds a frontend of the interfaces it declared it uses.
+    ///
+    /// # Errors
+    /// `Missing` or `Unreachable` for one of them, before the factory runs; what the factory
+    /// answers.
+    pub fn frontend<F>(&self, decl: FrontendDecl<F>) -> Result<F, WiringError> {
+        let FrontendDecl { name, uses, factory } = decl;
+        let name = format!("the frontend {name}");
+        for interface in &uses {
+            self.providers.admit(*interface, &name, Client::FRONTEND)?;
+        }
+        factory(&self.made.wiring(&name, &uses))
+    }
+}
+
+/// How a frontend is built, of the interfaces it declared it uses.
+type FrontendFactory<F> = dyn FnOnce(&Wiring<'_>) -> Result<F, WiringError>;
+
+/// A frontend as it is declared: its name, the interfaces it uses, and its factory.
+///
+/// It is a `Frontend` of the platform.
+pub struct FrontendDecl<F> {
+    name: &'static str,
+    uses: Vec<Interface>,
+    factory: Box<FrontendFactory<F>>,
+}
+
+impl<F> FrontendDecl<F> {
+    /// A frontend of the name, built once by `factory` of the interfaces it declares it uses.
+    pub fn new(
+        name: &'static str,
+        factory: impl FnOnce(&Wiring<'_>) -> Result<F, WiringError> + 'static,
+    ) -> Self {
+        Self { name, uses: Vec::new(), factory: Box::new(factory) }
+    }
+
+    /// Declares an interface of a service it uses.
+    pub fn uses<I: ?Sized + 'static>(mut self) -> Self {
+        self.uses.push(Interface::of::<I>());
+        self
+    }
+}

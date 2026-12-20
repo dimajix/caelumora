@@ -4,7 +4,8 @@ Changes in Caelumora are announced on an event bus: the creation, change or dele
 channel, agent or user. This document describes the form of an event and the `EventBus`: how it is
 subscribed to and how a subscriber receives only what it may read. The server-sent event streams
 through which clients follow these events are part of [REST-SERVER.md](REST-SERVER.md); what happens
-inside a channel is in [CHANNELS.md](CHANNELS.md).
+inside a channel is in [CHANNELS.md](CHANNELS.md). The bus is a service of the microkernel
+(`EventsPlugin`), made of the program's policies.
 
 ## The form of an event
 

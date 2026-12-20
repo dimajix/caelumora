@@ -19,8 +19,9 @@ the kernel, as the kernel builds its own (`caelumora-entity`): its `Lifecycle`, 
 its controllers write. It implements `caelumora_kernel::plugin::Plugin` - a name for messages,
 `backends` and `register` - and the program lists it: `caelumora-app` in `rest_plugins()` if it
 serves routes, otherwise in `plugins()`, and builds the kernel with both; `caelumora-tui` in its own
-`plugins()`. A program builds the kernel with `KernelBuilder::from_config`, given the configuration
-and its plugins, in two steps, and registers its libraries after (see
+`plugins()`. A program gives the configuration, its plugins and its libraries to the
+`KernelPlugin`, a plugin of the microkernel ([ARCHITECTURE.md](ARCHITECTURE.md#the-microkernel)),
+which builds the kernel in two steps and registers the libraries after (see
 [What a library is](#what-a-library-is)):
 
 1.  Each plugin registers its backends (`backends`, see

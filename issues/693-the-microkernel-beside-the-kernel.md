@@ -1,6 +1,6 @@
 # 693 — The microkernel with its first services
 
-**Status:** open
+**Status:** done
 **Type:** refactoring
 **Priority:** medium
 **Area:** Code structure
@@ -79,3 +79,13 @@ invent its wiring again.
   server shares its plugins with its routes as `Arc`s; the tests against Postgres run on the one of
   `test/docker-compose.yml`; `KernelPlugin` lies in `kernel/plugin.rs`. *Considerations* and *Done
   when* are aligned with them.
+- **2026-12-20** — Done, in two commits. The bus lies in `caelumora-events` with `EventsPlugin`;
+  `caelumora-microkernel` wires the five services, made, then opened, and the programs and the tests
+  that build from a configuration start the kernel through it (`kernel_of`, `testing::kernel_of`);
+  `KernelBuilder::from_config` is gone. As built and recorded in the plan, `KernelBuilder::new`
+  takes the backends as an `Arc`: they are gathered once as `KernelPlugin` registers and shared by
+  `secrets`, `stores` and `kernel`, since a plugin's backends may share state, such as the
+  connections of `caelumora-store-postgres`. Two tests changed as the plan says: the one of the
+  backends asks for the storage of content in a plugin of its own, the one without a runtime builds
+  by `TestKernel`. Every other assertion stays. Both programs were started by hand, the server also
+  twice against Postgres.

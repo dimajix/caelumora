@@ -208,7 +208,7 @@ pub fn change_error(error: Error, code: &'static str) -> ApiError {
 /// The routes of the API: the kernel's and those of `plugins`, as the API serves them below the
 /// path the program nests them at (issue 323). Everything except `/auth/login` and `/auth/logout`
 /// requires a session (see `crate::auth`), the plugins' routes too.
-pub fn api(state: Arc<AppState>, plugins: &[Box<dyn RestPlugin>]) -> Router {
+pub fn api(state: Arc<AppState>, plugins: &[Arc<dyn RestPlugin>]) -> Router {
     let protected = Router::new()
         .route("/templates", get(templates::list_templates))
         .route("/compartments", get(compartments::list_compartments))
@@ -481,13 +481,13 @@ mod tests {
     }
 
     /// The API with `plugins`, which lets anybody log in.
-    fn api_with(plugins: &[Box<dyn RestPlugin>]) -> Router {
+    fn api_with(plugins: &[Arc<dyn RestPlugin>]) -> Router {
         api(state(), plugins)
     }
 
     #[tokio::test]
     async fn a_plugins_routes_are_served_behind_the_login() {
-        let api = api_with(&[Box::new(Hello)]);
+        let api = api_with(&[Arc::new(Hello)]);
         let anonymous =
             api.clone().oneshot(Request::get("/hello").body(Body::empty()).unwrap()).await.unwrap();
         assert_eq!(anonymous.status(), StatusCode::UNAUTHORIZED);

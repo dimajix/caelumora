@@ -585,7 +585,7 @@ fn api_of(world: &World) -> Router {
         compartments: Default::default(),
         shutdown: Default::default(),
     });
-    let plugins: [Box<dyn RestPlugin>; 1] = [Box::new(ArtifactsPlugin)];
+    let plugins: [Arc<dyn RestPlugin>; 1] = [Arc::new(ArtifactsPlugin)];
     api(state, &plugins)
 }
 

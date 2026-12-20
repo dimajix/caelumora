@@ -40,7 +40,7 @@ mod tests {
     use crate::kernel::Kernel;
     use crate::seed::SeedSection;
     use crate::session::view::Viewer;
-    use crate::testing::TestKernel;
+    use crate::testing::{kernel_of, TestKernel};
     use async_trait::async_trait;
     use caelumora_api::component::service_of;
     use caelumora_api::component::{ComponentFacets, ComponentKind};
@@ -324,11 +324,7 @@ mod tests {
             "persistence:\n  entity_store:\n    type: probe\n  state_store:\n    type: probe\n",
         )
         .unwrap();
-        KernelBuilder::from_config(&config, &[&Probe])
-            .await
-            .expect("made with the secrets")
-            .build()
-            .unwrap();
+        kernel_of(config, vec![Arc::new(Probe)]).await.expect("made with the secrets");
     }
 
     /// Brings a backend of the stores, `ledger`, that keeps the entities
@@ -377,16 +373,12 @@ mod tests {
             "persistence:\n  entity_store:\n    type: ledger\n  state_store:\n    type: memory\n",
         )
         .unwrap();
-        KernelBuilder::from_config(&beside, &[&Ledger])
-            .await
-            .expect("the states kept in memory")
-            .build()
-            .unwrap();
+        kernel_of(beside, vec![Arc::new(Ledger)]).await.expect("the states kept in memory");
         let alone = AppConfig::from_yaml(
             "persistence:\n  entity_store:\n    type: ledger\n  state_store:\n    type: ledger\n",
         )
         .unwrap();
-        let refused = KernelBuilder::from_config(&alone, &[&Ledger])
+        let refused = kernel_of(alone, vec![Arc::new(Ledger)])
             .await
             .map(|_| ())
             .expect_err("it keeps no states");
@@ -403,7 +395,7 @@ mod tests {
             "secrets:\n  vaults:\n    remote:\n      type: vault\n      secret: s3cr3t\n",
         )
         .unwrap();
-        let kernel = KernelBuilder::from_config(&config, &[&Vault]).await.unwrap().build().unwrap();
+        let kernel = kernel_of(config.clone(), vec![Arc::new(Vault)]).await.unwrap();
         assert_eq!(
             kernel
                 .secret_manager()
@@ -413,10 +405,8 @@ mod tests {
             "s3cr3t",
             "made by the plugin's factory"
         );
-        let without = KernelBuilder::from_config(&config, &[])
-            .await
-            .map(|_| ())
-            .expect_err("nobody brings it");
+        let without =
+            kernel_of(config, Vec::new()).await.map(|_| ()).expect_err("nobody brings it");
         assert!(
             format!("{without:#}").contains("the vault of secrets 'remote' (vault)"),
             "{without:#}"

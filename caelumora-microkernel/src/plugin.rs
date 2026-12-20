@@ -1,0 +1,89 @@
+//! What a plugin registers: its services, each as it is declared.
+
+use crate::error::WiringError;
+use crate::reach::{Client, Reach};
+use crate::wiring::{Factory, Interface, Provided, Provision, Service, Wiring};
+
+/// A crate the program lists, which registers what it brings.
+pub trait Plugin {
+    /// Its name, as messages name it.
+    fn name(&self) -> &'static str;
+
+    /// Registers its services.
+    ///
+    /// # Errors
+    /// What `builder` refuses.
+    fn register(&self, builder: &mut PluginBuilder<'_>) -> Result<(), WiringError>;
+}
+
+/// A service as it is declared: its name, the interfaces it provides and uses, and its factory.
+///
+/// Its circle and role are those of the plugin that registers it.
+pub struct ServiceDecl {
+    name: &'static str,
+    provides: Vec<Provision>,
+    uses: Vec<Interface>,
+    factory: Box<Factory>,
+}
+
+impl ServiceDecl {
+    /// A service of the name, made once by `factory` of the interfaces it declares it uses.
+    pub fn new(
+        name: &'static str,
+        factory: impl Fn(&Wiring<'_>) -> Result<Provided, WiringError> + Send + Sync + 'static,
+    ) -> Self {
+        Self { name, provides: Vec::new(), uses: Vec::new(), factory: Box::new(factory) }
+    }
+
+    /// Declares an interface it provides, and whom it reaches.
+    pub fn provides<I: ?Sized + 'static>(mut self, reach: Reach) -> Self {
+        self.provides.push(Provision { interface: Interface::of::<I>(), reach });
+        self
+    }
+
+    /// Declares an interface of another service it uses.
+    pub fn uses<I: ?Sized + 'static>(mut self) -> Self {
+        self.uses.push(Interface::of::<I>());
+        self
+    }
+}
+
+/// What a plugin registers its services with.
+pub struct PluginBuilder<'b> {
+    plugin: &'static str,
+    client: Client,
+    services: &'b mut Vec<Service>,
+}
+
+impl PluginBuilder<'_> {
+    /// Registers a service.
+    ///
+    /// # Errors
+    /// `RegisteredTwice` if a service of the name is registered already, by whichever plugin.
+    pub fn service(&mut self, service: ServiceDecl) -> Result<(), WiringError> {
+        let ServiceDecl { name, provides, uses, factory } = service;
+        let name = format!("the service {name}");
+        if let Some(first) = self.services.iter().find(|registered| registered.name == name) {
+            return Err(WiringError::RegisteredTwice {
+                what: name,
+                first: format!("the plugin {}", first.plugin),
+                again: format!("the plugin {}", self.plugin),
+            });
+        }
+        let (plugin, client) = (self.plugin, self.client);
+        self.services.push(Service { name, plugin, client, provides, uses, factory });
+        Ok(())
+    }
+}
+
+/// Adds what `plugin` registers to `services`, each a `client`.
+///
+/// # Errors
+/// What the plugin answers.
+pub(crate) fn register(
+    plugin: &dyn Plugin,
+    client: Client,
+    services: &mut Vec<Service>,
+) -> Result<(), WiringError> {
+    plugin.register(&mut PluginBuilder { plugin: plugin.name(), client, services })
+}

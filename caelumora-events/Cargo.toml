@@ -6,6 +6,7 @@ license.workspace = true
 
 [dependencies]
 caelumora-domain.workspace = true
+caelumora-microkernel.workspace = true
 caelumora-security.workspace = true
 tokio = { workspace = true, features = ["rt", "sync"] }
 tracing.workspace = true

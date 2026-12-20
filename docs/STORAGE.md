@@ -62,10 +62,10 @@ A backend is made ready once, at start (`PersistenceBackend::open`, issue
 the kinds of the kernel and of the plugins were opened, and before anything reads or writes. A
 database connects there - by a secret, which the backend is given when it is made -, applies its
 migrations and makes what its kinds need; the memory and the JSON files need nothing. A kind opened
-later is the backend's to make ready when it is first used. `KernelBuilder::from_config` opens the
-backends it makes; whoever makes a kernel of stores of their own (`KernelBuilder::new`) opens them
-(`Persistence::open`), the backend of the states first, then that of the entities, if it is another
-instance.
+later is the backend's to make ready when it is first used. The service `stores` opens them as the
+microkernel opens the services (`KernelPlugin`); whoever makes a kernel of stores of their own
+(`KernelBuilder::new`) opens them (`Persistence::open`), the backend of the states first, then that
+of the entities, if it is another instance.
 
 What the kernel holds is one `Persistence`, the stores: made of the backend the configuration names
 under `persistence.entity_store`, the one it names under `persistence.state_store` - each a backend

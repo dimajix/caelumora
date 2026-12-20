@@ -14,6 +14,8 @@ web-ui = ["dep:rust-embed", "dep:mime_guess"]
 caelumora-domain.workspace = true
 caelumora-api.workspace = true
 caelumora-kernel.workspace = true
+caelumora-events.workspace = true
+caelumora-microkernel.workspace = true
 caelumora-agents.workspace = true
 caelumora-logging.workspace = true
 caelumora-rest-server.workspace = true
@@ -50,7 +52,6 @@ rust-embed = { workspace = true, optional = true }
 mime_guess = { workspace = true, optional = true }
 
 [dev-dependencies]
-caelumora-events.workspace = true
 caelumora-security = { workspace = true, features = ["test-support"] }
 caelumora-store.workspace = true
 caelumora-agents = { workspace = true, features = ["test-support"] }

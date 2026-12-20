@@ -24,6 +24,7 @@ flowchart TD
 
     subgraph plugins["Plugins"]
         decision["caelumora-decision"]
+        events["caelumora-events"]
         model["caelumora-model"]
         model_ollama["caelumora-model-ollama"]
         model_comfyui["caelumora-model-comfyui"]
@@ -51,9 +52,9 @@ flowchart TD
     api["caelumora-api"]
     domain["caelumora-domain"]
     entity["caelumora-entity"]
-    events["caelumora-events"]
     kernel["caelumora-kernel"]
     logging["caelumora-logging"]
+    microkernel["caelumora-microkernel"]
     rest_api["caelumora-rest-api"]
     rest_server["caelumora-rest-server"]
     security["caelumora-security"]
@@ -71,9 +72,10 @@ flowchart TD
     artifacts & notes & skills -. "server" .-> rest_server
     both -. "kernel" .-> security
     both -. "kernel" .-> store
-    plugins --> api
+    decision & kernel & model & model_comfyui & model_ollama & model_systemone & open_terminal & rest_server & store_home & store_json & store_postgres & subagents --> api
     plugins --> domain
-    plugins --> kernel
+    decision & model & model_comfyui & model_ollama & model_systemone & open_terminal & rest_server & store_home & store_json & store_postgres & subagents --> kernel
+    events & kernel --> microkernel
     decision & model_comfyui & model_ollama & model_systemone --> model
     decision & entity & events & kernel & model & model_systemone & open_terminal & rest_server & store & store_json & store_postgres & subagents --> security
     store_home --> store_json
@@ -83,12 +85,10 @@ flowchart TD
     libraries --> domain
     agents -. "test-support" .-> kernel
     agents -. "test-support" .-> store
-    api & entity & events & kernel & logging & rest_api & rest_server & security & store --> domain
+    api & entity & kernel & logging & rest_api & rest_server & security & store --> domain
     entity & kernel & rest_server & store_home & store_json & store_postgres --> store
-    kernel & rest_server --> api
     kernel & rest_server & subagents --> entity
     kernel & rest_server --> events
-    rest_server --> kernel
 ```
 <!-- crate-graph.sh: end -->
 
@@ -102,7 +102,7 @@ those it takes with other features than their default ones.
 <!-- crate-graph.sh: programs -->
 | Program | Depends on |
 |---|---|
-| `caelumora-app` | every crate of the graph but `caelumora-entity`, `caelumora-events`, `caelumora-rest-api`, `caelumora-security`, `caelumora-store` and `caelumora-store-home` |
+| `caelumora-app` | every crate of the graph but `caelumora-entity`, `caelumora-rest-api`, `caelumora-security`, `caelumora-store` and `caelumora-store-home` |
 | `caelumora-tui` | every crate of the graph but `caelumora-entity`, `caelumora-rest-api`, `caelumora-rest-server` and `caelumora-store`; `caelumora-artifacts`, `caelumora-memory`, `caelumora-notes` and `caelumora-skills` with `kernel` and `library` alone |
 <!-- crate-graph.sh: end -->
 
@@ -130,8 +130,15 @@ The graph is not only what has grown, but holds rules of the design:
     at once - without their features, and with `library` alone. `caelumora-agents` links the kernel
     and the stores only with `test-support`, the feature its tests and those of other libraries
     build the kernel's world with.
-*   A plugin links the kernel, which it extends (see [PLUGINS.md](PLUGINS.md)).
-*   Nothing but the programs depends on a plugin - but a plugin that brings a backend of another
+*   `caelumora-microkernel` links no crate of the workspace: it wires services by type and knows
+    no subject. `scripts/library-deps.sh` checks it.
+*   A plugin of the kernel links the kernel, which it extends (see [PLUGINS.md](PLUGINS.md)). A
+    plugin of the microkernel alone, as `caelumora-events`, links what its services use and the
+    microkernel, not the kernel.
+*   Nothing but the programs depends on a plugin - but a crate whose code names the interface of a
+    service of the microkernel, which links the plugin of that service until it is handed the
+    interface by the wiring (`caelumora-events`, linked by the kernel, the kernel side of the crates
+    on both levels, the REST server and the terminal), a plugin that brings a backend of another
     plugin's service, as `caelumora-model-ollama`, `caelumora-model-comfyui` and
     `caelumora-model-systemone` bring ones of the models of `caelumora-model` (issues 520, 525,
     551), or asks that service, as `caelumora-decision` asks it for a decision model's client, or

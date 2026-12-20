@@ -3,7 +3,8 @@
 # decides, the agent side asks" (issues 516, 517): a library - whole, or the library side of a crate
 # that stands on both levels, built with its feature `library` alone - links `caelumora-api`, the
 # domain and other libraries, never `caelumora-kernel`, `caelumora-security` or `caelumora-store`;
-# and `caelumora-api` links no crate of Caelumora but the domain. Only normal dependencies count
+# `caelumora-api` links no crate of Caelumora but the domain, and `caelumora-microkernel`, which
+# knows no subject, none at all. Only normal dependencies count
 # (`cargo tree -e normal`): a library's tests may build the kernel's world. Every crate found is
 # named on stderr, with what it links, and the script fails if there is one, or if `cargo tree`
 # fails.
@@ -44,6 +45,11 @@ done
 if dependencies -p caelumora-api | grep -vx 'caelumora-api\|caelumora-domain' | grep -q '^caelumora-'
 then
     echo "library-deps.sh: caelumora-api depends on a crate of Caelumora but the domain" >&2
+    failed=1
+fi
+if dependencies -p caelumora-microkernel | grep -vx 'caelumora-microkernel' | grep -q '^caelumora-'
+then
+    echo "library-deps.sh: caelumora-microkernel depends on a crate of Caelumora" >&2
     failed=1
 fi
 exit $failed

@@ -478,6 +478,7 @@ dependencies = [
  "caelumora-kernel",
  "caelumora-logging",
  "caelumora-memory",
+ "caelumora-microkernel",
  "caelumora-model",
  "caelumora-model-comfyui",
  "caelumora-model-ollama",
@@ -623,6 +624,7 @@ version = "0.1.0"
 dependencies = [
  "async-trait",
  "caelumora-domain",
+ "caelumora-microkernel",
  "caelumora-security",
  "tokio",
  "tracing",
@@ -658,6 +660,7 @@ dependencies = [
  "caelumora-entity",
  "caelumora-events",
  "caelumora-kernel",
+ "caelumora-microkernel",
  "caelumora-security",
  "caelumora-store",
  "chrono",
@@ -709,6 +712,15 @@ dependencies = [
  "tokio",
  "tracing",
  "uuid",
+]
+
+[[package]]
+name = "caelumora-microkernel"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "thiserror",
+ "tokio",
 ]
 
 [[package]]
@@ -1174,6 +1186,7 @@ dependencies = [
  "caelumora-kernel",
  "caelumora-logging",
  "caelumora-memory",
+ "caelumora-microkernel",
  "caelumora-model",
  "caelumora-model-comfyui",
  "caelumora-model-ollama",
