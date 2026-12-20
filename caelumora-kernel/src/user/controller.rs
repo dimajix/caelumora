@@ -270,7 +270,7 @@ impl SharedController for UserController {
 
 /// What the users' controllers are made of: the stores of the users and of their profiles, and
 /// where the changes of a profile are announced.
-pub(super) struct UserLoader {
+pub(crate) struct UserLoader {
     users: Arc<dyn EntityStore<User>>,
     profiles: Arc<dyn EntityStore<UserProfile>>,
     event_publisher: Arc<dyn EventPublisher>,

@@ -1,6 +1,6 @@
 //! `AgentController`: the one writer of an agent's document in this instance (issue 121).
 
-use super::UserController;
+use crate::user::UserController;
 use async_trait::async_trait;
 use caelumora_domain::agent::{Agent, AgentId, PersonalityId};
 use caelumora_domain::event::EventPublisher;

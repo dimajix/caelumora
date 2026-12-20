@@ -6,9 +6,12 @@
 //! must never turn into "ask someone else" or into "no such user".
 
 pub mod accept_any;
+mod controller;
 mod file;
 mod manager;
 
+pub use controller::UserController;
+pub(crate) use controller::UserLoader;
 pub use manager::UserManager;
 
 use crate::backend::Backends;

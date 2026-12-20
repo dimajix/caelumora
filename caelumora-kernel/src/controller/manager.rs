@@ -6,18 +6,16 @@
 
 use super::agent::AgentLoader;
 use super::project::ProjectLoader;
-use super::user::UserLoader;
 use super::workspace::WorkspaceLoader;
 use super::{
     AgentController, ChannelController, ChannelStateController, LivePersonality, ProjectController,
-    SessionController, TeamController, UserChannelStateController, UserController,
-    WorkspaceController,
+    SessionController, TeamController, UserChannelStateController, WorkspaceController,
 };
 use crate::actor::ChannelAnswering;
 use crate::backend::NamedBackends;
 use crate::event::EventBus;
 use crate::group::{GroupError, GroupManager, GroupResult, ParticipantGroups};
-use crate::user::UserManager;
+use crate::user::{UserController, UserLoader, UserManager};
 use crate::workspace::storage::WorkspaceStorage;
 use caelumora_api::actor::Answering;
 use caelumora_domain::actor::ActorId;
