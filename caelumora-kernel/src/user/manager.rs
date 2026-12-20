@@ -17,11 +17,13 @@ use caelumora_store::EntityStore;
 use std::fmt::Debug;
 use std::sync::Arc;
 
-/// An ordered chain of `UserBackend`s; for each question, the first backend that knows the user
-/// answers it.
+/// The users of this instance: who they are, by an ordered chain of `UserBackend`s, and the one
+/// controller of each.
 ///
-/// Unlike `SecretManager`, lookups are not gated through the `AccessPolicy`: authentication is what
-/// produces the `SecurityContext` such a check would need.
+/// For each question of who a user is, the first backend that knows them answers it. Unlike
+/// `SecretManager`, neither authenticating nor looking one up is gated through the `AccessPolicy`:
+/// authentication is what produces the `SecurityContext` such a check would need. A controller is
+/// handed out only to whom may read the user's profile (`controller`).
 ///
 /// It is the one writer of user records (issue 306), which belong to the system (issue 94): what a
 /// backend answers at a login or on a renewal is compared with the record stored, stored in the
@@ -41,18 +43,19 @@ impl UserManager {
     /// The manager of the users `backends` answer, kept in `users` with their profiles in
     /// `profiles`.
     ///
-    /// What changes is announced on `event_bus`, which the controllers follow; each is handed out
-    /// as `policies` let read its profile.
+    /// What changes is announced on `events`, which the controllers follow; each is handed out as
+    /// `policies` let read its profile.
     pub fn new(
         backends: Vec<Arc<dyn UserBackend>>,
         users: Arc<dyn EntityStore<User>>,
         profiles: Arc<dyn EntityStore<UserProfile>>,
+        events: Arc<EventBus>,
         policies: &Policies,
-        event_bus: &Arc<EventBus>,
     ) -> Self {
-        let events: Arc<dyn EventPublisher> = Arc::<EventBus>::clone(event_bus);
+        let subscriptions = events.subscriptions();
+        let events: Arc<dyn EventPublisher> = events;
         let loader = UserLoader::new(Arc::clone(&users), profiles, Arc::clone(&events));
-        let controllers = SharedControllers::new(loader, policies, event_bus.subscriptions());
+        let controllers = SharedControllers::new(loader, policies, subscriptions);
         Self { backends, store: users, events, controllers }
     }
 
@@ -570,16 +573,17 @@ mod tests {
         assert!(!manager.exists(UserId::new()).await.unwrap(), "never recorded");
     }
 
-    /// A manager without backends over stores in memory, opened by `policies`, with a user
-    /// recorded in them and the bus it announces on.
-    async fn recorded(policies: &Policies) -> (EntityStores, Arc<EventBus>, UserManager, User) {
-        let stores = EntityStores::open(&Persistence::in_memory(), policies).unwrap();
-        let bus = Arc::new(EventBus::new(policies));
+    /// A manager without backends of the users in `stores`, following `bus` and asking `policies`.
+    fn manager_in(stores: &EntityStores, bus: &Arc<EventBus>, policies: &Policies) -> UserManager {
         let (users, profiles) = (Arc::clone(&stores.users), Arc::clone(&stores.user_profiles));
-        let manager = UserManager::new(Vec::new(), users, profiles, policies, &bus);
+        UserManager::new(Vec::new(), users, profiles, Arc::clone(bus), policies)
+    }
+
+    /// A user recorded in `stores`.
+    async fn recorded_in(stores: &EntityStores) -> User {
         let mut user = make_user("alice");
         stores.users.create(&SecurityContext::system(), &mut user).await.unwrap();
-        (stores, bus, manager, user)
+        user
     }
 
     /// A user's controller is the one of the instance, and handed out to the user alone, whose
@@ -587,7 +591,9 @@ mod tests {
     #[tokio::test]
     async fn a_users_controller_is_handed_out_to_the_user_alone() {
         let policies = Policies::by_default_rules(Arc::new(OwnershipPolicy::new()));
-        let (_, _, manager, user) = recorded(&policies).await;
+        let stores = EntityStores::open(&Persistence::in_memory(), &policies).unwrap();
+        let manager = manager_in(&stores, &Arc::new(EventBus::new(&policies)), &policies);
+        let user = recorded_in(&stores).await;
         let themselves = SecurityContext::new(ActorId::User(user.id));
         let stranger = SecurityContext::new(ActorId::User(UserId::new()));
 
@@ -602,7 +608,11 @@ mod tests {
     /// its own announcement.
     #[tokio::test]
     async fn a_users_controller_follows_their_profile_and_their_record() {
-        let (stores, bus, manager, mut user) = recorded(&Policies::permitting_all()).await;
+        let policies = Policies::permitting_all();
+        let stores = EntityStores::open(&Persistence::in_memory(), &policies).unwrap();
+        let bus = Arc::new(EventBus::new(&policies));
+        let manager = manager_in(&stores, &bus, &policies);
+        let mut user = recorded_in(&stores).await;
         let system = SecurityContext::system();
         let controller = manager.controller(&system, user.id).await.unwrap();
 
@@ -612,12 +622,13 @@ mod tests {
         stores.user_profiles.create(&system, &mut profile).await.unwrap();
         let event = GlobalEvent::updated::<UserProfile>(&user.id, &profile);
         bus.publish(event, SecurityAttributes::systems());
-        eventually(|| controller.profile().preferred_language == profile.preferred_language).await;
+        let taken = || controller.profile().preferred_language == profile.preferred_language;
+        eventually(taken, "the profile is taken over").await;
 
         user.username = Name::new("alice b.").unwrap();
         stores.users.update(&system, &mut user).await.unwrap();
         let event = GlobalEvent::renamed::<User>(&user.id, &user.username);
         bus.publish(event, SecurityAttributes::systems());
-        eventually(|| controller.username() == "alice b.").await;
+        eventually(|| controller.username() == "alice b.", "the name is taken over").await;
     }
 }

@@ -295,8 +295,8 @@ impl KernelBuilder {
             user_backends,
             Arc::clone(&entity_stores.users),
             Arc::clone(&entity_stores.user_profiles),
+            Arc::clone(&event_bus),
             &policies,
-            &event_bus,
         ));
         // The one lifecycle of groups, the teams' and by which the groups of participants follow
         // what they belong to.

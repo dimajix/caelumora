@@ -96,24 +96,18 @@ impl AgentRuntime {
     /// If `participant`'s actor is no agent.
     #[expect(clippy::expect_used, reason = "test code: what fails here fails the test")]
     fn made_up(participant: &ParticipantRuntime) -> (Arc<AgentController>, Arc<LivePersonality>) {
-        use crate::group::GroupManager;
         use caelumora_domain::agent::testing::make_personality;
         use caelumora_domain::scope::Scope;
         use caelumora_domain::user::UserId;
         use caelumora_domain::value::name::ScopedName;
-        use caelumora_entity::document::LiveDocument;
         let id = participant.actor.as_agent_id().expect("the runtime of an agent");
         let personality = make_personality("plain");
         let name =
             ScopedName::new("agent", Scope::GlobalScope).expect("a test's name of an agent is one");
         let owner = ActorId::User(UserId::new());
         let agent = Agent { id, ..Agent::new(name, personality.id, owner) };
-        let kernel = participant.kernel();
-        let policy = Arc::clone(kernel.access_policy());
-        let store = Arc::clone(&kernel.entity_stores().agents);
-        let groups = Arc::<GroupManager>::clone(kernel.group_manager());
-        let agent = LiveDocument::new(agent, store, groups, policy, Arc::new(()));
-        let agent = AgentController::new(agent, None);
+        let stores = participant.kernel().entity_stores();
+        let agent = AgentController::permitting(agent, None, stores);
         (Arc::new(agent), Arc::new(LivePersonality::new(personality)))
     }
 }

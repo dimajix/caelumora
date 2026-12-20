@@ -346,7 +346,7 @@ mod tests {
         // Read in order: once the last is read again, so is everything before it.
         renamed(&events, last.id());
 
-        eventually(|| last.reloads() == 1).await;
+        eventually(|| last.reloads() == 1, "the last change is read").await;
         assert_eq!(helper.reloads(), 1, "for the one change announced about it");
     }
 
@@ -377,7 +377,7 @@ mod tests {
         renamed(&agent_events, helper.id());
 
         // Caught up, then read again for the last: everything of the lag is done.
-        eventually(|| helper.reloads() == 2).await;
+        eventually(|| helper.reloads() == 2, "read anew, and for its own change").await;
         assert_eq!(other.reloads(), 1, "every live one of the kind read anew");
         assert_eq!(project.reloads(), 0, "none of another kind");
     }

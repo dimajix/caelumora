@@ -494,8 +494,8 @@ impl EventBus {
         self.subscribe(SecurityContext::system(), vec![SubscriptionTopic::All])
     }
 
-    /// The source of subscriptions to everything, each begun as it is asked for, as
-    /// `subscribe_all`: for a subscriber that begins only once it is needed.
+    /// The source of subscriptions to everything, each begun as it is called, as `subscribe_all`
+    /// begins one. Must be called within a Tokio runtime, as it.
     pub fn subscriptions(
         self: &Arc<Self>,
     ) -> impl Fn() -> broadcast::Receiver<Arc<GlobalEvent>> + Send + Sync + 'static {

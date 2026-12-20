@@ -29,10 +29,7 @@ pub struct SessionController {
 
 impl SessionController {
     /// The writer of the live `session`, followed by the groups of its participants.
-    pub(crate) fn new(
-        session: LiveDocument<Session>,
-        participants: Arc<ParticipantGroups>,
-    ) -> Self {
+    pub fn new(session: LiveDocument<Session>, participants: Arc<ParticipantGroups>) -> Self {
         let session = session.following(vec![Arc::<ParticipantGroups>::clone(&participants)]);
         Self { session, participants }
     }

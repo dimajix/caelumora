@@ -9,20 +9,15 @@ use axum::http::header::{CONTENT_TYPE, COOKIE, SET_COOKIE};
 use axum::http::{Method, Request, StatusCode};
 use axum::Router;
 use caelumora_domain::channel::{ChannelId, Participant};
-use caelumora_domain::config::{AppConfig, AuthConfig};
-use caelumora_domain::role::RoleId;
+use caelumora_domain::config::{AppConfig, AuthConfig, BackendConfig};
 use caelumora_domain::session::testing::make_session;
 use caelumora_domain::session::SessionId;
 use caelumora_domain::user::UserId;
-use caelumora_kernel::kernel::Kernel;
 use caelumora_kernel::session::testing::create;
-use caelumora_kernel::testing::{staff_rules, TestKernel, STAFF};
-use caelumora_kernel::user::accept_any::AcceptAnyUserBackend;
-use caelumora_kernel::user::UserManager;
+use caelumora_kernel::testing::{staff_rules, TestKernel};
 use caelumora_security::SecurityContext;
 use futures::StreamExt;
-use serde_json::Value;
-use std::collections::BTreeMap;
+use serde_json::{json, Value};
 use std::iter;
 use std::sync::Arc;
 use std::time::Duration;
@@ -37,8 +32,7 @@ pub(super) fn state() -> Arc<AppState> {
 
 /// The state `state` makes, of a kernel configured by `config`.
 pub(super) fn state_with(config: AppConfig) -> Arc<AppState> {
-    let kernel = TestKernel { config, plugins: Vec::new(), ..Default::default() }.build();
-    state_on(kernel, BTreeMap::new())
+    state_of(TestKernel { config, plugins: Vec::new(), ..Default::default() }, json!({}))
 }
 
 /// The state `state` makes, of a kernel whose rules clear the staff for what is internal (issue
@@ -46,24 +40,18 @@ pub(super) fn state_with(config: AppConfig) -> Arc<AppState> {
 pub(super) fn state_with_alice_on_the_staff() -> Arc<AppState> {
     let rules = Arc::new(staff_rules());
     let kernel = TestKernel { confidentiality: rules, plugins: Vec::new(), ..Default::default() };
-    state_on(kernel.build(), BTreeMap::from([("alice".to_string(), vec![*STAFF])]))
+    state_of(kernel, json!({ "roles": { "alice": ["staff"] } }))
 }
 
-/// The state of an API on `kernel` that lets anybody log in, giving the users named in `roles`
-/// theirs and everybody else none.
-fn state_on(kernel: Arc<Kernel>, roles: BTreeMap<String, Vec<RoleId>>) -> Arc<AppState> {
-    let users = Arc::clone(&kernel.entity_stores().users);
-    let backend = AcceptAnyUserBackend::with_roles(Arc::clone(&users), roles, Vec::new());
+/// The state of an API on `kernel` that lets anybody log in, with the roles `accept_any`, the
+/// parameters of that user backend, gives them.
+fn state_of(mut kernel: TestKernel<'_>, accept_any: Value) -> Arc<AppState> {
+    kernel.config.users.backends = vec![BackendConfig::new("accept_any", accept_any)];
+    let kernel = kernel.build();
     let auth = Arc::new(Auth {
         tokens: TokenService::new(b"0123456789abcdef0123456789abcdef", &AuthConfig::default())
             .unwrap(),
-        users: Arc::new(UserManager::new(
-            vec![Arc::new(backend)],
-            users,
-            Arc::clone(&kernel.entity_stores().user_profiles),
-            kernel.policies(),
-            kernel.event_bus(),
-        )),
+        users: Arc::clone(kernel.user_manager()),
     });
     // No session follower (`SessionFollower`): what the server's tests ask follows no agent's
     // deletion, and the state the server is given holds none - the server program does.

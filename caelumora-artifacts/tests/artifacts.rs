@@ -25,6 +25,7 @@ use caelumora_agents::tool::{Invocation, ToolError, ToolProvider};
 use caelumora_api::content::ByteStream;
 use caelumora_api::error::ContentError;
 use caelumora_api::error::StorageGone;
+use caelumora_api::library::Library;
 use caelumora_api::reader::ViewError;
 use caelumora_api::workspace::files::WorkspacePath;
 use caelumora_artifacts::artifact::{
@@ -65,9 +66,7 @@ use caelumora_kernel::kernel::Kernel;
 use caelumora_kernel::plugin::Plugin;
 use caelumora_kernel::project::ProjectSpec;
 use caelumora_kernel::session::{ChannelSpec, SessionError, SessionLoop};
-use caelumora_kernel::testing::{lines, permissions, quiet, TestKernel, World, STAFF};
-use caelumora_kernel::user::accept_any::AcceptAnyUserBackend;
-use caelumora_kernel::user::UserManager;
+use caelumora_kernel::testing::{lines, permissions, quiet, TestKernel, World};
 use caelumora_kernel::view::{EntityView, ProjectView, Viewer};
 use caelumora_kernel::workspace::testing::{files_in, reader_in};
 use caelumora_kernel::workspace::WorkspaceSpec;
@@ -82,7 +81,6 @@ use caelumora_store::{EntityStore, Persistence};
 use futures::stream;
 use futures::StreamExt;
 use serde_json::{json, Value};
-use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
 use std::sync::atomic::Ordering;
@@ -574,21 +572,12 @@ fn an_artifacts_errors_are_told_the_model_as_a_storages_are() {
 
 // --- The routes -----------------------------------------------------------
 
-/// The API of `world` with the plugin's routes, which lets anybody log in - as one of the staff.
+/// The API of `world` with the plugin's routes, whose kernel names the user backends.
 fn api_of(world: &World) -> Router {
-    let users = Arc::clone(&world.kernel.entity_stores().users);
-    let backend =
-        AcceptAnyUserBackend::with_roles(Arc::clone(&users), BTreeMap::new(), vec![*STAFF]);
     let auth = Arc::new(Auth {
         tokens: TokenService::new(b"0123456789abcdef0123456789abcdef", &AuthConfig::default())
             .unwrap(),
-        users: Arc::new(UserManager::new(
-            vec![Arc::new(backend)],
-            users,
-            Arc::clone(&world.kernel.entity_stores().user_profiles),
-            world.kernel.policies(),
-            world.kernel.event_bus(),
-        )),
+        users: Arc::clone(world.kernel.user_manager()),
     });
     let state = Arc::new(AppState {
         auth,
@@ -633,7 +622,13 @@ async fn get(api: &Router, cookie: &str, uri: &str) -> (StatusCode, Vec<u8>) {
 /// content, and the artifacts of a channel.
 #[tokio::test]
 async fn the_routes_serve_artifacts_as_the_web_ui_knows_them() {
-    let world = world().await;
+    let libraries: [&dyn Library; 2] = [&AgentsLibrary, &ArtifactsLibrary];
+    let anybody_on_the_staff = |config: &mut AppConfig| {
+        let params = json!({ "default_roles": ["staff"] });
+        config.users.backends = vec![BackendConfig::new("accept_any", params)];
+    };
+    let world =
+        World::configured(&[&ArtifactsPlugin], &libraries, |_| Ok(()), anybody_on_the_staff).await;
     let api = api_of(&world);
     let anonymous =
         api.clone().oneshot(Request::get("/artifacts").body(Body::empty()).unwrap()).await.unwrap();

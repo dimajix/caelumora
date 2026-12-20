@@ -60,16 +60,17 @@ where
 /// follows a change.
 ///
 /// # Panics
-/// If it does not hold within two seconds.
-#[expect(clippy::expect_used, reason = "test code: what fails here fails the test that runs it")]
-pub async fn eventually(done: impl Fn() -> bool) {
-    time::timeout(Duration::from_secs(2), async {
+/// If it does not hold within two seconds, saying `what` was waited for.
+#[expect(clippy::panic, reason = "test code: what fails here fails the test that runs it")]
+pub async fn eventually(done: impl Fn() -> bool, what: &str) {
+    let waited = async {
         while !done() {
             time::sleep(Duration::from_millis(5)).await;
         }
-    })
-    .await
-    .expect("in time");
+    };
+    if time::timeout(Duration::from_secs(2), waited).await.is_err() {
+        panic!("not in time: {what}");
+    }
 }
 
 /// What tests do with a lifecycle past the registration of their kinds: make one of a store they

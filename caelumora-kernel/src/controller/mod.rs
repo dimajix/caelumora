@@ -1,33 +1,27 @@
 //! The one writer of each document and state, held live or as stored.
 //!
-//! A controller of a document holds the current `Session`, `Channel`, `Agent`, `User`, `Workspace`
-//! or `Project`, or writes a document nobody holds live as it is stored. It stores a change first,
-//! which is where the permission is checked, and only then takes it over and announces it on the
-//! event bus. A controller of a state holds the state of a channel or of a user in one, as below.
-//! The documents and states themselves are the domain's.
+//! A controller of a document holds the current `Session`, `Channel`, `Agent`, `Workspace` or
+//! `Project`. It stores a change first, which is where the permission is checked, and only then
+//! takes it over and announces it on the event bus. A controller of a state holds the state of a
+//! channel or of a user in one, as below. The documents and states themselves are the domain's.
 //!
-//! Every controller of a document holds it as a `LiveDocument` or, of a kind nobody holds live, as
-//! a `StoredDocument`:
+//! Every controller of a document holds it as a `LiveDocument`, which holds a lock while it is
+//! changed. A change is a `Writing`, which stores it (the store notes when it was changed),
+//! announces it and notes it in the log.
 //!
-//! - a `LiveDocument` keeps it live and holds a lock while it is changed;
-//! - a `StoredDocument` begins each change from the document as stored;
-//! - a change of either is a `Writing`, which stores it (the store notes when it was changed),
-//!   announces it and notes it in the log.
-//!
-//! The controllers of agents, users, workspaces and projects read their document again on every
+//! The controllers of agents, workspaces and projects read their document again on every
 //! change made elsewhere (`SharedController`). A session's and a channel's are the one writer of
 //! their document where the session runs, and follow none. What a controller does besides, it does
-//! between the steps of a `Writing`. The user's writes the user's profile; the user record itself
-//! belongs to the system and is not changed through it. The documents, their writing, the registry
+//! between the steps of a `Writing`. The documents, their writing, the registry
 //! and the shared controllers of a kind are the entity machinery's (`caelumora_entity::document`,
 //! `registry`, `controller`); what lies here is the kernel's kinds' own.
 //!
-//! A session and its channels run in one instance, and so do their controllers. Agents and users do
-//! not belong to a session: one of them takes part in several, perhaps in several instances. Nor do
+//! A session and its channels run in one instance, and so do their controllers. Agents do not
+//! belong to a session: one of them takes part in several, perhaps in several instances. Nor do
 //! workspaces, one of which may be attached to several sessions and used directly too, nor
 //! projects, which several sessions lie in. The `ControllerManager` keeps one controller per
-//! session, per channel, per agent, per user, per workspace and per project of its instance, shared
-//! by all that use it (`LiveRegistry`). Those of agents, users, workspaces and projects are kept by
+//! session, per channel, per agent, per workspace and per project of its instance, shared by all
+//! that use it (`LiveRegistry`). Those of agents, workspaces and projects are kept by
 //! their kind's `SharedControllers`, which makes them by the kind's loader (`ControllerLoader`),
 //! hands them out to whom may read them, and takes the changes announced about them into them. A
 //! session's and a channel's take their document over as it is given them, as the session or the

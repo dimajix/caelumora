@@ -39,7 +39,7 @@ pub struct ChannelController {
 impl ChannelController {
     /// The writer of the live `channel`, followed by the groups of its participants, asking
     /// `policies` what the store does not.
-    pub(crate) fn new(
+    pub fn new(
         channel: LiveDocument<Channel>,
         policies: Policies,
         participants: Arc<ParticipantGroups>,

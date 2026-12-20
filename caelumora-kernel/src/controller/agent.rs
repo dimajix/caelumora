@@ -27,7 +27,7 @@ impl AgentController {
     /// The writer of the live `agent`, owned by the user `owner` holds, if any.
     ///
     /// The instance holds one controller per agent, kept by its kind's `SharedControllers`.
-    pub fn new(agent: LiveDocument<Agent>, owner: Option<Arc<UserController>>) -> Self {
+    fn new(agent: LiveDocument<Agent>, owner: Option<Arc<UserController>>) -> Self {
         Self { agent, owner }
     }
 
@@ -146,10 +146,30 @@ impl ControllerLoader<AgentController> for AgentLoader {
     }
 }
 
+/// What tests do with an agent past its manager: make the controller of one that may be stored
+/// nowhere.
+#[cfg(any(test, feature = "test-support"))]
+impl AgentController {
+    /// The controller of `agent`, writing it to `stores`, owned by the user `owner` holds, if any.
+    ///
+    /// It permits all and announces nothing.
+    pub fn permitting(
+        agent: Agent,
+        owner: Option<Arc<UserController>>,
+        stores: &caelumora_store::EntityStores,
+    ) -> Self {
+        use crate::group::GroupManager;
+        use caelumora_security::AllowAllPolicy;
+        let groups = Arc::new(GroupManager::permitting(stores, Arc::new(())));
+        let policy = Arc::new(AllowAllPolicy::new());
+        let store = Arc::clone(&stores.agents);
+        Self::new(LiveDocument::new(agent, store, groups, policy, Arc::new(())), owner)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::group::GroupManager;
     use caelumora_domain::actor::ActorId;
     use caelumora_domain::agent::testing::make_personality;
     use caelumora_domain::agent::Personality;
@@ -157,20 +177,8 @@ mod tests {
     use caelumora_domain::user::testing::make_user;
     use caelumora_domain::user::UserId;
     use caelumora_domain::value::name::ScopedName;
-    use caelumora_security::{AllowAllPolicy, Policies};
+    use caelumora_security::Policies;
     use caelumora_store::{EntityStores, Persistence};
-
-    /// The controller of `agent`, kept in `stores`, owned by the user `owner` holds, if any.
-    fn controller(
-        agent: Agent,
-        owner: Option<Arc<UserController>>,
-        stores: &EntityStores,
-    ) -> AgentController {
-        let groups = Arc::new(GroupManager::permitting(stores, Arc::new(())));
-        let policy = Arc::new(AllowAllPolicy::new());
-        let store = Arc::clone(&stores.agents);
-        AgentController::new(LiveDocument::new(agent, store, groups, policy, Arc::new(())), owner)
-    }
 
     #[tokio::test]
     async fn a_renamed_agent_is_stored_first() {
@@ -184,7 +192,7 @@ mod tests {
         let stores = EntityStores::open(&store, &Policies::permitting_all()).unwrap();
         let ctx = SecurityContext::default();
         stores.agents.create(&ctx, &mut agent).await.unwrap();
-        let controller = controller(agent.clone(), None, &stores);
+        let controller = AgentController::permitting(agent.clone(), None, &stores);
 
         controller.set_name(&ctx, "new_name").await.unwrap();
 
@@ -212,7 +220,7 @@ mod tests {
             personality.id,
             ActorId::User(alice.id),
         );
-        let controller = controller(agent, Some(Arc::clone(&owner)), &stores);
+        let controller = AgentController::permitting(agent, Some(Arc::clone(&owner)), &stores);
 
         let context = controller.security_context(personality.limiting_roles());
         assert_eq!(

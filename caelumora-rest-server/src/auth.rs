@@ -507,7 +507,7 @@ mod tests {
         let stores = EntityStores::open(&store, &policies).unwrap();
         let events = Arc::new(EventBus::new(&policies));
         let (users, profiles) = (stores.users, stores.user_profiles);
-        let users = Arc::new(UserManager::new(backends, users, profiles, &policies, &events));
+        let users = Arc::new(UserManager::new(backends, users, profiles, events, &policies));
         Arc::new(Auth { tokens: tokens(), users })
     }
 

@@ -54,9 +54,9 @@ fn channel_of(scope: &str) -> Option<ChannelId> {
 pub(crate) struct ProcessReaper {
     sessions: Arc<dyn EntityStore<Session>>,
     channels: Arc<dyn EntityStore<Channel>>,
-    /// Where the contexts of a channel's participants are built, with their
-    /// roles as they are now (issue 304), and the workspaces asked.
+    /// The workspaces asked, and the agents a channel's participants are, with their personalities.
     controllers: Arc<ControllerManager>,
+    /// The users a channel's participants are, with their roles as they are now.
     users: Arc<UserManager>,
     /// The storages, by name, whose processes it ends.
     storages: Arc<NamedBackends<dyn WorkspaceStorage>>,
@@ -71,15 +71,16 @@ impl fmt::Debug for ProcessReaper {
 }
 
 impl ProcessReaper {
-    /// The reaper of the processes of `storages`, asking what `stores` hold and
-    /// `controllers` and `users` give.
+    /// The reaper of the processes of `storages`, asking what `stores` hold and `controllers` and
+    /// `users` give.
+    ///
     /// Where one of the storages has a shell, it starts the task that ends the processes nobody may
     /// run any longer, woken by `events`.
     ///
     /// # Errors
     /// `ComponentError::InvalidConfig` for a storage with a shell outside a
     /// Tokio runtime.
-    pub(crate) fn new(
+    pub fn new(
         stores: &EntityStores,
         events: &EventBus,
         controllers: Arc<ControllerManager>,
@@ -111,7 +112,7 @@ impl ProcessReaper {
 
     /// Ends every process started in one of `channels`, with what it started, without asking
     /// anything: what stops a session ends what runs in its channels (issue 254).
-    pub(crate) async fn end_processes_in(&self, channels: &[ChannelId]) {
+    pub async fn end_processes_in(&self, channels: &[ChannelId]) {
         let scopes: Vec<String> = channels.iter().copied().map(scope_of).collect();
         for (_, storage) in self.storages.iter() {
             let ending = storage
@@ -125,7 +126,7 @@ impl ProcessReaper {
 
     /// Ends, as Caelumora ends, what the storages ran that does not outlive it (issue 297): each
     /// storage decides what that is (`WorkspaceStorage::shutdown`).
-    pub(crate) async fn shutdown(&self) {
+    pub async fn shutdown(&self) {
         join_all(self.storages.iter().map(|(_, storage)| storage.shutdown())).await;
     }
 

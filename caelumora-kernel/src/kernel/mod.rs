@@ -215,7 +215,7 @@ impl Kernel {
     }
 
     /// The one writer of user records, which authenticates a login against the configured user
-    /// backends (issues 306, 324).
+    /// backends and hands out the users' controllers.
     pub fn user_manager(&self) -> &Arc<UserManager> {
         &self.user_manager
     }

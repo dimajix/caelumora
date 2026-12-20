@@ -193,6 +193,7 @@ impl ChannelRuntime {
         self.kernel.controller_manager()
     }
 
+    /// The users of this instance, whose manager hands out their controllers.
     pub fn user_manager(&self) -> &Arc<UserManager> {
         self.kernel.user_manager()
     }

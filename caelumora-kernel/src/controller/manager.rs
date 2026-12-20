@@ -466,8 +466,8 @@ mod tests {
             Vec::new(),
             Arc::clone(&stores.users),
             Arc::clone(&stores.user_profiles),
+            Arc::clone(&bus),
             policies,
-            &bus,
         ));
         let events = Arc::<EventBus>::clone(&bus);
         let named_users = Arc::<UserManager>::clone(&users);
@@ -673,12 +673,12 @@ mod tests {
         // Published before the follower runs again: it falls behind.
         bus.publish_past_capacity(&GlobalEvent::created::<Session>(&SessionId::new()));
 
-        eventually(|| {
+        let taken_over = || {
             agents.name() == "renamed"
                 && workspaces.load().name.name.as_str() == "notes"
                 && projects.load().name.name.as_str() == "annual"
-        })
-        .await;
+        };
+        eventually(taken_over, "what was changed is taken over").await;
     }
 
     #[tokio::test]
@@ -813,7 +813,7 @@ mod tests {
         let event = GlobalEvent::renamed::<Agent>(&agent.id, &elsewhere);
         bus.publish(event, SecurityAttributes::systems());
 
-        eventually(|| controller.name() == "from elsewhere").await;
+        eventually(|| controller.name() == "from elsewhere", "the name is taken over").await;
     }
 
     /// An owner's controller loaded for their agent alone, before anyone asked for a user, follows
@@ -835,7 +835,7 @@ mod tests {
         let given = GlobalEvent::updated::<User>(&alice.id, &given);
         bus.publish(given, SecurityAttributes::systems());
 
-        eventually(|| agent.security_context(None).roles == alice.roles).await;
+        eventually(|| agent.security_context(None).roles == alice.roles, "it has her roles").await;
     }
 
     #[tokio::test]
@@ -891,11 +891,11 @@ mod tests {
             SecurityAttributes::systems(),
         );
 
-        eventually(|| {
+        let taken_over = || {
             controller.load().name.name.as_str() == "notes"
                 && controller.load().security_attributes.acl.len() == 1
-        })
-        .await;
+        };
+        eventually(taken_over, "what was changed is taken over").await;
         let gone =
             manager.workspace_controller(&SecurityContext::system(), WorkspaceId::new()).await;
         assert!(
@@ -937,11 +937,11 @@ mod tests {
             SecurityAttributes::systems(),
         );
 
-        eventually(|| {
+        let taken_over = || {
             controller.load().name.name.as_str() == "annual"
                 && controller.load().security_attributes.acl == changed.security_attributes.acl
-        })
-        .await;
+        };
+        eventually(taken_over, "what was changed is taken over").await;
         let gone = manager.project_controller(&SecurityContext::system(), ProjectId::new()).await;
         assert!(
             matches!(gone, Err(StoreError::NotFound { .. })),
