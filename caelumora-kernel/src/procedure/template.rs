@@ -100,15 +100,16 @@ impl Procedure for Create {
 ///
 /// 1. what `spec` names is checked, its name, language and time zone, and the template read;
 /// 2. `CreateSession` is asked;
-/// 3. the workspace `spec` chooses of the user's own is found, to be attached as the session is
-///    made;
-/// 4. the session is built and established (`establish`). A channel whose components the owner
+/// 3. the workspace `spec` chooses of the user's own must be theirs to attach
+///    (`require_attachable`), which is done as the session is made;
+/// 4. the users and personalities the template names are found (`resolve_participants`);
+/// 5. the session is built and established (`establish`). A channel whose components the owner
 ///    cannot read is left out as a session opens, but making it is the owner's own request, and
 ///    refused as creating a channel refuses it;
-/// 5. the workspace to be found or made for it is, once the session is, so that one of its scope is
+/// 6. the workspace to be found or made for it is, once the session is, so that one of its scope is
 ///    made where `context` may put it, and attached. One made is deleted and purged by `log` if a
 ///    later step fails, as one outside the session's scope would not go with the session;
-/// 6. the rest (`complete`).
+/// 7. the rest (`complete`).
 ///
 /// # Errors
 /// - `StoreError::PermissionDenied` if `context` may make no session (`owner_of_new`), and whatever
@@ -436,7 +437,7 @@ mod tests {
         (store, personality)
     }
 
-    /// The participants of `template` as `create_from_template` finds them
+    /// The participants of `template` as `make_from_template` finds them
     /// in `store`, checked by `policies`, or makes them there: its users and approvers, then - once
     /// the session is stored, owned by `owner` - its agents (`AgentManager::find_or_create`).
     async fn resolve(
@@ -455,7 +456,7 @@ mod tests {
                 .await?;
         let system = SecurityContext::system();
         let sessions = &stores.sessions;
-        // Of what `create_from_template` stores before it makes the agents - the session with its
+        // Of what `make_from_template` stores before it makes the agents - the session with its
         // groups, its own project and its channels (`session::procedure::persist`) - only the
         // document: making the agents reads no more of it (issue 486).
         if sessions.get(&system, session_id).await.is_err() {
@@ -1071,8 +1072,8 @@ mod tests {
             .expect_err("no time zone");
         assert!(no_zone.downcast_ref::<ValueError>().is_some(), "{no_zone}");
 
-        // A channel whose bundle she cannot read is refused, not left out
-        //: making it is her own request. Nothing of it stays.
+        // A channel whose bundle she cannot read is refused, not left out: making it is her own
+        // request. Nothing of it stays.
         let gone = ComponentDescriptor {
             params: serde_json::json!({ "name": "gone" }),
             ..ComponentDescriptor::new("policy", BUNDLE_REF_KIND)

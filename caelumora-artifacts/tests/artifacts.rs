@@ -158,7 +158,7 @@ async fn with_the_tool(
         .await
         .unwrap();
     let session = world.shared_session(&[helper], &[]).await;
-    session.attach_workspace(&alice, docs.id, Some(Grant::Write)).await.unwrap();
+    world.kernel.attach_workspace(&alice, session.id(), docs.id, Some(Grant::Write)).await.unwrap();
     let tool =
         built::<dyn ToolProvider>(&world.kernel, descriptor("artifacts", ARTIFACTS_KIND, params))
             .await
@@ -645,7 +645,7 @@ async fn the_routes_serve_artifacts_as_the_web_ui_knows_them() {
         .await
         .unwrap();
     let session = world.shared_session(&[], &[]).await;
-    session.attach_workspace(&alice, docs.id, Some(Grant::Write)).await.unwrap();
+    world.kernel.attach_workspace(&alice, session.id(), docs.id, Some(Grant::Write)).await.unwrap();
     let (session_id, main) = (session.id(), session.channels()[0].id());
     let (_, files) = files_in(&session, main, &alice).await.unwrap();
     let at = WorkspacePath::parse("report.csv").unwrap();
@@ -754,7 +754,7 @@ async fn an_artifact_shared_with_a_team_is_among_its_members_artifacts() {
         .await
         .unwrap();
     let session = world.shared_session(&[], &[]).await;
-    session.attach_workspace(&alice, docs.id, Some(Grant::Write)).await.unwrap();
+    world.kernel.attach_workspace(&alice, session.id(), docs.id, Some(Grant::Write)).await.unwrap();
     let (session_id, main) = (session.id(), session.channels()[0].id());
     let (_, files) = files_in(&session, main, &alice).await.expect("hers to use");
     let at = WorkspacePath::parse("report.md").unwrap();
@@ -871,7 +871,7 @@ async fn an_artifact_is_published_in_a_channel_for_its_publisher_and_read_by_who
         .await
         .unwrap();
     let session = world.shared_session(&[], &[]).await;
-    session.attach_workspace(&alice, docs.id, Some(Grant::Write)).await.unwrap();
+    world.kernel.attach_workspace(&alice, session.id(), docs.id, Some(Grant::Write)).await.unwrap();
     let (session_id, main) = (session.id(), session.channels()[0].id());
     let in_main = |ctx: &SecurityContext| {
         let views = world.kernel.views(Viewer::new(ctx.clone()));
@@ -1029,7 +1029,7 @@ async fn session_with_artifacts(world: &World) -> (Arc<SessionLoop>, Artifact, A
         .await
         .unwrap();
     let session = world.shared_session(&[], &[]).await;
-    session.attach_workspace(&alice, docs.id, Some(Grant::Write)).await.unwrap();
+    world.kernel.attach_workspace(&alice, session.id(), docs.id, Some(Grant::Write)).await.unwrap();
     let (session_id, main) = (session.id(), session.channels()[0].id());
     let (_, files) = files_in(&session, main, &alice).await.unwrap();
     let at = WorkspacePath::parse("out/report.csv").unwrap();
@@ -1166,7 +1166,7 @@ async fn what_goes_and_comes_back_with_a_session_is_announced_to_whoever_reads_i
         .await
         .unwrap();
     let session = world.shared_session(&[], &[]).await;
-    session.attach_workspace(&alice, docs.id, Some(Grant::Write)).await.unwrap();
+    world.kernel.attach_workspace(&alice, session.id(), docs.id, Some(Grant::Write)).await.unwrap();
     let (session_id, main) = (session.id(), session.channels()[0].id());
     let (_, files) = files_in(&session, main, &alice).await.unwrap();
     let at = WorkspacePath::parse("out/report.csv").unwrap();
@@ -1229,7 +1229,7 @@ async fn drafts_of_an_artifact_stay_with_the_channel_they_were_published_in() {
         .await
         .unwrap();
     let session = world.shared_session(&[], &[]).await;
-    session.attach_workspace(&alice, docs.id, Some(Grant::Write)).await.unwrap();
+    world.kernel.attach_workspace(&alice, session.id(), docs.id, Some(Grant::Write)).await.unwrap();
     let drafts = session
         .create_channel(&alice, ChannelSpec { components: quiet(), ..ChannelSpec::new("drafts") })
         .await
@@ -1377,7 +1377,7 @@ async fn an_artifact_of_a_lifted_project_drops_its_channel_once_the_session_is_p
         .await
         .unwrap();
     let session = world.shared_session(&[], &[]).await;
-    session.attach_workspace(&alice, docs.id, Some(Grant::Write)).await.unwrap();
+    world.kernel.attach_workspace(&alice, session.id(), docs.id, Some(Grant::Write)).await.unwrap();
     let session_id = session.id();
     let main = session.channels()[0].id();
     let (_, files) = files_in(&session, main, &alice).await.expect("hers to use");
@@ -1449,7 +1449,7 @@ async fn an_artifact_of_a_shared_project_outlives_the_session_it_was_published_i
         .await
         .unwrap();
     let session = world.shared_session(&[], &[]).await;
-    session.attach_workspace(&alice, docs.id, Some(Grant::Write)).await.unwrap();
+    world.kernel.attach_workspace(&alice, session.id(), docs.id, Some(Grant::Write)).await.unwrap();
     world.kernel.move_session(&alice, session.id(), Some(project.id)).await.unwrap();
     let (session_id, main) = (session.id(), session.channels()[0].id());
     let (_, files) = files_in(&session, main, &alice).await.unwrap();

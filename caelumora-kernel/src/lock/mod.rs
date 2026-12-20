@@ -1,14 +1,10 @@
 //! What keeps guarded structural changes apart: the trait `Procedure` each is written as, the keys
 //! it locks, and the `ProcedureExecutor`, which carries it out while it holds them.
 //!
-//! A change is one that has to hold objects a `Key` names against other such changes: a session
-//! made, opened, stopped, deleted, restored, purged or put into another project, every session
-//! stopped as the process ends, a session's own project lifted into a shared one, a shared project
-//! deleted, restored or purged, someone taken into a session, a channel or a thread or let go from
-//! it, an agent's deletion or restoring followed in its channels, a channel created, deleted,
-//! restored, built again or reclassified, a thread opened or closed. The procedures lie with the
-//! service they change (`session::procedure`, `project::procedure`), those over several services in
-//! `procedure`.
+//! A change is one that has to hold objects a `Key` names against other such changes: the
+//! lifecycle of a session, a channel, a thread or a shared project, what a session is put into or
+//! given, and who takes part where. A procedure lies with the service whose object it is about
+//! (`session::procedure`, `project::procedure`), one over several services in `procedure`.
 //!
 //! Whether a change is one is decided by that conflict, not by what it changes: putting a session
 //! into another project changes an attribute, and is a procedure since deleting the project

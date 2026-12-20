@@ -269,7 +269,7 @@ mod tests {
         // A workspace of the storage "main", which runs no commands.
         let docs = WorkspaceSpec::new("docs", Scope::UserScope { user_id: world.alice }, "main");
         let docs = world.kernel.workspace_manager().create(&alice, docs).await.unwrap();
-        session.attach_workspace(&alice, docs.id, None).await.unwrap();
+        world.kernel.attach_workspace(&alice, session.id(), docs.id, None).await.unwrap();
         let shell = actor.execute_command(None, "workspace run ls").await.expect("answered");
         assert_eq!(shell.output, None, "by its call alone");
         let shell = failed(2).await;

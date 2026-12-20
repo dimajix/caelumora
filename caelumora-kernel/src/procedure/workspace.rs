@@ -202,7 +202,8 @@ async fn attach(
 /// The workspace is reached as the views reach it, by the store: its access list lets them read it
 /// (`GetWorkspace`) and they are cleared for its classification. It is theirs to attach
 /// (`UpdateWorkspace`), and lies where the session may use it, not in another session's scope.
-/// Whether they may change the session is not asked, as a session they are making is not there yet.
+/// Whether they may change the session is the caller's to ask, as one they are making is not there
+/// yet.
 ///
 /// # Errors
 /// - `SessionError::Failed` with `WorkspaceError::NotFound` if there is none they may read or are

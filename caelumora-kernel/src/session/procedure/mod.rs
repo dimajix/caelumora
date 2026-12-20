@@ -1,19 +1,20 @@
 //! The procedures of a session: opening, stopping, deleting, restoring and purging it, changing
-//! what it is, and stopping every session as the process ends. Creating one from a template,
-//! putting it into a project and attaching a workspace to it go over several services
-//! (`procedure`), by the steps offered here (`establish`, `record_creation`).
+//! what it is, and stopping every session as the process ends.
 //!
-//! Each locks its session exclusively - opening or changing one that runs locks it shared -, and
-//! the project where it changes whether the session is in it or deleted; but for creating one, it
-//! locks nothing of a session there is none of. Opening and changing it, as every procedure within
-//! a session, read it as its caller before they lock anything; the others, refused as they lock one
-//! another process holds, tell so only to a caller who may read the session (`refused`). Each asks
-//! what the change asks and carries it out by the `SessionRegister`, which starts and stops the
-//! sessions that run here, by the `SessionManager`, which holds the lifecycles of sessions and
-//! their channels (`Lifecycle`), each change announced as it is stored, by the cascade of a holder
-//! (`session::procedure::holder`), by the `ProjectManager`, which holds the lifecycle of their own
-//! projects, by the session's loop and controller, and by the services of the kernel: the groups of
-//! the participants, what lies in a scope, the processes, the state of the channels.
+//! Each locks its session exclusively, but opening or changing one that runs, which locks it
+//! shared; deleting, restoring and purging one lock the project it lies in shared too. Nothing is
+//! locked of a session there is none of. Opening and changing it, as every procedure within a
+//! session, read it as its caller before they lock anything; the others, refused as they lock one
+//! another process holds, tell so only to a caller who may read the session (`refused`).
+//!
+//! Each asks what the change asks and carries it out by the `SessionRegister`, which starts and
+//! stops the sessions that run here, by the `SessionManager`, which holds the lifecycles of
+//! sessions and their channels, each change announced as it is stored, by the cascade of a holder
+//! (`holder`), by the session's loop and controller, and by the services of the kernel.
+//!
+//! The procedures that take a session and other services along lie in `crate::procedure`. They are
+//! built of the steps offered here: a session made (`establish`, `record_creation`), locked
+//! (`lock_if_there`), found (`in_session::found`), and refused to who may not read it (`refused`).
 
 pub mod channel;
 pub mod follower;
@@ -242,11 +243,11 @@ type Change = Box<
 /// (`SessionController::set_*`, each asking `UpdateSession` as it stores): held for it against
 /// the other processes, so that the session's one writer stays the process that holds it - one that
 /// another process holds refuses it (`ProcedureError::RunsElsewhere`) -, and one that does not run
-/// is not started (issue 659). Where it runs, its loop reads what it holds of it live. A procedure
-/// within the session (`InSession`), which holds a session that runs shared: an attribute conflicts
-/// with no structural change, only with another write of it, which its revision keeps apart -
-/// unlike `Move` and `AttachWorkspace`, which share a project or a workspace with the group of the
-/// session's participants and hold it exclusively.
+/// is not started. Where it runs, its loop reads what it holds of it live. A procedure within the
+/// session (`InSession`), which holds a session that runs shared: an attribute conflicts with no
+/// structural change, only with another write of it, which its revision keeps apart. Unlike it,
+/// `procedure::project::Move` and `procedure::workspace::AttachWorkspace`, which share a project or
+/// a workspace with the group of the session's participants, hold it exclusively.
 pub struct Update {
     context: SecurityContext,
     id: SessionId,

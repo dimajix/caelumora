@@ -332,9 +332,12 @@ impl SessionView {
         self.reached_where(|_| true).await
     }
 
-    /// The channels the viewer reaches, as `channels` lists them, of those that list `participant`.
+    /// The channels the viewer reaches, as `channels` lists them, of those that show `participant`
+    /// among theirs (`ChannelView::lists`): none read in part, which shows no participants.
     pub async fn channels_listing(&self, participant: ActorId) -> Vec<ChannelView> {
-        self.reached_where(|channel| channel.lists(participant)).await
+        let mut listing = self.reached_where(|channel| channel.lists(participant)).await;
+        listing.retain(|channel| channel.lists(participant));
+        listing
     }
 
     /// The channels the viewer reaches, as `channels` lists them, of those whose document meets

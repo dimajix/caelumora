@@ -1105,12 +1105,6 @@ mod tests {
         }
     }
 
-    /// Issue 516: a component kind of a library keeps to the agent side - the kernel is not built
-    /// where one, registered either way, provides a facet the kernel builds in its own name, also
-    /// one the kernel's kinds need, or uses a service of the kernel but the texts, nor where a
-    /// library declares a single of the kernel's or offers a service in place of one -, while the
-    /// same kind, registered by the kernel or a plugin, may; and a library's own service is the
-    /// libraries' kinds' to use.
     /// The processes of a storage with a shell are ended by a task, which needs a runtime.
     #[test]
     fn the_kernel_is_not_built_outside_a_runtime_where_a_storage_has_a_shell() {
@@ -1129,6 +1123,12 @@ mod tests {
         }
     }
 
+    /// A component kind of a library keeps to the agent side: the kernel is not built where one,
+    /// registered either way, provides a facet the kernel builds in its own name, also one the
+    /// kernel's kinds need, or uses a service of the kernel but the texts, nor where a library
+    /// declares a single of the kernel's or offers a service in place of one. The same kind,
+    /// registered by the kernel or a plugin, may; and a library's own service is the libraries'
+    /// kinds' to use.
     #[test]
     fn the_kernel_is_not_built_where_a_library_reaches_what_is_the_kernel_s() {
         /// A service a library offers its own kinds.

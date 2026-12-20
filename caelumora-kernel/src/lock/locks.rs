@@ -11,16 +11,20 @@
 
 use super::{Key, ProcedureError};
 use crate::lock::SessionLeases;
-use crate::session::channel::LEAVE_GRACE;
 use caelumora_domain::session::SessionId;
 use caelumora_store::sessions::SessionLease;
 use std::collections::hash_map::Entry as MapEntry;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::pin::pin;
 use std::sync::{self, Arc};
+use std::time::Duration;
 use tokio::sync::Notify;
 use tokio::time;
 use tracing::warn;
+
+/// How long a procedure waits at a key before that is logged: past what a procedure takes that
+/// waits for an actor to end.
+const LONG_WAIT: Duration = Duration::from_secs(6);
 
 /// Which of the procedures under way one is, for the table.
 pub(super) type ProcedureId = u64;
@@ -126,7 +130,7 @@ impl Table {
     }
 
     /// Waits, holding nothing, until `locker` is the first in the queue of `key` and the key admits
-    /// it as `mode` asks; it keeps its place there. Logs a wait longer than `LEAVE_GRACE`, with
+    /// it as `mode` asks; it keeps its place there. Logs a wait longer than `LONG_WAIT`, with
     /// whoever holds the key: what a procedure waits for must not wait for a procedure itself.
     async fn wait(&self, locker: Locker, key: Key, mode: Mode) {
         {
@@ -145,13 +149,13 @@ impl Table {
             }
             if warned {
                 changed.await;
-            } else if time::timeout(LEAVE_GRACE, changed).await.is_err() {
+            } else if time::timeout(LONG_WAIT, changed).await.is_err() {
                 warned = true;
                 warn!(
                     "{} waits for {} longer than {:?}, held by {}",
                     locker.name,
                     key,
-                    LEAVE_GRACE,
+                    LONG_WAIT,
                     self.lockers_of(key).join(", ")
                 );
             }

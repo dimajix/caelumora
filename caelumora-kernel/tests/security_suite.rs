@@ -2812,6 +2812,9 @@ async fn a_controller_is_handed_out_to_whom_may_read_its_document() {
     let (found, asked) = world.asked(states.controller(&bob, world.alice, channel)).await;
     assert!(not_found(found.map(drop)), "nor her state in a channel");
     assert!(asked.permissions().is_empty(), "asked of nobody: it has no attributes");
+    let (read, asked) = world.asked(states.read(&bob, world.alice, channel, |_| ())).await;
+    assert!(not_found(read), "nor does he read it");
+    assert!(asked.permissions().is_empty(), "asked of nobody either");
 
     let (found, asked) = world.asked(agents.controller(&alice, helper)).await;
     assert!(found.is_ok(), "hers");
@@ -4803,7 +4806,7 @@ async fn a_person_not_cleared_for_a_channel_reads_what_was_released_and_acts_now
     let spec = WorkspaceSpec::new("docs", Scope::UserScope { user_id: world.alice }, "main");
     let docs = world.kernel.workspace_manager().create(&alice, spec).await.unwrap();
     let session = world.shared_session(&[], &[]).await;
-    session.attach_workspace(&alice, docs.id, None).await.unwrap();
+    world.kernel.attach_workspace(&alice, session.id(), docs.id, None).await.unwrap();
     let main = Arc::clone(&session.channels()[0]);
     let purpose = (Some("what main is for"), Some("what to know in main"));
     main.controller().set_purpose(&alice, purpose.0, purpose.1).await.unwrap();
@@ -5292,14 +5295,16 @@ async fn only_its_owner_attaches_a_workspace_to_a_session_they_may_change() {
         .unwrap();
     let session = world.shared_session(&[], &[]).await;
 
-    let (refused, asked) = world.asked(session.attach_workspace(&bob, his.id, None)).await;
+    let (refused, asked) =
+        world.asked(world.kernel.attach_workspace(&bob, session.id(), his.id, None)).await;
     assert!(denied(&refused.unwrap_err()), "bob's own, into alice's session");
     assert_eq!(
         asked.permissions(),
         permissions(&["bob: UpdateSession(alice's) no"]),
         "refused as changing the session"
     );
-    let (refused, asked) = world.asked(session.attach_workspace(&alice, his.id, None)).await;
+    let (refused, asked) =
+        world.asked(world.kernel.attach_workspace(&alice, session.id(), his.id, None)).await;
     assert!(not_found(&refused.unwrap_err()), "bob's, by alice");
     assert_eq!(
         asked.permissions(),
@@ -5310,7 +5315,8 @@ async fn only_its_owner_attaches_a_workspace_to_a_session_they_may_change() {
     lent.security_attributes =
         lent.security_attributes.granting(Subject::Actor(ActorId::User(world.alice)), Grant::Read);
     stores.workspaces.update(&World::system(), &mut lent).await.unwrap();
-    let (refused, asked) = world.asked(session.attach_workspace(&alice, his.id, None)).await;
+    let (refused, asked) =
+        world.asked(world.kernel.attach_workspace(&alice, session.id(), his.id, None)).await;
     assert!(denied(&refused.unwrap_err()), "bob's, which alice reads but may not attach");
     assert_eq!(
         asked.permissions(),
@@ -5318,7 +5324,8 @@ async fn only_its_owner_attaches_a_workspace_to_a_session_they_may_change() {
         "refused as its owner's act"
     );
 
-    let (attached, asked) = world.asked(session.attach_workspace(&alice, hers.id, None)).await;
+    let (attached, asked) =
+        world.asked(world.kernel.attach_workspace(&alice, session.id(), hers.id, None)).await;
     attached.expect("hers, into her session");
     assert_eq!(
         asked.permissions(),
@@ -5340,8 +5347,9 @@ async fn only_its_owner_attaches_a_workspace_to_a_session_they_may_change() {
         "attaching alone shares nothing"
     );
 
-    session
-        .attach_workspace(&alice, hers.id, Some(Grant::Read))
+    world
+        .kernel
+        .attach_workspace(&alice, session.id(), hers.id, Some(Grant::Read))
         .await
         .expect("shared with its members to read");
     let acl = world
@@ -5354,8 +5362,9 @@ async fn only_its_owner_attaches_a_workspace_to_a_session_they_may_change() {
         .security_attributes
         .acl;
     assert_eq!(acl, [AclEntry { subject: members, grant: Grant::Read }]);
-    session
-        .attach_workspace(&alice, hers.id, Some(Grant::Write))
+    world
+        .kernel
+        .attach_workspace(&alice, session.id(), hers.id, Some(Grant::Write))
         .await
         .expect("and widened to write");
     let acl = world
@@ -5370,10 +5379,10 @@ async fn only_its_owner_attaches_a_workspace_to_a_session_they_may_change() {
     assert_eq!(acl, [AclEntry { subject: members, grant: Grant::Write }], "one entry, widened");
 
     assert!(
-        denied(&session.detach_workspace(&bob).await.unwrap_err()),
+        denied(&world.kernel.detach_workspace(&bob, session.id()).await.unwrap_err()),
         "bob does not take it away"
     );
-    session.detach_workspace(&alice).await.expect("alice does");
+    world.kernel.detach_workspace(&alice, session.id()).await.expect("alice does");
     assert_eq!(session.session().workspace, None);
     assert_eq!(
         world
@@ -5411,7 +5420,7 @@ async fn a_workspace_is_used_in_a_channel_by_its_participants_as_its_list_lets_t
         .await
         .unwrap();
     let session = world.shared_session(&[], &[]).await;
-    session.attach_workspace(&alice, docs.id, None).await.unwrap();
+    world.kernel.attach_workspace(&alice, session.id(), docs.id, None).await.unwrap();
     let (session_id, main) = (session.id(), session.channels()[0].id());
     let in_main = |ctx: &SecurityContext| {
         let views = world.kernel.views(Viewer::new(ctx.clone()));
@@ -5504,7 +5513,7 @@ async fn a_process_runs_on_only_while_some_participant_could_start_it_in_its_cha
         .await
         .unwrap();
     let session = world.shared_session(&[], &[]).await;
-    session.attach_workspace(&alice, docs.id, Some(Grant::Read)).await.unwrap();
+    world.kernel.attach_workspace(&alice, session.id(), docs.id, Some(Grant::Read)).await.unwrap();
     let (_, shell) = shell_in(&session, session.channels()[0].id(), &alice).await.unwrap();
     let shell = shell.expect("a shell");
     let id = shell.start("sleep 30").await.unwrap();
@@ -5591,7 +5600,7 @@ async fn a_process_is_ended_in_its_channel_by_who_may_change_the_workspace_there
         .await
         .unwrap();
     let session = world.shared_session(&[], &[]).await;
-    session.attach_workspace(&alice, docs.id, Some(Grant::Read)).await.unwrap();
+    world.kernel.attach_workspace(&alice, session.id(), docs.id, Some(Grant::Read)).await.unwrap();
     let (session_id, main) = (session.id(), session.channels()[0].id());
     // As `run_command` starts them: in the shell of the channel.
     let (_, shell) = shell_in(&session, main, &alice).await.unwrap();
@@ -5657,7 +5666,7 @@ async fn a_person_runs_a_command_in_the_workspace_if_they_may_change_its_files_t
         .await
         .unwrap();
     let session = world.shared_session(&[], &[]).await;
-    session.attach_workspace(&alice, docs.id, Some(Grant::Read)).await.unwrap();
+    world.kernel.attach_workspace(&alice, session.id(), docs.id, Some(Grant::Read)).await.unwrap();
     let main = Arc::clone(&session.channels()[0]);
     world.kernel.open_session(&World::as_user(world.bob), session.id()).await.expect("he opens it");
     let bob = main.user_actor(world.bob).unwrap();
@@ -6193,7 +6202,7 @@ async fn a_workspace_is_not_used_in_a_channel_by_who_is_not_in_it() {
         .await
         .unwrap();
     let session = world.shared_session(&[], &[waiting]).await;
-    session.attach_workspace(&alice, docs.id, Some(Grant::Write)).await.unwrap();
+    world.kernel.attach_workspace(&alice, session.id(), docs.id, Some(Grant::Write)).await.unwrap();
     // Continued for the agent with its owner's roles, as its controller gives them (issue 304).
     let as_agent = alice
         .next(ActorId::Agent(waiting), ActorId::User(world.alice), ActorId::User(world.alice))

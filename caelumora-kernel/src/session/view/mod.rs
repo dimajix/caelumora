@@ -161,9 +161,9 @@ pub struct Views {
     /// The texts what an agent saw is worded with again (issue 57).
     prompts: Arc<PromptCatalogue>,
     components: Arc<ComponentRegistry>,
+    /// Where a session's workspace is asked whether it may be used in a channel.
     workspaces: Arc<WorkspaceManager>,
-    /// Where a session's workspace is asked whether it may be used in a
-    /// channel (issue 344).
+    /// Where the participants a session names are resolved to what they are here.
     directory: ActorDirectory,
     channel_states: Arc<ChannelStates>,
     user_channel_states: Arc<UserChannelStates>,

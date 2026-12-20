@@ -14,7 +14,6 @@ pub use crate::testing::participant_runtime_in;
 use crate::backend::Backends;
 use crate::kernel::{ChannelRuntime, Kernel, KernelBuilder, ParticipantRuntime};
 use crate::plugin::Plugin;
-use crate::procedure::workspace::{AttachWorkspace, DetachWorkspace};
 use crate::session::actor::user::ChannelWatch;
 use crate::session::actor::Shown;
 use crate::session::channel::{ChannelLoop, ThreadSpec};
@@ -37,14 +36,12 @@ use caelumora_domain::message::{Message, MessageId};
 use caelumora_domain::project::ProjectId;
 use caelumora_domain::query::{FieldPath, Filter};
 use caelumora_domain::scope::Scope;
-use caelumora_domain::security::Grant;
 use caelumora_domain::session::testing::make_session;
 use caelumora_domain::session::{Session, SessionId};
 use caelumora_domain::store::state::{ChainReader, Fold, PartKey, StateKey, StateKind};
 use caelumora_domain::store::{EntityKind, Revision, StoreError, StoreResult};
 use caelumora_domain::user::testing::make_user;
 use caelumora_domain::value::name::ScopedName;
-use caelumora_domain::workspace::WorkspaceId;
 use caelumora_security::confidentiality::{ConfidentialityPolicy, ConfidentialityRules};
 use caelumora_security::SecurityContext;
 use caelumora_security::{AccessPolicy, Admission, OwnershipPolicy};
@@ -594,31 +591,6 @@ impl SessionLoop {
         let restoring = channel::Restore::new(context, self.id(), id);
         self.procedures().run(restoring).await.map_err(SessionError::untyped)?;
         self.channel(id).ok_or_else(|| Error::msg("the channel does not run"))
-    }
-
-    /// Attaches `workspace` to the session on behalf of `context`, shared as `share` says, as
-    /// `AttachWorkspace` does.
-    ///
-    /// # Errors
-    /// As `AttachWorkspace`.
-    pub async fn attach_workspace(
-        &self,
-        context: &SecurityContext,
-        workspace: WorkspaceId,
-        share: Option<Grant>,
-    ) -> Result<()> {
-        let attaching = AttachWorkspace::new(context, self.id(), workspace, share);
-        self.procedures().run(attaching).await.map_err(SessionError::untyped)
-    }
-
-    /// Takes the workspace attached to the session away on behalf of `context`, as
-    /// `DetachWorkspace` does.
-    ///
-    /// # Errors
-    /// As `DetachWorkspace`.
-    pub async fn detach_workspace(&self, context: &SecurityContext) -> Result<()> {
-        let detaching = DetachWorkspace::new(context, self.id());
-        self.procedures().run(detaching).await.map_err(SessionError::untyped)
     }
 
     /// Opens a thread of `channel` as `spec` says on behalf of `context`, as `thread::Open` does.

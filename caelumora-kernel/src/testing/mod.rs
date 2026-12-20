@@ -33,6 +33,7 @@ use crate::lock::{Conflict, Key, Locks, Procedure};
 use crate::plugin::Plugin;
 use crate::procedure::project::Move;
 use crate::procedure::template::Create;
+use crate::procedure::workspace::{AttachWorkspace, DetachWorkspace};
 use crate::project::{procedure, ProjectError, ProjectResult};
 use crate::registration::Origin;
 use crate::session::actor::user::{ChannelWatch, UserActor};
@@ -1128,6 +1129,32 @@ impl Kernel {
         project: Option<ProjectId>,
     ) -> Result<()> {
         self.procedures().run(Move::new(context, id, project)).await.map_err(SessionError::untyped)
+    }
+
+    /// Attaches `workspace` to session `id` on behalf of `context`, shared as `share` says
+    /// (`procedure::workspace::AttachWorkspace`).
+    ///
+    /// # Errors
+    /// As `AttachWorkspace`.
+    pub async fn attach_workspace(
+        &self,
+        context: &SecurityContext,
+        id: SessionId,
+        workspace: WorkspaceId,
+        share: Option<Grant>,
+    ) -> Result<()> {
+        let attaching = AttachWorkspace::new(context, id, workspace, share);
+        self.procedures().run(attaching).await.map_err(SessionError::untyped)
+    }
+
+    /// Takes the workspace attached to session `id` away on behalf of `context`
+    /// (`procedure::workspace::DetachWorkspace`).
+    ///
+    /// # Errors
+    /// As `DetachWorkspace`.
+    pub async fn detach_workspace(&self, context: &SecurityContext, id: SessionId) -> Result<()> {
+        let detaching = DetachWorkspace::new(context, id);
+        self.procedures().run(detaching).await.map_err(SessionError::untyped)
     }
 
     /// Takes `participant` into session `id` by their own act, as `TakeIn::joining` does.

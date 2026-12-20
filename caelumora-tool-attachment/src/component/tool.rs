@@ -473,7 +473,11 @@ mod tests {
             .await
             .unwrap();
         let session = world.shared_session(&[helper], &[]).await;
-        session.attach_workspace(&alice, docs.id, Some(Grant::Write)).await.unwrap();
+        world
+            .kernel
+            .attach_workspace(&alice, session.id(), docs.id, Some(Grant::Write))
+            .await
+            .unwrap();
         (session, helper, docs)
     }
 

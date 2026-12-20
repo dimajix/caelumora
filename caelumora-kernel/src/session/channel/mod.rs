@@ -1,6 +1,10 @@
-//! A running channel: `ChannelLoop`, how it is built, and what it tells of itself and its actors;
-//! a thread within it is `thread`'s, what is chosen of a new one `spec`'s, opening and closing one
-//! `threads`'.
+//! The channels of a session: the one writer of each one's document and state, whether it runs or
+//! not, and the `ChannelLoop` of one that runs.
+//!
+//! The document is the `ChannelController`'s. The state is kept by `ChannelStates`, a user's in a
+//! channel by `UserChannelStates`, and the `ActorDirectory` resolves whom a channel names. Of a
+//! running channel, a thread is `thread`'s, what is chosen of a new one `spec`'s, and opening and
+//! closing one `threads`'.
 
 mod actors;
 mod control;
@@ -26,7 +30,6 @@ pub mod testing;
 mod tests;
 mod thread;
 mod threads;
-mod user_state_controller;
 mod user_states;
 
 pub use controller::ChannelController;
@@ -39,8 +42,7 @@ pub use spec::ThreadSpec;
 pub(crate) use state_controller::{Announcements, ChannelStateController};
 pub(crate) use states::ChannelStates;
 pub(crate) use threads::{require_closing, require_opening, require_origin};
-pub use user_state_controller::UserChannelStateController;
-pub use user_states::UserChannelStates;
+pub use user_states::{UserChannelStateController, UserChannelStates};
 
 use crate::agent::AgentManager;
 use crate::component::BuildContext;
@@ -242,9 +244,8 @@ fn cannot_run(error: &Error) -> bool {
 /// else hangs.
 pub const STOP_GRACE: Duration = Duration::from_secs(5);
 
-/// How long letting a participant go waits for its actor to end (issue 171): past `STOP_GRACE`,
-/// after which that actor's task is aborted, by as long as the abort takes to reach it. Past it, a
-/// procedure that waits at a key is logged (issue 593).
+/// How long letting a participant go waits for its actor to end: past `STOP_GRACE`, after which
+/// that actor's task is aborted, by as long as the abort takes to reach it.
 pub(crate) const LEAVE_GRACE: Duration = Duration::from_secs(STOP_GRACE.as_secs() + 1);
 
 /// A change handed to `run` (`ChannelLoop::request`), with whom `run` answers once it has carried
