@@ -43,6 +43,7 @@ same code: a subject moved into its service is brought in line as it moves, rath
     concept.
 *   [704](704-types-with-many-methods.md): types with many methods.
 *   [705](705-concepts-to-merge.md): concepts to merge.
+*   [706](706-a-members-reach-is-its-types.md): a member's reach is its type's.
 
 Related open issues: [661](661-delegation-is-followed-twice.md) and
 [662](662-participation-is-written-per-place.md), whose findings the inventory confirms.
