@@ -22,7 +22,7 @@ use std::fmt;
 use std::sync::Arc;
 use tracing::info;
 
-/// The one maker of teams, by the one lifecycle of groups, which hands out their controllers.
+/// The one maker of teams, by the one lifecycle of groups; it hands out the teams' controllers.
 pub struct GroupManager {
     /// The lifecycle of groups: each made, deleted, restored and purged by it, announced as each is
     /// (issue 593) - the one there is.

@@ -279,7 +279,7 @@ impl Kernel {
         &self.approval_rules
     }
 
-    /// The one owner of workspaces and their places (issue 253).
+    /// The one owner of workspaces and their places, which hands out their controllers.
     pub fn workspace_manager(&self) -> &Arc<WorkspaceManager> {
         &self.workspaces
     }
@@ -290,8 +290,8 @@ impl Kernel {
         &self.procedures
     }
 
-    /// The lifecycles of sessions and their channels, by which the procedures make, delete,
-    /// restore and purge them (issues 593, 639).
+    /// The lifecycles of sessions and their channels, the own projects of sessions, and the one
+    /// controller of each session and channel in this instance.
     pub(crate) fn session_manager(&self) -> &Arc<SessionManager> {
         &self.sessions
     }
@@ -329,7 +329,7 @@ impl Kernel {
         &self.projects
     }
 
-    /// The one owner of agents' lifecycle (issue 314).
+    /// The one owner of agents' lifecycle, which hands out their controllers and personalities.
     pub fn agent_manager(&self) -> &Arc<AgentManager> {
         &self.agents
     }

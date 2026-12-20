@@ -2,7 +2,10 @@
 //! (issue 406).
 
 use arc_swap::ArcSwap;
-use caelumora_domain::agent::Personality;
+use caelumora_domain::agent::{Personality, PersonalityId};
+use caelumora_domain::store::StoreResult;
+use caelumora_entity::registry::LiveRegistry;
+use std::future::Future;
 use std::sync::Arc;
 
 /// A personality as this instance holds it, shared by the actors of all its agents in all sessions
@@ -36,8 +39,17 @@ impl LivePersonality {
         self.personality.load_full()
     }
 
-    /// Takes over `personality`, as it was read from the store.
-    pub fn take_over(&self, personality: Personality) {
-        self.personality.store(Arc::new(personality));
+    /// The one copy of personality `id` that `registry` holds, with what `read` reads taken over,
+    /// or one made of it.
+    ///
+    /// # Errors
+    /// What `read` fails with; the copy that lives keeps the personality as it was then.
+    pub async fn shared_in(
+        registry: &LiveRegistry<PersonalityId, Self>,
+        id: PersonalityId,
+        read: impl Future<Output = StoreResult<Personality>>,
+    ) -> StoreResult<Arc<Self>> {
+        let take_over = |live: &Self, read| live.personality.store(Arc::new(read));
+        registry.read_anew(id, read, Self::new, take_over).await
     }
 }

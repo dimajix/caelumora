@@ -100,7 +100,7 @@ impl AgentView {
         for session in
             self.views.sessions_where(&Query::filtered(Filter::with_participant(actor))).await?
         {
-            let listing = session.channels_where(|channel| channel.lists(actor)).await;
+            let listing = session.channels_listing(actor).await;
             channels.extend(listing.into_iter().filter(|channel| channel.lists(actor)));
         }
         Ok(channels)

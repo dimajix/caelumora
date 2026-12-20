@@ -328,13 +328,19 @@ impl SessionView {
     /// entry (issue 655). A channel whose document or history cannot be read is left out, so that
     /// one broken channel does not hide its session.
     pub async fn channels(&self) -> Vec<ChannelView> {
-        self.channels_where(|_| true).await
+        self.reached_where(|_| true).await
+    }
+
+    /// The channels the viewer reaches, as `channels` lists them, of those that list `participant`.
+    pub async fn channels_listing(&self, participant: ActorId) -> Vec<ChannelView> {
+        self.reached_where(|channel| channel.lists(participant)).await
     }
 
     /// The channels the viewer reaches, as `channels` lists them, of those whose document meets
-    /// `wanted` - looked at before anything of them is read. One whose history cannot be read is
-    /// left out, as `ChannelView` logged it.
-    pub async fn channels_where(&self, wanted: impl Fn(&Channel) -> bool) -> Vec<ChannelView> {
+    /// `wanted`.
+    ///
+    /// `wanted` is asked before the viewer, of documents read in the kernel's name.
+    async fn reached_where(&self, wanted: impl Fn(&Channel) -> bool) -> Vec<ChannelView> {
         let mut reachable = Vec::new();
         for (channel, run) in self.channel_documents().await {
             if wanted(&channel) {

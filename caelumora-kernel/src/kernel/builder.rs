@@ -765,7 +765,7 @@ impl KernelBuilder {
     fn agent_manager(&self, agents: Arc<Lifecycle<Agent>>) -> AgentManager {
         AgentManager::new(
             agents,
-            &self.entity_stores,
+            Arc::clone(&self.entity_stores.personalities),
             Arc::clone(&self.user_manager),
             Arc::<GroupManager>::clone(&self.groups),
             Arc::clone(&self.event_bus),
@@ -929,10 +929,12 @@ impl KernelBuilder {
     /// The kernel, with everything registered.
     ///
     /// # Errors
-    /// If a section of the configuration is claimed by no plugin or library; a
-    /// `ComponentError` if `component_defaults` cannot replace a default
-    /// (see `ComponentRegistry::set_defaults`) - the process does not start
-    /// then.
+    /// The process does not start then:
+    ///
+    /// - a section of the configuration is claimed by no plugin or library;
+    /// - a `ComponentError` if `component_defaults` cannot replace a default
+    ///   (`ComponentRegistry::set_defaults`), or a storage of workspaces has a shell and no Tokio
+    ///   runtime runs (`ProcessReaper::new`).
     pub fn build(mut self) -> Result<Arc<Kernel>> {
         self.plugin_sections.all_claimed()?;
         self.library_sections.all_claimed()?;
@@ -948,7 +950,8 @@ impl KernelBuilder {
         let agents = Arc::new(self.agent_manager(Arc::clone(&agent_lifecycle)));
         self.provide(Arc::clone(&agents))?;
         let process_reaper = ProcessReaper::new(
-            &self.entity_stores,
+            Arc::clone(&self.entity_stores.sessions),
+            Arc::clone(&self.entity_stores.channels),
             &self.event_bus,
             Arc::clone(&self.workspaces),
             Arc::clone(&agents),
@@ -1046,6 +1049,7 @@ mod tests {
     use caelumora_domain::turn::TurnState;
     use caelumora_security::AllowAllPolicy;
     use std::fs;
+    use tokio::runtime::Runtime;
 
     #[tokio::test]
     async fn the_backends_the_configuration_names_are_made_when_the_kernel_is_built() {
@@ -1108,6 +1112,24 @@ mod tests {
     /// library declares a single of the kernel's or offers a service in place of one -, while the
     /// same kind, registered by the kernel or a plugin, may; and a library's own service is the
     /// libraries' kinds' to use.
+    /// The processes of a storage with a shell are ended by a task, which needs a runtime.
+    #[test]
+    fn the_kernel_is_not_built_outside_a_runtime_where_a_storage_has_a_shell() {
+        let dir = tempfile::tempdir().unwrap();
+        for (shell, built) in [(false, true), (true, false)] {
+            let root = dir.path().display();
+            let yaml = format!("workspaces:\n  storage:\n    main:\n      type: local\n      root: \"{root}\"\n      shell: {shell}\n");
+            let config = AppConfig::from_yaml(&yaml).unwrap();
+            let runtime = Runtime::new().unwrap();
+            let builder = runtime.block_on(KernelBuilder::from_config(&config, &[])).unwrap();
+            let kernel = builder.build().map(drop);
+            assert_eq!(kernel.is_ok(), built, "with a shell: {shell}, got {kernel:?}");
+            if let Err(refused) = kernel {
+                assert!(refused.to_string().contains("needs a running runtime"), "{refused:#}");
+            }
+        }
+    }
+
     #[test]
     fn the_kernel_is_not_built_where_a_library_reaches_what_is_the_kernel_s() {
         /// A service a library offers its own kinds.

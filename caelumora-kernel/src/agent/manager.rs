@@ -32,7 +32,7 @@ use caelumora_entity::lifecycle::Lifecycle;
 use caelumora_entity::registry::LiveRegistry;
 use caelumora_entity::scoped::found_or_made;
 use caelumora_security::{AccessPolicy, ActionType, Enforcement, Policies, SecurityContext};
-use caelumora_store::{EntityStore, EntityStores};
+use caelumora_store::EntityStore;
 use std::fmt;
 use std::sync::Arc;
 use tracing::info;
@@ -60,14 +60,14 @@ impl fmt::Debug for AgentManager {
 }
 
 impl AgentManager {
-    /// The manager of the agents `agents` keeps, read from `stores` as their personalities are.
+    /// The manager of the agents `agents` keeps, whose personalities lie in `personalities`.
     ///
     /// An agent acts with the roles its owner has in `users`, and `groups` tells of the groups the
     /// access lists name. What changes is announced on `events`, which the controllers follow;
     /// each is handed out as `policies` let read its agent.
     pub fn new(
         agents: Arc<Lifecycle<Agent>>,
-        stores: &EntityStores,
+        personalities: Arc<dyn EntityStore<Personality>>,
         users: Arc<UserManager>,
         groups: Arc<dyn NamedGroups>,
         events: Arc<EventBus>,
@@ -76,10 +76,11 @@ impl AgentManager {
         let access_policy = Arc::clone(policies.access_policy());
         let subscriptions = events.subscriptions();
         let policy = Arc::clone(&access_policy);
-        let loader = AgentLoader::new(Arc::clone(&stores.agents), events, policy, groups, users);
+        let store = Arc::clone(agents.store());
+        let loader = AgentLoader::new(store, events, policy, groups, users);
         Self {
             agents,
-            personalities: Arc::clone(&stores.personalities),
+            personalities,
             access_policy,
             controllers: SharedControllers::new(loader, policies, subscriptions),
             live_personalities: LiveRegistry::default(),
@@ -122,7 +123,7 @@ impl AgentManager {
     ///
     /// Personalities are changed in the store, and no change of one is announced. The personality
     /// is read as stored every time it is asked for, and taken over into the copy that lives, for
-    /// every running agent of it.
+    /// every running agent of it. It is read in the kernel's name, whoever asks.
     ///
     /// # Errors
     /// `StoreError::NotFound` if the personality does not exist, in which case the copy that lives,
@@ -130,9 +131,7 @@ impl AgentManager {
     pub async fn live_personality(&self, id: PersonalityId) -> StoreResult<Arc<LivePersonality>> {
         let system = SecurityContext::system();
         let read = self.personalities.get(&system, id);
-        self.live_personalities
-            .read_anew(id, read, LivePersonality::new, LivePersonality::take_over)
-            .await
+        LivePersonality::shared_in(&self.live_personalities, id, read).await
     }
 
     /// Makes the agent `spec` asks for on behalf of `context`, whose principal owns it
@@ -278,8 +277,12 @@ impl AgentManager {
 #[cfg(test)]
 impl AgentManager {
     /// The manager of the agents in `stores`, following `events` and asking `policies`, as the
-    /// users' of their owners does.
-    pub fn in_stores(stores: &EntityStores, events: &Arc<EventBus>, policies: &Policies) -> Self {
+    /// manager of their owners does. Of the groups the access lists name, everything is permitted.
+    pub fn in_stores(
+        stores: &caelumora_store::EntityStores,
+        events: &Arc<EventBus>,
+        policies: &Policies,
+    ) -> Self {
         use crate::group::GroupManager;
         use crate::scoped::scope_holders;
         let announcing = Arc::<EventBus>::clone(events);
@@ -289,7 +292,8 @@ impl AgentManager {
         let users = Arc::new(UserManager::in_stores(stores, events, policies));
         let announcing = Arc::<EventBus>::clone(events);
         let groups = Arc::new(GroupManager::permitting(stores, announcing));
-        Self::new(agents, stores, users, groups, Arc::clone(events), policies)
+        let personalities = Arc::clone(&stores.personalities);
+        Self::new(agents, personalities, users, groups, Arc::clone(events), policies)
     }
 }
 
@@ -308,7 +312,7 @@ mod tests {
     use caelumora_entity::testing::eventually;
     use caelumora_security::OwnershipPolicy;
     use caelumora_store::testing::stored_agent;
-    use caelumora_store::Persistence;
+    use caelumora_store::{EntityStores, Persistence};
     use std::time::Duration;
     use tokio::time;
 

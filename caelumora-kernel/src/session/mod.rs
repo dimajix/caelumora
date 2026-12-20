@@ -286,6 +286,7 @@ pub struct SessionLoop {
     /// 229).
     policies: Policies,
     sessions: Arc<SessionManager>,
+    workspaces: Arc<WorkspaceManager>,
     events: Arc<EventBus>,
     /// The user commands of every channel of the session.
     commands: Arc<CommandExecutor>,
@@ -383,6 +384,7 @@ impl SessionLoop {
             workspace: ArcSwapOption::new(workspace),
             policies: kernel.policies().clone(),
             sessions: Arc::clone(kernel.session_manager()),
+            workspaces: Arc::clone(kernel.workspace_manager()),
             events: Arc::clone(kernel.event_bus()),
             kernel,
             commands,
@@ -562,7 +564,7 @@ impl SessionLoop {
     /// Whatever reading the workspace reports but that it is gone; the session holds what it held.
     pub(crate) async fn follow_workspace(&self) -> StoreResult<()> {
         let named = self.session().workspace;
-        let held = held_workspace(self.kernel.workspace_manager(), self.id, named).await?;
+        let held = held_workspace(&self.workspaces, self.id, named).await?;
         self.workspace.store(held);
         Ok(())
     }

@@ -24,7 +24,7 @@ use caelumora_domain::store::{StoreResultExt, Stored};
 use caelumora_domain::user::User;
 use caelumora_domain::workspace::Workspace;
 use caelumora_security::SecurityContext;
-use caelumora_store::{EntityStore, EntityStores};
+use caelumora_store::EntityStore;
 use futures::future::join_all;
 use std::fmt;
 use std::sync::{Arc, OnceLock, Weak};
@@ -74,8 +74,8 @@ impl fmt::Debug for ProcessReaper {
 }
 
 impl ProcessReaper {
-    /// The reaper of the processes of `storages`, asking what `stores` hold and `workspaces`,
-    /// `agents` and `users` give.
+    /// The reaper of the processes of `storages`, asking what `sessions` and `channels` hold and
+    /// `workspaces`, `agents` and `users` give.
     ///
     /// Where one of the storages has a shell, it starts the task that ends the processes nobody may
     /// run any longer, woken by `events`.
@@ -84,7 +84,8 @@ impl ProcessReaper {
     /// `ComponentError::InvalidConfig` for a storage with a shell outside a
     /// Tokio runtime.
     pub fn new(
-        stores: &EntityStores,
+        sessions: Arc<dyn EntityStore<Session>>,
+        channels: Arc<dyn EntityStore<Channel>>,
         events: &EventBus,
         workspaces: Arc<WorkspaceManager>,
         agents: Arc<AgentManager>,
@@ -93,8 +94,8 @@ impl ProcessReaper {
     ) -> ComponentResult<Arc<Self>> {
         let with_shell = storages.iter().any(|(_, storage)| storage.has_shell());
         let reaper = Arc::new(Self {
-            sessions: Arc::clone(&stores.sessions),
-            channels: Arc::clone(&stores.channels),
+            sessions,
+            channels,
             workspaces,
             agents,
             users,
