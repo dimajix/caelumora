@@ -6,15 +6,14 @@ use caelumora_agents::library::AgentsLibrary;
 use caelumora_agents::testing::{described_tools, executed_anywhere, offered_anywhere};
 use caelumora_agents::tool::{ToolError, ToolProvider};
 use caelumora_domain::agent::Personality;
+use caelumora_domain::component::testing::make_bundle;
 use caelumora_domain::component::{
     ComponentBundle, ComponentConfig, ComponentDescriptor, ComponentFailPolicy,
 };
 use caelumora_domain::confidentiality::{Classification, Confidentiality};
 use caelumora_domain::operation::OperationDescription;
 use caelumora_domain::scope::Scope;
-use caelumora_domain::security::SecurityAttributes;
 use caelumora_domain::type_map::TypeKey;
-use caelumora_domain::value::name::ScopedName;
 use caelumora_kernel::component::testing::{built, descriptor};
 use caelumora_kernel::component::BuildContext;
 use caelumora_kernel::component::BUNDLE_REF_KIND;
@@ -244,18 +243,15 @@ async fn shared_component_via_ref_reuses_config_but_builds_independently_per_con
         .component_bundles
         .create(
             &SecurityContext::default(),
-            &mut ComponentBundle::new(
-                ScopedName::new("shared-echo", Scope::GlobalScope).unwrap(),
-                ComponentConfig {
+            &mut ComponentBundle {
+                components: ComponentConfig {
                     component_nodes: vec![ComponentDescriptor {
-                        id: "shared-echo".to_string(),
-                        kind: MCP_SERVER_KIND.to_string(),
                         params: json!({ "endpoint": { "url": url } }),
-                        fail_policy: ComponentFailPolicy::FailOpen,
+                        ..ComponentDescriptor::new("shared-echo", MCP_SERVER_KIND)
                     }],
                 },
-                SecurityAttributes::systems(),
-            ),
+                ..make_bundle("shared-echo", &Scope::GlobalScope)
+            },
         )
         .await
         .unwrap();

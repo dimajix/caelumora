@@ -1462,6 +1462,7 @@ mod tests {
     use caelumora_domain::chain::Position;
     use caelumora_domain::channel::testing::main_channel;
     use caelumora_domain::channel::{Channel, ChannelId, HistoryAccess, Participant, ThreadId};
+    use caelumora_domain::component::testing::{make_bundle, make_components};
     use caelumora_domain::component::{ComponentBundle, ComponentConfig, ComponentDescriptor};
     use caelumora_domain::event::{Announcing, GlobalEvent};
     use caelumora_domain::group::{Group, GroupId};
@@ -1473,7 +1474,6 @@ mod tests {
     use caelumora_domain::store::StoreError;
     use caelumora_domain::user::testing::make_user;
     use caelumora_domain::user::{User, UserId};
-    use caelumora_domain::value::name::ScopedName;
     use caelumora_security::SecurityContext;
     use caelumora_store::memory::MemoryStore;
     use caelumora_store::testing::record_users;
@@ -1684,12 +1684,11 @@ mod tests {
     async fn out_of_service(world: &World) -> OutOfService {
         let bundles = &world.kernel.entity_stores().component_bundles;
         let bobs = World::as_user(world.bob);
-        let policy = ComponentConfig {
-            component_nodes: vec![ComponentDescriptor::new("policy", "broadcast_policy")],
+        let mut shared = ComponentBundle {
+            components: make_components(&[("policy", "broadcast_policy")]),
+            security_attributes: attributes(Some(world.bob), &[world.alice]),
+            ..make_bundle("bobs-policy", &Scope::GlobalScope)
         };
-        let name = ScopedName::new("bobs-policy", Scope::GlobalScope).unwrap();
-        let mut shared =
-            ComponentBundle::new(name, policy, attributes(Some(world.bob), &[world.alice]));
         bundles.create(&bobs, &mut shared).await.expect("bob shares a policy with alice");
         let session = world.session_of(&[world.bob, world.carol], &[], &[]).await;
         let alice = World::as_user(world.alice);

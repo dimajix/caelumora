@@ -132,7 +132,7 @@ pub enum ComponentFailPolicy {
     FailClosed,
 }
 
-/// What the tests of other crates make bundles by.
+/// What the tests of other crates make bundles and their components by.
 #[cfg(any(test, feature = "test-support"))]
 pub mod testing {
     use super::*;
@@ -147,10 +147,17 @@ pub mod testing {
         let name = ScopedName::new(name, scope.clone()).expect("a test's name of a bundle is one");
         ComponentBundle::new(name, ComponentConfig::default(), SecurityAttributes::systems())
     }
+
+    /// The components `nodes`, each an id and its kind, in their order.
+    pub fn make_components(nodes: &[(&str, &str)]) -> ComponentConfig {
+        let nodes = nodes.iter().map(|(id, kind)| ComponentDescriptor::new(id, kind));
+        ComponentConfig { component_nodes: nodes.collect() }
+    }
 }
 
 #[cfg(test)]
 mod tests {
+    use super::testing::{make_bundle, make_components};
     use super::*;
     use crate::actor::ActorId;
     use crate::scope::Scope;
@@ -160,17 +167,12 @@ mod tests {
     fn a_bundle_is_written_as_its_id_its_name_its_list_and_its_attributes() {
         let owner = ActorId::System;
         let user_id = UserId::new();
-        let components = ComponentConfig {
-            component_nodes: vec![
-                ComponentDescriptor::new("search", "web_search"),
-                ComponentDescriptor::new("stop", "turn_end"),
-            ],
+        let components = make_components(&[("search", "web_search"), ("stop", "turn_end")]);
+        let bundle = ComponentBundle {
+            components: components.clone(),
+            security_attributes: SecurityAttributes::owned_by(owner),
+            ..make_bundle("basics", &Scope::UserScope { user_id })
         };
-        let bundle = ComponentBundle::new(
-            ScopedName::new("basics", Scope::UserScope { user_id }).unwrap(),
-            components.clone(),
-            SecurityAttributes::owned_by(owner),
-        );
         let json = serde_json::to_value(&bundle).unwrap();
         assert_eq!(json["id"], bundle.id.to_string());
         assert_eq!(json["name"], "basics", "its name and scope flattened, as a definition's are");

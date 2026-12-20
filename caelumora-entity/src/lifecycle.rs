@@ -551,13 +551,13 @@ mod tests {
     use crate::dependent::Dependent;
     use async_trait::async_trait;
     use caelumora_domain::actor::ActorId;
+    use caelumora_domain::component::testing::make_bundle;
     use caelumora_domain::component::{ComponentBundle, ComponentBundleId};
     use caelumora_domain::removal::Removal;
     use caelumora_domain::scope::Scope;
     use caelumora_domain::security::SecurityAttributes;
     use caelumora_domain::store::{StoreError, StoreResult, Stored};
     use caelumora_domain::user::UserId;
-    use caelumora_domain::value::name::ScopedName;
     use caelumora_security::{
         AccessPolicy, ActionType, AllowAllPolicy, Policies, SecurityContext, Verb,
     };
@@ -593,17 +593,9 @@ mod tests {
         let stores =
             EntityStores::open(&Persistence::in_memory(), &Policies::permitting_all()).unwrap();
         let dependent: Arc<dyn Dependent<ComponentBundle>> = Arc::<Recorder>::clone(recorder);
-        let lifecycle = Lifecycle::new(
-            &stores.component_bundles,
-            Arc::new(()),
-            Arc::new(AllowAllPolicy::new()),
-        )
-        .with_dependents(vec![dependent]);
-        let mut bundle = ComponentBundle::new(
-            ScopedName::new(name, Scope::GlobalScope).unwrap(),
-            Default::default(),
-            SecurityAttributes::systems(),
-        );
+        let lifecycle = Lifecycle::permitting(&stores.component_bundles, Arc::new(()))
+            .with_dependents(vec![dependent]);
+        let mut bundle = make_bundle(name, &Scope::GlobalScope);
         lifecycle.create(&SecurityContext::system(), &mut bundle).await.unwrap();
         (lifecycle, bundle)
     }
@@ -730,22 +722,13 @@ mod tests {
         (lifecycle, told)
     }
 
-    /// A bundle `name` of `owner`'s.
-    fn bundle(name: &str, owner: ActorId) -> ComponentBundle {
-        ComponentBundle::new(
-            ScopedName::new(name, Scope::GlobalScope).unwrap(),
-            Default::default(),
-            SecurityAttributes::owned_by(owner),
-        )
-    }
-
     /// A part is made and restored before the document, deleted at once after its mark, and
     /// purged after its dependents, before the document goes.
     #[tokio::test]
     async fn a_part_goes_in_the_one_order() {
         let (lifecycle, told) = lifecycle(Arc::new(AllowAllPolicy::new()));
         let system = SecurityContext::system();
-        let mut made = bundle("made", ActorId::System);
+        let mut made = make_bundle("made", &Scope::GlobalScope);
 
         lifecycle.create(&system, &mut made).await.unwrap();
         assert_eq!(told.taken(), ["made, it gone"], "made before it is stored");
@@ -766,7 +749,10 @@ mod tests {
         let (lifecycle, told) = lifecycle(Arc::new(RefusingToMake));
         let owner = ActorId::User(UserId::new());
         let hers = SecurityContext::new(owner);
-        let mut refused = bundle("refused", owner);
+        let mut refused = ComponentBundle {
+            security_attributes: SecurityAttributes::owned_by(owner),
+            ..make_bundle("refused", &Scope::GlobalScope)
+        };
 
         let made = lifecycle.create(&hers, &mut refused).await;
         assert!(matches!(made, Err(StoreError::PermissionDenied(_))), "{made:?}");
@@ -779,11 +765,11 @@ mod tests {
     async fn a_document_and_its_part_go_all_or_none() {
         let (lifecycle, told) = lifecycle(Arc::new(AllowAllPolicy::new()));
         let system = SecurityContext::system();
-        let mut first = bundle("taken", ActorId::System);
+        let mut first = make_bundle("taken", &Scope::GlobalScope);
         lifecycle.create(&system, &mut first).await.unwrap();
         told.taken();
 
-        let mut second = bundle("taken", ActorId::System);
+        let mut second = make_bundle("taken", &Scope::GlobalScope);
         let made = lifecycle.create(&system, &mut second).await;
         assert!(matches!(made, Err(StoreError::NameTaken { .. })), "{made:?}");
         let taken_back = ["made, it gone", "deleted, it gone", "purged, it gone"];

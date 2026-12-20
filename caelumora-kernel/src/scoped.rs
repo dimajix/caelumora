@@ -47,7 +47,7 @@ mod tests {
     use caelumora_domain::store::StoreError;
     use caelumora_entity::lifecycle::Lifecycle;
     use caelumora_entity::testing::changes_of;
-    use caelumora_security::{AllowAllPolicy, SecurityContext};
+    use caelumora_security::SecurityContext;
     use std::slice;
     use std::sync::Arc;
 
@@ -64,11 +64,8 @@ mod tests {
         let system = SecurityContext::system();
         let mut subscription = world.kernel.event_bus().subscribe_all();
         let mut bundle = make_bundle("quiet", &in_session);
-        let announcing = Lifecycle::new(
-            &stores.component_bundles,
-            Arc::<EventBus>::clone(world.kernel.event_bus()),
-            Arc::new(AllowAllPolicy::new()),
-        );
+        let events = Arc::<EventBus>::clone(world.kernel.event_bus());
+        let announcing = Lifecycle::permitting(&stores.component_bundles, events);
         announcing.create(&system, &mut bundle).await.unwrap();
         let heard = changes_of::<ComponentBundle>(&subscription.drain().await, &bundle.id);
         assert_eq!(heard, [EntityChange::Created], "the bus carries it");

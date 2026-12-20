@@ -532,6 +532,7 @@ impl ComponentRegistry {
 mod tests {
     use super::*;
     use crate::component::testing::*;
+    use caelumora_domain::component::testing::make_components;
     use serde_json::json;
     use std::sync::atomic::Ordering;
 
@@ -539,11 +540,11 @@ mod tests {
     async fn the_configuration_replaces_a_default_for_every_container() {
         let (mut registry, built) = choices();
         registry
-            .set_defaults(&config(&[("configured", "other")]))
+            .set_defaults(&make_components(&[("configured", "other")]))
             .expect("replaces the default of Choice");
         let builder = builder_of(registry);
 
-        let container = builder.build(&config(&[]), ASKED, &test_context()).await.unwrap();
+        let container = builder.build(&make_components(&[]), ASKED, &test_context()).await.unwrap();
         assert_eq!(container.one::<dyn Choice>().await.unwrap().id, "configured");
         assert_eq!(built.load(Ordering::SeqCst), 0, "the built-in default is not built");
     }
@@ -552,27 +553,29 @@ mod tests {
     fn the_kind_of_a_single_is_told_from_the_configuration_without_building_it() {
         let (mut registry, built) = choices();
         assert_eq!(
-            registry.kind_of::<dyn Choice>(&config(&[("a", "part"), ("mine", "other")])).as_deref(),
+            registry
+                .kind_of::<dyn Choice>(&make_components(&[("a", "part"), ("mine", "other")]))
+                .as_deref(),
             Some("other")
         );
         assert_eq!(
-            registry.kind_of::<dyn Choice>(&config(&[("a", "part")])).as_deref(),
+            registry.kind_of::<dyn Choice>(&make_components(&[("a", "part")])).as_deref(),
             Some("declared"),
             "the default if none provides it"
         );
         assert_eq!(
-            registry.kind_of::<dyn Choice>(&config(&[("shared", BUNDLE_REF_KIND)])),
+            registry.kind_of::<dyn Choice>(&make_components(&[("shared", BUNDLE_REF_KIND)])),
             None,
             "one of a bundle might provide it"
         );
         assert_eq!(
-            registry.kind_of::<dyn Named>(&config(&[("a", "part")])),
+            registry.kind_of::<dyn Named>(&make_components(&[("a", "part")])),
             None,
             "of Named there may be any number"
         );
-        registry.set_defaults(&config(&[("configured", "other")])).unwrap();
+        registry.set_defaults(&make_components(&[("configured", "other")])).unwrap();
         assert_eq!(
-            registry.kind_of::<dyn Choice>(&config(&[])).as_deref(),
+            registry.kind_of::<dyn Choice>(&make_components(&[])).as_deref(),
             Some("other"),
             "the configured default"
         );
@@ -583,12 +586,18 @@ mod tests {
     fn a_default_the_configuration_cannot_use_is_refused() {
         let (mut registry, _) = choices();
         for (nodes, expected) in [
-            (config(&[("x", BUNDLE_REF_KIND)]), "cannot be a ref"),
-            (config(&[("x", "unknown")]), "unknown kind 'unknown'"),
-            (config(&[("x", "part")]), "provides no facet of which there is one"),
-            (config(&[("x", "other"), ("y", "declared")]), "'x' and 'y' both provide Choice"),
-            (config(&[("x", COMPONENT_DEFAULT_KIND)]), "cannot build on a default"),
-            (config(&[("x", "other"), ("x", "part")]), "two component defaults have the id 'x'"),
+            (make_components(&[("x", BUNDLE_REF_KIND)]), "cannot be a ref"),
+            (make_components(&[("x", "unknown")]), "unknown kind 'unknown'"),
+            (make_components(&[("x", "part")]), "provides no facet of which there is one"),
+            (
+                make_components(&[("x", "other"), ("y", "declared")]),
+                "'x' and 'y' both provide Choice",
+            ),
+            (make_components(&[("x", COMPONENT_DEFAULT_KIND)]), "cannot build on a default"),
+            (
+                make_components(&[("x", "other"), ("x", "part")]),
+                "two component defaults have the id 'x'",
+            ),
             (
                 ComponentConfig {
                     component_nodes: vec![descriptor("x", "other", json!({ "modell": "big" }))],
@@ -617,7 +626,7 @@ mod tests {
             "{refused}"
         );
         assert_eq!(
-            registry.kind_of::<dyn Choice>(&config(&[])).as_deref(),
+            registry.kind_of::<dyn Choice>(&make_components(&[])).as_deref(),
             Some("declared"),
             "the first declaration kept"
         );

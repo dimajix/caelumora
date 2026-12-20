@@ -41,6 +41,7 @@ mod tests {
     use crate::component::ComponentRegistry;
     use caelumora_api::component::ComponentError;
     use caelumora_api::component::ComponentKind;
+    use caelumora_domain::component::testing::make_components;
     use caelumora_security::AccessPolicy;
     use std::sync::Arc;
     use std::sync::Mutex;
@@ -75,7 +76,7 @@ mod tests {
         // Configured before what it collects, which is built for it first.
         let container = builder
             .build(
-                &config(&[("collector", "collector"), ("a", "part"), ("b", "part")]),
+                &make_components(&[("collector", "collector"), ("a", "part"), ("b", "part")]),
                 ASKED,
                 &test_context(),
             )
@@ -120,11 +121,11 @@ mod tests {
         let builder = builder_of(registry);
 
         builder
-            .build(&config(&[("seeing", "seeing")]), ASKED, &test_context())
+            .build(&make_components(&[("seeing", "seeing")]), ASKED, &test_context())
             .await
             .expect("given what it uses");
         let error = builder
-            .build(&config(&[("blind", "blind")]), ASKED, &test_context())
+            .build(&make_components(&[("blind", "blind")]), ASKED, &test_context())
             .await
             .expect_err("not what it does not declare");
         assert!(
@@ -160,7 +161,7 @@ mod tests {
             .expect("registered once");
         let builder = builder_of(registry);
         let error = builder
-            .build(&config(&[("greedy", "greedy")]), NAMED, &test_context())
+            .build(&make_components(&[("greedy", "greedy")]), NAMED, &test_context())
             .await
             .expect_err("its kind does not need Named");
         assert!(
@@ -171,7 +172,7 @@ mod tests {
         );
 
         let container = builder
-            .build(&config(&[("a", "part")]), NAMED, &test_context())
+            .build(&make_components(&[("a", "part")]), NAMED, &test_context())
             .await
             .expect("provides Named");
         assert!(

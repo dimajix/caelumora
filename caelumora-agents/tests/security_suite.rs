@@ -49,6 +49,7 @@ use caelumora_domain::approval::{
 };
 use caelumora_domain::channel::ThreadId;
 use caelumora_domain::channel::{ChannelId, HistoryAccess};
+use caelumora_domain::component::testing::{make_bundle, make_components};
 use caelumora_domain::component::{ComponentBundle, ComponentConfig, ComponentDescriptor};
 use caelumora_domain::confidentiality::{Classification, Confidentiality, Visibility};
 use caelumora_domain::context::ModelProfile;
@@ -851,11 +852,11 @@ async fn an_agents_introduction_reaches_whoever_sees_it_but_not_its_personality(
 #[tokio::test]
 async fn the_components_a_personality_includes_are_read_in_its_agents_name() {
     let world = agent_testing::world().await;
-    let mut tools = ComponentBundle::new(
-        ScopedName::new("bobs-tools", Scope::GlobalScope).unwrap(),
-        ComponentConfig { component_nodes: vec![ComponentDescriptor::new("sleep", "sleep")] },
-        attributes(Some(world.bob), &[world.alice]),
-    );
+    let mut tools = ComponentBundle {
+        components: make_components(&[("sleep", "sleep")]),
+        security_attributes: attributes(Some(world.bob), &[world.alice]),
+        ..make_bundle("bobs-tools", &Scope::GlobalScope)
+    };
     world
         .kernel
         .entity_stores()
@@ -1380,11 +1381,11 @@ async fn which_tools_an_agent_has_is_read_by_the_participants_of_its_channel() {
 #[tokio::test]
 async fn which_components_an_agent_was_built_from_is_read_by_its_owner_alone() {
     let world = agent_testing::world().await;
-    let mut tools = ComponentBundle::new(
-        ScopedName::new("bobs-tools", Scope::GlobalScope).unwrap(),
-        ComponentConfig { component_nodes: vec![ComponentDescriptor::new("sleep", "sleep")] },
-        attributes(Some(world.bob), &[world.alice]),
-    );
+    let mut tools = ComponentBundle {
+        components: make_components(&[("sleep", "sleep")]),
+        security_attributes: attributes(Some(world.bob), &[world.alice]),
+        ..make_bundle("bobs-tools", &Scope::GlobalScope)
+    };
     world
         .kernel
         .entity_stores()

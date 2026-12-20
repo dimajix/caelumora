@@ -558,7 +558,7 @@ mod tests {
     use caelumora_domain::session::{Session, SessionId};
     use caelumora_domain::store::StoreError;
     use caelumora_domain::user::UserId;
-    use caelumora_security::{AllowAllPolicy, OwnershipPolicy, Policies, SecurityContext};
+    use caelumora_security::{OwnershipPolicy, Policies, SecurityContext};
     use caelumora_store::{EntityStores, Persistence};
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::Arc;
@@ -727,8 +727,7 @@ mod tests {
         events: Arc<dyn EventPublisher>,
         holders: &Arc<ScopeHolders>,
     ) -> Lifecycle<ComponentBundle> {
-        let policy = Arc::new(AllowAllPolicy::new());
-        Lifecycle::new(&stores.component_bundles, events, policy).guarded(holders)
+        Lifecycle::permitting(&stores.component_bundles, events).guarded(holders)
     }
 
     /// What is put into a scope whose holder no kind holds is refused and not kept, though no store

@@ -22,6 +22,7 @@ use caelumora_domain::channel::{
     Channel, ChannelId, Circle, HistoryAccess, Participant, ThreadId, ThreadOrigin, LEFT,
 };
 use caelumora_domain::command::CommandVisibility;
+use caelumora_domain::component::testing::{make_bundle, make_components};
 use caelumora_domain::component::{ComponentBundle, ComponentConfig, ComponentDescriptor};
 use caelumora_domain::confidentiality::{Classification, Confidentiality};
 use caelumora_domain::config::AppConfig;
@@ -3004,11 +3005,11 @@ async fn a_session_s_own_project_is_read_by_its_participants_and_goes_with_it() 
         );
     }
     let holder = Scope::ProjectScope { project_id: project };
-    let mut bobs = ComponentBundle::new(
-        ScopedName::new("tools", holder).unwrap(),
-        quiet(),
-        attributes(Some(world.bob), &[]),
-    );
+    let mut bobs = ComponentBundle {
+        components: quiet(),
+        security_attributes: attributes(Some(world.bob), &[]),
+        ..make_bundle("tools", &holder)
+    };
     stores.component_bundles.create(&World::system(), &mut bobs).await.unwrap();
 
     let (refused, asked) = world.asked(world.kernel.delete_session(&alice, session.id())).await;
@@ -3529,11 +3530,11 @@ async fn deleting_a_project_deletes_its_sessions_and_what_lies_in_it_as_far_as_t
         .await
         .unwrap();
     world.kernel.move_session(&alice, session.id(), Some(project.id)).await.unwrap();
-    let mut bobs = ComponentBundle::new(
-        ScopedName::new("tools", project.holds()).unwrap(),
-        quiet(),
-        attributes(Some(world.bob), &[]),
-    );
+    let mut bobs = ComponentBundle {
+        components: quiet(),
+        security_attributes: attributes(Some(world.bob), &[]),
+        ..make_bundle("tools", &project.holds())
+    };
     let stores = world.kernel.entity_stores();
     stores.component_bundles.create(&World::system(), &mut bobs).await.unwrap();
 
@@ -3696,11 +3697,11 @@ async fn a_session_comes_back_with_what_lies_in_it_as_far_as_whoever_restores_it
     );
     world.kernel.entity_stores().agents.create(&World::system(), &mut bobs).await.unwrap();
     let project = Scope::ProjectScope { project_id: session.session().project };
-    let mut bundle = ComponentBundle::new(
-        ScopedName::new("tools", project).unwrap(),
-        quiet(),
-        attributes(Some(world.bob), &[]),
-    );
+    let mut bundle = ComponentBundle {
+        components: quiet(),
+        security_attributes: attributes(Some(world.bob), &[]),
+        ..make_bundle("tools", &project)
+    };
     world
         .kernel
         .entity_stores()
@@ -3854,13 +3855,11 @@ async fn who_may_not_create_a_channel_is_refused_before_the_others_are_looked_at
 #[tokio::test]
 async fn the_components_a_new_channel_names_are_read_in_its_creators_name() {
     let world = World::new().await;
-    let mut policy = ComponentBundle::new(
-        ScopedName::new("bobs-policy", Scope::GlobalScope).unwrap(),
-        ComponentConfig {
-            component_nodes: vec![ComponentDescriptor::new("policy", "broadcast_policy")],
-        },
-        attributes(Some(world.bob), &[world.alice]),
-    );
+    let mut policy = ComponentBundle {
+        components: make_components(&[("policy", "broadcast_policy")]),
+        security_attributes: attributes(Some(world.bob), &[world.alice]),
+        ..make_bundle("bobs-policy", &Scope::GlobalScope)
+    };
     world
         .kernel
         .entity_stores()
@@ -3935,13 +3934,11 @@ async fn the_components_a_new_channel_names_are_read_in_its_creators_name() {
 #[tokio::test]
 async fn a_channel_whose_bundle_is_withdrawn_keeps_its_session_from_nothing() {
     let world = World::new().await;
-    let mut shared = ComponentBundle::new(
-        ScopedName::new("bobs-policy", Scope::GlobalScope).unwrap(),
-        ComponentConfig {
-            component_nodes: vec![ComponentDescriptor::new("policy", "broadcast_policy")],
-        },
-        attributes(Some(world.bob), &[world.alice]),
-    );
+    let mut shared = ComponentBundle {
+        components: make_components(&[("policy", "broadcast_policy")]),
+        security_attributes: attributes(Some(world.bob), &[world.alice]),
+        ..make_bundle("bobs-policy", &Scope::GlobalScope)
+    };
     let bundles = Arc::clone(&world.kernel.entity_stores().component_bundles);
     bundles.create(&World::as_user(world.bob), &mut shared).await.expect("bob keeps his policy");
     let session = world.shared_session(&[], &[]).await;
@@ -4039,11 +4036,11 @@ async fn a_channel_whose_bundle_is_withdrawn_keeps_its_session_from_nothing() {
 #[tokio::test]
 async fn a_channel_is_refused_a_tool_before_anything_is_built() {
     let world = World::new().await;
-    let mut tools = ComponentBundle::new(
-        ScopedName::new("bobs-tools", Scope::GlobalScope).unwrap(),
-        ComponentConfig { component_nodes: vec![ComponentDescriptor::new("echo", "echo")] },
-        attributes(Some(world.bob), &[world.alice]),
-    );
+    let mut tools = ComponentBundle {
+        components: make_components(&[("echo", "echo")]),
+        security_attributes: attributes(Some(world.bob), &[world.alice]),
+        ..make_bundle("bobs-tools", &Scope::GlobalScope)
+    };
     world
         .kernel
         .entity_stores()

@@ -1,5 +1,5 @@
 //! What tests share to build components: for the tests of the module, facets, kinds of components
-//! that provide them, configurations and the context they are built with; for the tests of a kind
+//! that provide them, descriptors and the context they are built with; for the tests of a kind
 //! that a library or a plugin registers, a component of it built through a kernel (`built`).
 #![expect(
     clippy::unwrap_used,
@@ -120,12 +120,6 @@ pub fn named(id: &str) -> ComponentFacets {
 /// An entry that builds on the default `target` with `params` over its own.
 pub fn on_default(id: &str, target: &str, params: Value) -> ComponentDescriptor {
     descriptor(id, COMPONENT_DEFAULT_KIND, json!({ "id": target, "params": params }))
-}
-
-pub fn config(nodes: &[(&str, &str)]) -> ComponentConfig {
-    ComponentConfig {
-        component_nodes: nodes.iter().map(|(id, kind)| descriptor(id, kind, json!(null))).collect(),
-    }
 }
 
 /// The component errors from the outermost to the innermost.

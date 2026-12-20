@@ -539,15 +539,13 @@ mod tests {
     use crate::testing::World;
     use caelumora_domain::actor::ActorId;
     use caelumora_domain::channel::Channel;
-    use caelumora_domain::component::ComponentBundle;
+    use caelumora_domain::component::testing::make_bundle;
     use caelumora_domain::group::{Group, GroupId};
     use caelumora_domain::project::Project;
     use caelumora_domain::scope::{Holder, Scope};
-    use caelumora_domain::security::SecurityAttributes;
     use caelumora_domain::session::testing::make_session;
     use caelumora_domain::store::Stored;
     use caelumora_domain::user::UserId;
-    use caelumora_domain::value::name::ScopedName;
     use caelumora_security::SecurityContext;
     use std::sync::atomic::Ordering;
     use std::sync::Arc;
@@ -644,11 +642,7 @@ mod tests {
             .await
             .unwrap();
         kernel.move_session(&ctx, session.id(), Some(project.id)).await.unwrap();
-        let mut bundle = ComponentBundle::new(
-            ScopedName::new("tools", project.holds()).unwrap(),
-            Default::default(),
-            SecurityAttributes::systems(),
-        );
+        let mut bundle = make_bundle("tools", &project.holds());
         stores.component_bundles.create(&system, &mut bundle).await.unwrap();
         executor.run(Delete::new(&ctx, project.id)).await.unwrap();
         let mark = stores.projects.get_deleted(&system, project.id).await.unwrap().removal;

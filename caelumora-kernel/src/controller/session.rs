@@ -367,7 +367,6 @@ mod tests {
     use caelumora_domain::session::testing::bare_session;
     use caelumora_domain::user::UserId;
     use caelumora_domain::value::ValueError;
-    use caelumora_entity::lifecycle::Lifecycle;
     use caelumora_entity::testing::Announced;
     use caelumora_security::{AllowAllPolicy, Policies};
     use caelumora_store::Persistence;
@@ -388,8 +387,7 @@ mod tests {
         stores: &EntityStores,
     ) -> SessionController {
         let policy: Arc<dyn AccessPolicy> = Arc::new(AllowAllPolicy::new());
-        let lifecycle = Lifecycle::new(&stores.groups, Arc::clone(&events), Arc::clone(&policy));
-        let groups = Arc::new(GroupManager::new(Arc::new(lifecycle)));
+        let groups = Arc::new(GroupManager::permitting(&stores.groups, Arc::clone(&events)));
         let participants = groups.participant_groups();
         SessionController::new(session, events, stores, groups, policy, participants)
     }

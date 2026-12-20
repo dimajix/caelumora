@@ -412,6 +412,7 @@ mod tests {
     use async_trait::async_trait;
     use caelumora_api::component::{ComponentFacets, ComponentKind, Params, Services};
     use caelumora_domain::actor::ActorId;
+    use caelumora_domain::component::testing::{make_bundle, make_components};
     use caelumora_domain::component::{ComponentBundleId, ComponentFailPolicy};
     use caelumora_domain::query::{Page, Query};
     use caelumora_domain::remote::RemoteEndpoint;
@@ -438,7 +439,7 @@ mod tests {
             .component_bundles;
         for (name, nodes) in bundles {
             store
-                .create(&SecurityContext::default(), &mut bundle(name, config(nodes)))
+                .create(&SecurityContext::default(), &mut bundle(name, make_components(nodes)))
                 .await
                 .unwrap();
         }
@@ -447,11 +448,7 @@ mod tests {
 
     /// The global bundle `name` of `components`.
     fn bundle(name: &str, components: ComponentConfig) -> ComponentBundle {
-        ComponentBundle::new(
-            ScopedName::new(name, Scope::GlobalScope).unwrap(),
-            components,
-            SecurityAttributes::systems(),
-        )
+        ComponentBundle { components, ..make_bundle(name, &Scope::GlobalScope) }
     }
 
     fn reference(id: &str, target: &str) -> ComponentDescriptor {
@@ -710,11 +707,11 @@ mod tests {
             .unwrap()
             .component_bundles;
         let user_id = UserId::new();
-        let mut own = ComponentBundle::new(
-            ScopedName::new("mine", Scope::UserScope { user_id }).unwrap(),
-            config(&[("stop", "named")]),
-            SecurityAttributes::owned_by(ActorId::User(user_id)),
-        );
+        let mut own = ComponentBundle {
+            components: make_components(&[("stop", "named")]),
+            security_attributes: SecurityAttributes::owned_by(ActorId::User(user_id)),
+            ..make_bundle("mine", &Scope::UserScope { user_id })
+        };
         store.create(&SecurityContext::default(), &mut own).await.unwrap();
         let builder = named_builder(store);
         let built = |params: Value| {
@@ -924,7 +921,7 @@ mod tests {
     async fn a_component_nobody_asks_for_is_refused_before_anything_is_built() {
         let (builder, built) = needing();
         let error = builder
-            .build(&config(&[("a", "part"), ("tracker", "stray")]), NAMED, &test_context())
+            .build(&make_components(&[("a", "part"), ("tracker", "stray")]), NAMED, &test_context())
             .await
             .expect_err("nobody asks for Other");
         assert!(
@@ -970,22 +967,31 @@ mod tests {
     #[tokio::test]
     async fn what_an_accepted_component_needs_is_accepted_in_turn() {
         let (builder, _) = needing();
-        let refused = builder.build(&config(&[("mine", "other")]), NAMED, &test_context()).await;
+        let refused =
+            builder.build(&make_components(&[("mine", "other")]), NAMED, &test_context()).await;
         assert!(refused.is_err(), "nobody asks for Choice");
 
         let container = builder
-            .build(&config(&[("picky", "picky"), ("mine", "other")]), NAMED, &test_context())
+            .build(
+                &make_components(&[("picky", "picky"), ("mine", "other")]),
+                NAMED,
+                &test_context(),
+            )
             .await
             .expect("picky needs Choice");
         assert_eq!(container.get_all::<dyn Named>().unwrap().len(), 1);
 
         builder
-            .build(&config(&[("picky", "picky"), ("stray", "stray")]), NAMED, &test_context())
+            .build(
+                &make_components(&[("picky", "picky"), ("stray", "stray")]),
+                NAMED,
+                &test_context(),
+            )
             .await
             .expect("the default of Choice needs Other");
         let error = builder
             .build(
-                &config(&[("picky", "picky"), ("mine", "other"), ("stray", "stray")]),
+                &make_components(&[("picky", "picky"), ("mine", "other"), ("stray", "stray")]),
                 NAMED,
                 &test_context(),
             )
@@ -1067,7 +1073,7 @@ mod tests {
     #[tokio::test]
     async fn a_component_built_on_a_default_that_cannot_be_had_is_refused_naming_it() {
         let (mut registry, _) = choices();
-        registry.set_defaults(&config(&[("model", "other")])).unwrap();
+        registry.set_defaults(&make_components(&[("model", "other")])).unwrap();
         let builder = builder_of(registry);
         for (params, expected) in [
             (json!({ "id": "missing" }), "there is no component default 'missing'"),
@@ -1085,7 +1091,7 @@ mod tests {
             assert!(error.to_string().contains(expected), "{error}");
         }
         let (mut registry, _) = choices();
-        registry.set_defaults(&config(&[("model", "other")])).unwrap();
+        registry.set_defaults(&make_components(&[("model", "other")])).unwrap();
         let error = builder_of(registry)
             .build(
                 &ComponentConfig {
@@ -1118,7 +1124,7 @@ mod tests {
         store.create(&SecurityContext::default(), &mut shared).await.unwrap();
         let (choices, _) = choices();
         let mut registry = choices;
-        registry.set_defaults(&config(&[("model", "other")])).unwrap();
+        registry.set_defaults(&make_components(&[("model", "other")])).unwrap();
         let builder = builder_with(registry, store);
         let kinds = |container: &ComponentContainer| {
             container
@@ -1134,7 +1140,7 @@ mod tests {
                 &ComponentConfig {
                     component_nodes: vec![on_default("mine", "model", json!(null))],
                 },
-                &config(&[("model", "declared")]),
+                &make_components(&[("model", "declared")]),
                 ASKED,
                 &test_context(),
             )

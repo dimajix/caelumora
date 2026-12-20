@@ -141,7 +141,7 @@ mod tests {
 
     /// The lifecycle of the groups `groups` keeps, announcing nothing.
     fn unannounced(groups: &Arc<dyn EntityStore<Group>>) -> Lifecycle<Group> {
-        Lifecycle::new(groups, Arc::new(()), Arc::new(AllowAllPolicy::new()))
+        Lifecycle::permitting(groups, Arc::new(()))
     }
 
     /// A store of groups whose deleting and restoring fail once, after as
@@ -346,7 +346,7 @@ mod tests {
             EntityStores::open(&Persistence::in_memory(), &Policies::permitting_all()).unwrap();
         let failing = Arc::new(Failing::on(&stores.groups));
         let groups: Arc<dyn EntityStore<Group>> = Arc::<Failing>::clone(&failing);
-        let manager = Arc::new(GroupManager::new(Arc::new(unannounced(&groups))));
+        let manager = Arc::new(GroupManager::permitting(&groups, Arc::new(())));
         let system = SecurityContext::system();
         // The session's document alone: what is tested is how its controller stores a change.
         let mut session = bare_session(SessionId::new());
@@ -395,7 +395,7 @@ mod tests {
             EntityStores::open(&Persistence::in_memory(), &Policies::permitting_all()).unwrap();
         let failing = Arc::new(Failing::on(&stores.groups));
         let groups: Arc<dyn EntityStore<Group>> = Arc::<Failing>::clone(&failing);
-        let manager = Arc::new(GroupManager::new(Arc::new(unannounced(&groups))));
+        let manager = Arc::new(GroupManager::permitting(&groups, Arc::new(())));
         let system = SecurityContext::system();
         // The session's document alone: what is tested is how its controller stores a change.
         let mut session = bare_session(SessionId::new());
@@ -440,7 +440,7 @@ mod tests {
             EntityStores::open(&Persistence::in_memory(), &Policies::permitting_all()).unwrap();
         let failing = Arc::new(Failing::on(&stores.groups));
         let groups: Arc<dyn EntityStore<Group>> = Arc::<Failing>::clone(&failing);
-        let manager = Arc::new(GroupManager::new(Arc::new(unannounced(&groups))));
+        let manager = Arc::new(GroupManager::permitting(&groups, Arc::new(())));
         let system = SecurityContext::system();
         // The channel's document alone: what is tested is how its controller stores a change.
         let mut channel = bare_channel(SessionId::new());
@@ -482,7 +482,7 @@ mod tests {
             EntityStores::open(&Persistence::in_memory(), &Policies::permitting_all()).unwrap();
         let failing = Arc::new(Failing::on(&stores.groups));
         let groups: Arc<dyn EntityStore<Group>> = Arc::<Failing>::clone(&failing);
-        let manager = Arc::new(GroupManager::new(Arc::new(unannounced(&groups))));
+        let manager = Arc::new(GroupManager::permitting(&groups, Arc::new(())));
         let participants = manager.participant_groups();
         let system = SecurityContext::system();
         let alice = ActorId::User(UserId::new());

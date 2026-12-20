@@ -129,3 +129,8 @@ subjects into crates (step 5) needs it outside the kernel first.
       loaders; the kernel's module `scoped` private.
   *   Settled by themselves: the cut of two commits, merged already; the imports of a test, which
       the review replaced; the doc comments reworded, all rewritten by the comment commit since.
+- **2026-12-20** — The finding of the bundles made by hand taken up on the maintainer's decision:
+  every test makes its bundle from `make_bundle` and writes what differs, the lists of components
+  from `make_components`, which the kernel's `component::testing::config` became; and the tests
+  that built a lifecycle permitting all by hand take `Lifecycle::permitting`, or
+  `GroupManager::permitting` where a manager of groups is built on it.

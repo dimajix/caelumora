@@ -307,6 +307,7 @@ mod tests {
     use crate::component::testing::*;
     use caelumora_api::component::ComponentFacets;
     use caelumora_api::component::ComponentKind;
+    use caelumora_domain::component::testing::make_components;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     #[tokio::test]
@@ -335,7 +336,7 @@ mod tests {
         let builder = builder_of(registry);
 
         let error = builder
-            .build(&config(&[("hen", "chicken"), ("egg", "egg")]), ASKED, &test_context())
+            .build(&make_components(&[("hen", "chicken"), ("egg", "egg")]), ASKED, &test_context())
             .await
             .expect_err("they need each other");
 
@@ -361,7 +362,7 @@ mod tests {
         let builder = builder_of(registry);
 
         let error = builder
-            .build(&config(&[("liar", "liar")]), ASKED, &test_context())
+            .build(&make_components(&[("liar", "liar")]), ASKED, &test_context())
             .await
             .expect_err("provides nothing");
 
@@ -378,15 +379,19 @@ mod tests {
         let (registry, built) = choices();
         let builder = builder_of(registry);
 
-        let without =
-            builder.build(&config(&[("a", "part")]), ASKED, &test_context()).await.unwrap();
+        let without = builder
+            .build(&make_components(&[("a", "part")]), ASKED, &test_context())
+            .await
+            .unwrap();
         assert_eq!(built.load(Ordering::SeqCst), 0, "nobody asked for it yet");
         assert_eq!(without.one::<dyn Choice>().await.unwrap().id, "declared");
         assert_eq!(without.one::<dyn Choice>().await.unwrap().id, "declared");
         assert_eq!(built.load(Ordering::SeqCst), 1, "built once");
 
-        let with =
-            builder.build(&config(&[("mine", "other")]), ASKED, &test_context()).await.unwrap();
+        let with = builder
+            .build(&make_components(&[("mine", "other")]), ASKED, &test_context())
+            .await
+            .unwrap();
         assert_eq!(
             with.one::<dyn Choice>().await.unwrap().id,
             "mine",
@@ -394,7 +399,11 @@ mod tests {
         );
 
         let two = builder
-            .build(&config(&[("mine", "other"), ("yours", "other")]), ASKED, &test_context())
+            .build(
+                &make_components(&[("mine", "other"), ("yours", "other")]),
+                ASKED,
+                &test_context(),
+            )
             .await;
         let message = two.expect_err("there is one").to_string();
         assert!(message.contains("'mine' and 'yours' both provide Choice"), "{message}");
@@ -407,13 +416,13 @@ mod tests {
     #[tokio::test]
     async fn a_container_may_have_defaults_of_its_own_in_place_of_the_registrys() {
         let (mut registry, built) = choices();
-        registry.set_defaults(&config(&[("configured", "declared")])).unwrap();
+        registry.set_defaults(&make_components(&[("configured", "declared")])).unwrap();
         let builder = builder_of(registry);
 
         let own = builder
             .build_with_defaults(
-                &config(&[]),
-                &config(&[("its_own", "other")]),
+                &make_components(&[]),
+                &make_components(&[("its_own", "other")]),
                 ASKED,
                 &test_context(),
             )
@@ -426,8 +435,8 @@ mod tests {
         );
         let mine = builder
             .build_with_defaults(
-                &config(&[("mine", "other")]),
-                &config(&[("its_own", "other")]),
+                &make_components(&[("mine", "other")]),
+                &make_components(&[("its_own", "other")]),
                 ASKED,
                 &test_context(),
             )
@@ -441,7 +450,12 @@ mod tests {
         assert_eq!(built.load(Ordering::SeqCst), 0, "no other default is built");
 
         let refused = builder
-            .build_with_defaults(&config(&[]), &config(&[("x", "part")]), ASKED, &test_context())
+            .build_with_defaults(
+                &make_components(&[]),
+                &make_components(&[("x", "part")]),
+                ASKED,
+                &test_context(),
+            )
             .await;
         assert!(
             matches!(refused, Err(ComponentError::InvalidConfig(_))),
@@ -475,15 +489,15 @@ mod tests {
         let builder = builder_of(registry);
         let asked = &[TypeKey::of::<dyn Choice>(), TypeKey::of::<dyn Other>()];
 
-        let graph = builder.build(&config(&[]), asked, &test_context()).await.unwrap();
+        let graph = builder.build(&make_components(&[]), asked, &test_context()).await.unwrap();
         graph.one::<dyn Choice>().await.unwrap();
         graph.one::<dyn Other>().await.unwrap();
         assert_eq!(built.load(Ordering::SeqCst), 1, "one component for both");
 
         let configured = builder
             .build_with_defaults(
-                &config(&[]),
-                &config(&[("model", "pair")]),
+                &make_components(&[]),
+                &make_components(&[("model", "pair")]),
                 asked,
                 &test_context(),
             )
@@ -499,22 +513,30 @@ mod tests {
         let (mut registry, _) = choices();
         registry.single::<dyn Named>(None).expect("registered once");
         let builder = builder_of(registry);
-        let built =
-            builder.build(&config(&[]), ASKED, &test_context()).await.expect("nobody asked for it");
+        let built = builder
+            .build(&make_components(&[]), ASKED, &test_context())
+            .await
+            .expect("nobody asked for it");
         let message = built.one::<dyn Named>().await.expect_err("there is none").to_string();
         assert!(
             message.contains("no component provides Named, and it has no default"),
             "{message}"
         );
-        assert_eq!(builder.registry().kind_of::<dyn Named>(&config(&[])), None, "no kind to tell");
-        let provided =
-            builder.build(&config(&[("a", "part")]), ASKED, &test_context()).await.unwrap();
+        assert_eq!(
+            builder.registry().kind_of::<dyn Named>(&make_components(&[])),
+            None,
+            "no kind to tell"
+        );
+        let provided = builder
+            .build(&make_components(&[("a", "part")]), ASKED, &test_context())
+            .await
+            .unwrap();
         assert_eq!(provided.one::<dyn Named>().await.expect("the container's own").id, "a");
 
         let (mut registry, _) = choices();
         registry.single::<dyn Named>(Some("missing")).expect("registered once");
         let builder = builder_of(registry);
-        let built = builder.build(&config(&[]), ASKED, &test_context()).await.unwrap();
+        let built = builder.build(&make_components(&[]), ASKED, &test_context()).await.unwrap();
         let message = built
             .one::<dyn Named>()
             .await

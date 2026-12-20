@@ -282,12 +282,12 @@ mod tests {
         Channel, ChannelId, ChannelState, InternalActor, STARTED, STOPPED,
     };
     use caelumora_domain::command::HELP_KIND;
-    use caelumora_domain::component::ComponentBundle;
+    use caelumora_domain::component::testing::make_bundle;
     use caelumora_domain::component::{ComponentConfig, ComponentDescriptor};
     use caelumora_domain::event::EntityChange;
     use caelumora_domain::group::GroupId;
     use caelumora_domain::scope::Scope;
-    use caelumora_domain::security::{Grant, SecurityAttributes, Subject};
+    use caelumora_domain::security::{Grant, Subject};
     use caelumora_domain::session::testing::make_session;
     use caelumora_domain::session::Session;
     use caelumora_domain::snapshot::Detail;
@@ -298,7 +298,6 @@ mod tests {
     use caelumora_domain::user::testing::make_user;
     use caelumora_domain::user::UserId;
     use caelumora_domain::value::language::Language;
-    use caelumora_domain::value::name::ScopedName;
     use caelumora_domain::value::time_zone::TimeZone;
     use caelumora_security::SecurityContext;
     use caelumora_store::testing::record_users;
@@ -1005,11 +1004,7 @@ mod tests {
         let session = create(&kernel, &ctx, make_session("restored", UserId::new())).await.unwrap();
         let side = session.create_channel(&ctx, spec("side", vec![])).await.unwrap().id();
         let scope = Scope::ChannelScope { session_id: session.id(), channel_id: side };
-        let mut bundle = ComponentBundle::new(
-            ScopedName::new("tools", scope).unwrap(),
-            Default::default(),
-            SecurityAttributes::systems(),
-        );
+        let mut bundle = make_bundle("tools", &scope);
         stores.component_bundles.create(&system, &mut bundle).await.unwrap();
         assert!(session.delete_channel(&ctx, side).await.unwrap(), "deleted");
         let mark = stores.channels.get_deleted(&system, side).await.unwrap().removal;

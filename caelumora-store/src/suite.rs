@@ -25,9 +25,8 @@ use caelumora_domain::channel::testing::make_channel;
 use caelumora_domain::channel::{
     moderation_components, Channel, ChannelId, ChannelState, ThreadId, ThreadOrigin,
 };
-use caelumora_domain::component::{
-    ComponentBundle, ComponentBundleId, ComponentConfig, ComponentDescriptor,
-};
+use caelumora_domain::component::testing::{make_bundle, make_components};
+use caelumora_domain::component::{ComponentBundle, ComponentBundleId};
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::context::{PromptAt, PromptRef};
 use caelumora_domain::course::testing::in_tools;
@@ -341,11 +340,8 @@ impl Stored for Folder {
 }
 
 fn bundle() -> ComponentBundle {
-    ComponentBundle::new(
-        scoped("search"),
-        ComponentConfig { component_nodes: vec![ComponentDescriptor::new("search", "web_search")] },
-        SecurityAttributes::systems(),
-    )
+    let components = make_components(&[("search", "web_search")]);
+    ComponentBundle { components, ..make_bundle("search", &Scope::GlobalScope) }
 }
 
 /// A store answers a query of a list (issue 293): those that meet its

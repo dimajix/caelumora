@@ -69,11 +69,12 @@ mod tests {
     use crate::tool::sleep::SLEEP_KIND;
     use caelumora_api::component::Services;
     use caelumora_domain::agent::PersonalityKind;
+    use caelumora_domain::component::testing::make_components;
     use caelumora_domain::component::ComponentConfig;
     use caelumora_domain::config::AppConfig;
     use caelumora_domain::type_map::TypeKey;
     use caelumora_kernel::channel::ChannelLoop;
-    use caelumora_kernel::component::testing::{builder_of, config};
+    use caelumora_kernel::component::testing::builder_of;
     use caelumora_kernel::component::BuildContext;
     use caelumora_kernel::moderator::policy_moderator::POLICY_MODERATOR_KIND;
     use caelumora_kernel::moderator::round_robin_policy::ROUND_ROBIN_POLICY_KIND;
@@ -112,13 +113,16 @@ mod tests {
             Services::empty().with(testing::catalogue()),
         );
 
-        let channel =
-            config(&[("moderator", POLICY_MODERATOR_KIND), ("policy", ROUND_ROBIN_POLICY_KIND)]);
+        let channel = make_components(&[
+            ("moderator", POLICY_MODERATOR_KIND),
+            ("policy", ROUND_ROBIN_POLICY_KIND),
+        ]);
         builder
             .build(&channel, ChannelLoop::COMPONENT_FACETS, &context)
             .await
             .expect("its moderator and what it needs");
-        let with_tool = config(&[("policy", ROUND_ROBIN_POLICY_KIND), ("sleep", SLEEP_KIND)]);
+        let with_tool =
+            make_components(&[("policy", ROUND_ROBIN_POLICY_KIND), ("sleep", SLEEP_KIND)]);
         let error = builder
             .build(&with_tool, ChannelLoop::COMPONENT_FACETS, &context)
             .await
@@ -129,10 +133,15 @@ mod tests {
         );
 
         builder
-            .build(&config(&[("sleep", SLEEP_KIND)]), AgentActor::COMPONENT_FACETS, &context)
+            .build(
+                &make_components(&[("sleep", SLEEP_KIND)]),
+                AgentActor::COMPONENT_FACETS,
+                &context,
+            )
             .await
             .expect("an agent's tool");
-        let with_moderator = config(&[("sleep", SLEEP_KIND), ("moderator", POLICY_MODERATOR_KIND)]);
+        let with_moderator =
+            make_components(&[("sleep", SLEEP_KIND), ("moderator", POLICY_MODERATOR_KIND)]);
         let error = builder
             .build(&with_moderator, AgentActor::COMPONENT_FACETS, &context)
             .await

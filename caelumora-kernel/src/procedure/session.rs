@@ -1541,7 +1541,8 @@ mod tests {
     use caelumora_domain::channel::{
         self, moderation_components, Channel, ChannelId, ChannelState, InternalActor, Participant,
     };
-    use caelumora_domain::component::{ComponentBundle, ComponentConfig, ComponentDescriptor};
+    use caelumora_domain::component::testing::make_bundle;
+    use caelumora_domain::component::{ComponentConfig, ComponentDescriptor};
     use caelumora_domain::confidentiality::Classification;
     use caelumora_domain::config::{AppConfig, BackendConfig, WorkspacesConfig};
     use caelumora_domain::event::{EntityChange, GlobalEvent};
@@ -1551,7 +1552,7 @@ mod tests {
     use caelumora_domain::query::{Filter, Query};
     use caelumora_domain::removal::Removal;
     use caelumora_domain::scope::Scope;
-    use caelumora_domain::security::{Grant, Secured, SecurityAttributes, Subject};
+    use caelumora_domain::security::{Grant, Secured, Subject};
     use caelumora_domain::session;
     use caelumora_domain::session::testing::make_session;
     use caelumora_domain::session::{Session, SessionId};
@@ -2621,11 +2622,7 @@ mod tests {
                 .any(|e| e.about::<Project>() == Some((project, &EntityChange::Created))),
             "announced"
         );
-        let mut bundle = ComponentBundle::new(
-            ScopedName::new("tools", Scope::ProjectScope { project_id: project }).unwrap(),
-            Default::default(),
-            SecurityAttributes::systems(),
-        );
+        let mut bundle = make_bundle("tools", &Scope::ProjectScope { project_id: project });
         stores.component_bundles.create(&system, &mut bundle).await.unwrap();
 
         assert!(kernel.delete_session(&ctx, id).await.unwrap());
@@ -2699,11 +2696,7 @@ mod tests {
             "and its groups, deleted before and restored again"
         );
 
-        let mut bundle = ComponentBundle::new(
-            ScopedName::new("tools", Scope::SessionScope { session_id: id }).unwrap(),
-            Default::default(),
-            SecurityAttributes::systems(),
-        );
+        let mut bundle = make_bundle("tools", &Scope::SessionScope { session_id: id });
         stores.component_bundles.create(&system, &mut bundle).await.unwrap();
         assert!(kernel.delete_session(&ctx, id).await.expect("deleted now"));
         assert_eq!(groups_there().await, (false, false));
@@ -3122,11 +3115,7 @@ mod tests {
             ..make_personality("planner")
         };
         personalities.create(&system, &mut personality).await.unwrap();
-        let mut bundle = ComponentBundle::new(
-            ScopedName::new("tools", Scope::SessionScope { session_id: id }).unwrap(),
-            Default::default(),
-            SecurityAttributes::systems(),
-        );
+        let mut bundle = make_bundle("tools", &Scope::SessionScope { session_id: id });
         bundles.create(&system, &mut bundle).await.unwrap();
         let agent_in = |name: &str, scope| {
             Agent::new(
