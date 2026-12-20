@@ -221,6 +221,7 @@ impl ChannelRuntime {
     /// keeps its controller (`restarted`).
     pub fn outside_a_session(kernel: Arc<Kernel>, session: Session, channel: Channel) -> Self {
         use crate::group::GroupManager;
+        use caelumora_entity::document::LiveDocument;
         let command_executor = Arc::new(CommandExecutor::empty(Arc::clone(kernel.access_policy())));
         let stores = kernel.entity_stores();
         let event_bus = kernel.event_bus();
@@ -228,14 +229,17 @@ impl ChannelRuntime {
         let events = Arc::<EventBus>::clone(event_bus);
         let policies = kernel.policies();
         let policy = Arc::clone(policies.access_policy());
-        let participants = groups.participant_groups();
         let named = Arc::<GroupManager>::clone(groups);
-        let session = SessionController::new(session, events, stores, named, policy, participants);
+        let store = Arc::clone(&stores.sessions);
+        let session = LiveDocument::new(session, store, named, policy, events);
+        let session = SessionController::new(session, groups.participant_groups());
         let events = Arc::<EventBus>::clone(event_bus);
-        let participants = groups.participant_groups();
+        let policy = Arc::clone(policies.access_policy());
         let named = Arc::<GroupManager>::clone(groups);
+        let store = Arc::clone(&stores.channels);
+        let channel = LiveDocument::new(channel, store, named, policy, events);
         let channel =
-            ChannelController::new(channel, events, stores, named, policies, participants);
+            ChannelController::new(channel, policies.clone(), groups.participant_groups());
         Self::new(kernel, command_executor, Arc::new(session), Arc::new(channel), Weak::new())
     }
 

@@ -5,7 +5,7 @@ use crate::group::ParticipantGroups;
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::approval::ApprovalRule;
 use caelumora_domain::channel::{ChannelId, Participant};
-use caelumora_domain::event::{EventPublisher, GlobalEvent};
+use caelumora_domain::event::GlobalEvent;
 use caelumora_domain::privacy::PrivacyConfig;
 use caelumora_domain::project::ProjectId;
 use caelumora_domain::security::Subject;
@@ -13,9 +13,8 @@ use caelumora_domain::session::{Session, SessionId, SessionUpdateEvent};
 use caelumora_domain::store::{StoreError, StoreResult};
 use caelumora_domain::value::name::Name;
 use caelumora_domain::workspace::WorkspaceId;
-use caelumora_entity::document::{LiveDocument, NamedGroups};
-use caelumora_security::{AccessPolicy, SecurityContext};
-use caelumora_store::EntityStores;
+use caelumora_entity::document::LiveDocument;
+use caelumora_security::SecurityContext;
 use std::sync::Arc;
 
 /// The one writer of a session's document.
@@ -28,25 +27,13 @@ pub struct SessionController {
 }
 
 impl SessionController {
+    /// The writer of the live `session`, followed by the groups of its participants.
     pub(crate) fn new(
-        session: Session,
-        event_publisher: Arc<dyn EventPublisher>,
-        stores: &EntityStores,
-        groups: Arc<dyn NamedGroups>,
-        access_policy: Arc<dyn AccessPolicy>,
+        session: LiveDocument<Session>,
         participants: Arc<ParticipantGroups>,
     ) -> Self {
-        Self {
-            session: LiveDocument::new(
-                session,
-                Arc::clone(&stores.sessions),
-                groups,
-                access_policy,
-                Arc::clone(&event_publisher),
-            )
-            .following(vec![Arc::<ParticipantGroups>::clone(&participants)]),
-            participants,
-        }
+        let session = session.following(vec![Arc::<ParticipantGroups>::clone(&participants)]);
+        Self { session, participants }
     }
 
     /// Takes `session` over as it now stands (`LiveDocument::take_over`): as the session starts
@@ -364,12 +351,13 @@ mod tests {
     use super::*;
     use crate::group::GroupManager;
     use caelumora_domain::actor::ActorId;
+    use caelumora_domain::event::EventPublisher;
     use caelumora_domain::session::testing::bare_session;
     use caelumora_domain::user::UserId;
     use caelumora_domain::value::ValueError;
     use caelumora_entity::testing::Announced;
     use caelumora_security::{AllowAllPolicy, Policies};
-    use caelumora_store::Persistence;
+    use caelumora_store::{EntityStores, Persistence};
     use chrono::{Duration, Utc};
 
     /// A session's document alone, owned by the system: what the controller changes and stores. Its
@@ -386,10 +374,12 @@ mod tests {
         events: Arc<dyn EventPublisher>,
         stores: &EntityStores,
     ) -> SessionController {
-        let policy: Arc<dyn AccessPolicy> = Arc::new(AllowAllPolicy::new());
+        let policy = Arc::new(AllowAllPolicy::new());
         let groups = Arc::new(GroupManager::permitting(&stores.groups, Arc::clone(&events)));
         let participants = groups.participant_groups();
-        SessionController::new(session, events, stores, groups, policy, participants)
+        let store = Arc::clone(&stores.sessions);
+        let document = LiveDocument::new(session, store, groups, policy, events);
+        SessionController::new(document, participants)
     }
 
     #[tokio::test]

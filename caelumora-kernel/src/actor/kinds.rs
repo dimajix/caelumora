@@ -143,6 +143,7 @@ mod tests {
     use caelumora_domain::user::UserId;
     use caelumora_domain::value::name::{Name, ScopedName};
     use caelumora_domain::value::operation_name::OperationName;
+    use caelumora_entity::document::LiveDocument;
     use caelumora_security::AccessPolicy;
     use std::sync::Weak;
 
@@ -181,9 +182,10 @@ mod tests {
         );
         let participant = channel.new_participant_runtime(ActorId::Agent(agent.id));
         let policy = Arc::clone(kernel.access_policy());
-        let stores = kernel.entity_stores();
+        let store = Arc::clone(&kernel.entity_stores().agents);
         let groups = Arc::<GroupManager>::clone(kernel.group_manager());
-        let agent = AgentController::new(agent, None, Arc::new(()), stores, groups, policy);
+        let agent = LiveDocument::new(agent, store, groups, policy, Arc::new(()));
+        let agent = AgentController::new(agent, None);
         let agent = Arc::new(agent);
         kinds.build(agent, Arc::new(LivePersonality::new(personality)), participant).await
     }

@@ -128,9 +128,10 @@ mod tests {
     use caelumora_domain::removal::{Removal, RemovalId};
     use caelumora_domain::scope::Scope;
     use caelumora_domain::session::testing::bare_session;
-    use caelumora_domain::session::SessionId;
+    use caelumora_domain::session::{Session, SessionId};
     use caelumora_domain::store::Stored;
     use caelumora_domain::value::name::ScopedName;
+    use caelumora_entity::document::LiveDocument;
     use caelumora_entity::lifecycle::DependentPart;
     use caelumora_entity::lifecycle::Lifecycle;
     use caelumora_security::{AllowAllPolicy, Policies};
@@ -337,6 +338,19 @@ mod tests {
         assert_eq!(groups.get(&system, participants.id).await.unwrap().members, [bob]);
     }
 
+    /// The controller of `session`, kept in `stores`, the groups of its participants by `groups`.
+    fn session_controller(
+        session: Session,
+        stores: &EntityStores,
+        groups: &Arc<GroupManager>,
+    ) -> SessionController {
+        let named = Arc::<GroupManager>::clone(groups);
+        let policy = Arc::new(AllowAllPolicy::new());
+        let store = Arc::clone(&stores.sessions);
+        let document = LiveDocument::new(session, store, named, policy, Arc::new(()));
+        SessionController::new(document, groups.participant_groups())
+    }
+
     /// Issue 679: one removed from a session is removed only once its group lets them go, so that a
     /// group that cannot be written fails the removal rather than leaving them what it grants;
     /// one added whose group cannot be written joins it with the next change of the participants.
@@ -351,17 +365,7 @@ mod tests {
         // The session's document alone: what is tested is how its controller stores a change.
         let mut session = bare_session(SessionId::new());
         stores.sessions.create(&system, &mut session).await.unwrap();
-        let policy = Arc::new(AllowAllPolicy::new());
-        let participants = manager.participant_groups();
-        let named = Arc::<GroupManager>::clone(&manager);
-        let controller = SessionController::new(
-            session.clone(),
-            Arc::new(()),
-            &stores,
-            named,
-            policy,
-            participants,
-        );
+        let controller = session_controller(session.clone(), &stores, &manager);
         let (bob, carol, dave) = (UserId::new(), UserId::new(), UserId::new());
         controller.add_participant(&system, Participant::User(bob)).await.unwrap();
         let group = |groups: Arc<dyn EntityStore<Group>>| async move {
@@ -400,17 +404,7 @@ mod tests {
         // The session's document alone: what is tested is how its controller stores a change.
         let mut session = bare_session(SessionId::new());
         stores.sessions.create(&system, &mut session).await.unwrap();
-        let policy = Arc::new(AllowAllPolicy::new());
-        let participants = manager.participant_groups();
-        let named = Arc::<GroupManager>::clone(&manager);
-        let controller = SessionController::new(
-            session.clone(),
-            Arc::new(()),
-            &stores,
-            named,
-            policy,
-            participants,
-        );
+        let controller = session_controller(session.clone(), &stores, &manager);
         let (bob, carol) = (ActorId::User(UserId::new()), ActorId::User(UserId::new()));
         controller.add_participant(&system, Participant::of(bob).unwrap()).await.unwrap();
         let listed_before = controller.add_participant(&system, Participant::of(bob).unwrap());
@@ -446,16 +440,14 @@ mod tests {
         let mut channel = bare_channel(SessionId::new());
         stores.channels.create(&system, &mut channel).await.unwrap();
         let policies = Policies::permitting_all();
-        let participants = manager.participant_groups();
-        let named = Arc::<GroupManager>::clone(&manager);
-        let controller = ChannelController::new(
+        let document = LiveDocument::new(
             channel.clone(),
+            Arc::clone(&stores.channels),
+            Arc::<GroupManager>::clone(&manager),
+            Arc::clone(policies.access_policy()),
             Arc::new(()),
-            &stores,
-            named,
-            &policies,
-            participants,
         );
+        let controller = ChannelController::new(document, policies, manager.participant_groups());
         let bob = ActorId::User(UserId::new());
         controller.add_participant(&system, Participant::of(bob).unwrap()).await.unwrap();
         let listed_before = controller.add_participant(&system, Participant::of(bob).unwrap());

@@ -23,7 +23,7 @@ use caelumora_domain::workspace::{Workspace, WorkspaceId, WorkspaceUpdateEvent};
 use caelumora_entity::controller::{ControllerLoader, SharedController};
 use caelumora_entity::document::{LiveDocument, NamedGroups};
 use caelumora_security::{AccessQuestions, Policies, SecurityContext, Verb};
-use caelumora_store::EntityStores;
+use caelumora_store::EntityStore;
 use std::sync::Arc;
 use tracing::warn;
 
@@ -56,28 +56,15 @@ pub struct WorkspaceController {
 }
 
 impl WorkspaceController {
-    /// The live `workspace`, whose files lie in `storage`.
+    /// The writer of the live `workspace`, whose files lie in `storage`, used as `policies` let.
     ///
     /// The instance holds one controller per workspace, kept by its kind's `SharedControllers`.
-    pub(crate) fn new(
-        workspace: Workspace,
+    fn new(
+        workspace: LiveDocument<Workspace>,
         storage: Option<Arc<dyn WorkspaceStorage>>,
-        event_publisher: Arc<dyn EventPublisher>,
-        stores: &EntityStores,
-        groups: Arc<dyn NamedGroups>,
-        policies: &Policies,
+        policies: Policies,
     ) -> Self {
-        Self {
-            workspace: LiveDocument::new(
-                workspace,
-                Arc::clone(&stores.workspaces),
-                groups,
-                Arc::clone(policies.access_policy()),
-                event_publisher,
-            ),
-            storage,
-            policies: policies.clone(),
-        }
+        Self { workspace, storage, policies }
     }
 
     /// The workspace as it is now: a snapshot, to be read or handed on to an operation - not to be
@@ -411,7 +398,7 @@ impl SharedController for WorkspaceController {
 /// What the workspaces' controllers are made of: their store, the storages of their files, where
 /// their changes are announced, the policies they ask, and the groups their access lists name.
 pub(super) struct WorkspaceLoader {
-    stores: EntityStores,
+    workspaces: Arc<dyn EntityStore<Workspace>>,
     storages: Arc<NamedBackends<dyn WorkspaceStorage>>,
     event_publisher: Arc<dyn EventPublisher>,
     policies: Policies,
@@ -419,24 +406,18 @@ pub(super) struct WorkspaceLoader {
 }
 
 impl WorkspaceLoader {
-    /// The loader of the workspaces in `stores`, their files in `storages`, announced through
+    /// The loader of the workspaces in `workspaces`, their files in `storages`, announced through
     /// `event_publisher`, asking `policies`.
     ///
     /// `groups` tells of the groups their lists name.
-    pub(super) fn new(
-        stores: &EntityStores,
+    pub fn new(
+        workspaces: Arc<dyn EntityStore<Workspace>>,
         storages: Arc<NamedBackends<dyn WorkspaceStorage>>,
         event_publisher: Arc<dyn EventPublisher>,
         policies: &Policies,
         groups: Arc<dyn NamedGroups>,
     ) -> Self {
-        Self {
-            stores: stores.clone(),
-            storages,
-            event_publisher,
-            policies: policies.clone(),
-            groups,
-        }
+        Self { workspaces, storages, event_publisher, policies: policies.clone(), groups }
     }
 }
 
@@ -444,15 +425,15 @@ impl WorkspaceLoader {
 impl ControllerLoader<WorkspaceController> for WorkspaceLoader {
     /// With its storage, if that is still configured.
     async fn load(&self, id: WorkspaceId) -> StoreResult<WorkspaceController> {
-        let workspace = self.stores.workspaces.get(&SecurityContext::system(), id).await?;
+        let workspace = self.workspaces.get(&SecurityContext::system(), id).await?;
         let storage = self.storages.get(&workspace.storage).cloned();
-        Ok(WorkspaceController::new(
+        let document = LiveDocument::new(
             workspace,
-            storage,
-            Arc::clone(&self.event_publisher),
-            &self.stores,
+            Arc::clone(&self.workspaces),
             Arc::clone(&self.groups),
-            &self.policies,
-        ))
+            Arc::clone(self.policies.access_policy()),
+            Arc::clone(&self.event_publisher),
+        );
+        Ok(WorkspaceController::new(document, storage, self.policies.clone()))
     }
 }

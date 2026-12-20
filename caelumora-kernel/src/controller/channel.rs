@@ -12,14 +12,13 @@ use caelumora_domain::channel::{
     self, Channel, ChannelId, ChannelUpdateEvent, Participant, Said, ThreadId,
 };
 use caelumora_domain::confidentiality::Classification;
-use caelumora_domain::event::{EventPublisher, GlobalEvent};
+use caelumora_domain::event::GlobalEvent;
 use caelumora_domain::removal::Removal;
 use caelumora_domain::security::Subject;
 use caelumora_domain::store::{StoreError, StoreResult, Stored};
 use caelumora_domain::value::name::Name;
-use caelumora_entity::document::{LiveDocument, NamedGroups};
+use caelumora_entity::document::LiveDocument;
 use caelumora_security::{ActionType, Enforcement, Policies, SecurityContext, RECLASSIFY};
-use caelumora_store::EntityStores;
 use std::sync::Arc;
 
 /// The one writer of a channel's document (issue 70): changes are stored first - where the
@@ -37,26 +36,15 @@ pub struct ChannelController {
 }
 
 impl ChannelController {
+    /// The writer of the live `channel`, followed by the groups of its participants, asking
+    /// `policies` what the store does not.
     pub(crate) fn new(
-        channel: Channel,
-        event_publisher: Arc<dyn EventPublisher>,
-        stores: &EntityStores,
-        groups: Arc<dyn NamedGroups>,
-        policies: &Policies,
+        channel: LiveDocument<Channel>,
+        policies: Policies,
         participants: Arc<ParticipantGroups>,
     ) -> Self {
-        Self {
-            channel: LiveDocument::new(
-                channel,
-                Arc::clone(&stores.channels),
-                groups,
-                Arc::clone(policies.access_policy()),
-                Arc::clone(&event_publisher),
-            )
-            .following(vec![Arc::<ParticipantGroups>::clone(&participants)]),
-            policies: policies.clone(),
-            participants,
-        }
+        let channel = channel.following(vec![Arc::<ParticipantGroups>::clone(&participants)]);
+        Self { channel, policies, participants }
     }
 
     /// Takes `channel` over as it now stands (`LiveDocument::take_over`): as the channel starts

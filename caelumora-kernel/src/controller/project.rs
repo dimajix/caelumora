@@ -11,9 +11,8 @@ use caelumora_domain::store::StoreResult;
 use caelumora_domain::user::UserId;
 use caelumora_entity::controller::{ControllerLoader, SharedController};
 use caelumora_entity::document::{LiveDocument, NamedGroups, NamedUsers};
-use caelumora_entity::lifecycle::DependentPart;
 use caelumora_security::{AccessPolicy, SecurityContext};
-use caelumora_store::EntityStores;
+use caelumora_store::EntityStore;
 use std::sync::Arc;
 
 /// The live project in this instance (issue 467), shared by everything that uses it - the
@@ -34,29 +33,11 @@ pub struct ProjectController {
 }
 
 impl ProjectController {
-    /// The live `project`.
+    /// The writer of the live `project`, whose members are looked up in `users`.
     ///
     /// The instance holds one controller per project, kept by its kind's `SharedControllers`.
-    pub(crate) fn new(
-        project: Project,
-        event_publisher: Arc<dyn EventPublisher>,
-        stores: &EntityStores,
-        groups: Arc<dyn NamedGroups>,
-        users: Arc<dyn NamedUsers>,
-        access_policy: Arc<dyn AccessPolicy>,
-        participants: Arc<dyn DependentPart<Project>>,
-    ) -> Self {
-        Self {
-            project: LiveDocument::new(
-                project,
-                Arc::clone(&stores.projects),
-                groups,
-                access_policy,
-                Arc::clone(&event_publisher),
-            )
-            .following(vec![participants]),
-            users,
-        }
+    fn new(project: LiveDocument<Project>, users: Arc<dyn NamedUsers>) -> Self {
+        Self { project, users }
     }
 
     /// The project as it is now: a snapshot, to be read or handed on to an operation - not to be
@@ -211,7 +192,7 @@ impl SharedController for ProjectController {
 /// access policy a change asks ahead of the store, the groups their access lists name, the users
 /// their members are, and the groups of their participants, which follow them.
 pub(super) struct ProjectLoader {
-    stores: EntityStores,
+    projects: Arc<dyn EntityStore<Project>>,
     event_publisher: Arc<dyn EventPublisher>,
     access_policy: Arc<dyn AccessPolicy>,
     groups: Arc<dyn NamedGroups>,
@@ -220,36 +201,35 @@ pub(super) struct ProjectLoader {
 }
 
 impl ProjectLoader {
-    /// The loader of the projects in `stores`, announced through `event_publisher`, asking
+    /// The loader of the projects in `projects`, announced through `event_publisher`, asking
     /// `access_policy` ahead of the store.
     ///
     /// `groups` tells of the groups their lists name, `users` of the users their members are, and
     /// `participants` are the groups of their participants, which follow them.
-    pub(super) fn new(
-        stores: &EntityStores,
+    pub fn new(
+        projects: Arc<dyn EntityStore<Project>>,
         event_publisher: Arc<dyn EventPublisher>,
         access_policy: Arc<dyn AccessPolicy>,
         groups: Arc<dyn NamedGroups>,
         users: Arc<dyn NamedUsers>,
         participants: Arc<ParticipantGroups>,
     ) -> Self {
-        let stores = stores.clone();
-        Self { stores, event_publisher, access_policy, groups, users, participants }
+        Self { projects, event_publisher, access_policy, groups, users, participants }
     }
 }
 
 #[async_trait]
 impl ControllerLoader<ProjectController> for ProjectLoader {
     async fn load(&self, id: ProjectId) -> StoreResult<ProjectController> {
-        let project = self.stores.projects.get(&SecurityContext::system(), id).await?;
-        Ok(ProjectController::new(
+        let project = self.projects.get(&SecurityContext::system(), id).await?;
+        let document = LiveDocument::new(
             project,
-            Arc::clone(&self.event_publisher),
-            &self.stores,
+            Arc::clone(&self.projects),
             Arc::clone(&self.groups),
-            Arc::clone(&self.users),
             Arc::clone(&self.access_policy),
-            Arc::<ParticipantGroups>::clone(&self.participants),
-        ))
+            Arc::clone(&self.event_publisher),
+        )
+        .following(vec![Arc::<ParticipantGroups>::clone(&self.participants)]);
+        Ok(ProjectController::new(document, Arc::clone(&self.users)))
     }
 }

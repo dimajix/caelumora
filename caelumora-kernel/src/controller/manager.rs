@@ -32,13 +32,13 @@ use caelumora_domain::store::{StoreError, StoreResult, StoreResultExt};
 use caelumora_domain::user::{UserChannelState, UserId};
 use caelumora_domain::workspace::WorkspaceId;
 use caelumora_entity::controller::SharedControllers;
-use caelumora_entity::document::{NamedGroups, NamedUsers, StoredDocument};
+use caelumora_entity::document::{LiveDocument, NamedGroups, NamedUsers, StoredDocument};
 use caelumora_entity::registry::LiveRegistry;
 use caelumora_security::{Policies, SecurityContext};
 use caelumora_store::history::HistoryStore;
 use caelumora_store::{EntityStores, Persistence, StateStore};
 use std::convert::Infallible;
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 use tracing::warn;
 
 /// Where the kernel gets its controllers, in three ways that differ on purpose, and whether an
@@ -86,8 +86,8 @@ pub struct ControllerManager {
     /// The shared controllers of agents, users, workspaces and projects, one `SharedControllers`
     /// per kind.
     ///
-    /// Each follows its kind's events by a subscription of its own (`start_follower`). The agents'
-    /// reach their owners' among the users'.
+    /// Each follows its kind's events by a subscription of its own. The agents' reach their
+    /// owners' among the users'.
     agents: SharedControllers<AgentController>,
     users: Arc<SharedControllers<UserController>>,
     workspaces: SharedControllers<WorkspaceController>,
@@ -104,9 +104,6 @@ pub struct ControllerManager {
     channel_states: LiveRegistry<ChannelId, ChannelStateController>,
     /// The writers of the users' states in channels (issue 658), kept as the channels' are.
     user_channel_states: LiveRegistry<(UserId, ChannelId), UserChannelStateController>,
-    /// Whether the shared controllers of the four kinds follow their events, started with the first
-    /// of them.
-    follower: OnceLock<()>,
 }
 
 impl ControllerManager {
@@ -132,24 +129,32 @@ impl ControllerManager {
         let named_users: Arc<dyn NamedUsers> = Arc::<UserManager>::clone(users);
         let events: Arc<dyn EventPublisher> = Arc::<EventBus>::clone(&event_bus);
         let access_policy = policies.access_policy();
-        let user_loader = UserLoader::new(&stores, Arc::clone(&events));
-        let user_controllers = Arc::new(SharedControllers::new(user_loader, policies));
+        let following = || {
+            let event_bus = Arc::clone(&event_bus);
+            move || event_bus.subscribe_all().into_receiver()
+        };
+        let user_loader = UserLoader::new(
+            Arc::clone(&stores.users),
+            Arc::clone(&stores.user_profiles),
+            Arc::clone(&events),
+        );
+        let user_controllers = Arc::new(SharedControllers::new(user_loader, policies, following()));
         let agents = AgentLoader::new(
-            &stores,
+            Arc::clone(&stores.agents),
             Arc::clone(&events),
             Arc::clone(access_policy),
             Arc::clone(&named_groups),
             Arc::clone(&user_controllers),
         );
         let workspaces = WorkspaceLoader::new(
-            &stores,
+            Arc::clone(&stores.workspaces),
             storages,
             Arc::clone(&events),
             policies,
             Arc::clone(&named_groups),
         );
         let projects = ProjectLoader::new(
-            &stores,
+            Arc::clone(&stores.projects),
             events,
             Arc::clone(access_policy),
             Arc::clone(&named_groups),
@@ -157,10 +162,10 @@ impl ControllerManager {
             Arc::clone(&participants),
         );
         Self {
-            agents: SharedControllers::new(agents, policies),
+            agents: SharedControllers::new(agents, policies, following()),
             users: user_controllers,
-            workspaces: SharedControllers::new(workspaces, policies),
-            projects: SharedControllers::new(projects, policies),
+            workspaces: SharedControllers::new(workspaces, policies, following()),
+            projects: SharedControllers::new(projects, policies, following()),
             participants,
             named_groups,
             named_users,
@@ -174,7 +179,6 @@ impl ControllerManager {
             channels: Default::default(),
             channel_states: Default::default(),
             user_channel_states: Default::default(),
-            follower: OnceLock::new(),
         }
     }
 
@@ -186,15 +190,15 @@ impl ControllerManager {
     /// held for.
     pub(crate) async fn session_controller(&self, session: Session) -> Arc<SessionController> {
         let made = || async {
-            let event_bus = Arc::<EventBus>::clone(&self.event_bus);
-            Ok::<_, Infallible>(SessionController::new(
+            let document = LiveDocument::new(
                 session.clone(),
-                event_bus,
-                &self.stores,
+                Arc::clone(&self.stores.sessions),
                 Arc::clone(&self.named_groups),
                 Arc::clone(self.policies.access_policy()),
-                Arc::clone(&self.participants),
-            ))
+                Arc::<EventBus>::clone(&self.event_bus),
+            );
+            let participants = Arc::clone(&self.participants);
+            Ok::<_, Infallible>(SessionController::new(document, participants))
         };
         let Ok(controller) = self.sessions.get_or_load(session.id, made).await;
         controller.take_over(session).await;
@@ -205,17 +209,16 @@ impl ControllerManager {
     /// the channel starts here, or is changed while it does not run.
     pub(crate) async fn channel_controller(&self, channel: Channel) -> Arc<ChannelController> {
         let made = || async {
-            let event_bus = Arc::<EventBus>::clone(&self.event_bus);
-            let policies = &self.policies;
-            let made = ChannelController::new(
+            let document = LiveDocument::new(
                 channel.clone(),
-                event_bus,
-                &self.stores,
+                Arc::clone(&self.stores.channels),
                 Arc::clone(&self.named_groups),
-                policies,
-                Arc::clone(&self.participants),
+                Arc::clone(self.policies.access_policy()),
+                Arc::<EventBus>::clone(&self.event_bus),
             );
-            Ok::<_, Infallible>(made)
+            let participants = Arc::clone(&self.participants);
+            let policies = self.policies.clone();
+            Ok::<_, Infallible>(ChannelController::new(document, policies, participants))
         };
         let Ok(controller) = self.channels.get_or_load(channel.id, made).await;
         controller.take_over(channel).await;
@@ -286,7 +289,6 @@ impl ControllerManager {
         ctx: &SecurityContext,
         id: AgentId,
     ) -> StoreResult<Arc<AgentController>> {
-        self.start_follower();
         self.agents.controller(ctx, id).await
     }
 
@@ -325,7 +327,6 @@ impl ControllerManager {
         ctx: &SecurityContext,
         id: UserId,
     ) -> StoreResult<Arc<UserController>> {
-        self.start_follower();
         self.users.controller(ctx, id).await
     }
 
@@ -392,7 +393,6 @@ impl ControllerManager {
         ctx: &SecurityContext,
         id: WorkspaceId,
     ) -> StoreResult<Arc<WorkspaceController>> {
-        self.start_follower();
         self.workspaces.controller(ctx, id).await
     }
 
@@ -408,7 +408,6 @@ impl ControllerManager {
         ctx: &SecurityContext,
         id: ProjectId,
     ) -> StoreResult<Arc<ProjectController>> {
-        self.start_follower();
         self.projects.controller(ctx, id).await
     }
 
@@ -478,24 +477,6 @@ impl ControllerManager {
             actor.to_string()
         })
     }
-
-    /// Has the shared controllers of agents, users, workspaces and projects follow their events
-    /// (`SharedControllers::follow`), each kind by a subscription of its own.
-    ///
-    /// They follow once per instance, not once per session that uses them: the one place where
-    /// changes made in other instances are to arrive. Each hand-out starts it before it asks, so
-    /// that no controller is loaded before its kind follows and nothing announced after loading is
-    /// missed. That holds for the users' too, which the agents' loader reaches within the agents'
-    /// hand-out.
-    fn start_follower(&self) {
-        self.follower.get_or_init(|| {
-            let events = || self.event_bus.subscribe_all().into_receiver();
-            self.agents.follow(events());
-            self.users.follow(events());
-            self.workspaces.follow(events());
-            self.projects.follow(events());
-        });
-    }
 }
 
 #[cfg(test)]
@@ -517,7 +498,7 @@ mod tests {
     use caelumora_domain::session::testing::bare_session;
     use caelumora_domain::store::StoreError;
     use caelumora_domain::user::testing::make_user;
-    use caelumora_domain::user::{User, UserProfile};
+    use caelumora_domain::user::{User, UserProfile, UserUpdateEvent};
     use caelumora_domain::value::language::Language;
     use caelumora_domain::value::name::{Name, ScopedName};
     use caelumora_domain::workspace::Workspace;
@@ -940,6 +921,28 @@ mod tests {
                 && users_controller.username() == "alice b."
         })
         .await;
+    }
+
+    /// An owner's controller loaded for their agent alone, before anyone asked for a user, follows
+    /// too: the agent acts with the roles announced afterwards.
+    #[tokio::test]
+    async fn an_agent_handed_out_first_acts_with_the_roles_its_owner_is_given_later() {
+        let (store, bus, manager) = manager();
+        let stores = EntityStores::open(&store, &Policies::permitting_all()).unwrap();
+        let system = SecurityContext::system();
+        let mut alice = user_in(&store).await;
+        let personality = make_personality("plain");
+        let agent = stored_agent(&stores, "helper", personality, ActorId::User(alice.id)).await;
+        let agent = manager.agent_controller(&system, agent.id).await.unwrap();
+        assert_eq!(agent.security_context(None).roles, [], "none yet");
+
+        alice.roles = vec![RoleId::new()];
+        stores.users.update(&system, &mut alice).await.unwrap();
+        let given = UserUpdateEvent::RolesChanged(alice.roles.clone());
+        let given = GlobalEvent::updated::<User>(&alice.id, &given);
+        bus.publish(given, SecurityAttributes::systems());
+
+        eventually(|| agent.security_context(None).roles == alice.roles).await;
     }
 
     #[tokio::test]

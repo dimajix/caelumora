@@ -124,7 +124,7 @@ what it keeps (issue 502) - a loss between instances will be the rule, not the e
 
 *   each kind of shared controller (agents, users, workspaces, projects) follows by a
     subscription of its own, and reads every live controller of its kind again as stored
-    (`SharedControllers::follow`, see [STORAGE.md](STORAGE.md#following-changes));
+    (`SharedControllers`, see [STORAGE.md](STORAGE.md#following-changes));
 *   the session follower looks at the agents of every running session again, and at the
     delegations let go in their channels (`procedure::follower::SessionFollower`, issues 593,
     598), and a running session has its channels build the handles of their participants anew from

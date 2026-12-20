@@ -101,6 +101,7 @@ impl AgentRuntime {
         use caelumora_domain::scope::Scope;
         use caelumora_domain::user::UserId;
         use caelumora_domain::value::name::ScopedName;
+        use caelumora_entity::document::LiveDocument;
         let id = participant.actor.as_agent_id().expect("the runtime of an agent");
         let personality = make_personality("plain");
         let name =
@@ -109,9 +110,10 @@ impl AgentRuntime {
         let agent = Agent { id, ..Agent::new(name, personality.id, owner) };
         let kernel = participant.kernel();
         let policy = Arc::clone(kernel.access_policy());
-        let stores = kernel.entity_stores();
+        let store = Arc::clone(&kernel.entity_stores().agents);
         let groups = Arc::<GroupManager>::clone(kernel.group_manager());
-        let agent = AgentController::new(agent, None, Arc::new(()), stores, groups, policy);
+        let agent = LiveDocument::new(agent, store, groups, policy, Arc::new(()));
+        let agent = AgentController::new(agent, None);
         (Arc::new(agent), Arc::new(LivePersonality::new(personality)))
     }
 }

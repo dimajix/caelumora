@@ -146,7 +146,7 @@ line by one function, as though the change had happened while it ran
 
 A task that follows the announcements on the bus: for other objects by a procedure
 (`SessionFollower`), for a shared controller by reading its document anew, each kind by a
-subscription of its own (`SharedControllers::follow`). Having lost announcements, it follows
+subscription of its own (`SharedControllers`). Having lost announcements, it follows
 everything again; what does not run reconciles as it starts.
 **Not:** taking an event's content as the truth; a writer changing its document because of an
 event; a follower without its counterpart at start.

@@ -1052,8 +1052,8 @@ for every running session (`procedure::follower::SessionFollower`, see [CHANNELS
 The live controller of an agent, a user, a workspace or a project reads its document anew as stored
 on every change announced about it (`SharedController::reload`), once per instance - the place where
 changes made in other instances will arrive (see [Several instances](#several-instances)). Each kind
-follows by a subscription of its own (`SharedControllers::follow`), begun before its first
-controller is loaded, by the `ControllerManager` as it hands the first out. One rule for every
+follows by a subscription of its own, which its `SharedControllers` begins at its first hand-out,
+before it loads a controller, so that no change is missed in between. One rule for every
 kind: an announcement need not carry what it changed - a new access list does not -, and an
 instance's own change coming back changes nothing; it costs one read of the store per change.
 Changes whose announcements a kind lost it makes up for by reading every live controller of it anew

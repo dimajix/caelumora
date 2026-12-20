@@ -11,7 +11,7 @@ use caelumora_domain::value::language::Language;
 use caelumora_entity::controller::{ControllerLoader, SharedController};
 use caelumora_entity::document::log_changed;
 use caelumora_security::SecurityContext;
-use caelumora_store::{EntityStore, EntityStores};
+use caelumora_store::EntityStore;
 use chrono::Utc;
 use std::sync::Arc;
 use tokio::sync::Mutex;
@@ -45,14 +45,16 @@ pub struct UserController {
 }
 
 impl UserController {
-    /// The live `user` with their `profile`, an empty one if they have none yet.
+    /// The live `user` with their `profile`, an empty one if they have none yet, read again from
+    /// `users` and `profiles`; a change of the profile is announced through `event_publisher`.
     ///
     /// The instance holds one controller per user, kept by its kind's `SharedControllers`.
     pub(crate) fn new(
         user: User,
         profile: UserProfile,
+        users: Arc<dyn EntityStore<User>>,
+        profiles: Arc<dyn EntityStore<UserProfile>>,
         event_publisher: Arc<dyn EventPublisher>,
-        stores: &EntityStores,
     ) -> Self {
         let id = user.id;
         Self {
@@ -60,8 +62,8 @@ impl UserController {
             user: ArcSwap::from_pointee(user),
             profile: ArcSwap::from_pointee(profile),
             event_publisher,
-            users: Arc::clone(&stores.users),
-            profiles: Arc::clone(&stores.user_profiles),
+            users,
+            profiles,
             write_lock: Mutex::new(()),
         }
     }
@@ -269,26 +271,31 @@ impl SharedController for UserController {
 /// What the users' controllers are made of: the stores of the users and of their profiles, and
 /// where the changes of a profile are announced.
 pub(super) struct UserLoader {
-    stores: EntityStores,
+    users: Arc<dyn EntityStore<User>>,
+    profiles: Arc<dyn EntityStore<UserProfile>>,
     event_publisher: Arc<dyn EventPublisher>,
 }
 
 impl UserLoader {
-    /// The loader of the users in `stores`, their profiles' changes announced through
-    /// `event_publisher`.
-    pub(super) fn new(stores: &EntityStores, event_publisher: Arc<dyn EventPublisher>) -> Self {
-        Self { stores: stores.clone(), event_publisher }
+    /// The loader of the users in `users` with their profiles in `profiles`, whose changes are
+    /// announced through `event_publisher`.
+    pub fn new(
+        users: Arc<dyn EntityStore<User>>,
+        profiles: Arc<dyn EntityStore<UserProfile>>,
+        event_publisher: Arc<dyn EventPublisher>,
+    ) -> Self {
+        Self { users, profiles, event_publisher }
     }
 }
 
 #[async_trait]
 impl ControllerLoader<UserController> for UserLoader {
     async fn load(&self, id: UserId) -> StoreResult<UserController> {
-        let users = self.stores.users.as_ref();
         let (user, profile) =
-            UserController::load_stored(users, self.stores.user_profiles.as_ref(), id).await?;
+            UserController::load_stored(self.users.as_ref(), self.profiles.as_ref(), id).await?;
         let event_publisher = Arc::clone(&self.event_publisher);
-        Ok(UserController::new(user, profile, event_publisher, &self.stores))
+        let (users, profiles) = (Arc::clone(&self.users), Arc::clone(&self.profiles));
+        Ok(UserController::new(user, profile, users, profiles, event_publisher))
     }
 }
 
@@ -302,7 +309,7 @@ mod tests {
     use caelumora_domain::value::text::Introduction;
     use caelumora_entity::testing::Announced;
     use caelumora_security::{OwnershipPolicy, Policies};
-    use caelumora_store::Persistence;
+    use caelumora_store::{EntityStores, Persistence};
     use std::slice;
 
     fn as_user(id: UserId) -> SecurityContext {
@@ -316,11 +323,14 @@ mod tests {
         user: &User,
         event_publisher: Arc<dyn EventPublisher>,
     ) -> UserController {
+        let stores = EntityStores::open(store, policies).unwrap();
+        let profile = UserProfile::new(user.id, None);
         UserController::new(
             user.clone(),
-            UserProfile::new(user.id, None),
+            profile,
+            stores.users,
+            stores.user_profiles,
             event_publisher,
-            &EntityStores::open(store, policies).unwrap(),
         )
     }
 
