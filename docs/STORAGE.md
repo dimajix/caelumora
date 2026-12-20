@@ -493,7 +493,7 @@ Deleting, restoring and purging a session are procedures that hold it exclusivel
 does (`procedure::session`, issue 593), so that a purge never meets it half deleted or half
 restored - within one process, and against the others that share the store by the session's lease
 (`SessionLocks`, see [Several instances](#several-instances)). Deleting, restoring and purging a
-project hold the project and the sessions that lie in it exclusively (`procedure::project`), since
+project hold the project and the sessions that lie in it exclusively (`project::procedure`), since
 each goes through the project's sessions, its scope and its group; lifting a session's own holds the
 project and that session. What the kernel removes for good that is not marked - the channels of a
 session being purged, a document whose creation failed - it marks first, in its own name. The state

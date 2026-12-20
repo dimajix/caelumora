@@ -60,7 +60,7 @@ other. The session keeps its workspace and its agents; what it finds by name doe
 nothing is found from a project's scope yet.
 
 **Keeping is lifting.** The owner of a session's own project keeps it by lifting it into their scope
-or the global one under a name of its own (`procedure::project::Lift`, which the project's
+or the global one under a name of its own (`project::procedure::Lift`, which the project's
 controller carries out): it is a shared project then, with the session in it and every artifact
 published so far. No artifact is kept by itself. Lifting it holds the project and the session, so
 that the session's procedures and moving it never meet it half lifted: once lifted, it no longer
@@ -84,7 +84,7 @@ The `ProjectManager`, the kernel's (`Kernel::project_manager`), makes shared pro
 (`caelumora-kernel/src/project`), finds one by its name or makes it (`find_or_create`), for the
 terminal program, and holds the one `Lifecycle` of every project, with the group of its members as
 its dependent part, which a session's own project goes by as the session's dependent part; deleting,
-restoring and purging a shared one are procedures (`procedure::project`, issue 593), which hold the
+restoring and purging a shared one are procedures (`project::procedure`, issue 593), which hold the
 project and the sessions in it and carry the change out by that lifecycle, and so is lifting a
 session's own, which holds the project and that session. Deleting a project deletes its sessions as
 deleting one does (`procedure::session::delete`) and what lies in its scope through
@@ -93,9 +93,9 @@ keeps the project (`ScopeNotEmpty`), and what they could delete stays deleted. R
 what went with it, as far as the restorer may; a session in a deleted project is not restored alone.
 Purging purges all of it, the artifacts' content included. A session's own project goes with its
 session alone. Each of them goes by the one cascade of a holder (`procedure::holder`), the sessions
-of a project as what lies within it (`procedure::project::SessionsOf`); a session's own project is
+of a project as what lies within it (`project::procedure::SessionsOf`); a session's own project is
 found where its lifecycle keeps it as its dependent part (`OwnProject`,
-`ProjectManager::own_projects`), as the one that lies in the session's scope.
+`SessionManager::own_projects`), as the one that lies in the session's scope.
 
 ## Not done yet
 

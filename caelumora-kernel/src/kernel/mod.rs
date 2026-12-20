@@ -306,9 +306,8 @@ impl Kernel {
         &self.groups
     }
 
-    /// The one that makes projects - shared ones and the own projects of sessions - and holds their
-    /// lifecycle, by which the procedures of a project and of a session delete, restore and purge
-    /// them (issues 467, 593).
+    /// The one owner of projects, which makes shared ones, holds the lifecycle of every one and
+    /// hands out their controllers.
     pub fn project_manager(&self) -> &Arc<ProjectManager> {
         &self.projects
     }
