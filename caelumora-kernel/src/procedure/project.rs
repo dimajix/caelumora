@@ -3,7 +3,6 @@
 //! session's participants.
 
 use crate::kernel::Kernel;
-use crate::lock::{Conflict, Key, Locks, Procedure, ProcedureError};
 use crate::project::ProjectError;
 use crate::session::procedure::in_session::found;
 use crate::session::procedure::{lock_if_there, refused};
@@ -11,11 +10,13 @@ use crate::session::{SessionController, SessionError};
 use anyhow::{Error, Result};
 use async_trait::async_trait;
 use caelumora_domain::group::GroupId;
+use caelumora_domain::lock::Key;
 use caelumora_domain::project::{Project, ProjectId};
 use caelumora_domain::security::{Grant, Subject};
 use caelumora_domain::session::{Session, SessionId};
 use caelumora_domain::store::{StoreError, StoreResultExt, Stored};
-use caelumora_entity::compensation::Compensation;
+use caelumora_entity::compensation::CompensationLog;
+use caelumora_locks::{Conflict, Locks, Procedure, ProcedureError};
 use caelumora_security::{ActionType, Enforcement, SecurityContext};
 use std::sync::Arc;
 use tracing::{info, warn};
@@ -47,6 +48,7 @@ impl Procedure for Move {
     type Plan = bool;
     type Output = ();
     type Error = SessionError;
+    type Context = Kernel;
 
     /// Not one there is none of.
     async fn enumerate(&self, kernel: &Kernel, locks: &mut Locks<'_>) -> Result<bool, Conflict> {
@@ -68,14 +70,15 @@ impl Procedure for Move {
         self,
         there: bool,
         kernel: &Kernel,
-        log: &mut Compensation,
+        locks: &Locks<'_>,
+        log: &mut CompensationLog,
     ) -> Result<(), SessionError> {
         if !there {
             return Err(SessionError::NotFound(self.id));
         }
         let Self { context, id, project } = self;
         let session = found(kernel, &context, id).await?;
-        move_to(log, kernel, session.controller(), &context, project).await
+        move_to(log, kernel, session.controller(), &context, locks, project).await
     }
 
     async fn refused(self, kernel: &Kernel, refusal: ProcedureError) -> Result<(), SessionError> {
@@ -86,7 +89,8 @@ impl Procedure for Move {
 /// Puts the session `session` is the controller of into the shared project `project` on behalf of
 /// `context`, or with `None` takes it out into its own.
 ///
-/// It is for a procedure that holds the session exclusively and the project it goes to shared.
+/// It is for a procedure that holds the session exclusively and the project it goes to shared, as
+/// `locks` prove to its steps.
 /// Nothing moves with it: what went to the project before stays there, only what comes now goes to
 /// the other. Nothing is done where it lies there already. In this order:
 ///
@@ -100,12 +104,14 @@ impl Procedure for Move {
 ///    name; what cannot be is logged.
 ///
 /// # Errors
-/// As `project_to_move_to`; whatever making, sharing or storing reports.
+/// As `project_to_move_to` and `SessionController::set_project`; whatever making or sharing
+/// reports.
 pub(super) async fn move_to(
-    log: &mut Compensation,
+    log: &mut CompensationLog,
     kernel: &Kernel,
     session: &SessionController,
     context: &SecurityContext,
+    locks: &Locks<'_>,
     project: Option<ProjectId>,
 ) -> Result<(), SessionError> {
     let found = project_to_move_to(kernel, session, context, project).await?;
@@ -140,7 +146,8 @@ pub(super) async fn move_to(
         }
         MoveTarget::Own(own) => own.id,
     };
-    session.set_project(context, to).await?;
+    let locked = locks.locked(Key::Session(session.id()))?;
+    session.set_project(&locked, context, to).await?;
     if let Some(left) = left {
         let participants = Subject::Group(GroupId::of_session(session.id()));
         let unsharing = async {
@@ -222,21 +229,24 @@ async fn project_to_move_to(
 mod tests {
     use super::Move;
     use crate::lock::testing::{waits_for, Held};
-    use crate::lock::Key;
     use crate::project::ProjectSpec;
     use crate::session::testing::*;
+    use crate::session::SessionError;
     use crate::testing::World;
     use caelumora_domain::actor::ActorId;
     use caelumora_domain::channel::testing::main_channel;
     use caelumora_domain::event::EntityChange;
     use caelumora_domain::group::GroupId;
-    use caelumora_domain::project::Project;
+    use caelumora_domain::lock::Key;
+    use caelumora_domain::project::{Project, ProjectId};
     use caelumora_domain::scope::Scope;
     use caelumora_domain::security::Subject;
     use caelumora_domain::session::testing::make_session;
-    use caelumora_domain::session::Session;
+    use caelumora_domain::session::{Session, SessionId};
     use caelumora_domain::store::Stored;
     use caelumora_domain::user::UserId;
+    use caelumora_locks::testing::TestLocks;
+    use caelumora_locks::Uncovered;
     use caelumora_security::SecurityContext;
     use std::sync::atomic::Ordering;
     use std::sync::Arc;
@@ -365,5 +375,27 @@ mod tests {
             matches!(changes.as_slice(), [EntityChange::Created, EntityChange::Deleted]),
             "created, then deleted: {changes:?}"
         );
+    }
+
+    /// A session is put into a project by the proof of its lock alone: one of another session is
+    /// refused, and the session stays where it lies.
+    #[tokio::test]
+    async fn a_session_is_put_into_a_project_by_the_proof_of_its_lock_alone() {
+        let world = World::new().await;
+        let alice = World::as_user(world.alice);
+        let session = world.shared_session(&[], &[]).await;
+        let lying_in = session.session().project;
+        let other = Key::Session(SessionId::new());
+        let held = TestLocks::default();
+        let locks = held.holding(other);
+
+        let locked = locks.locked(other).expect("held");
+        let refused = session.controller().set_project(&locked, &alice, ProjectId::new()).await;
+        let uncovered = match &refused {
+            Err(SessionError::Failed(cause)) => cause.downcast_ref::<Uncovered>().is_some(),
+            _ => false,
+        };
+        assert!(uncovered, "refused, uncovered: {refused:?}");
+        assert_eq!(session.session().project, lying_in, "lies where it lay");
     }
 }

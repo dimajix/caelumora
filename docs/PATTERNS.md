@@ -38,7 +38,7 @@ Each layer uses what its row names, through what that offers.
 | **Agent side** (libraries) | the kernel's API: `ActorRuntime`, `WorkRuntime`, `ComponentContext`, `Situation`, `Turn`, readers and writers | the kernel, `caelumora-security`, `caelumora-store` |
 
 Who makes a procedure (a frontend, a command, a plugin's writer, the session follower) has the
-`ProcedureExecutor` carry it out. Details: [ARCHITECTURE.md](ARCHITECTURE.md).
+`KernelExecutor` carry it out. Details: [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ## Documents and state
 
@@ -167,7 +167,7 @@ several, kept in step by the global events.
 
 A guarded structural change: it holds the objects a `Key` names against other such changes, locks
 top-down, checks what no single object does, carries the change out by the objects' building
-blocks, and records each step's undo (`Compensation`); within a session it is an `InSession`.
+blocks, and records each step's undo (`CompensationLog`); within a session it is an `InSession`.
 **Not:** a procedure that starts a session to change it (but `session::procedure::Open`); a
 procedure within another; an attribute change only its own revision conflicts with (but a
 session's).
@@ -176,11 +176,13 @@ session's).
 ### Building block
 
 A method of one object a procedure carries a step out by (a controller's, a `Lifecycle`'s, a
-loop's). It enforces what it does and knows nothing of locks or other objects, but for what goes
-with its document unconditionally.
-**Not:** a building block that locks, undoes or announces across objects; a new one made `pub` on a
-type plugins and frontends hold: it is a function of its module, as far as its subject reaches
-(`project::controller::lift`).
+loop's). It enforces what it does and knows nothing of other objects, but for what goes with its
+document unconditionally. One `pub` on a type plugins and frontends hold requires the proof of its
+object's lock (`Locked`); those of a narrower reach, a `Lifecycle`'s among them, do not yet (issue
+[706](../issues/706-a-members-reach-is-its-types.md)). One an undo would call returns its own undo
+(`Compensated`).
+**Not:** a building block that locks, undoes or announces across objects; one without the proof
+`pub` on a type plugins and frontends hold.
 [ARCHITECTURE.md](ARCHITECTURE.md#managers-and-controllers)
 
 ## Reading

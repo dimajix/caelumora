@@ -1,6 +1,8 @@
-//! The table of what each procedure holds and which waits where, and `Locks`, through which a
-//! procedure enumerating its objects locks them - and holds the sessions they lie in against the
-//! other processes that share the stores (`SessionLeases`, issue 659).
+//! How a procedure holds its objects: the table of what each holds and which waits where, `Locks`,
+//! through which a procedure enumerating its objects locks them, and the run of a procedure under
+//! them (`carry_out`). `Locks` holds the sessions the objects lie in against the other processes
+//! that share the stores too (`SessionLeases`). What a procedure holds exclusively it proves to
+//! the steps it hands it to (`Locked`).
 //!
 //! A key is held shared by any number of procedures or exclusively by one. A lock is never waited
 //! for while anything is held: a conflict defers the procedure (`Deferred`), which lets go of
@@ -9,12 +11,14 @@
 //! its place while it enumerates again, until it locks the key, defers elsewhere or is done. A key
 //! is in the table only while it is held or waited for.
 
-use super::{Key, ProcedureError};
-use crate::lock::SessionLeases;
+use crate::{Procedure, ProcedureError, SessionLease, SessionLeases};
+use caelumora_domain::lock::Key;
 use caelumora_domain::session::SessionId;
-use caelumora_store::sessions::SessionLease;
+use caelumora_entity::compensation::{all_or_nothing, CompensationLog};
+use std::any;
 use std::collections::hash_map::Entry as MapEntry;
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{HashMap, VecDeque};
+use std::marker::PhantomData;
 use std::pin::pin;
 use std::sync::{self, Arc};
 use std::time::Duration;
@@ -27,11 +31,11 @@ use tracing::warn;
 const LONG_WAIT: Duration = Duration::from_secs(10);
 
 /// Which of the procedures under way one is, for the table.
-pub(super) type ProcedureId = u64;
+pub(crate) type ProcedureId = u64;
 
 /// How a key is held.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub(super) enum Mode {
+enum Mode {
     /// It stays as it is: others may hold it shared too.
     Shared,
     /// It is changed: nobody else holds it.
@@ -40,9 +44,9 @@ pub(super) enum Mode {
 
 /// A procedure, as the table names it in the log: its id and the name of its type.
 #[derive(Debug, Clone, Copy)]
-pub(super) struct Locker {
-    pub id: ProcedureId,
-    pub name: &'static str,
+struct Locker {
+    id: ProcedureId,
+    name: &'static str,
 }
 
 /// Who holds a key and how, and who waits for it, in order.
@@ -70,7 +74,7 @@ impl Entry {
 
 /// The keys held and waited for by the procedures under way.
 #[derive(Debug, Default)]
-pub(super) struct Table {
+pub(crate) struct Table {
     entries: sync::Mutex<HashMap<Key, Entry>>,
     /// Told whenever a key is let go or a waiter leaves its queue.
     changed: Notify,
@@ -176,9 +180,12 @@ impl Table {
             .map(|entry| entry.lockers.values().map(|(_, name)| *name).collect())
             .unwrap_or_default()
     }
+}
 
+/// What the tests see of the table.
+#[cfg(test)]
+impl Table {
     /// Whether `key` is in the table: held or waited for.
-    #[cfg(test)]
     pub fn knows(&self, key: Key) -> bool {
         self.entries().contains_key(&key)
     }
@@ -195,7 +202,7 @@ pub struct Conflict(());
 
 /// That a procedure found an object locked and is deferred: it waits for `key` as `mode` asks.
 #[derive(Debug)]
-pub(super) struct Deferred {
+struct Deferred {
     key: Key,
     mode: Mode,
 }
@@ -203,7 +210,7 @@ pub(super) struct Deferred {
 /// What a procedure enumerating found, for its executor: deferred, to wait and enumerate again, or
 /// refused, with why.
 #[derive(Debug)]
-pub(super) enum Unlocked {
+enum Unlocked {
     Deferred(Deferred),
     Refused(ProcedureError),
 }
@@ -216,7 +223,8 @@ pub struct Locks<'t> {
     table: &'t Table,
     leases: &'t SessionLeases,
     locker: Locker,
-    held: HashSet<Key>,
+    /// The keys it holds, each as the stronger of the modes it locked it in.
+    held: HashMap<Key, Mode>,
     /// The leases of the sessions it locked a key under; `None` where none is needed.
     sessions: HashMap<SessionId, Option<Arc<SessionLease>>>,
     /// The key at which it waited, where it keeps its place until it locks it.
@@ -230,12 +238,12 @@ pub struct Locks<'t> {
 impl<'t> Locks<'t> {
     /// The locks of `locker` in `table`, leasing the sessions they lock by `leases`, none locked
     /// yet.
-    pub(super) fn new(table: &'t Table, leases: &'t SessionLeases, locker: Locker) -> Self {
+    fn new(table: &'t Table, leases: &'t SessionLeases, locker: Locker) -> Self {
         Self {
             table,
             leases,
             locker,
-            held: HashSet::new(),
+            held: HashMap::new(),
             sessions: HashMap::new(),
             queued: None,
             deferred: None,
@@ -275,7 +283,8 @@ impl<'t> Locks<'t> {
                 self.deferred = Some(Deferred { key: step, mode });
                 return Err(Conflict(()));
             }
-            self.held.insert(step);
+            let held = self.held.entry(step).or_insert(mode);
+            *held = (*held).max(mode);
             if let Key::Session(id) = step {
                 self.lease(id)?;
             }
@@ -300,9 +309,23 @@ impl<'t> Locks<'t> {
         }
     }
 
+    /// The proof that the procedure holds `key` exclusively, or a key above it on its path, which
+    /// covers it: for the steps it hands it to. Had of the locks shared, while the procedure
+    /// carries out, so that nothing is locked any more and no proof outlasts the procedure.
+    ///
+    /// # Errors
+    /// `Uncovered` if it holds neither exclusively: a fault of its locks.
+    pub fn locked(&self, key: Key) -> Result<Locked<'_>, Uncovered> {
+        let exclusive = |held: &Key| self.held.get(held) == Some(&Mode::Exclusive);
+        match key.path().into_iter().rev().find(exclusive) {
+            Some(held) => Ok(Locked { key: held, held: PhantomData }),
+            None => Err(Uncovered { key }),
+        }
+    }
+
     /// What the procedure `enumerated`, unless a lock conflicted as it did - also where it did not
     /// pass the conflict on: then what refused or deferred it.
-    pub(super) fn checked<T>(&mut self, enumerated: Result<T, Conflict>) -> Result<T, Unlocked> {
+    fn checked<T>(&mut self, enumerated: Result<T, Conflict>) -> Result<T, Unlocked> {
         if let Some(refusal) = self.refusal.take() {
             return Err(Unlocked::Refused(refusal));
         }
@@ -319,7 +342,7 @@ impl<'t> Locks<'t> {
     /// Lets go of everything, and waits at the key `deferred` names until it is its turn there. Its
     /// place there is known before it waits, so that a wait given up - dropped - leaves the queue
     /// too.
-    pub(super) async fn wait_for(&mut self, deferred: Deferred) {
+    async fn wait_for(&mut self, deferred: Deferred) {
         self.release();
         let Deferred { key, mode } = deferred;
         if let Some(queued) = self.queued.replace(key).filter(|queued| *queued != key) {
@@ -329,7 +352,7 @@ impl<'t> Locks<'t> {
     }
 
     /// Gives up the place it kept in a queue, once it enumerated without locking that key.
-    pub(super) fn settle(&mut self) {
+    fn settle(&mut self) {
         if let Some(queued) = self.queued.take() {
             self.table.leave_queue(self.locker.id, queued);
         }
@@ -339,7 +362,7 @@ impl<'t> Locks<'t> {
     /// keys admit next finds the sessions released, and leases them again.
     fn release(&mut self) {
         self.leases.release(self.sessions.drain().filter_map(|(_, lease)| lease));
-        self.table.release(self.locker.id, self.held.drain());
+        self.table.release(self.locker.id, self.held.drain().map(|(key, _)| key));
     }
 }
 
@@ -350,13 +373,164 @@ impl Drop for Locks<'_> {
     }
 }
 
+/// The proof that a procedure holds a key exclusively, for as long as it carries out: what a step
+/// that changes an object requires of its caller (`Locked::require_covering`). Had of the
+/// procedure's locks alone (`Locks::locked`).
+#[derive(Debug, Clone, Copy)]
+pub struct Locked<'l> {
+    key: Key,
+    held: PhantomData<&'l Locks<'l>>,
+}
+
+impl Locked<'_> {
+    /// The key held.
+    pub fn key(&self) -> Key {
+        self.key
+    }
+
+    /// Whether the lock covers `key`: it is the key held, or lies beneath it on its path.
+    pub fn covers(&self, key: Key) -> bool {
+        key.path().contains(&self.key)
+    }
+
+    /// Requires that the lock covers `key`, which a step changes: a step changes only what its
+    /// procedure holds exclusively, so that no other procedure sees it change.
+    ///
+    /// # Errors
+    /// `Uncovered` if it does not cover it, a fault of the procedure that handed it.
+    pub fn require_covering(&self, key: Key) -> Result<(), Uncovered> {
+        if self.covers(key) {
+            Ok(())
+        } else {
+            Err(Uncovered { key })
+        }
+    }
+}
+
+/// What a procedure does not hold exclusively, though it changes it: a step handed a proof that
+/// does not cover it, or no proof to be had. A fault of the procedure's locks, never of its caller.
+#[derive(Debug, Clone, thiserror::Error)]
+#[error("{key} is not held by the procedure that changes it")]
+pub struct Uncovered {
+    /// What the step would have changed.
+    pub key: Key,
+}
+
+/// Carries `procedure`, of `id`, out in `context`, locking in `table` and leasing by `leases`:
+/// enumerates it until it holds what it found without a conflict, waiting at each conflict that
+/// defers it holding nothing - and answers one that refuses it at once, as the procedure answers a
+/// refusal -; then carries it out, undoing what it recorded if it fails, and lets go of everything.
+pub(crate) async fn carry_out<P: Procedure>(
+    table: &Table,
+    leases: &SessionLeases,
+    context: &P::Context,
+    id: ProcedureId,
+    procedure: P,
+) -> Result<P::Output, P::Error> {
+    let name = any::type_name::<P>();
+    let mut locks = Locks::new(table, leases, Locker { id, name });
+    let plan = loop {
+        let enumerated = procedure.enumerate(context, &mut locks).await;
+        match locks.checked(enumerated) {
+            Ok(plan) => break plan,
+            Err(Unlocked::Deferred(deferred)) => locks.wait_for(deferred).await,
+            Err(Unlocked::Refused(refusal)) => {
+                drop(locks);
+                return procedure.refused(context, refusal).await;
+            }
+        }
+    };
+    locks.settle();
+    let carried_out = all_or_nothing(name, async |log: &mut CompensationLog| {
+        procedure.carry_out(plan, context, &locks, log).await
+    })
+    .await;
+    drop(locks);
+    carried_out
+}
+
+/// The locks in `table` of a test's procedure `locker`, leasing by `leases`, none locked yet: for
+/// a test that hands a step the proof of a key (`testing::TestLocks`).
+#[cfg(any(test, feature = "test-support"))]
+pub(crate) fn test_locks<'t>(
+    table: &'t Table,
+    leases: &'t SessionLeases,
+    locker: ProcedureId,
+) -> Locks<'t> {
+    Locks::new(table, leases, Locker { id: locker, name: "a test" })
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{Locker, Locks, Table, Unlocked};
-    use crate::lock::{Key, SessionLeases};
+    use super::{Locked, Locker, Locks, Table, Unlocked};
+    use crate::SessionLeases;
+    use caelumora_domain::channel::{ChannelId, ThreadId};
+    use caelumora_domain::lock::Key;
     use caelumora_domain::session::SessionId;
     use std::time::Duration;
     use tokio::time;
+
+    /// The locks are held across the awaits of a procedure, shared as it carries out, and the
+    /// proof is handed to its steps: both go into futures that are sent between threads.
+    #[test]
+    fn the_locks_are_shared_and_the_proof_sent_across_threads() {
+        fn sync<T: Sync>() {}
+        fn send<T: Send>() {}
+        sync::<Locks<'static>>();
+        send::<Locked<'static>>();
+    }
+
+    /// A proof is had of a key held exclusively alone, and covers it and what lies beneath it on
+    /// its path, nothing beside it and nothing above it.
+    #[test]
+    fn a_proof_of_a_key_held_exclusively_covers_what_lies_beneath_it() {
+        let (table, leases) = (Table::default(), SessionLeases::new(None));
+        let session = SessionId::new();
+        let channel = Key::Channel(session, ChannelId::new());
+        let mut locks = Locks::new(&table, &leases, Locker { id: 1, name: "locking" });
+        locks.exclusive(channel).expect("free");
+
+        let locked = locks.locked(channel).expect("the channel is held exclusively");
+        let Key::Channel(_, of) = channel else { unreachable!("a channel") };
+        let thread = Key::Thread(session, of, ThreadId::new());
+        assert_eq!(locked.key(), channel, "the key held");
+        assert!(locked.covers(channel), "covers the key held");
+        assert!(locked.covers(thread), "covers a thread of the channel");
+        assert!(!locked.covers(Key::Session(session)), "not the session above it");
+        assert!(!locked.covers(Key::Channel(session, ChannelId::new())), "not a channel beside it");
+        let uncovered = locked.require_covering(Key::Session(session));
+        assert_eq!(uncovered.map_err(|e| e.key).unwrap_err(), Key::Session(session), "named");
+        let session = Key::Session(session);
+        assert!(locks.locked(session).is_err(), "the session is held shared alone");
+    }
+
+    /// A key held exclusively above another gives the proof of the key below, which it covers.
+    #[test]
+    fn a_key_held_exclusively_proves_what_lies_beneath_it() {
+        let (table, leases) = (Table::default(), SessionLeases::new(None));
+        let session = SessionId::new();
+        let mut locks = Locks::new(&table, &leases, Locker { id: 1, name: "locking" });
+        locks.exclusive(Key::Session(session)).expect("free");
+
+        let channel = Key::Channel(session, ChannelId::new());
+        let locked = locks.locked(channel).expect("covered by the session");
+        assert_eq!(locked.key(), Key::Session(session), "the proof of the session");
+        assert!(locked.covers(channel), "which covers the channel");
+    }
+
+    /// A key held shared, though the procedure also holds a key beneath it, proves nothing.
+    #[test]
+    fn a_key_held_shared_gives_no_proof() {
+        let (table, leases) = (Table::default(), SessionLeases::new(None));
+        let session = Key::Session(SessionId::new());
+        let mut locks = Locks::new(&table, &leases, Locker { id: 1, name: "locking" });
+        locks.shared(session).expect("free");
+
+        let refused = locks.locked(session).map(|locked| locked.key()).map_err(|e| e.key);
+        assert_eq!(refused, Err(session), "held shared, it is uncovered");
+        locks.exclusive(session).expect("its own shared hold admits it");
+        assert!(locks.locked(session).is_ok(), "held exclusively once locked so too");
+    }
 
     /// A wait given up - its future dropped, as a shutdown whose bound passed drops it - leaves
     /// the key's queue, so that the key admits whoever comes next.

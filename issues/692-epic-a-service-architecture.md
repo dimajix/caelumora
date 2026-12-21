@@ -106,3 +106,16 @@ it stays with epic 632.
   stores services too, five instead of three
   ([693](693-the-microkernel-beside-the-kernel.md)), so that the stores open themselves and the
   kernel opens its seed alone. *The order* names the five.
+- **2026-12-21** — The maintainer decided, with the plan of
+  [707](707-the-locks-into-a-service-of-their-own.md), that a frontend is handed one API per subject
+  (`Sessions`, `Projects`, …, in the module `api` of the subject's crate), provided by the subject's
+  service where its acts are its own and by `caelumora-procedures` where they cross services;
+  `Procedures` is no interface for frontends. The locks' crate keeps its name, and
+  `caelumora-procedures` its own (the design, section 7).
+- **2026-12-21** — The maintainer decided, with the plan of
+  [707](707-the-locks-into-a-service-of-their-own.md), that each owner of procedures carries them
+  out in a context of its own (`Procedure::Context`): its plugin declares what its procedures need,
+  its factory builds the context, and it holds the context with the executor. The kernel is the
+  first owner (`KernelExecutor`); issue 682 takes the `Kernel` out of the last.
+- **2026-12-21** — The locks lie in `caelumora-locks`, a service that `KernelPlugin` registers
+  (707, its first step); `Key` lies in the domain.

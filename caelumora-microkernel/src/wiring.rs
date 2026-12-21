@@ -6,6 +6,7 @@ use crate::opening::Opens;
 use crate::reach::{admits, Client, Reach};
 use std::any::{self, Any, TypeId};
 use std::collections::HashMap;
+use std::error::Error;
 use std::sync::Arc;
 
 /// How a service is made, of the interfaces it declared it uses.
@@ -101,6 +102,11 @@ impl Wiring<'_> {
             .and_then(|value| value.downcast_ref::<Arc<I>>())
             .map(Arc::clone)
             .ok_or_else(|| WiringError::Undeclared { client: self.client.to_string(), interface })
+    }
+
+    /// The error of the client it serves, which cannot be made for a reason of its own.
+    pub fn failed(&self, source: impl Into<Box<dyn Error + Send + Sync>>) -> WiringError {
+        WiringError::Failed { client: self.client.to_string(), source: source.into() }
     }
 }
 

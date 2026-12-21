@@ -15,7 +15,7 @@ mod listener;
 pub(crate) use listener::{Listener, Told};
 
 use crate::kernel::{ChannelRuntime, Kernel, ParticipantRuntime};
-use crate::lock::{Conflict, Key, Locks, Procedure, ProcedureExecutor};
+use crate::lock::KernelExecutor;
 use crate::session::channel::invocations::AdmittedInvocation;
 use crate::session::channel::thread::Thread;
 use crate::session::channel::{
@@ -57,6 +57,7 @@ use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::content::ContentId;
 use caelumora_domain::history::testing::{envelopes_of, messages_of};
 use caelumora_domain::history::{Attended, Audience, History, Reader, Recorded, Takes};
+use caelumora_domain::lock::Key;
 use caelumora_domain::message::Message;
 use caelumora_domain::message::MessageId;
 use caelumora_domain::operation::OperationDescription;
@@ -68,7 +69,9 @@ use caelumora_domain::user::testing::make_user;
 use caelumora_domain::user::UserId;
 use caelumora_domain::value::name::Name;
 use caelumora_domain::work::TurnId;
-use caelumora_entity::compensation::Compensation;
+use caelumora_entity::compensation::CompensationLog;
+use caelumora_locks::testing::TestLocks;
+use caelumora_locks::{Conflict, Locks, Procedure};
 use caelumora_security::{AccessPolicy, ActionType, Policies, SecurityContext};
 use caelumora_store::testing::record_users;
 use caelumora_store::testing::stored_agent;
@@ -826,9 +829,13 @@ impl ChannelLoop {
         }
         let (channel, context) = (Arc::clone(self), context.clone());
         let kernel = Arc::clone(self.runtime.kernel());
+        let key = Key::Channel(self.session_id, self.id);
         self.holding(async move {
+            let held = TestLocks::default();
+            let locks = held.holding(key);
+            let locked = locks.locked(key)?;
             let channel = ChannelAt::Running(channel);
-            let reclassifying = reclassify(&kernel, &channel, &context, classification);
+            let reclassifying = reclassify(&kernel, &locked, &channel, &context, classification);
             reclassifying.await.map_err(SessionError::untyped)
         })
         .await
@@ -873,9 +880,13 @@ impl ChannelLoop {
         anyhow::ensure!(spec.founders.is_empty(), "a channel of no session takes no founders in");
         let (channel, context) = (Arc::clone(self), context.clone());
         let opened = ThreadId::new();
+        let key = Key::Thread(self.session_id, self.id, opened);
         // Waited for where `run` ran: a channel in a test may not run, and is not waited for then.
         let opening = async move {
-            let answer = channel.open_thread(&context, opened, &spec).await?;
+            let held = TestLocks::default();
+            let locks = held.holding(key);
+            let opening = channel.open_thread(&locks.locked(key)?, &context, opened, &spec).await?;
+            let answer = CompensationLog::default().keep("opening a thread", opening);
             if channel.has_run() {
                 answer.carried_out().await;
             }
@@ -927,13 +938,26 @@ impl ChannelLoop {
         }
         let (channel, context) = (Arc::clone(self), context.clone());
         let (closed_tx, closed_rx) = oneshot::channel();
+        let key = Key::Thread(self.session_id, self.id, thread);
         self.holding(async move {
-            let closed = channel.close_thread(&context, thread).await?;
+            let held = TestLocks::default();
+            let locks = held.holding(key);
+            let closed = channel.close_thread(&locks.locked(key)?, &context, thread).await?;
             let _ = closed_tx.send(closed);
             Ok(())
         })
         .await?;
         Ok(closed_rx.await.unwrap_or(false))
+    }
+
+    /// Ends the turns in `thread`, in every thread if `None`, as a procedure that holds the channel
+    /// does (`cancel_actors`), by the proof of a table of the test's own. Returns the names of the
+    /// actors whose turn it ended.
+    pub fn cancel_actors_held(&self, thread: Option<ThreadId>) -> Vec<String> {
+        let key = Key::Channel(self.session_id, self.id);
+        let held = TestLocks::default();
+        let locks = held.holding(key);
+        self.cancel_actors(&locks.locked(key).unwrap(), thread).unwrap()
     }
 
     /// Carries `change` out under a hold of the channel, for a channel of no session.
@@ -953,7 +977,7 @@ impl ChannelLoop {
 /// # Errors
 /// What `change` fails with.
 pub(crate) async fn under_hold(
-    procedures: &ProcedureExecutor,
+    procedures: &KernelExecutor,
     key: Key,
     change: impl Future<Output = Result<()>> + Send + 'static,
 ) -> Result<()> {
@@ -973,12 +997,19 @@ impl Procedure for Holding {
     type Plan = ();
     type Output = ();
     type Error = Error;
+    type Context = Kernel;
 
     async fn enumerate(&self, _: &Kernel, locks: &mut Locks<'_>) -> Result<(), Conflict> {
         locks.exclusive(self.key)
     }
 
-    async fn carry_out(self, (): (), _: &Kernel, _: &mut Compensation) -> Result<(), Error> {
+    async fn carry_out(
+        self,
+        (): (),
+        _: &Kernel,
+        _: &Locks<'_>,
+        _: &mut CompensationLog,
+    ) -> Result<(), Error> {
         self.change.into_inner().unwrap_or_else(sync::PoisonError::into_inner).await
     }
 }

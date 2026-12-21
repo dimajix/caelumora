@@ -9,7 +9,10 @@ use anyhow::Result;
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::channel::{Channel, ChannelId, Opening, ThreadId, ThreadOrigin, ThreadState};
 use caelumora_domain::history::{Reader, Takes};
+use caelumora_domain::lock::Key;
 use caelumora_domain::store::Stored;
+use caelumora_entity::compensation::Compensated;
+use caelumora_locks::Locked;
 use caelumora_security::{AccessPolicy, ActionType, Enforcement, SecurityContext, OPEN_THREAD};
 use caelumora_store::history::HistoryStore;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -98,23 +101,27 @@ impl ChannelLoop {
     }
 
     /// Opens thread `thread` of the channel at the origin and with the circle `spec` names, on
-    /// behalf of `context`, if they may (`require_opening`), for a procedure that holds it
-    /// (`session::procedure::thread::open`), which asked it ahead and takes its founders in after:
-    /// `run` takes it into the channel, with a moderator of its own built here, and announces it
-    /// (`ThreadOpened`) in the name of `context`'s caller, after whatever was sent into the channel
-    /// before, which `run` takes first, the message with the call that opened it among them, and
-    /// before the founders' joins, which are handed to it after. Taken in at once while `run` has
-    /// not run, as an actor is (`adopt`). What `run` answers once it opened it.
+    /// behalf of `context`, if they may (`require_opening`): a step of a procedure that holds it,
+    /// `locked` its proof (`session::procedure::thread::open`), which asked it ahead and takes its
+    /// founders in after. `run` takes it into the channel, with a moderator of its own built here,
+    /// and announces it (`ThreadOpened`) in the name of `context`'s caller, after whatever was sent
+    /// into the channel before, which `run` takes first, the message with the call that opened it
+    /// among them, and before the founders' joins, which are handed to it after. Taken in at once
+    /// while `run` has not run, as an actor is (`adopt`). What `run` answers once it opened it,
+    /// taken back by closing the thread in the name of `context`, which is refused while anyone
+    /// takes part in it.
     ///
     /// # Errors
-    /// As `require_opening`; as building its moderator: `SessionError::InvalidComponents` if the
-    /// channel's components make none.
-    pub(crate) async fn open_thread(
-        &self,
+    /// `Uncovered` if `locked` does not cover the thread; as `require_opening`; as building its
+    /// moderator: `SessionError::InvalidComponents` if the channel's components make none.
+    pub async fn open_thread(
+        self: &Arc<Self>,
+        locked: &Locked<'_>,
         context: &SecurityContext,
         thread: ThreadId,
         spec: &ThreadSpec,
-    ) -> Result<Answer> {
+    ) -> Result<Compensated<Answer>> {
+        locked.require_covering(Key::Thread(self.session_id, self.id, thread))?;
         let origin = spec.origin;
         let open = self.is_open(origin.thread);
         let access = self.policies.access_policy();
@@ -124,7 +131,11 @@ impl ChannelLoop {
         let answer =
             self.change_runs(ChannelLoopChange::Open(thread, opening, opened, context.clone()));
         info!("Thread {} opened in channel {} by {}", thread, self.id, context.caller_id);
-        Ok(answer)
+        let (channel, context) = (Arc::clone(self), context.clone());
+        Ok(Compensated::new(answer, async move {
+            channel.end_thread(&context, thread).await?;
+            Ok(())
+        }))
     }
 
     /// Takes into `thread`, just opened, the author of the message it hangs at, as far as the
@@ -150,26 +161,37 @@ impl ChannelLoop {
         ))
     }
 
-    /// Closes `thread` on behalf of `context` (issue 557), for a procedure that holds it
-    /// (`session::procedure::thread::Close`), or takes back opening it
-    /// (`session::procedure::thread::open`): nothing more is said in it. Asked as `require_closing`
-    /// asks it, with nobody leaving: whoever takes part is let go first, and letting them go holds
-    /// the thread until they have left. `run` closes it, announces it (`ThreadClosed`)
-    /// in the name of `context`'s caller and keeps it as closed in the channel's state, and answers
-    /// then; from then on what is sent into it is not let in (`Rejection::ThreadClosed`) - unless
-    /// it drew someone in since it was asked, which `run` asks again. `false` if it is
-    /// not open - never opened, closed already, or the channel's line, which is never closed -, or
-    /// the channel stopped before closing it. An actor that does not end even when aborted has
-    /// letting it go give up after `LEAVE_GRACE` (`left`): its leave, announced late, may then
-    /// follow the closing - logged, as such an actor is a bug.
+    /// Closes `thread` on behalf of `context`: a step of a procedure that holds it, `locked` its
+    /// proof (`session::procedure::thread::Close`). Nothing more is said in it. Asked as
+    /// `require_closing` asks it, with nobody leaving: whoever takes part is let go first, and
+    /// letting them go holds the thread until they have left. `run` closes it, announces it
+    /// (`ThreadClosed`) in the name of `context`'s caller and keeps it as closed in the channel's
+    /// state, and answers then; from then on what is sent into it is not let in
+    /// (`Rejection::ThreadClosed`), unless it drew someone in since it was asked, which `run` asks
+    /// again. `false` if it is not open (never opened, closed already, or the channel's line,
+    /// which is never closed), or the channel stopped before closing it. An actor that does not
+    /// end even when aborted has letting it go give up after `LEAVE_GRACE` (`left`): its leave,
+    /// announced late, may then follow the closing, which is logged, as such an actor is a bug.
     ///
     /// # Errors
-    /// As `require_closing`.
-    pub(crate) async fn close_thread(
+    /// `Uncovered` if `locked` does not cover the thread, which stays as it is then; as
+    /// `require_closing`.
+    pub async fn close_thread(
         &self,
+        locked: &Locked<'_>,
         context: &SecurityContext,
         thread: ThreadId,
     ) -> Result<bool> {
+        locked.require_covering(Key::Thread(self.session_id, self.id, thread))?;
+        self.end_thread(context, thread).await
+    }
+
+    /// Closes `thread` on behalf of `context` as `close_thread` does, without a proof: for
+    /// `close_thread`, and for taking back opening it (`open_thread`), whose procedure held it.
+    ///
+    /// # Errors
+    /// As `require_closing`.
+    async fn end_thread(&self, context: &SecurityContext, thread: ThreadId) -> Result<bool> {
         if !self.require_closing(context, thread, &[]).await? {
             return Ok(false);
         }
@@ -189,7 +211,7 @@ impl ChannelLoop {
     /// Whether `thread` is open, and may be closed on behalf of `context` once those `leaving` have
     /// left it, as `require_closing` asks it of the channel's state - and refused, beside, while an
     /// actor runs in it and takes part (`runs_anyone_in`): asked ahead by a closing that lets them
-    /// go first (`session::procedure::thread::Close`), and by `close_thread` itself.
+    /// go first (`session::procedure::thread::Close`), and by `end_thread` as it closes it.
     ///
     /// # Errors
     /// As `require_closing`; `ChannelError::ThreadNotEmpty` if an actor runs in it.

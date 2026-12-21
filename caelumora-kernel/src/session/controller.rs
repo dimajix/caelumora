@@ -1,11 +1,13 @@
 //! `SessionController`: the one writer of a session's document in this instance.
 
 use crate::group::ParticipantGroups;
+use crate::session::SessionError;
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::approval::ApprovalRule;
 use caelumora_domain::channel::{ChannelId, Participant};
 use caelumora_domain::event::GlobalEvent;
 use caelumora_domain::group::GroupId;
+use caelumora_domain::lock::Key;
 use caelumora_domain::privacy::PrivacyConfig;
 use caelumora_domain::project::ProjectId;
 use caelumora_domain::security::Subject;
@@ -13,8 +15,10 @@ use caelumora_domain::session::{Session, SessionId, SessionUpdateEvent};
 use caelumora_domain::store::{StoreError, StoreResult};
 use caelumora_domain::value::name::Name;
 use caelumora_domain::workspace::WorkspaceId;
+use caelumora_entity::compensation::Compensated;
 use caelumora_entity::document::LiveDocument;
 use caelumora_entity::registry::LiveRegistry;
+use caelumora_locks::Locked;
 use caelumora_security::SecurityContext;
 use std::convert::Infallible;
 use std::future;
@@ -169,33 +173,47 @@ impl SessionController {
         self.update(ctx, event).await
     }
 
-    /// Attaches `workspace` to the session, or with `None` takes the one
-    /// attached away (issue 253), on behalf of `ctx` (`UpdateSession`), as
-    /// [`Self::update`] does. Whether the workspace may be shared is the
-    /// caller's to have asked.
+    /// Stores the session as naming `workspace`, or with `None` none, on behalf of `ctx`
+    /// (`UpdateSession`), as [`Self::update`] does, for a procedure that `locked` proves holds the
+    /// session. It is taken back by storing the workspace it named before, in the kernel's name,
+    /// since its change was permitted. Whether the workspace may be shared is the caller's to have
+    /// asked. A session that runs does not follow it: a procedure has the session hold its
+    /// workspace by `SessionAt::set_workspace`, which stores it by this step.
     ///
     /// # Errors
-    /// See [`Self::update`].
-    pub(crate) async fn set_workspace(
-        &self,
+    /// `SessionError::Failed`, its cause `Uncovered`, if `locked` does not cover the session; as
+    /// [`Self::update`].
+    pub async fn set_workspace(
+        self: &Arc<Self>,
+        locked: &Locked<'_>,
         ctx: &SecurityContext,
         workspace: Option<WorkspaceId>,
-    ) -> StoreResult<()> {
-        self.update(ctx, SessionUpdateEvent::WorkspaceChanged(workspace)).await
+    ) -> Result<Compensated<()>, SessionError> {
+        locked.require_covering(Key::Session(self.id()))?;
+        let before = self.load().workspace;
+        self.update(ctx, SessionUpdateEvent::WorkspaceChanged(workspace)).await?;
+        let session = Arc::clone(self);
+        Ok(Compensated::new((), async move {
+            let setting_back = SessionUpdateEvent::WorkspaceChanged(before);
+            Ok(session.update(&SecurityContext::system(), setting_back).await?)
+        }))
     }
 
-    /// Has the session's results go to `project` from now on (issue 467), on behalf of `ctx`
-    /// (`UpdateSession`), as [`Self::update`] does. Whether the session may lie in it is the
-    /// caller's to have asked.
+    /// Has the session's results go to `project` from now on, on behalf of `ctx`
+    /// (`UpdateSession`), as [`Self::update`] does, for a procedure that `locked` proves holds the
+    /// session. Whether the session may lie in it is the caller's to have asked.
     ///
     /// # Errors
-    /// See [`Self::update`].
-    pub(crate) async fn set_project(
+    /// `SessionError::Failed`, its cause `Uncovered`, if `locked` does not cover the session; as
+    /// [`Self::update`].
+    pub async fn set_project(
         &self,
+        locked: &Locked<'_>,
         ctx: &SecurityContext,
         project: ProjectId,
-    ) -> StoreResult<()> {
-        self.update(ctx, SessionUpdateEvent::ProjectChanged(project)).await
+    ) -> Result<(), SessionError> {
+        locked.require_covering(Key::Session(self.id()))?;
+        Ok(self.update(ctx, SessionUpdateEvent::ProjectChanged(project)).await?)
     }
 
     /// Takes `participant` into the session on behalf of `ctx` (issue 221), as `Session::take_in`

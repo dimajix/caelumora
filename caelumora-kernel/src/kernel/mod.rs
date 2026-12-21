@@ -37,13 +37,15 @@ pub use actor::ParticipantRuntime;
 pub use agent::AgentRuntime;
 pub use builder::KernelBuilder;
 pub(crate) use channel::ChannelRuntime;
+#[cfg(any(test, feature = "test-support"))]
+pub(crate) use plugin::session_leases;
 pub use plugin::KernelPlugin;
 
 use crate::agent::AgentManager;
 use crate::component::BuildContext;
 use crate::component::ComponentBuilder;
 use crate::group::GroupManager;
-use crate::lock::ProcedureExecutor;
+use crate::lock::KernelExecutor;
 use crate::project::ProjectManager;
 use crate::seed::{self, SeedSection};
 use crate::session::actor::{AgentKinds, OutboxManager};
@@ -135,8 +137,8 @@ pub struct Kernel {
     prompts: Arc<PromptCatalogue>,
     /// The sections of the seed the plugins claimed (issue 323).
     seed_sections: BTreeMap<String, Arc<dyn SeedSection>>,
-    /// What carries out the procedures (issue 593).
-    procedures: Arc<ProcedureExecutor>,
+    /// What carries out the procedures, bound to the kernel.
+    procedures: Arc<KernelExecutor>,
     /// The register of the sessions that run in this process, which knows the kernel weakly, made
     /// with it (issue 601).
     register: Arc<SessionRegister>,
@@ -287,9 +289,9 @@ impl Kernel {
         &self.workspaces
     }
 
-    /// What carries out the procedures - one per process (issue 593): for the entry points, which
-    /// make them, never for a building block of one.
-    pub fn procedures(&self) -> &Arc<ProcedureExecutor> {
+    /// What carries out the procedures - one per process: for the entry points, which make them,
+    /// never for a building block of one.
+    pub fn procedures(&self) -> &Arc<KernelExecutor> {
         &self.procedures
     }
 

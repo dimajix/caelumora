@@ -66,3 +66,8 @@ microkernel checks hold for the kernel's own subjects.
 - **2026-12-20** — The maintainer decided that the first move makes the secrets and the stores
   services too (issue [693](693-the-microkernel-beside-the-kernel.md)). *Considerations* names the
   step the stores need, which the order of the design does not have yet.
+- **2026-12-21** — The maintainer decided, with the plan of
+  [707](707-the-locks-into-a-service-of-their-own.md), that the stores' step, which takes the
+  backends out of the kernel, comes right after the locks and before the secrets: the vaults of the
+  secrets are backends too.
+- **2026-12-21** — The locks moved into `caelumora-locks` (707, its first step): the second move.

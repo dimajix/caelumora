@@ -266,7 +266,7 @@ struct Request {
 /// longer open, delegated otherwise, its delegation let go). A change handed in before `run` starts
 /// waits for it.
 #[derive(Debug)]
-pub(crate) struct Answer(oneshot::Receiver<()>);
+pub struct Answer(oneshot::Receiver<()>);
 
 impl Answer {
     /// Waits for the answer: whether `run` carried the change out.
@@ -530,7 +530,7 @@ impl ChannelLoop {
                 };
                 self.participation.require_runnable(&resolved).await?;
                 let open = attending.get(&participant.actor_id());
-                self.start_member(resolved, open).await?;
+                self.start_listed(resolved, open).await?;
                 Ok(true)
             }
             .await;
@@ -592,6 +592,24 @@ impl ChannelLoop {
             true => BTreeSet::from([ThreadId::line(self.id)]),
             false => threads,
         }
+    }
+
+    /// Starts the actor of `resolved` as `start_member` does, without a proof: for the channel's
+    /// own start and its following of its agents, which change what nobody else holds.
+    ///
+    /// # Errors
+    /// As `add_actor`.
+    async fn start_listed(
+        &self,
+        resolved: ResolvedParticipant,
+        open: Option<&BTreeSet<ThreadId>>,
+    ) -> Result<Answer> {
+        if let Some(open) = open {
+            return self.add_actor(resolved, self.taking_part(open), None, None).await;
+        }
+        let (from, threads) = self.rejoining(resolved.actor_id()).await;
+        let joined = SecurityContext::system();
+        self.add_actor(resolved, self.taking_part(&threads), from, Some(&joined)).await
     }
 
     /// `participant` with what its actor is built from

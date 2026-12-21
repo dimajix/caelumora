@@ -1,9 +1,9 @@
 #!/bin/sh
 # Lists the types with more than about 25 methods (AGENTS.md, "A large type orchestrates its
 # parts"): a pointer for the review, not a limit, so it never fails. Counts the methods of a type's
-# inherent `impl` blocks in production code, over every Rust file; tests and `testing` modules are
-# left out. Without arguments it lists the types an `impl` of which lies in a file changed against
-# `HEAD`; with `--all`, every type over the threshold.
+# inherent `impl` blocks in production code, over every Rust file; tests, `testing` modules and
+# items guarded for tests are left out. Without arguments it lists the types an `impl` of which
+# lies in a file changed against `HEAD`; with `--all`, every type over the threshold.
 #
 #   type-size.sh [--all]
 set -eu
@@ -17,9 +17,15 @@ else
 fi
 LC_ALL=C awk -v threshold="$threshold" -v changed="$changed" '
     BEGIN { n = split(changed, c, "\n"); for (i = 1; i <= n; i++) touched[c[i]] = 1 }
-    FNR == 1 { owner = ""; skip = 0 }
-    /^#\[cfg\(test\)\]/ { skip = 1 }
-    skip { next }
+    FNR == 1 { owner = ""; guarded = 0; attribute = 0; skip = 0 }
+    # An item guarded for tests (`cfg(test)`, `cfg(any(test, ...))`) is left out with the
+    # attributes after its guard, up to its end: a line ending in `;` or `{}`, or else the first
+    # line at the start of a line that closes it, `}` or one ending in `;`.
+    attribute { if (/^\)?\]$/) attribute = 0; next }
+    skip { if (/^\}/ || /^[^ \t].*;$/) skip = 0; next }
+    /^#\[cfg\((any\()?test[,)]/ { guarded = 1; next }
+    guarded && /^#\[/ { if (!/\]$/) attribute = 1; next }
+    guarded { guarded = 0; if (!/;$/ && !/\{\}$/) skip = 1; next }
     /^impl(<[^>]*>)? [A-Za-z_][A-Za-z0-9_]*(<[^>]*>)? *(where.*)?\{?$/ {
         owner = $0
         sub(/^impl(<[^>]*>)? /, "", owner); sub(/[<{ ].*/, "", owner)

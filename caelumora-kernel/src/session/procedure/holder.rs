@@ -15,16 +15,16 @@
 //! The procedures of a holder lock, read and ask what concerns them, and do what belongs to what
 //! runs, such as stopping a running session or taking a channel off its session's list. The
 //! cascade is the change of the holder and what lies in it, which they carry out by it, each step
-//! recorded to be undone (`Compensation`).
+//! recorded to be undone (`CompensationLog`).
 
 use crate::kernel::Kernel;
 use async_trait::async_trait;
 use caelumora_domain::removal::Removal;
+use caelumora_domain::scope::ScopeNotEmpty;
 use caelumora_domain::scope::{Holder, Scope};
 use caelumora_domain::store::{EntityKind, StoreError, StoreResult};
-use caelumora_entity::compensation::Compensation;
+use caelumora_entity::compensation::CompensationLog;
 use caelumora_entity::lifecycle::Lifecycle;
-use caelumora_entity::scoped::ScopeNotEmpty;
 use caelumora_security::SecurityContext;
 use caelumora_store::Deleted;
 use std::sync::Arc;
@@ -107,7 +107,7 @@ async fn scopes<H: Cascaded>(kernel: &Kernel, holder: &H) -> StoreResult<Vec<Sco
 /// `ScopeNotEmpty` with how many of each kind are left; whatever else the stores or what lies
 /// within it fail with.
 pub(crate) async fn delete<H: Cascaded>(
-    log: &mut Compensation,
+    log: &mut CompensationLog,
     kernel: &Kernel,
     ctx: &SecurityContext,
     holder: &H,
@@ -148,7 +148,7 @@ pub(crate) async fn delete<H: Cascaded>(
 /// # Errors
 /// Whatever its lifecycle reports - `StoreError::PermissionDenied` if `ctx` may not restore it.
 pub(crate) async fn restore<H: Cascaded>(
-    log: &mut Compensation,
+    log: &mut CompensationLog,
     kernel: &Kernel,
     ctx: &SecurityContext,
     deleted: Deleted<H>,

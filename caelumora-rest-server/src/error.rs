@@ -29,15 +29,14 @@ use caelumora_api::reader::ViewError;
 use caelumora_api::workspace::{StorageError, WorkspaceError};
 use caelumora_domain::confidentiality::ClassificationError;
 use caelumora_domain::question::QuestionError;
+use caelumora_domain::scope::ScopeNotEmpty;
 use caelumora_domain::security::Refused;
 use caelumora_domain::store::StoreError;
 use caelumora_domain::template::TemplateError;
 use caelumora_domain::value::ValueError;
-use caelumora_entity::scoped::ScopeNotEmpty;
 use caelumora_kernel::agent::AgentError;
 use caelumora_kernel::error::{refusal, user_message};
 use caelumora_kernel::group::GroupError;
-use caelumora_kernel::lock::ProcedureError;
 use caelumora_kernel::project::ProjectError;
 use caelumora_kernel::session::channel::ChannelError;
 use caelumora_kernel::session::view::AgentContextError;
@@ -399,27 +398,9 @@ impl From<ProjectError> for ApiError {
             ProjectError::Invalid(e) => e.into(),
             ProjectError::Store(e) => e.into(),
             ProjectError::Session(e) => e.into(),
-            ProjectError::Procedure(e) => e.into(),
-            ProjectError::SessionElsewhere => Self::conflict("session_runs_elsewhere", detail),
-        }
-    }
-}
-
-impl From<ProcedureError> for ApiError {
-    /// What the executor of procedures failed with (issue 593): shutting down - its kernel gone
-    /// among it - is the server's state, to be tried again; a session another process holds is a
-    /// conflict (issue 554); a procedure within another, one ended without an answer, or a session
-    /// that could not be held, is the server's fault.
-    fn from(error: ProcedureError) -> Self {
-        let detail = error.to_string();
-        match error {
-            ProcedureError::ShuttingDown | ProcedureError::Gone => {
-                Self::unavailable("shutting_down", detail)
-            }
-            ProcedureError::RunsElsewhere(_) => Self::conflict("session_runs_elsewhere", detail),
-            ProcedureError::Nested | ProcedureError::Ended | ProcedureError::Unleased(..) => {
-                Self::internal("internal_error", "the request", &error.into())
-            }
+            ProjectError::RunsElsewhere(_) => Self::conflict("session_runs_elsewhere", detail),
+            ProjectError::ShuttingDown => Self::unavailable("shutting_down", detail),
+            ProjectError::Failed(e) => e.into(),
         }
     }
 }
@@ -484,7 +465,10 @@ impl From<SessionError> for ApiError {
             SessionError::ProjectOutOfScope(_) => Self::bad_request("project_out_of_scope", detail),
             SessionError::ProjectDeleted(_) => Self::conflict("project_deleted", detail),
             SessionError::ScopeNotEmpty(e) => e.into(),
-            SessionError::Procedure(e) => e.into(),
+            // Caelumora ending is the server's state, to be tried again.
+            SessionError::ShuttingDown => Self::unavailable("shutting_down", detail),
+            // A session another process holds is a conflict.
+            SessionError::RunsElsewhere(_) => Self::conflict("session_runs_elsewhere", detail),
             SessionError::Store(e) => e.into(),
             SessionError::Failed(e) => e.into(),
             SessionError::AlreadyParticipant { .. } => {
@@ -1017,11 +1001,11 @@ mod tests {
             "as every classification that cannot be given, a channel's created or reclassified"
         );
         assert_eq!(
-            answer(SessionError::Procedure(ProcedureError::RunsElsewhere(SessionId::new()))),
+            answer(SessionError::RunsElsewhere(SessionId::new())),
             (409, "session_runs_elsewhere".to_string())
         );
         assert_eq!(
-            answer(SessionError::Procedure(ProcedureError::ShuttingDown)),
+            answer(SessionError::ShuttingDown),
             (503, "shutting_down".to_string()),
             "for now, not for good (issue 297)"
         );
@@ -1090,14 +1074,27 @@ mod tests {
         };
         assert_eq!(answer(ProjectError::ScopeNotEmpty(left)), (409, "scope_not_empty".to_string()));
         assert_eq!(
-            answer(ProjectError::SessionElsewhere),
+            answer(ProjectError::RunsElsewhere(None)),
             (409, "session_runs_elsewhere".to_string()),
             "a session of it another process holds, unnamed"
         );
         assert_eq!(
-            answer(ProjectError::Session(Error::new(SessionError::from(
-                ProcedureError::ShuttingDown
-            )))),
+            answer(ProjectError::RunsElsewhere(Some(SessionId::new()))),
+            (409, "session_runs_elsewhere".to_string()),
+            "a session of it another process holds, named to who may read it"
+        );
+        assert_eq!(
+            answer(ProjectError::ShuttingDown),
+            (503, "shutting_down".to_string()),
+            "for now, not for good"
+        );
+        assert_eq!(
+            answer(ProjectError::Failed(anyhow::anyhow!("the procedure ended without an answer"))),
+            (500, "internal_error".to_string()),
+            "a fault of the procedure, the server's"
+        );
+        assert_eq!(
+            answer(ProjectError::Session(Error::new(SessionError::ShuttingDown))),
             (503, "shutting_down".to_string()),
             "a session of it as that session's error"
         );
@@ -1333,5 +1330,15 @@ mod tests {
             (404, "process_not_found".to_string()),
             "nor one not started in the channel"
         );
+    }
+
+    /// A fault of a session's procedure, the executor's or a step's proof that does not cover what
+    /// it changes, which the kernel answers as the session's failure, is the server's fault, of
+    /// which the client learns nothing.
+    #[test]
+    fn a_fault_of_a_sessions_procedure_is_an_internal_error() {
+        let fault = anyhow::anyhow!("the procedure ended without an answer");
+
+        assert_eq!(answer(SessionError::Failed(fault)), (500, "internal_error".to_string()));
     }
 }

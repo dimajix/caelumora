@@ -13,7 +13,6 @@ use crate::session::view::AgentContextError;
 use crate::session::SessionError;
 use caelumora_api::error::{component_message, store_message, user_message_with};
 use caelumora_domain::security::Refused;
-use caelumora_entity::scoped::ScopeNotEmpty;
 use std::error::Error;
 
 /// The message to show a user for `error`: the outermost error in its chain whose type is known to
@@ -46,14 +45,11 @@ fn judged(e: &(dyn Error + 'static)) -> Option<String> {
             SessionError::Failed(_) => None,
             _ => Some(e.to_string()),
         }
-    } else if let Some(e) = e.downcast_ref::<ScopeNotEmpty>() {
-        // How many of which kind are left, never which: whoever holds the scope raises it.
-        Some(e.to_string())
     } else if let Some(e) = e.downcast_ref::<ProjectError>() {
         // As a workspace's; what a session of it reported is judged further along the chain.
         match e {
             ProjectError::Store(e) => store_message(e),
-            ProjectError::Session(_) => None,
+            ProjectError::Session(_) | ProjectError::Failed(_) => None,
             _ => Some(e.to_string()),
         }
     } else if let Some(e) = e.downcast_ref::<AgentError>() {
@@ -94,10 +90,12 @@ mod tests {
     use caelumora_domain::agent::Agent;
     use caelumora_domain::channel::{ChannelId, ThreadId};
     use caelumora_domain::content::ContentId;
-    use caelumora_domain::scope::Scope;
+    use caelumora_domain::lock::Key;
+    use caelumora_domain::scope::{Scope, ScopeNotEmpty};
     use caelumora_domain::session::SessionId;
     use caelumora_domain::store::StoreError;
     use caelumora_domain::store::Stored;
+    use caelumora_locks::{ProcedureError, Uncovered};
 
     /// An error of a type of another crate's, holding one of the kernel's.
     #[derive(Debug, thiserror::Error)]
@@ -289,5 +287,43 @@ mod tests {
         .context("deleting what lies in the scope");
         assert_eq!(refusal(&error), Some(&refused));
         assert!(!is_forbidden(&anyhow::Error::new(StoreError::Backend("x".to_string()))));
+    }
+
+    /// A step handed a proof that does not cover what it changes is shown to nobody, a session's
+    /// or a project's: it is a fault of the procedure, not of what the user asked.
+    #[test]
+    fn a_proof_that_does_not_cover_a_step_is_not_shown() {
+        let uncovered = || Uncovered { key: Key::Session(SessionId::new()) };
+
+        let session = anyhow::Error::new(SessionError::from(uncovered()));
+        assert_eq!(user_message(&session), None, "a session's");
+        let project = anyhow::Error::new(ProjectError::from(uncovered()));
+        assert_eq!(user_message(&project), None, "a project's");
+    }
+
+    /// What the executor answered instead of carrying a procedure out is shown as the subject's
+    /// error tells it where a user may learn it (a session held elsewhere, Caelumora ending), and
+    /// a fault of the procedure not at all.
+    #[test]
+    fn what_the_executor_answered_is_shown_as_far_as_a_user_may_learn_it() {
+        let id = SessionId::new();
+        let shown = |error: anyhow::Error| user_message(&error);
+
+        let elsewhere = SessionError::RunsElsewhere(id);
+        let told = elsewhere.to_string();
+        assert_eq!(shown(elsewhere.into()), Some(told), "a session held elsewhere");
+        let ending = ProjectError::ShuttingDown;
+        let told = ending.to_string();
+        assert_eq!(shown(ending.into()), Some(told), "Caelumora ending");
+        for ended in [false, true] {
+            let fault = || match ended {
+                true => ProcedureError::Ended,
+                false => ProcedureError::Nested,
+            };
+            let session = SessionError::from(fault());
+            assert_eq!(shown(session.into()), None, "a session's fault: {}", fault());
+            let project = ProjectError::from(fault());
+            assert_eq!(shown(project.into()), None, "a project's fault: {}", fault());
+        }
     }
 }

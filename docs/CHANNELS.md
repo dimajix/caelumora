@@ -30,7 +30,7 @@ channels' scopes, its workspace if made for it - goes with it (`ScopedEntities`,
 deleted with it - not one deleted by hand before, nor one whose name was taken meanwhile -, purging
 it purges them. They are found in the kernel's name, but deleted and restored in the name of whoever
 deletes or restores the session (issue 320): if something is left they may not delete, the session
-is kept and the deletion fails with `ScopeNotEmpty` (`scoped`, raised by the session as
+is kept and the deletion fails with `ScopeNotEmpty` (the domain's `scope`, raised by the session as
 `SessionError::ScopeNotEmpty`), saying how much of which kind is left; what they may not restore
 stays deleted, and the session comes back all the same. The session is marked before its scope is
 deleted, so that nothing of it goes unless the session's deletion was granted; all of it carries the
@@ -173,9 +173,9 @@ grace.
 
 As Caelumora ends - SIGINT or SIGTERM to the server, a signal, `/exit` or an error to the TUI -
 the sessions are shut down in order (`session::procedure::shut_down`, issue 297). From then on the
-kernel's `ProcedureExecutor` admits no procedure: a request that reaches a session - opening one
-that runs too - is refused (`ProcedureError::ShuttingDown`, issue 593), as one that would start a
-session another process runs is (`ProcedureError::RunsElsewhere`, issue 554). Once the procedures
+kernel's `KernelExecutor` admits no procedure: a request that reaches a session - opening one
+that runs too - is refused (`SessionError::ShuttingDown`, issue 593), as one that would start a
+session another process runs is (`SessionError::RunsElsewhere`, issue 554). Once the procedures
 under way are done, every running session is stopped as `session::procedure::Stop` stops it, all at
 once, so that each actor keeps what it is in the middle of. Of the processes, only what does not
 outlive Caelumora ends: each storage decides (`WorkspaceStorage::shutdown`) - the `local` shell
@@ -309,7 +309,7 @@ thread at no message. The opening and the closing of a thread are announced in t
 in the channel's state (`ChannelState::threads`), the closed ones as closed, from which the channel
 builds the open ones again as it starts; every actor starts again in the threads its ranges of
 attendance hold open, in the line if each of them was closed - and one without such a range joins
-where it last took part (`ChannelLoop::start_member`, issue 659). Every founder new to the channel
+where it last took part (`ChannelLoop::start_listed`, issue 659). Every founder new to the channel
 is asked before the thread is there; one that cannot be taken in after all - whose actor cannot
 start - rolls the opening back: whoever was taken in is taken out again as if never taken in, the
 thread closed in the opener's name as a thread is closed, refused while anyone still takes part in
@@ -1102,7 +1102,7 @@ they go out of every channel of it as well:
     refused. The
     other way round, one listed whose join the history did not record - a store having failed in
     between - joins the line as the channel starts its actor, in the kernel's name
-    (`ChannelLoop::start_member`). Who takes part is held by the channel's state, loaded with it as
+    (`ChannelLoop::start_listed`). Who takes part is held by the channel's state, loaded with it as
     its history's fold - folded anew from the history where it is short or cannot be read -, so
     that a channel whose history cannot be read does not start.
     What an agent let go so had under way stays in its state, nothing being told then; taken in

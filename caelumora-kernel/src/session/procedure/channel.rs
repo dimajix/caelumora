@@ -17,7 +17,6 @@ use super::holder::{self, Cascaded};
 use super::in_session::{ChannelAt, InSession, Reach, Reaching, SessionAt};
 use super::participant::{let_go_out_of, let_go_out_of_stopped, take_in, Entry};
 use crate::kernel::Kernel;
-use crate::lock::{Conflict, Key, Locks, Procedure};
 use crate::session::channel::ChannelLoop;
 use crate::session::{
     require_classification, unavailable, ChannelRun, ChannelSpec, SessionError, SessionLoop,
@@ -28,14 +27,16 @@ use caelumora_api::error::describe_chain;
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::channel::{Channel, ChannelId, HistoryAccess, Participant, ThreadId};
 use caelumora_domain::confidentiality::Classification;
+use caelumora_domain::lock::Key;
 use caelumora_domain::removal::Removal;
 use caelumora_domain::session::{Session, SessionId};
 use caelumora_domain::store::{StoreError, StoreResultExt, Stored};
 use caelumora_domain::template::InternalActorTemplate;
 use caelumora_domain::value::language::Language;
 use caelumora_domain::value::name::Name;
-use caelumora_entity::compensation::Compensation;
+use caelumora_entity::compensation::CompensationLog;
 use caelumora_entity::lifecycle::Lifecycle;
+use caelumora_locks::{Conflict, Locked, Locks, Procedure};
 use caelumora_security::{ActionType, Enforcement, SecurityContext};
 use caelumora_store::Deleted;
 use std::iter;
@@ -63,6 +64,8 @@ impl Create {
         Self { context: context.clone(), session, id: ChannelId::new(), spec }
     }
 }
+
+procedure_in_session!(Create);
 
 #[async_trait]
 impl InSession for Create {
@@ -112,7 +115,8 @@ impl InSession for Create {
         (): (),
         kernel: &Kernel,
         session: SessionAt,
-        log: &mut Compensation,
+        locks: &Locks<'_>,
+        log: &mut CompensationLog,
     ) -> Result<ChannelId, SessionError> {
         let Self { context, session: session_id, id, spec } = self;
         let sessions = kernel.session_manager();
@@ -154,7 +158,8 @@ impl InSession for Create {
         };
         let into = Some((&channel, HistoryAccess::None, ThreadId::line(id)));
         for founder in founders {
-            take_in(log, kernel, &session, &context, founder, Entry::Founding, into).await?;
+            let founding = Entry::Founding;
+            take_in(log, kernel, &session, &context, locks, founder, founding, into).await?;
         }
         info!("Channel {}/{} created in session {}", document.name, id, session_id);
         Ok(id)
@@ -260,6 +265,8 @@ impl Delete {
     }
 }
 
+procedure_in_session!(Delete);
+
 #[async_trait]
 impl InSession for Delete {
     type Plan = ();
@@ -303,7 +310,8 @@ impl InSession for Delete {
         (): (),
         kernel: &Kernel,
         session: SessionAt,
-        log: &mut Compensation,
+        _: &Locks<'_>,
+        log: &mut CompensationLog,
     ) -> Result<bool, SessionError> {
         let Self { context, session: session_id, channel: id } = self;
         let Some(channel) = session.listed_channel_for(kernel, &context, id).await? else {
@@ -350,6 +358,8 @@ impl Restore {
         Self { context: context.clone(), session, channel }
     }
 }
+
+procedure_in_session!(Restore);
 
 #[async_trait]
 impl InSession for Restore {
@@ -413,7 +423,8 @@ impl InSession for Restore {
         read: Result<(), SessionError>,
         kernel: &Kernel,
         session: SessionAt,
-        log: &mut Compensation,
+        _: &Locks<'_>,
+        log: &mut CompensationLog,
     ) -> Result<(), SessionError> {
         read?;
         let Self { context, session: session_id, channel: id } = self;
@@ -522,6 +533,7 @@ impl Procedure for Start {
     type Plan = bool;
     type Output = ();
     type Error = SessionError;
+    type Context = Kernel;
 
     async fn enumerate(&self, kernel: &Kernel, locks: &mut Locks<'_>) -> Result<bool, Conflict> {
         let Some(running) = kernel.session_register().running(self.session) else {
@@ -547,7 +559,8 @@ impl Procedure for Start {
         self,
         any: bool,
         kernel: &Kernel,
-        _: &mut Compensation,
+        _: &Locks<'_>,
+        _: &mut CompensationLog,
     ) -> Result<(), SessionError> {
         let running = kernel.session_register().running(self.session);
         let (true, Some(running)) = (any, running) else { return Ok(()) };
@@ -596,6 +609,8 @@ impl Reclassify {
     }
 }
 
+procedure_in_session!(Reclassify);
+
 #[async_trait]
 impl InSession for Reclassify {
     type Plan = ();
@@ -621,11 +636,13 @@ impl InSession for Reclassify {
         (): (),
         kernel: &Kernel,
         session: SessionAt,
-        _: &mut Compensation,
+        locks: &Locks<'_>,
+        _: &mut CompensationLog,
     ) -> Result<(), SessionError> {
+        let locked = locks.locked(Key::Channel(self.session, self.channel))?;
         let Self { context, channel, classification, .. } = self;
         let channel = session.channel_for(kernel, &context, channel, Reaching::Reading).await?;
-        reclassify(kernel, &channel, &context, classification).await
+        reclassify(kernel, &locked, &channel, &context, classification).await
     }
 }
 
@@ -656,9 +673,12 @@ impl InSession for Reclassify {
 /// configured, `ChannelError::NotCleared` if it is raised above a participant; what resolving a
 /// participant reports (`ActorDirectory::resolve_existing`); whatever storing it reports - but
 /// the fitting of a running channel's history, which its loop logs and stores with the next
-/// change, as it does an announcement of a thread.
+/// change, as it does an announcement of a thread; `SessionError::Failed`, its cause `Uncovered`,
+/// if `locked`, the proof of the procedure that holds the channel, does not cover it, before its
+/// turns are cancelled.
 pub(crate) async fn reclassify(
     kernel: &Kernel,
+    locked: &Locked<'_>,
     channel: &ChannelAt,
     context: &SecurityContext,
     classification: Classification,
@@ -676,7 +696,7 @@ pub(crate) async fn reclassify(
     channel.controller().set_classification(context, classification.clone()).await?;
     let lowered = !confidentiality.may_publish(context, &document.classification, &classification);
     if let (true, ChannelAt::Running(running)) = (lowered, channel) {
-        running.cancel_actors(None);
+        running.cancel_actors(locked, None)?;
     }
     let announced = match channel {
         ChannelAt::Running(running) => running.fit(classification.clone()).await,
@@ -709,7 +729,6 @@ mod tests {
     use super::{Create, Delete, Reclassify, Restore};
     use crate::kernel::Kernel;
     use crate::lock::testing::{waits_for, Held};
-    use crate::lock::Key;
     use crate::session::channel::ChannelLoop;
     use crate::session::testing::{create, history_of, owned_kernel, rejection, spec, test_kernel};
     use crate::session::{ChannelSpec, SessionError};
@@ -724,6 +743,7 @@ mod tests {
     };
     use caelumora_domain::event::EntityChange;
     use caelumora_domain::history::Reader;
+    use caelumora_domain::lock::Key;
     use caelumora_domain::message::{Message, MessageId};
     use caelumora_domain::security::{Grant, Subject};
     use caelumora_domain::session::testing::make_session;

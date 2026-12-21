@@ -20,7 +20,7 @@ use caelumora_domain::user::UserId;
 use caelumora_domain::value::language::Language;
 use caelumora_domain::workspace::{WorkspaceChoice, WorkspaceId};
 use caelumora_kernel::kernel::Kernel;
-use caelumora_kernel::lock::{ProcedureError, ProcedureExecutor};
+use caelumora_kernel::lock::KernelExecutor;
 use caelumora_kernel::procedure::template::Create;
 use caelumora_kernel::project::ProjectView;
 use caelumora_kernel::session::procedure::{Delete, Open, Stop};
@@ -62,7 +62,7 @@ pub(crate) struct Sessions {
     /// read neither.
     kernel: Arc<Kernel>,
     /// What carries out the procedures of their lifecycles: the kernel's.
-    procedures: Arc<ProcedureExecutor>,
+    procedures: Arc<KernelExecutor>,
     /// The user the program acts for.
     owner: UserId,
     /// The views as the user reads them, in whose name - theirs, with their roles - the sessions
@@ -147,9 +147,7 @@ impl Sessions {
         let opening = Open::new(self.views.context(), id);
         match self.procedures.run(opening).await {
             Ok(opened) => Ok((opened, None)),
-            Err(SessionError::Procedure(ProcedureError::RunsElsewhere(_))) => {
-                Err(SessionsError::OpenElsewhere(id))
-            }
+            Err(SessionError::RunsElsewhere(_)) => Err(SessionsError::OpenElsewhere(id)),
             Err(e) => Err(SessionsError::failed(format!("The session {id} cannot be resumed"), e)),
         }
     }
@@ -416,6 +414,8 @@ pub(crate) mod testing {
     use caelumora_domain::user::testing::make_user;
     use caelumora_domain::workspace::WorkspaceId;
     use caelumora_kernel::kernel::Kernel;
+    use caelumora_kernel::plugin::Plugin;
+    use caelumora_kernel::session::testing::SharedStore;
     use caelumora_kernel::session::view::Viewer;
     use caelumora_kernel::testing::{Script, ScriptedAgents, TestKernel};
     use caelumora_notes::plugin::NotesPlugin;
@@ -450,12 +450,30 @@ pub(crate) mod testing {
         in_directory_where(true, home::commands(), Script::Answers("ok".to_string())).await
     }
 
+    /// The sessions of a new directory the program works in, its stores shared with another
+    /// process, which `shared` tells what that process holds.
+    pub(crate) async fn in_shared_directory(shared: &SharedStore) -> InDirectory {
+        let agents = Script::Answers("ok".to_string());
+        in_directory_of(false, default_commands(), agents, Some(shared)).await
+    }
+
     /// The sessions of a new directory the program works in, its storage running commands if it
     /// has a `shell`, a session with `commands`, its agents scripted by `agents`.
     pub(crate) async fn in_directory_where(
         shell: bool,
         commands: ComponentConfig,
         agents: Script,
+    ) -> InDirectory {
+        in_directory_of(shell, commands, agents, None).await
+    }
+
+    /// A terminal of `commands` and `agents` in a directory of its own, as `in_directory_where`
+    /// makes one, its stores shared with another process as `shared` tells, if it is given.
+    async fn in_directory_of(
+        shell: bool,
+        commands: ComponentConfig,
+        agents: Script,
+        shared: Option<&SharedStore>,
     ) -> InDirectory {
         let directory = tempfile::tempdir().unwrap();
         let params = json!({
@@ -466,16 +484,16 @@ pub(crate) mod testing {
         let workspaces = WorkspacesConfig {
             storage: [(HERE.to_string(), BackendConfig::new("local", params))].into(),
         };
-        let config = AppConfig { workspaces, commands, ..Default::default() };
+        let mut config = AppConfig { workspaces, commands, ..Default::default() };
         // The notes bring `/channel notes`, which the program's commands name (`home::commands`).
-        let agents = ScriptedAgents(agents);
-        let kernel = TestKernel {
-            config,
-            plugins: vec![&NotesPlugin],
-            libraries: vec![&agents],
-            ..Default::default()
+        let mut plugins: Vec<&dyn Plugin> = vec![&NotesPlugin];
+        if let Some(shared) = shared {
+            SharedStore::configure(&mut config);
+            plugins.push(shared);
         }
-        .build();
+        let agents = ScriptedAgents(agents);
+        let kernel =
+            TestKernel { config, plugins, libraries: vec![&agents], ..Default::default() }.build();
         let user = make_user("owner");
         record_users(kernel.entity_stores(), &[&user]).await;
         let owner = SecurityContext::new(ActorId::User(user.id));
@@ -513,7 +531,7 @@ mod tests {
     use super::*;
     use caelumora_domain::message::testing::make_message;
     use caelumora_domain::message::MessageId;
-    use caelumora_kernel::session::testing::{running_session_of_a_user, test_kernel};
+    use caelumora_kernel::session::testing::{running_session_of_a_user, test_kernel, SharedStore};
     use chrono::TimeDelta;
 
     /// The session spoken in last comes first; one nobody spoke in counts by when it was made, and
@@ -591,19 +609,37 @@ mod tests {
         assert_eq!(listed, [none.id()], "the other deleted");
     }
 
+    /// A session another process holds, as another terminal does, is not resumed here: it is told
+    /// to be open in another terminal.
+    #[tokio::test]
+    async fn a_session_another_terminal_holds_is_told_open_there() {
+        let shared = SharedStore::default();
+        let directory = testing::in_shared_directory(&shared).await;
+        let sessions = &directory.sessions;
+        let start = Opening::Start { template: None };
+        let (started, _) = sessions.open(&start).await.expect("started");
+        let id = started.id();
+        sessions.stop(id).await.expect("stopped");
+        shared.locks.elsewhere.lock().unwrap().insert(id);
+
+        let prefix = id.to_string()[..8].to_string();
+        let refused = sessions.open(&Opening::Resume(prefix)).await.expect_err("held elsewhere");
+
+        assert!(matches!(refused, SessionsError::OpenElsewhere(of) if of == id), "{refused:?}");
+        assert_eq!(refused.to_string(), format!("The session {id} is open in another terminal"));
+    }
+
     /// What failed of the kernel keeps its cause as the error it is, for what the user may be told
     /// of it to be found.
     #[test]
     fn a_failure_keeps_its_cause_as_it_is() {
         let id = SessionId::new();
-        let failed = SessionsError::failed(
-            "deleting",
-            anyhow::Error::from(SessionError::from(ProcedureError::RunsElsewhere(id))),
-        );
+        let failed =
+            SessionsError::failed("deleting", anyhow::Error::from(SessionError::RunsElsewhere(id)));
         let cause = failed.source().expect("a cause");
         assert!(matches!(
             cause.downcast_ref(),
-            Some(SessionError::Procedure(ProcedureError::RunsElsewhere(of))) if *of == id
+            Some(SessionError::RunsElsewhere(of)) if *of == id
         ));
     }
 }

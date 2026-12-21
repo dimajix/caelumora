@@ -37,11 +37,13 @@ use caelumora_domain::project::ProjectId;
 use caelumora_domain::query::{FieldPath, Filter};
 use caelumora_domain::scope::Scope;
 use caelumora_domain::session::testing::make_session;
-use caelumora_domain::session::{Session, SessionId};
+use caelumora_domain::session::Session;
 use caelumora_domain::store::state::{ChainReader, Fold, PartKey, StateKey, StateKind};
 use caelumora_domain::store::{EntityKind, Revision, StoreError, StoreResult};
 use caelumora_domain::user::testing::make_user;
 use caelumora_domain::value::name::ScopedName;
+use caelumora_locks::testing::SharedLocks;
+use caelumora_locks::SessionLocks;
 use caelumora_security::confidentiality::{ConfidentialityPolicy, ConfidentialityRules};
 use caelumora_security::SecurityContext;
 use caelumora_security::{AccessPolicy, Admission, OwnershipPolicy};
@@ -49,17 +51,16 @@ use caelumora_store::directories::StoreDirectories;
 use caelumora_store::documents::{Document, DocumentOf, DocumentStorage};
 use caelumora_store::memberships::StoreMemberships;
 use caelumora_store::memory::MemoryStore;
-use caelumora_store::sessions::{SessionLease, SessionLocks};
 use caelumora_store::testing::record_users;
 use caelumora_store::Persistence;
 use caelumora_store::{FoldedDocument, JournaledDocument, StateWrite};
 use caelumora_store::{PersistenceBackend, Presence, StateStore};
 use serde_json::{json, Value};
-use std::collections::{BTreeMap, HashSet};
+use std::collections::BTreeMap;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::time::Duration;
 use tokio::time;
 use uuid::Uuid;
@@ -259,53 +260,6 @@ impl Plugin for SharedStore {
 
     fn register(&self, _kernel: &mut KernelBuilder) -> Result<()> {
         Ok(())
-    }
-}
-
-/// The holds of sessions of a `shared_kernel`, as the lock of a file would keep them.
-#[derive(Debug, Default)]
-pub struct SharedLocks {
-    /// The sessions the other process holds.
-    pub elsewhere: Mutex<HashSet<SessionId>>,
-    /// The sessions held here, until their holds are dropped.
-    here: Arc<Mutex<HashSet<SessionId>>>,
-    /// The sessions whose holds were forgotten, as they were purged.
-    pub forgotten: Mutex<Vec<SessionId>>,
-    /// The sessions a hold was asked for, held or not.
-    pub tried: Mutex<Vec<SessionId>>,
-}
-
-impl SharedLocks {
-    /// Whether session `id` is held here.
-    pub fn holds(&self, id: SessionId) -> bool {
-        self.here.lock().unwrap().contains(&id)
-    }
-}
-
-impl SessionLocks for SharedLocks {
-    fn try_lease(&self, id: SessionId) -> StoreResult<Option<SessionLease>> {
-        self.tried.lock().unwrap().push(id);
-        if self.elsewhere.lock().unwrap().contains(&id) || !self.here.lock().unwrap().insert(id) {
-            return Ok(None);
-        }
-        Ok(Some(SessionLease::new(HeldHere { here: Arc::clone(&self.here), id })))
-    }
-
-    fn forget(&self, id: SessionId) -> StoreResult<()> {
-        self.forgotten.lock().unwrap().push(id);
-        Ok(())
-    }
-}
-
-/// A session held by `SharedLocks`, let go as it is dropped.
-struct HeldHere {
-    here: Arc<Mutex<HashSet<SessionId>>>,
-    id: SessionId,
-}
-
-impl Drop for HeldHere {
-    fn drop(&mut self) {
-        self.here.lock().unwrap().remove(&self.id);
     }
 }
 

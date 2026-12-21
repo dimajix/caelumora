@@ -5,7 +5,10 @@
 use super::*;
 use crate::session::channel::testing::given_from;
 use caelumora_domain::channel::{Delegation, Word};
+use caelumora_domain::lock::Key;
 use caelumora_domain::message::{Message, MessageId};
+use caelumora_locks::testing::TestLocks;
+use caelumora_locks::Uncovered;
 use std::collections::VecDeque;
 use std::time::Duration;
 use tokio::sync::broadcast;
@@ -156,7 +159,12 @@ async fn a_thread_someone_came_into_since_closing_it_was_asked_stays_open() {
     let before = waiting();
     let closing = tokio::spawn({
         let (channel, context) = (Arc::clone(&channel), context.clone());
-        async move { channel.close_thread(&context, thread).await }
+        async move {
+            let key = Key::Thread(channel.session_id(), channel.id(), thread);
+            let held = TestLocks::default();
+            let locks = held.holding(key);
+            channel.close_thread(&locks.locked(key)?, &context, thread).await
+        }
     });
     time::timeout(Duration::from_secs(5), async {
         while waiting() == before {
@@ -302,4 +310,25 @@ async fn a_brief_is_not_delegated_to_one_without_turns_of_its_own() {
         matches!(refused.downcast_ref::<ChannelError>(), Some(ChannelError::NotInThread { .. })),
         "{refused}"
     );
+}
+
+/// Opening and closing a thread take the proof of its lock: one of another thread is refused, and
+/// the thread stays as it was, closed or open.
+#[tokio::test]
+async fn a_thread_is_opened_and_closed_by_the_proof_of_its_lock_alone() {
+    let (channel, context, _, _) = scripted_channel(Script::Answers("ok".to_string())).await;
+    let open = channel.opened_as_run_opens(&context).await;
+    let other = Key::Thread(channel.session_id(), channel.id(), ThreadId::new());
+    let held = TestLocks::default();
+    let locks = held.holding(other);
+    let locked = locks.locked(other).expect("held");
+    let origin = ThreadOrigin { thread: ThreadId::line(channel.id()), message: MessageId::new() };
+    let closed = ThreadId::new();
+
+    let opening = channel.open_thread(&locked, &context, closed, &ThreadSpec::new(origin)).await;
+    assert!(opening.err().is_some_and(|e| e.is::<Uncovered>()), "opening refused");
+    assert!(!channel.is_open(closed), "not opened");
+    let closing = channel.close_thread(&locked, &context, open).await;
+    assert!(closing.err().is_some_and(|e| e.is::<Uncovered>()), "closing refused");
+    assert!(channel.is_open(open), "still open");
 }

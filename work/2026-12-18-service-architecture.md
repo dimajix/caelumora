@@ -441,8 +441,8 @@ not: within a service its own layers see each other, as the modules of a crate d
 | Interface (example) | Frontend | Procedure | Service | Component (platform) | Service (agent side) | Component (agent side) |
 |---|---|---|---|---|---|---|
 | a service's views | yes | yes | yes | yes (the models', the agents') | - | - |
-| the orchestrator (`Procedures`) | yes | - | - | - | - | - |
-| the executor of procedures (`caelumora-locks`) | yes | yes | yes (a follower) | - | - | - |
+| a subject's API for frontends (`Sessions`), provided by its service or by `caelumora-procedures` | yes | - | - | - | - | - |
+| the executor of procedures (`caelumora-locks`) | - (by its subject's API) | yes | yes (an owner of procedures, a follower) | - | - | - |
 | a service's steps (`…Steps`, section 7) | - | yes | its own | - | - | - |
 | the locks (`LockTable`) | - | - (by the executor) | - (by the executor) | - | - | - |
 | an extension point of a holder (the prototype's `UserCompanion`, section 7) | - | - | the holder alone | - | - | - |
@@ -809,6 +809,20 @@ and projects once each and the entity stores 2, the terminal the entity stores 2
 the wiring: the frontends' declarations are the measure of what the sessions service's client API
 has to offer, and they hold it once it does.
 
+**A frontend is handed one API per subject** (decided 2026-12-21). What a frontend does with
+sessions it does by `Sessions`, a trait in the module `api` of the sessions' crate, with projects by
+`Projects`, and so on. Whether an act is an operation of the subject's service or a procedure across
+services is its implementation's to decide, not the frontend's to know. A subject whose acts are all
+its own provides its API itself, as the plugins' subjects do (skills, artifacts, notes, memory). One
+with acts across services has it provided by `caelumora-procedures`, which forwards what is the
+service's own and carries the rest out as procedures; each interface has one provider, and which it
+is the wiring decides. The forwarding draws the frontends' boundary, a list of grants, and repeats
+no logic. Not the sessions service providing it and gathering the acts across services by an
+extension point: their provider uses the sessions' steps, a cycle (section 7). `Procedures` is then
+no interface: the procedures are the inside of their crate. The crate keeps its name, which says
+what it is made of; `caelumora-api` stays the general API into the agent side, and *API* names the
+concept of section 4, which the subjects' traits are, not the layer that implements them.
+
 **A person's actor is a kind of actor of its own** (decided 2026-12-18, question 11). The actor of a
 user (`UserActor`) speaks the actors' protocol already, as an agent's does - what it says it sends
 as `ActorEvent`s in `Envelope`s, of the domain, and what an actor is stands in
@@ -876,7 +890,7 @@ questions 13 to 16 of section 10; what is still uncertain stands in the last col
 | Crate | Service | From | Uncertain |
 |---|---|---|---|
 | `caelumora-sessions` | the sessions service: sessions, channels, threads, the internal actors - approver, delegate - and the kinds of actors the others register as, moderators, the session's commands, outboxes, transport, the attachments of messages, and its own procedures - of sessions, channels, threads and participants, their cascades among them - some 43,000 lines, 21,000 of production code, without the person's actor and the leases, with the orchestrator's 690 lines of `procedure/session.rs` | `session/`, `channel/`, `actor/`, `moderator/`, `command/`, `transport/`, `attachment/`, their parts of `controller/`, `view/` and `procedure/` | - |
-| `caelumora-procedures` | the orchestrator: the procedures that call several services directly - creating a session of a template, with the resolution of what the template names, moving it, attaching a workspace | some 690 lines of `procedure/session.rs`, the 150 of `template.rs` | - |
+| `caelumora-procedures` | the orchestrator: the procedures that call several services directly - creating a session of a template, with the resolution of what the template names, moving it, attaching a workspace -, and the APIs for frontends of the subjects whose acts cross services | some 690 lines of `procedure/session.rs`, the 150 of `template.rs` | - |
 | `caelumora-templates` | the session templates: kept, read as far as a user may start a session of them (issue 106), taken from the seed; the entity stays in the domain, as it builds a `Session` and the wire names it | `EntityStores::session_templates`, the reading of `routes/templates.rs` | - |
 | `caelumora-locks` | the lock table, the executor that defers on a conflict, the proof `Locked`; the leases of sessions against the other processes that share the stores, and their backend (`SessionLocks`, section 7) | `procedure/locks.rs`, `executor.rs`, `session/leases.rs`, `caelumora-store/src/sessions.rs` | - |
 | `caelumora-store` | persistence: the entity, state, history and transcript stores | stays | - |

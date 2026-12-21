@@ -36,6 +36,7 @@ use caelumora_domain::project::{Project, ProjectId, ProjectUpdateEvent};
 use caelumora_domain::query::Query;
 use caelumora_domain::removal::Removal;
 use caelumora_domain::role::RoleId;
+use caelumora_domain::scope::ScopeNotEmpty;
 use caelumora_domain::scope::{Holder, Scope};
 use caelumora_domain::security::{AclEntry, Grant, SecurityAttributes, Subject};
 use caelumora_domain::session::testing::make_session;
@@ -49,12 +50,10 @@ use caelumora_domain::user::{UserId, UserProfile};
 use caelumora_domain::value::name::{Name, NameMatch, ScopedName};
 use caelumora_domain::value::text::{Description, Introduction};
 use caelumora_domain::workspace::{ProcessState, ProcessStatus, Workspace, WorkspaceId};
-use caelumora_entity::scoped::ScopeNotEmpty;
 use caelumora_events::bus::{EventSubscription, SubscriptionTopic};
 use caelumora_kernel::agent::{AgentError, AgentSpec};
 use caelumora_kernel::component::BUNDLE_REF_KIND;
 use caelumora_kernel::group::{GroupError, GroupSpec, GroupView};
-use caelumora_kernel::lock::ProcedureError;
 use caelumora_kernel::procedure::workspace::{AttachWorkspace, DetachWorkspace};
 use caelumora_kernel::project::{ProjectError, ProjectSpec, ProjectView};
 use caelumora_kernel::session::actor::user::UserActor;
@@ -4332,7 +4331,7 @@ async fn a_session_another_process_holds_is_told_of_only_to_who_sees_it() {
     let runs_elsewhere = |refused: &Result<(), anyhow::Error>| {
         matches!(
             refused.as_ref().map_err(|e| e.downcast_ref::<SessionError>()),
-            Err(Some(SessionError::Procedure(ProcedureError::RunsElsewhere(it)))) if *it == id
+            Err(Some(SessionError::RunsElsewhere(it))) if *it == id
         )
     };
     let not_found = |refused: &Result<(), anyhow::Error>| {

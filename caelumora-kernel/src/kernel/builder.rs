@@ -12,7 +12,7 @@ use crate::content::ContentStorage;
 use crate::dependent::{KeepsBehind, SessionChannels, States};
 use crate::group::{GroupManager, ParticipantGroups};
 use crate::library::ForLibrary;
-use crate::lock::ProcedureExecutor;
+use crate::lock;
 use crate::plugin::Plugin;
 use crate::project::{OwnProject, ProjectManager};
 use crate::registration::{Origin, Registrations};
@@ -60,11 +60,11 @@ use caelumora_entity::document::NamedGroups;
 use caelumora_entity::lifecycle::Lifecycle;
 use caelumora_entity::scoped::{HeldKind, ScopeHolders, ScopedEntities};
 use caelumora_events::bus::EventBus;
+use caelumora_locks::{ProcedureExecutor, SessionLeases};
 use caelumora_security::confidentiality::ConfidentialityPolicy;
 use caelumora_security::secret::SecretManager;
 use caelumora_security::{AccessPolicy, Policies};
 use caelumora_store::directories::StoreDirectories;
-use caelumora_store::sessions::SessionLocks;
 use caelumora_store::{EntityStore, EntityStores, Persistence};
 use serde::de::DeserializeOwned;
 use serde_json::Value;
@@ -86,9 +86,11 @@ use std::sync::{Arc, Weak};
 /// plugins'.
 pub struct KernelBuilder {
     persistence: Persistence,
-    /// What holds the sessions against the other processes that share the stores, made beside the
-    /// entity store of the configuration where its type has it (issue 657).
-    session_locks: Option<Arc<dyn SessionLocks>>,
+    /// What carries out the procedures, which the kernel binds to itself.
+    procedures: Arc<ProcedureExecutor>,
+    /// The leases of this process on sessions, which the procedures share with the sessions that
+    /// run here.
+    leases: Arc<SessionLeases>,
     entity_stores: EntityStores,
     secret_manager: Arc<SecretManager>,
     user_manager: Arc<UserManager>,
@@ -224,7 +226,9 @@ impl KernelBuilder {
     /// decides tool calls and what may be done to a channel, the confidentiality policy what may
     /// flow where. `persistence` keeps the entities of every kind, the kernel's and the plugins',
     /// and the states; the builder opens its stores by `policies`, so that they check by nothing
-    /// else. `event_bus`, made of the same policies, carries what is announced.
+    /// else. `event_bus`, made of the same policies, carries what is announced. `procedures`
+    /// carries out the procedures, leasing the sessions they lock by `leases`, which the sessions
+    /// that run here share.
     ///
     /// Of `config`, the kernel takes what it runs by itself, so that a binary cannot drop a
     /// configured part for a default: the global user commands (`commands`), the components that
@@ -236,20 +240,25 @@ impl KernelBuilder {
     /// (`ComponentRegistry::built_in`); a plugin adds its own, and a test stand-ins, such as a
     /// model of its own, through `components`. Their configurations are built with the bundles in
     /// the builder's stores (`ComponentBuilder`). `backends` makes the storages and the user
-    /// backends `config` names, what holds the sessions and tells the directories beside the entity
-    /// store it names, where its type has them (`make_beside`), and what the services of the
-    /// plugins are served by (`make_named`): `Backends::with_plugins` of the plugins registered
-    /// afterwards.
+    /// backends `config` names, what tells the directories beside the entity store it names, where
+    /// its type has it (`make_beside`), and what the services of the plugins are served by
+    /// (`make_named`): `Backends::with_plugins` of the plugins registered afterwards.
     ///
     /// # Errors
     /// If a store of the kernel's kinds cannot be opened, or a storage of workspaces or of content,
-    /// a user backend, or what holds the sessions or tells the directories cannot be made.
+    /// a user backend, or what tells the directories cannot be made.
     #[expect(clippy::too_many_lines, reason = "to be split, longer since rustfmt (issue 490)")]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "what the kernel is wired, until its subjects leave it"
+    )]
     pub fn new(
         persistence: Persistence,
         secret_manager: Arc<SecretManager>,
         policies: Policies,
         event_bus: Arc<EventBus>,
+        procedures: Arc<ProcedureExecutor>,
+        leases: Arc<SessionLeases>,
         config: &AppConfig,
         backends: Arc<Backends>,
     ) -> Result<Self> {
@@ -265,17 +274,10 @@ impl KernelBuilder {
             .with(Arc::clone(&secret_manager))
             .with(Arc::clone(&entity_stores.users));
         // What goes with the entity store, of its configuration, where its type has it (issue 657).
-        let entity_store = &config.persistence.entity_store;
-        let session_locks = backends.make_beside::<dyn SessionLocks>(
-            "session locks",
-            "entity_store",
-            entity_store,
-            &backend_services,
-        )?;
         let directories = backends.make_beside::<dyn StoreDirectories>(
             "store directories",
             "entity_store",
-            entity_store,
+            &config.persistence.entity_store,
             &backend_services,
         )?;
         let storages = Arc::new(backends.make_named::<dyn WorkspaceStorage>(
@@ -358,7 +360,8 @@ impl KernelBuilder {
         let extensions = Self::kernel_extensions(directories)?;
         Ok(Self {
             persistence,
-            session_locks,
+            procedures,
+            leases,
             entity_stores,
             secret_manager,
             user_manager,
@@ -933,7 +936,7 @@ impl KernelBuilder {
         Ok(Arc::new_cyclic(|kernel| {
             let register = Arc::new(SessionRegister::new(
                 Weak::clone(kernel),
-                self.session_locks,
+                self.leases,
                 &self.policies,
                 Arc::clone(&self.event_bus),
                 Arc::clone(&self.entity_stores.sessions),
@@ -976,7 +979,7 @@ impl KernelBuilder {
                 extensions: self.extensions,
                 prompts,
                 seed_sections: self.seed_sections.into_iter().collect(),
-                procedures: Arc::new(ProcedureExecutor::new(Weak::clone(kernel))),
+                procedures: Arc::new(lock::bind(self.procedures, Weak::clone(kernel))),
                 register,
                 sessions,
             }

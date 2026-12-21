@@ -29,7 +29,7 @@ pub(crate) use register::{Found, SessionRegister};
 pub use spec::{ChannelSpec, SessionSpec};
 
 use crate::kernel::{ChannelRuntime, Kernel};
-use crate::lock::{ProcedureError, ProcedureExecutor};
+use crate::lock::KernelExecutor;
 use crate::session::channel::ChannelLoop;
 use crate::session::command::CommandExecutor;
 use crate::session::view::{Viewer, Views};
@@ -46,14 +46,15 @@ use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::event::{Announcing, EntityChange, GlobalEvent};
 use caelumora_domain::privacy::SessionPrivacy;
 use caelumora_domain::project::ProjectId;
+use caelumora_domain::scope::ScopeNotEmpty;
 use caelumora_domain::session::{Session, SessionId};
 use caelumora_domain::store::{StoreError, StoreResult, StoreResultExt};
 use caelumora_domain::template::SessionTemplateId;
 use caelumora_domain::user::User;
 use caelumora_domain::value::name::Name;
 use caelumora_domain::workspace::WorkspaceId;
-use caelumora_entity::scoped::ScopeNotEmpty;
 use caelumora_events::bus::{EventBus, EventSubscription, Following, SubscriptionTopic};
+use caelumora_locks::{ProcedureError, Uncovered};
 use caelumora_security::confidentiality::{ConfidentialityPolicy, ConfidentialityQuestions};
 use caelumora_security::{Policies, SecurityContext};
 use dashmap::DashMap;
@@ -126,15 +127,19 @@ pub enum SessionError {
     /// session or channel is kept.
     #[error(transparent)]
     ScopeNotEmpty(#[from] ScopeNotEmpty),
-    /// What the executor of procedures failed with: the sessions are shut down as the process
-    /// ends (issue 297), and none is started any more, among it (issue 593).
-    #[error(transparent)]
-    Procedure(#[from] ProcedureError),
+    /// A session it would change runs in another process that shares the stores, or is leased
+    /// there: nothing of it is changed here meanwhile.
+    #[error("The session {0} runs in another process")]
+    RunsElsewhere(SessionId),
+    /// Caelumora is ending: its sessions are shut down, and nothing is started or changed any more.
+    #[error("Caelumora is shutting down: nothing is started or changed any more")]
+    ShuttingDown,
     /// What a store reported.
     #[error(transparent)]
     Store(StoreError),
-    /// What anything else a procedure of a session asked failed with - a template, a workspace,
-    /// a channel -, judged further along its chain.
+    /// What anything else a procedure of a session asked failed with (a template, a workspace, a
+    /// channel), and the faults of the procedure itself: the executor's, and a step's proof that
+    /// does not cover what it changes (`Uncovered`). Judged further along its chain.
     #[error("{0}")]
     Failed(#[source] anyhow::Error),
 }
@@ -165,13 +170,40 @@ impl SessionError {
     }
 }
 
+/// A step's proof that does not cover what it changes: a fault of the procedure that handed it.
+impl From<Uncovered> for SessionError {
+    fn from(error: Uncovered) -> Self {
+        Self::Failed(error.into())
+    }
+}
+
+/// What the executor of procedures answered instead of carrying one out, in the session's terms:
+/// a session another process runs, and that Caelumora is ending. Anything else is a fault of the
+/// procedure or of the leases, a failure judged along its chain as any other (`Failed`).
+impl From<ProcedureError> for SessionError {
+    fn from(error: ProcedureError) -> Self {
+        match error {
+            ProcedureError::RunsElsewhere(id) => Self::RunsElsewhere(id),
+            ProcedureError::ShuttingDown | ProcedureError::Gone => Self::ShuttingDown,
+            fault @ (ProcedureError::Nested
+            | ProcedureError::Ended
+            | ProcedureError::Unleased(..)) => Self::Failed(fault.into()),
+        }
+    }
+}
+
 /// What a building block of a session, which answers `anyhow`, failed with, as a procedure of the
-/// session answers it (issue 593): the session's own error as it is, the store's as the session's
-/// error makes it (`From<StoreError>`), anything else as `Failed`.
+/// session answers it: the session's own error as it is, the executor's and the store's as the
+/// session's error makes them (`From<ProcedureError>`, `From<StoreError>`), anything else as
+/// `Failed`.
 impl From<anyhow::Error> for SessionError {
     fn from(error: anyhow::Error) -> Self {
         let error = match error.downcast::<SessionError>() {
             Ok(own) => return own,
+            Err(error) => error,
+        };
+        let error = match error.downcast::<ProcedureError>() {
+            Ok(executor) => return executor.into(),
             Err(error) => error,
         };
         match error.downcast::<StoreError>() {
@@ -442,8 +474,8 @@ impl SessionLoop {
 
     /// The executor of the kernel, for an entry point that reaches the session from within it - a
     /// command run in one of its channels, a plugin's writer bound to it - to carry out the
-    /// procedures of its participants (issue 593); never for a building block of one.
-    pub fn procedures(&self) -> &Arc<ProcedureExecutor> {
+    /// procedures of its participants; never for a building block of one.
+    pub fn procedures(&self) -> &Arc<KernelExecutor> {
         self.kernel.procedures()
     }
 
@@ -567,12 +599,11 @@ impl SessionLoop {
     }
 
     /// Holds the workspace its document names now, live (issue 344): how the running session
-    /// follows the workspace attached to it or taken away (`procedure::workspace::AttachWorkspace`,
-    /// `DetachWorkspace`), or chosen as it was made (`procedure::template::Create`).
+    /// follows the workspace attached to it or taken away (`SessionAt::set_workspace`).
     ///
     /// # Errors
     /// Whatever reading the workspace reports but that it is gone; the session holds what it held.
-    pub(crate) async fn follow_workspace(&self) -> StoreResult<()> {
+    async fn follow_workspace(&self) -> StoreResult<()> {
         let named = self.session().workspace;
         let held = held_workspace(&self.workspaces, self.id, named).await?;
         self.workspace.store(held);
@@ -603,6 +634,7 @@ mod tests {
     use caelumora_domain::agent::Agent;
     use caelumora_domain::channel::HistoryAccess;
     use caelumora_domain::event::{EventPublisher, GlobalEvent};
+    use caelumora_domain::lock::Key;
     use caelumora_domain::security::SecurityAttributes;
     use caelumora_domain::security::{Grant, Subject};
     use caelumora_domain::session::testing::make_session;
@@ -611,6 +643,7 @@ mod tests {
     use caelumora_domain::user::testing::make_user;
     use caelumora_domain::user::User;
     use caelumora_domain::value::name::Name;
+    use caelumora_locks::{ProcedureError, Uncovered};
     use caelumora_security::SecurityContext;
     use caelumora_store::testing::record_users;
     use caelumora_store::testing::stored_agent;
@@ -825,5 +858,57 @@ mod tests {
             matches!(made, SessionError::Store(StoreError::NotFound { entity: "personality", .. })),
             "{made:?}"
         );
+    }
+
+    /// A building block's error that holds a step's refused proof, below a context too, is a
+    /// failure of the session that keeps the proof's refusal as its cause, with the key it names.
+    #[test]
+    fn a_proof_refused_within_a_building_blocks_error_is_a_failure_with_its_cause() {
+        let key = Key::Session(SessionId::new());
+        let failed = anyhow::Error::new(Uncovered { key }).context("starting a member");
+
+        let error = SessionError::from(failed);
+
+        let SessionError::Failed(cause) = &error else { panic!("a failure, not {error:?}") };
+        let refused = cause.downcast_ref::<Uncovered>().map(|uncovered| uncovered.key);
+        assert_eq!(refused, Some(key), "the refusal kept as its cause: {error:?}");
+    }
+
+    /// A building block's error that holds the executor's answer, below a context too, is told in
+    /// the session's terms as that answer is: a kernel gone as a session opens is Caelumora
+    /// ending, not a failure.
+    #[test]
+    fn the_executors_answer_within_a_building_blocks_error_is_told_in_the_sessions_terms() {
+        let gone = anyhow::Error::new(ProcedureError::Gone).context("starting a session");
+        let error = SessionError::from(gone);
+        assert!(matches!(error, SessionError::ShuttingDown), "Caelumora ending: {error:?}");
+        let id = SessionId::new();
+        let elsewhere = anyhow::Error::new(ProcedureError::RunsElsewhere(id));
+        let error = SessionError::from(elsewhere);
+        assert!(matches!(error, SessionError::RunsElsewhere(of) if of == id), "named: {error:?}");
+    }
+
+    /// What the executor answers instead of carrying a procedure out is the session's error in its
+    /// own terms: a session held elsewhere named, Caelumora ending, and a fault of the procedure or
+    /// of the leases as a failure whose cause is kept for the log.
+    #[test]
+    fn what_the_executor_answers_is_told_in_the_sessions_terms() {
+        let id = SessionId::new();
+        let elsewhere = SessionError::from(ProcedureError::RunsElsewhere(id));
+        assert!(matches!(elsewhere, SessionError::RunsElsewhere(of) if of == id), "{elsewhere:?}");
+        for ending in [ProcedureError::ShuttingDown, ProcedureError::Gone] {
+            let error = SessionError::from(ending);
+            assert!(matches!(error, SessionError::ShuttingDown), "{error:?}");
+        }
+        let unleased = ProcedureError::Unleased(id, StoreError::Backend("a lock".to_string()));
+        for fault in [ProcedureError::Nested, ProcedureError::Ended, unleased] {
+            let shown = fault.to_string();
+            let error = SessionError::from(fault);
+            let kept = match &error {
+                SessionError::Failed(cause) => cause.downcast_ref::<ProcedureError>().is_some(),
+                _ => false,
+            };
+            assert!(kept, "{shown}: a failure that keeps its cause, not {error:?}");
+        }
     }
 }

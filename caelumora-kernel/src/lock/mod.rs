@@ -1,189 +1,137 @@
-//! What keeps guarded structural changes apart: the trait `Procedure` each is written as, the keys
-//! it locks, and the `ProcedureExecutor`, which carries it out while it holds them.
+//! `KernelExecutor`: the lock service's executor bound to the kernel, which the kernel's procedures
+//! are carried out in.
 //!
-//! A change is one that has to hold objects a `Key` names against other such changes: the
-//! lifecycle of a session, a channel, a thread or a shared project, a channel's classification,
-//! what a session is put into or given, and who takes part where. A session's attributes are
-//! changed by one too, as that holds the session against other processes. A procedure lies with
-//! the subject whose object it is about (`session::procedure`, `project::procedure`), one over
-//! several subjects in `procedure`.
+//! A procedure (`caelumora_locks::Procedure`) is a change that has to hold objects a key names
+//! (`caelumora_domain::lock::Key`) against other such changes: the lifecycle of a session, a
+//! channel, a thread or a shared project, a channel's classification, what a session is put into
+//! or given, and who takes part where. A session's attributes are changed by one too, as that
+//! holds the session against other processes. A procedure lies with the subject whose object it is
+//! about (`session::procedure`, `project::procedure`), one over several subjects in `procedure`.
 //!
 //! Whether a change is one is decided by that conflict, not by what it changes: putting a session
 //! into another project changes an attribute, and is a procedure since deleting the project
 //! enumerates the sessions that lie in it. An attribute that conflicts only with another write of
 //! it is kept apart by its revision, without a procedure.
 //!
-//! A procedure is first only asked for. Carried out in a task of the executor's, it enumerates
-//! what it would change from the top down and locks it as it finds it (`Procedure::enumerate`):
-//! exclusively what it changes, shared what only has to stay as it is - and the parents of every
-//! key shared with it, which the key names by its path (`Key`). An object it finds locked defers
-//! it: it lets go of everything, waits until that object is free and enumerates again. Holding its
-//! objects, it checks the state it finds and the permissions of what no single object does, before
-//! it asks anything of others - the building blocks enforce what they do themselves -, and carries
-//! the change out or refuses it (`Procedure::carry_out`), recording how to undo each step
-//! (`Compensation`), which
-//! the executor undoes, the last first, if a later step fails. Nothing waits while it holds
-//! anything, so no order of locks is needed; a key at which a deferred procedure waits admits
-//! nobody after it, so that a stop is not starved by a stream of small changes.
-//!
-//! A procedure keeps its place in the queue of one key alone: deferred at another, it waits there
-//! anew, at the end. One that locks many keys under steady traffic on them can so be held back
-//! long - fair for each key, not across keys.
-//!
-//! What a procedure locks under a session holds that session against the other processes that share
-//! the stores, until the procedure is done (`SessionLeases`): one that another process
-//! holds refuses the procedure as it locks it (`ProcedureError::RunsElsewhere`), which ends without
-//! waiting - that process may hold it as long as the session runs there. Whether it does is told
-//! only to whoever may read the session: a procedure within a session reads it as its caller before
-//! it locks anything (`session::procedure::in_session::InSession`), and the others ask, once
-//! refused, whether their caller may read it, and answer as for one that is not there otherwise
-//! (`Procedure::refused`).
-//!
-//! No procedure is carried out within another: it would wait for the keys the other holds, and so
-//! for itself; the executor refuses it (`ProcedureError::Nested`). Code procedures share is shared
-//! as functions, and what every procedure within a session does - reaching, locking and finding
-//! it - by the step type they are written as (`InSession`). What holds the objects lies around
-//! them, in the executor: the objects know nothing of locking, and nothing of it is in their
-//! signatures.
+//! A procedure within a session reads the session as its caller before it locks anything
+//! (`session::procedure::in_session::InSession`); the others ask, once refused, whether their
+//! caller may read it, and answer as for one that is not there otherwise (`Procedure::refused`).
+//! Code procedures share is shared as functions, and what every procedure within a session does -
+//! reaching, locking and finding it - by the step type they are written as (`InSession`).
 
-mod executor;
-mod leases;
-mod locks;
 #[cfg(any(test, feature = "test-support"))]
 pub mod testing;
 
-pub use executor::ProcedureExecutor;
-pub(crate) use leases::SessionLeases;
-pub use locks::{Conflict, Locks};
-
 use crate::kernel::Kernel;
-use async_trait::async_trait;
-use caelumora_domain::actor::ActorId;
-use caelumora_domain::channel::{ChannelId, ThreadId};
-use caelumora_domain::project::ProjectId;
-use caelumora_domain::session::SessionId;
-use caelumora_domain::store::StoreError;
-use caelumora_entity::compensation::Compensation;
-use std::fmt;
+use caelumora_locks::{Procedure, ProcedureError, ProcedureExecutor};
+use std::sync::{Arc, Weak};
+use std::time::Duration;
 
-/// An object of the logical graph a procedure locks, named by its path from the top: locking it
-/// locks its parents shared (`Key::parent`). A project stands apart from the path, since a session
-/// is put into a shared project and taken out again: a procedure locks it where it matters.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum Key {
-    /// A session, with everything in it.
-    Session(SessionId),
-    /// A project.
-    Project(ProjectId),
-    /// A channel of a session.
-    Channel(SessionId, ChannelId),
-    /// A thread of a channel.
-    Thread(SessionId, ChannelId, ThreadId),
-    /// The part of an actor in a session and in every channel of it.
-    Participant(SessionId, ActorId),
+/// The executor of the kernel's procedures: the lock service's, bound to the kernel they are
+/// carried out in. Made once by the `KernelBuilder` (`bind`, `Kernel::procedures`), and held by the
+/// entry points (the frontends, a plugin's writer, whoever follows an event), never by a building
+/// block of a procedure.
+#[derive(Debug)]
+pub struct KernelExecutor {
+    executor: Arc<ProcedureExecutor>,
+    /// The kernel it carries the procedures out in, which holds it.
+    kernel: Weak<Kernel>,
 }
 
-impl Key {
-    /// The key it hangs under; `None` for a session or a project.
-    fn parent(&self) -> Option<Key> {
-        match *self {
-            Key::Session(_) | Key::Project(_) => None,
-            Key::Channel(session, _) | Key::Participant(session, _) => Some(Key::Session(session)),
-            Key::Thread(session, channel, _) => Some(Key::Channel(session, channel)),
-        }
-    }
-
-    /// Its parents and itself, from the top down.
-    fn path(&self) -> Vec<Key> {
-        let mut path = vec![*self];
-        while let Some(parent) = path.last().and_then(Key::parent) {
-            path.push(parent);
-        }
-        path.reverse();
-        path
-    }
+/// The executor `executor` bound to `kernel`, which holds it: only the kernel binds one, so that
+/// nobody carries its procedures out by a table of locks of their own.
+pub(crate) fn bind(executor: Arc<ProcedureExecutor>, kernel: Weak<Kernel>) -> KernelExecutor {
+    KernelExecutor { executor, kernel }
 }
 
-impl fmt::Display for Key {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Key::Session(session) => write!(f, "session {session}"),
-            Key::Project(project) => write!(f, "project {project}"),
-            Key::Channel(session, channel) => write!(f, "channel {session}/{channel}"),
-            Key::Thread(session, channel, thread) => {
-                write!(f, "thread {session}/{channel}/{thread}")
-            }
-            Key::Participant(session, actor) => write!(f, "participant {actor} of {session}"),
-        }
-    }
-}
-
-/// A guarded structural change: one that has to hold objects a `Key` names against other such
-/// changes, carried out by the `ProcedureExecutor` in a task of its own.
-#[async_trait]
-pub trait Procedure: Send + Sync + 'static {
-    /// What enumerating found and carrying the procedure out needs - what reading failed at too.
-    type Plan: Send;
-    /// What it answers its caller.
-    type Output: Send + 'static;
-    /// What it fails with - and what the executor fails with.
-    type Error: From<ProcedureError> + Send + 'static;
-
-    /// Finds from the top down in `kernel` what it would change and locks it as it finds it; reads
-    /// and locks, nothing else. Called again after every conflict that defers it; one that refuses
-    /// it - a session another process holds - ends it.
-    async fn enumerate(
+impl KernelExecutor {
+    /// Carries `procedure` out in the kernel, in a task of its own, and answers what it ended with.
+    /// Dropping the answer leaves the procedure to go on.
+    ///
+    /// # Errors
+    /// As `ProcedureExecutor::run`; `ProcedureError::Gone` once the kernel is gone.
+    pub async fn run<P: Procedure<Context = Kernel>>(
         &self,
-        kernel: &Kernel,
-        locks: &mut Locks<'_>,
-    ) -> Result<Self::Plan, Conflict>;
+        procedure: P,
+    ) -> Result<P::Output, P::Error> {
+        self.executor.run(self.kernel()?, procedure).await
+    }
 
-    /// Holding its objects, checks the state it finds - permissions too - and carries the change
-    /// out by the services of `kernel` or refuses it, recording in `log` how to undo each step.
-    /// One that panics is not undone: its locks are let go and its caller is answered
-    /// `ProcedureError::Ended`, but what it did stays - which is why no procedure unwraps.
-    async fn carry_out(
-        self,
-        plan: Self::Plan,
-        kernel: &Kernel,
-        log: &mut Compensation,
-    ) -> Result<Self::Output, Self::Error>;
+    /// Admits no procedure any more, waits for those under way, then carries out `last` in the
+    /// kernel, all within `within`; `None` if that was not enough. Once the kernel is gone, no
+    /// procedure of it is under way: it answers at once.
+    ///
+    /// # Errors
+    /// What `last` fails with; `ProcedureError::Gone` once the kernel is gone.
+    pub async fn shut_down<P: Procedure<Context = Kernel>>(
+        &self,
+        last: P,
+        within: Duration,
+    ) -> Option<Result<P::Output, P::Error>> {
+        match self.kernel() {
+            Ok(kernel) => self.executor.shut_down(kernel, last, within).await,
+            Err(gone) => Some(Err(gone.into())),
+        }
+    }
 
-    /// What it answers, refused as it enumerated - `refusal`, that another process holds a session
-    /// it would lock -: the refusal, but where its caller is to learn nothing of a session they may
-    /// not read, as of the procedures of a session (`session::procedure::refused`).
-    async fn refused(
-        self,
-        _kernel: &Kernel,
-        refusal: ProcedureError,
-    ) -> Result<Self::Output, Self::Error>
-    where
-        Self: Sized,
-    {
-        Err(refusal.into())
+    /// The kernel, for a procedure to be carried out in.
+    ///
+    /// # Errors
+    /// `ProcedureError::Gone` once it is gone.
+    fn kernel(&self) -> Result<Arc<Kernel>, ProcedureError> {
+        self.kernel.upgrade().ok_or(ProcedureError::Gone)
     }
 }
 
-/// What the executor fails with instead of carrying a procedure out.
-#[derive(Debug, thiserror::Error)]
-pub enum ProcedureError {
-    /// Asked for in carrying out another, which holds the keys it would wait for.
-    #[error("A procedure is not carried out within another")]
-    Nested,
-    /// The executor admits no procedure any more: the process is ending.
-    #[error("Caelumora is shutting down: nothing is started or changed any more")]
-    ShuttingDown,
-    /// The kernel it is carried out in is gone: the process is ending.
-    #[error("Caelumora is ending: its kernel is gone")]
-    Gone,
-    /// Its task ended without an answer; the log tells why.
-    #[error("The procedure ended without an answer")]
-    Ended,
-    /// A session it would lock runs in another process that shares the stores, or is leased there:
-    /// nothing of it is changed here meanwhile.
-    #[error("The session {0} runs in another process")]
-    RunsElsewhere(SessionId),
-    /// Whether another process leased a session it would lock cannot be asked.
-    #[error("The session {0} cannot be leased against the other processes")]
-    Unleased(SessionId, #[source] StoreError),
+#[cfg(test)]
+mod tests {
+    use crate::kernel::Kernel;
+    use crate::session::testing::test_kernel;
+    use async_trait::async_trait;
+    use caelumora_entity::compensation::CompensationLog;
+    use caelumora_locks::{Conflict, Locks, Procedure, ProcedureError};
+    use std::sync::Arc;
+    use std::time::Duration;
+
+    /// A procedure that locks nothing and does nothing.
+    struct Nothing;
+
+    #[async_trait]
+    impl Procedure for Nothing {
+        type Plan = ();
+        type Output = ();
+        type Error = ProcedureError;
+        type Context = Kernel;
+
+        async fn enumerate(&self, _: &Kernel, _: &mut Locks<'_>) -> Result<(), Conflict> {
+            Ok(())
+        }
+
+        async fn carry_out(
+            self,
+            _: (),
+            _: &Kernel,
+            _: &Locks<'_>,
+            _: &mut CompensationLog,
+        ) -> Result<(), ProcedureError> {
+            Ok(())
+        }
+    }
+
+    /// Once the kernel is gone, its executor carries nothing out, and answers a shutdown at once.
+    #[tokio::test]
+    async fn the_executor_of_a_kernel_gone_answers_gone() {
+        let kernel = test_kernel();
+        let executor = Arc::clone(kernel.procedures());
+        executor.run(Nothing).await.expect("carried out while the kernel is there");
+        drop(kernel);
+
+        let run = executor.run(Nothing).await;
+        assert!(matches!(run, Err(ProcedureError::Gone)), "run once it is gone: {run:?}");
+        let shut_down = executor.shut_down(Nothing, Duration::from_secs(5)).await;
+        assert!(
+            matches!(shut_down, Some(Err(ProcedureError::Gone))),
+            "shut down once it is gone: {shut_down:?}"
+        );
+    }
 }

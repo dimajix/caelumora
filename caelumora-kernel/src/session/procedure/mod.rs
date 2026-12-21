@@ -16,17 +16,18 @@
 //! built of the steps offered here: a session made (`establish`, `record_creation`), locked
 //! (`lock_if_there`), found (`in_session::found`), and refused to who may not read it (`refused`).
 
+#[macro_use]
+pub(crate) mod in_session;
 pub mod channel;
 pub mod follower;
 pub(crate) mod holder;
-pub(crate) mod in_session;
 pub mod participant;
 pub mod thread;
 
 pub use in_session::SessionAt;
 
 use crate::kernel::Kernel;
-use crate::lock::{Conflict, Key, Locks, Procedure, ProcedureError, ProcedureExecutor};
+use crate::lock::KernelExecutor;
 use crate::session::channel::Ending;
 use crate::session::{
     require_classification, Found, SessionController, SessionError, SessionLoop, SessionRegister,
@@ -35,13 +36,15 @@ use anyhow::Result;
 use async_trait::async_trait;
 use caelumora_domain::agent::AgentChannelState;
 use caelumora_domain::channel::Channel;
+use caelumora_domain::lock::Key;
 use caelumora_domain::project::ProjectId;
 use caelumora_domain::removal::Removal;
 use caelumora_domain::session::{Session, SessionId};
 use caelumora_domain::store::state::State;
 use caelumora_domain::store::{StoreError, StoreResult, StoreResultExt, Stored};
-use caelumora_entity::compensation::{all_or_nothing, Compensation};
+use caelumora_entity::compensation::{all_or_nothing, CompensationLog};
 use caelumora_entity::lifecycle::Lifecycle;
+use caelumora_locks::{Conflict, Locks, Procedure, ProcedureError};
 use caelumora_security::{ActionType, Enforcement, SecurityContext, STOP};
 use caelumora_store::Deleted;
 use follower::close_delegations_let_go;
@@ -62,7 +65,7 @@ pub(crate) const SHUTDOWN_BOUND: Duration = Duration::from_secs(8);
 /// before it is made: a session not made yet is not there to delete or purge, and what storing it
 /// made of it is taken back by storing it already (`persist`). For every procedure that creates a
 /// session.
-pub(crate) fn record_creation(log: &mut Compensation, kernel: &Arc<Kernel>, id: SessionId) {
+pub(crate) fn record_creation(log: &mut CompensationLog, kernel: &Arc<Kernel>, id: SessionId) {
     let kernel = Arc::clone(kernel);
     log.record("creating the session", async move { roll_back_creation(&kernel, id).await });
 }
@@ -77,7 +80,7 @@ pub(crate) fn record_creation(log: &mut Compensation, kernel: &Arc<Kernel>, id: 
 async fn roll_back_creation(kernel: &Kernel, id: SessionId) -> Result<()> {
     let system = SecurityContext::system();
     let removal = Removal::now(system.caller_id);
-    all_or_nothing("deleting a session not made", async |log: &mut Compensation| {
+    all_or_nothing("deleting a session not made", async |log: &mut CompensationLog| {
         delete(log, kernel, &system, id, &removal).await
     })
     .await?;
@@ -176,6 +179,8 @@ impl Open {
     }
 }
 
+procedure_in_session!(Open);
+
 #[async_trait]
 impl InSession for Open {
     type Plan = ();
@@ -200,7 +205,8 @@ impl InSession for Open {
         (): (),
         kernel: &Kernel,
         session: SessionAt,
-        _: &mut Compensation,
+        _: &Locks<'_>,
+        _: &mut CompensationLog,
     ) -> Result<Arc<SessionLoop>, SessionError> {
         started(kernel, session).await
     }
@@ -242,7 +248,7 @@ type Change = Box<
 /// Changes an attribute of session `id` on behalf of `context`, running or not, by its controller
 /// (`SessionController::set_*`, each asking `UpdateSession` as it stores): held for it against
 /// the other processes, so that the session's one writer stays the process that holds it - one that
-/// another process holds refuses it (`ProcedureError::RunsElsewhere`) -, and one that does not run
+/// another process holds refuses it (`SessionError::RunsElsewhere`) -, and one that does not run
 /// is not started. Where it runs, its loop reads what it holds of it live. A procedure within the
 /// session (`InSession`), which holds a session that runs shared: an attribute conflicts with no
 /// structural change, only with another write of it, which its revision keeps apart. Unlike it,
@@ -269,6 +275,8 @@ impl Update {
         Self { context: context.clone(), id, change: Box::new(change) }
     }
 }
+
+procedure_in_session!(Update);
 
 #[async_trait]
 impl InSession for Update {
@@ -297,7 +305,8 @@ impl InSession for Update {
         (): (),
         _: &Kernel,
         session: SessionAt,
-        _: &mut Compensation,
+        _: &Locks<'_>,
+        _: &mut CompensationLog,
     ) -> Result<(), SessionError> {
         let Self { context, change, .. } = self;
         Ok(change(Arc::clone(session.controller()), context).await?)
@@ -350,6 +359,7 @@ impl Procedure for Stop {
     type Plan = bool;
     type Output = bool;
     type Error = SessionError;
+    type Context = Kernel;
 
     /// Exclusively, so that a start under way is not missed (issue 62); not one there is none of.
     async fn enumerate(&self, kernel: &Kernel, locks: &mut Locks<'_>) -> Result<bool, Conflict> {
@@ -365,7 +375,8 @@ impl Procedure for Stop {
         self,
         there: bool,
         kernel: &Kernel,
-        _: &mut Compensation,
+        _: &Locks<'_>,
+        _: &mut CompensationLog,
     ) -> Result<bool, SessionError> {
         if !there {
             return Err(SessionError::NotFound(self.id));
@@ -410,6 +421,7 @@ impl Procedure for Delete {
     type Plan = bool;
     type Output = bool;
     type Error = SessionError;
+    type Context = Kernel;
 
     /// Whether there is the session.
     async fn enumerate(&self, kernel: &Kernel, locks: &mut Locks<'_>) -> Result<bool, Conflict> {
@@ -422,7 +434,8 @@ impl Procedure for Delete {
         self,
         there: bool,
         kernel: &Kernel,
-        log: &mut Compensation,
+        _: &Locks<'_>,
+        log: &mut CompensationLog,
     ) -> Result<bool, SessionError> {
         if !there {
             return Ok(false);
@@ -460,6 +473,7 @@ impl Procedure for Restore {
     type Plan = bool;
     type Output = Session;
     type Error = SessionError;
+    type Context = Kernel;
 
     /// Whether there is the session.
     async fn enumerate(&self, kernel: &Kernel, locks: &mut Locks<'_>) -> Result<bool, Conflict> {
@@ -472,7 +486,8 @@ impl Procedure for Restore {
         self,
         there: bool,
         kernel: &Kernel,
-        log: &mut Compensation,
+        _: &Locks<'_>,
+        log: &mut CompensationLog,
     ) -> Result<Session, SessionError> {
         if !there {
             return Err(SessionError::NotFound(self.id));
@@ -518,7 +533,7 @@ impl Procedure for Restore {
 /// As `to_delete`; `SessionError::ScopeNotEmpty` if something of its scope or its own project's is
 /// left that `context` may not delete; whatever else the stores report.
 pub(crate) async fn delete(
-    log: &mut Compensation,
+    log: &mut CompensationLog,
     kernel: &Kernel,
     context: &SecurityContext,
     id: SessionId,
@@ -589,7 +604,7 @@ async fn to_delete(
 ///   before its parts come back;
 /// - whatever the store reports as its parts are restored.
 pub(crate) async fn restore(
-    log: &mut Compensation,
+    log: &mut CompensationLog,
     kernel: &Kernel,
     context: &SecurityContext,
     id: SessionId,
@@ -657,6 +672,7 @@ impl Procedure for Purge {
     type Plan = bool;
     type Output = bool;
     type Error = SessionError;
+    type Context = Kernel;
 
     /// Whether there is the session.
     async fn enumerate(&self, kernel: &Kernel, locks: &mut Locks<'_>) -> Result<bool, Conflict> {
@@ -669,7 +685,8 @@ impl Procedure for Purge {
         self,
         there: bool,
         kernel: &Kernel,
-        _: &mut Compensation,
+        _: &Locks<'_>,
+        _: &mut CompensationLog,
     ) -> Result<bool, SessionError> {
         if !there {
             return Ok(false);
@@ -807,6 +824,7 @@ impl Procedure for ShutDown {
     type Plan = Vec<SessionId>;
     type Output = ();
     type Error = SessionError;
+    type Context = Kernel;
 
     /// Every session that runs: none starts meanwhile, as the executor admits nothing any more and
     /// waited for what was under way.
@@ -827,7 +845,8 @@ impl Procedure for ShutDown {
         self,
         ids: Vec<SessionId>,
         kernel: &Kernel,
-        _: &mut Compensation,
+        _: &Locks<'_>,
+        _: &mut CompensationLog,
     ) -> Result<(), SessionError> {
         let sessions = kernel.session_register();
         join_all(ids.into_iter().map(|id| sessions.stop_running(id, Ending::Stop))).await;
@@ -839,7 +858,7 @@ impl Procedure for ShutDown {
 /// Shuts the sessions down as the process ends (issue 297): `procedures` admits nothing any more,
 /// and every session that runs is stopped (`ShutDown`). Returns within `SHUTDOWN_BOUND`, leaving
 /// whatever is still under way to end with the process: a shutdown that hangs is worse than none.
-pub async fn shut_down(procedures: &ProcedureExecutor) {
+pub async fn shut_down(procedures: &KernelExecutor) {
     match procedures.shut_down(ShutDown, SHUTDOWN_BOUND).await {
         Some(Ok(())) => info!("Every session is shut down"),
         Some(Err(error)) => warn!("The sessions were shut down, but: {error}"),
@@ -868,9 +887,7 @@ pub async fn resume_interrupted(kernel: &Kernel) -> usize {
                 info!("Session {id} started again: work was under way in it");
                 started += 1;
             }
-            Err(SessionError::Procedure(
-                error @ (ProcedureError::ShuttingDown | ProcedureError::Gone),
-            )) => {
+            Err(error @ SessionError::ShuttingDown) => {
                 info!("Sessions are no longer started again: {error}");
                 break;
             }
@@ -915,7 +932,6 @@ mod tests {
     use crate::error::is_forbidden;
     use crate::kernel::Kernel;
     use crate::lock::testing::{waits_for, Held};
-    use crate::lock::{Conflict, Key, Locks, Procedure, ProcedureError};
     use crate::project::ProjectSpec;
     use crate::session::channel::STOP_GRACE;
     use crate::session::command::CommandExecutor;
@@ -941,6 +957,7 @@ mod tests {
     use caelumora_domain::component::testing::make_bundle;
     use caelumora_domain::event::{EntityChange, GlobalEvent};
     use caelumora_domain::group::{Group, GroupId};
+    use caelumora_domain::lock::Key;
     use caelumora_domain::project::Project;
     use caelumora_domain::project::ProjectId;
     use caelumora_domain::query::{Filter, Query};
@@ -957,7 +974,8 @@ mod tests {
     use caelumora_domain::value::language::Language;
     use caelumora_domain::value::name::{Name, ScopedName};
     use caelumora_domain::value::time_zone::TimeZone;
-    use caelumora_entity::compensation::Compensation;
+    use caelumora_entity::compensation::CompensationLog;
+    use caelumora_locks::{Conflict, Locks, Procedure};
     use caelumora_security::SecurityContext;
     use caelumora_store::memory::MemoryStore;
     use caelumora_store::testing::record_users;
@@ -1267,12 +1285,19 @@ mod tests {
             type Plan = ();
             type Output = ();
             type Error = anyhow::Error;
+            type Context = Kernel;
 
             async fn enumerate(&self, _: &Kernel, locks: &mut Locks<'_>) -> Result<(), Conflict> {
                 locks.exclusive(Key::Session(self.session.id))
             }
 
-            async fn carry_out(self, (): (), kernel: &Kernel, _: &mut Compensation) -> Result<()> {
+            async fn carry_out(
+                self,
+                (): (),
+                kernel: &Kernel,
+                _: &Locks<'_>,
+                _: &mut CompensationLog,
+            ) -> Result<()> {
                 self.go.acquire().await?.forget();
                 kernel.session_register().start(self.session, self.channels).await?;
                 Ok(())
@@ -1862,7 +1887,7 @@ mod tests {
         let refused = refused.expect_err("refused while another process holds it");
         let elsewhere = matches!(
             refused,
-            SessionError::Procedure(ProcedureError::RunsElsewhere(it)) if it == id
+            SessionError::RunsElsewhere(it) if it == id
         );
         assert!(elsewhere, "as running elsewhere: {refused:?}");
         assert_eq!(stored().await.name.as_str(), "renamed", "unchanged");
@@ -1881,7 +1906,7 @@ mod tests {
             let error = result.expect_err("refused");
             matches!(
                 error.downcast_ref(),
-                Some(SessionError::Procedure(ProcedureError::RunsElsewhere(it))) if *it == id
+                Some(SessionError::RunsElsewhere(it)) if *it == id
             )
         };
 
@@ -2362,7 +2387,7 @@ mod tests {
         let refused = |result: Result<Arc<SessionLoop>>| {
             matches!(
                 result.err().and_then(|e| e.downcast::<SessionError>().ok()),
-                Some(SessionError::Procedure(ProcedureError::ShuttingDown))
+                Some(SessionError::ShuttingDown)
             )
         };
         assert!(refused(kernel.open_session(&alice, stored).await), "a stored one is not started");

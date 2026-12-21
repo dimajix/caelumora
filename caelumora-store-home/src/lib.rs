@@ -17,8 +17,8 @@ pub use definitions::{
 
 use caelumora_domain::session::SessionId;
 use caelumora_domain::store::{EntityKind, StoreResult, Stored};
+use caelumora_locks::{SessionLease, SessionLocks};
 use caelumora_store::documents::{DocumentOf, DocumentStorage};
-use caelumora_store::sessions::{SessionLease, SessionLocks};
 use caelumora_store::{PersistenceBackend, StateStore};
 use caelumora_store_json::{
     lock_file, to_backend_error, FileDocuments, JsonFormat, JsonStates, DEFAULT_JOURNAL_FLOOR,

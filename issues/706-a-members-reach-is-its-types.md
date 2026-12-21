@@ -156,3 +156,8 @@ part of its type's interface or its work moved to its owner.
     are functions of their modules now, as far as `project` reaches. The `ChannelRuntime`, public
     for tests alone, stays within the crate, its methods public as far as it reaches; a channel is
     built by `build_channel`. 1,091 members in the crates are left, 263 of them in the kernel.
+*   2026-12-21: with issue [707](707-the-locks-into-a-service-of-their-own.md), the steps take the
+    proof of the procedure's lock. `cancel_actors`, `close_thread`, `set_workspace` and
+    `set_project` are public now, `follow_workspace` private, a part of the session's step
+    `SessionAt::set_workspace`. `start_member` keeps its reach while `ResolvedParticipant` is the
+    crate's; `lift` and `ProjectManager::lifecycle` stay functions of their module.

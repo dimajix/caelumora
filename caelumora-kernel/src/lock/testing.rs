@@ -1,16 +1,18 @@
 //! What the tests of procedures share: a procedure that holds a key until it is let go, against
 //! which a test sees which keys another procedure locks, and how - or keeps one waiting, as a
-//! plugin's test keeps its procedure (issue 690).
+//! plugin's test keeps its procedure.
 #![expect(
     clippy::unwrap_used,
     clippy::expect_used,
     reason = "test support: what fails here fails the test that uses it"
 )]
 
-use super::{Conflict, Key, Locks, Procedure, ProcedureExecutor};
+use super::KernelExecutor;
 use crate::kernel::Kernel;
 use async_trait::async_trait;
-use caelumora_entity::compensation::Compensation;
+use caelumora_domain::lock::Key;
+use caelumora_entity::compensation::CompensationLog;
+use caelumora_locks::{Conflict, Locks, Procedure};
 use std::sync::Arc;
 use tokio::sync::{oneshot, Semaphore};
 use tokio::task::JoinHandle;
@@ -24,7 +26,7 @@ pub struct Held {
 impl Held {
     /// Holds `key` through `executor` - exclusively if `exclusive`, shared otherwise -, once the
     /// hold is in place.
-    pub async fn key(executor: &Arc<ProcedureExecutor>, key: Key, exclusive: bool) -> Self {
+    pub async fn key(executor: &Arc<KernelExecutor>, key: Key, exclusive: bool) -> Self {
         let release = Arc::new(Semaphore::new(0));
         let (held, holds) = oneshot::channel();
         let holding = Holding { key, exclusive, held, release: Arc::clone(&release) };
@@ -46,9 +48,9 @@ impl Held {
 /// Carries `procedure` out through `executor`, holds that it waits - still under way after a
 /// while -, lets `held` go and answers what it ended with once it went on.
 #[cfg(test)]
-pub(crate) async fn waits_for<P: Procedure>(
+pub(crate) async fn waits_for<P: Procedure<Context = Kernel>>(
     held: Held,
-    executor: &Arc<ProcedureExecutor>,
+    executor: &Arc<KernelExecutor>,
     procedure: P,
 ) -> Result<P::Output, P::Error> {
     use std::time::Duration;
@@ -77,6 +79,7 @@ impl Procedure for Holding {
     type Plan = ();
     type Output = ();
     type Error = anyhow::Error;
+    type Context = Kernel;
 
     async fn enumerate(&self, _: &Kernel, locks: &mut Locks<'_>) -> Result<(), Conflict> {
         match self.exclusive {
@@ -85,7 +88,13 @@ impl Procedure for Holding {
         }
     }
 
-    async fn carry_out(self, (): (), _: &Kernel, _: &mut Compensation) -> anyhow::Result<()> {
+    async fn carry_out(
+        self,
+        (): (),
+        _: &Kernel,
+        _: &Locks<'_>,
+        _: &mut CompensationLog,
+    ) -> anyhow::Result<()> {
         let _ = self.held.send(());
         self.release.acquire().await?.forget();
         Ok(())

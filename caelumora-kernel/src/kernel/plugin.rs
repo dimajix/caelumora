@@ -5,10 +5,11 @@ use crate::backend::Backends;
 use crate::plugin::Plugin;
 use anyhow::{Context, Result};
 use async_trait::async_trait;
-use caelumora_api::component::Services;
+use caelumora_api::component::{ComponentResult, Services};
 use caelumora_api::library::Library;
 use caelumora_domain::config::{AppConfig, BackendConfig};
 use caelumora_events::bus::EventBus;
+use caelumora_locks::{ProcedureExecutor, SessionLeases, SessionLocks};
 use caelumora_microkernel::{
     Circle, Opens, PluginBuilder, Provided, Reach, Role, ServiceDecl, WiringError,
 };
@@ -29,6 +30,7 @@ const SERVICES: Reach = Reach::of(Circle::Platform, &[Role::Service]);
 /// | Service | Provides | Opens |
 /// |---|---|---|
 /// | `policies` | `Policies` | |
+/// | `locks` | `ProcedureExecutor`, `SessionLeases` | |
 /// | `secrets` | `SecretManager` | |
 /// | `stores` | `Persistence` | the backends of the stores |
 /// | `kernel` | `Kernel` | the seed |
@@ -94,19 +96,15 @@ impl caelumora_microkernel::Plugin for KernelPlugin {
     /// from the store they guard, which the kernel binds once it has opened it; it binds it over
     /// given policies too, where nobody reads it.
     fn register(&self, builder: &mut PluginBuilder<'_>) -> Result<(), WiringError> {
-        let backends = self.composition.backends().map_err(failed("the plugin kernel"))?;
+        let backends = self.composition.backends().map_err(|e| builder.failed(e))?;
         let backends = Arc::new(backends);
         let memberships = Arc::new(StoreMemberships::new());
         builder.service(policies(&self.composition, &memberships))?;
+        builder.service(locks(&self.composition, &backends))?;
         builder.service(secrets(&self.composition, &backends))?;
         builder.service(stores(&self.composition, &backends))?;
         builder.service(kernel(&self.composition, &backends, &memberships))
     }
-}
-
-/// How `client` is told to have failed, of the reason.
-fn failed(client: &'static str) -> impl Fn(anyhow::Error) -> WiringError {
-    move |source| WiringError::Failed { client: client.to_string(), source: source.into() }
 }
 
 /// The service `policies`, which learn who belongs to a group from `memberships`.
@@ -118,13 +116,48 @@ fn policies(composition: &Arc<Composition>, memberships: &Arc<StoreMemberships>)
     .provides::<Policies>(SERVICES)
 }
 
+/// The service `locks`: the executor of the procedures, leasing the sessions they lock by what
+/// `backends` makes beside the entity store, where its type has it.
+fn locks(composition: &Arc<Composition>, backends: &Arc<Backends>) -> ServiceDecl {
+    let (composition, backends) = (Arc::clone(composition), Arc::clone(backends));
+    ServiceDecl::new("locks", move |wiring| {
+        let leases = session_leases(&backends, &composition.config);
+        let leases = Arc::new(leases.map_err(|e| wiring.failed(e))?);
+        let executor = Arc::new(ProcedureExecutor::new(Arc::clone(&leases)));
+        Ok(Provided::new().with(executor).with(leases))
+    })
+    .provides::<ProcedureExecutor>(SERVICES)
+    .provides::<SessionLeases>(SERVICES)
+}
+
+/// The leases of sessions by what `backends` makes beside the entity store `config` names, where
+/// its type has it: what holds the sessions against the other processes that share the stores.
+/// It is asked for no service.
+///
+/// # Errors
+/// As `Backends::make_beside`.
+pub(crate) fn session_leases(
+    backends: &Backends,
+    config: &AppConfig,
+) -> ComponentResult<SessionLeases> {
+    let entity_store = &config.persistence.entity_store;
+    let services = Services::empty();
+    let locks = backends.make_beside::<dyn SessionLocks>(
+        "session locks",
+        "entity_store",
+        entity_store,
+        &services,
+    )?;
+    Ok(SessionLeases::new(locks))
+}
+
 /// The service `secrets`, its vaults made by `backends`.
 fn secrets(composition: &Arc<Composition>, backends: &Arc<Backends>) -> ServiceDecl {
     let (composition, backends) = (Arc::clone(composition), Arc::clone(backends));
     ServiceDecl::new("secrets", move |wiring| {
         let policies = wiring.get::<Policies>()?;
         let secrets = composition.secrets(&backends, &policies);
-        Ok(Provided::new().with(Arc::new(secrets.map_err(failed("the service secrets"))?)))
+        Ok(Provided::new().with(Arc::new(secrets.map_err(|e| wiring.failed(e))?)))
     })
     .uses::<Policies>()
     .provides::<SecretManager>(SERVICES)
@@ -136,7 +169,7 @@ fn stores(composition: &Arc<Composition>, backends: &Arc<Backends>) -> ServiceDe
     ServiceDecl::new("stores", move |wiring| {
         let (policies, secrets) = (wiring.get::<Policies>()?, wiring.get::<SecretManager>()?);
         let stores = composition.stores(&backends, &policies, secrets);
-        let stores = stores.map_err(failed("the service stores"))?;
+        let stores = stores.map_err(|e| wiring.failed(e))?;
         Ok(Provided::new().with(Arc::new(stores.clone())).opens(Arc::new(Backing(stores))))
     })
     .uses::<Policies>()
@@ -159,6 +192,8 @@ fn kernel(
             wiring.get::<SecretManager>()?,
             wiring.get::<Policies>()?.as_ref().clone(),
             wiring.get::<EventBus>()?,
+            wiring.get::<ProcedureExecutor>()?,
+            wiring.get::<SessionLeases>()?,
             &composition.config,
             Arc::clone(&backends),
         );
@@ -166,7 +201,7 @@ fn kernel(
             memberships.bind(&builder.entity_stores().groups);
             composition.kernel(builder)
         });
-        let kernel = kernel.map_err(failed("the service kernel"))?;
+        let kernel = kernel.map_err(|e| wiring.failed(e))?;
         let files = composition.config.seed.clone();
         let seed = Arc::new(Seeding { kernel: Arc::clone(&kernel), files });
         Ok(Provided::new().with(kernel).opens(seed))
@@ -175,6 +210,8 @@ fn kernel(
     .uses::<SecretManager>()
     .uses::<Policies>()
     .uses::<EventBus>()
+    .uses::<ProcedureExecutor>()
+    .uses::<SessionLeases>()
     .provides::<Kernel>(Reach::of(Circle::Platform, &[Role::Frontend]))
 }
 
@@ -278,11 +315,15 @@ impl Opens for Seeding {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::lock::testing::Held;
     use crate::seed::SeedSection;
+    use crate::session::testing::SharedStore;
     use crate::testing::kernel_of;
     use caelumora_api::component::NoParams;
     use caelumora_api::error::RegisteredTwice;
+    use caelumora_domain::lock::Key;
     use caelumora_domain::query::Query;
+    use caelumora_domain::session::SessionId;
     use caelumora_domain::store::{EntityKind, StoreResult};
     use caelumora_events::plugin::EventsPlugin;
     use caelumora_microkernel::{FrontendDecl, MicrokernelBuilder};
@@ -406,5 +447,31 @@ mod tests {
         let message = format!("{refused:#}");
         assert!(message.starts_with("the service stores failed: "), "{message}");
         assert!(message.contains("nowhere"), "{message}");
+    }
+
+    /// The service `locks` leases the sessions the procedures lock by the backend made beside the
+    /// entity store, and the kernel's sessions share its leases: a session a procedure holds is
+    /// leased here once, not refused as held elsewhere.
+    #[tokio::test]
+    async fn the_procedures_and_the_sessions_share_the_leases_of_the_service_locks() {
+        let shared = Arc::new(SharedStore::default());
+        let mut config = AppConfig::default();
+        SharedStore::configure(&mut config);
+        let plugins: Vec<Arc<dyn Plugin>> = vec![Arc::<SharedStore>::clone(&shared)];
+        let (persistence, policies) = (Persistence::in_memory(), Policies::permitting_all());
+        let plugin = KernelPlugin::over(config, plugins, Vec::new(), persistence, policies);
+        let wired =
+            MicrokernelBuilder::new().platform(&EventsPlugin).platform(&plugin).build().unwrap();
+        let frontend = FrontendDecl::new("test", |wiring| wiring.get::<Kernel>());
+        let microkernel = wired.open().await.unwrap();
+        let kernel = microkernel.frontend(frontend.uses::<Kernel>()).unwrap();
+
+        let id = SessionId::new();
+        let held = Held::key(kernel.procedures(), Key::Session(id), true).await;
+        assert!(shared.locks.holds(id), "held by the backend beside the entity store");
+        let leased = kernel.session_register().leases().lease(id);
+        assert!(leased.is_ok_and(|lease| lease.is_some()), "the procedure's lease, shared");
+        held.release().await;
+        assert!(!shared.locks.holds(id), "let go once nobody keeps it");
     }
 }

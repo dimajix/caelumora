@@ -4,7 +4,6 @@
 
 use super::{SessionError, SessionLoop};
 use crate::kernel::Kernel;
-use crate::lock::{ProcedureError, SessionLeases};
 use crate::session::channel::Ending;
 use anyhow::Result;
 use caelumora_domain::channel::Channel;
@@ -14,8 +13,8 @@ use caelumora_domain::session;
 use caelumora_domain::session::{Session, SessionId};
 use caelumora_domain::store::Stored;
 use caelumora_events::bus::EventBus;
+use caelumora_locks::{ProcedureError, SessionLease, SessionLeases};
 use caelumora_security::{ActionType, Enforcement, Policies, SecurityContext};
-use caelumora_store::sessions::{SessionLease, SessionLocks};
 use caelumora_store::EntityStore;
 use dashmap::DashMap;
 use futures::future::{self, FutureExt};
@@ -33,13 +32,13 @@ pub(crate) struct SessionRegister {
     /// leaves: it is removed by `stop_running`, with its handle and its lease.
     sessions: DashMap<SessionId, Weak<SessionLoop>>,
     handles: DashMap<SessionId, JoinHandle<()>>,
-    /// The leases of this process on sessions against the others that share the stores (issue
-    /// 554), if any do - shared with the procedures that lock them (issue 659) -; and those the
-    /// sessions that run here keep, let go as they stop.
-    leases: SessionLeases,
+    /// The leases of this process on sessions against the others that share the stores, if any
+    /// do, shared with the procedures that lock them.
+    leases: Arc<SessionLeases>,
+    /// The leases the sessions that run here keep, let go as they stop.
     running_leases: DashMap<SessionId, Arc<SessionLease>>,
     /// The kernel it starts its sessions in, which holds it - known weakly, made with it, as the
-    /// kernel's `ProcedureExecutor` knows it (issue 601).
+    /// kernel's `KernelExecutor` knows it.
     kernel: Weak<Kernel>,
     /// The services it works with, given as it is made (issue 229).
     policies: Policies,
@@ -84,11 +83,11 @@ impl Found {
 
 impl SessionRegister {
     /// The register of the kernel `kernel` - made with it, which holds it -, of the sessions
-    /// `stored` keeps, leased against the other processes that share them by `locks`, if any do,
-    /// asked by `policies` and announced on `events`.
+    /// `stored` keeps, leased against the other processes that share them by `leases`, asked by
+    /// `policies` and announced on `events`.
     pub fn new(
         kernel: Weak<Kernel>,
-        locks: Option<Arc<dyn SessionLocks>>,
+        leases: Arc<SessionLeases>,
         policies: &Policies,
         events: Arc<EventBus>,
         stored: Arc<dyn EntityStore<Session>>,
@@ -96,7 +95,7 @@ impl SessionRegister {
         Self {
             sessions: DashMap::new(),
             handles: DashMap::new(),
-            leases: SessionLeases::new(locks),
+            leases,
             running_leases: DashMap::new(),
             policies: policies.clone(),
             events,
@@ -150,8 +149,8 @@ impl SessionRegister {
         Ok(session_loop)
     }
 
-    /// The leases of this process on sessions against the others that share the stores (issue
-    /// 554), which the procedures' locks share with the sessions that run here (issue 659).
+    /// The leases of this process on sessions against the others that share the stores, which the
+    /// procedures' locks share with the sessions that run here.
     pub fn leases(&self) -> &SessionLeases {
         &self.leases
     }

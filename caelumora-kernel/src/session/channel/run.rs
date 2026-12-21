@@ -1121,6 +1121,7 @@ mod tests {
     use caelumora_domain::confidentiality::{Classification, Confidentiality};
     use caelumora_domain::history::Recipients;
     use caelumora_domain::inquiry::Answer;
+    use caelumora_domain::lock::Key;
     use caelumora_domain::message::testing::make_message;
     use caelumora_domain::message::{Message, MessageId, MessageRole};
     use caelumora_domain::tool::testing::make_tool_call;
@@ -1131,6 +1132,7 @@ mod tests {
     use caelumora_domain::user::UserId;
     use caelumora_domain::value::name::Name;
     use caelumora_domain::work::TurnId;
+    use caelumora_locks::testing::TestLocks;
     use caelumora_security::SecurityContext;
     use caelumora_security::{AccessPolicy, AllowAllPolicy, Policies};
     use caelumora_store::testing::{record_users, stored_agent};
@@ -2980,7 +2982,12 @@ mod tests {
         let (line, thread) = (ThreadId::line(channel.id), ThreadId::new());
         let system = SecurityContext::system();
         let origin = ThreadOrigin { thread: line, message: MessageId::new() };
-        channel.open_thread(&system, thread, &ThreadSpec::new(origin)).await.expect("opened");
+        let key = Key::Thread(channel.session_id, channel.id, thread);
+        let held = TestLocks::default();
+        let locks = held.holding(key);
+        let spec = ThreadSpec::new(origin);
+        let locked = locks.locked(key).unwrap();
+        let _opened = channel.open_thread(&locked, &system, thread, &spec).await.expect("opened");
         carry_out_requests(&channel, &mut running).await;
         let gone = ActorId::Agent(AgentId::new());
         let announcing = Answering::in_channel(channel.session_id, channel.id, "system", &system)
@@ -3712,7 +3719,7 @@ mod tests {
             };
             history.entries().filter(request).count()
         };
-        channel.cancel_actors(None);
+        channel.cancel_actors_held(None);
 
         channel.let_in(from(agent, nudge()), &running).await;
         channel.let_in(from(agent, retry()), &running).await;
@@ -3721,7 +3728,7 @@ mod tests {
         channel.let_in(from(hers, nudge()), &running).await;
         assert!(!channel.is_quiet(line), "a person's nudge ends the quiet");
         assert_eq!(channel.reading_history(requests).await, 1, "and asks whom it names");
-        channel.cancel_actors(None);
+        channel.cancel_actors_held(None);
         channel.let_in(from(hers, retry()), &running).await;
         assert!(!channel.is_quiet(line), "and so does a person's request to answer again");
     }
@@ -3741,7 +3748,7 @@ mod tests {
         let mut running = none_running(&channel);
         let with_turns = StandIn::new(agent, "agent", ActorState::Idle);
         running.start(Arc::new(with_turns), Heard::default(), Position::START);
-        channel.cancel_actors(None);
+        channel.cancel_actors_held(None);
         let said = Message { sender_id: hers, ..make_message(MessageId::new()) };
         channel
             .let_in(

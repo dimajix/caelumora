@@ -94,10 +94,10 @@ What no tool checks:
     only gets shorter.
 *   **An item's `pub`** says it is the crate's API; no lint holds it, since a member's `pub` is its
     type's ([Visibility](#visibility)).
-*   **A crate-private trait with a public blanket implementation**
-    (`impl<P: InSession> Procedure for P`) is declared `pub` in a `pub(crate)` module, and what of
-    it is used outside is re-exported where it is used (`session::procedure::SessionAt`); not as a
-    sealed trait with exceptions of the lints.
+*   **A crate-private trait named in the implementation of a public trait** (`InSession`, in the
+    `Procedure` that `procedure_in_session!` implements) is declared `pub` in a `pub(crate)`
+    module, and what of it is used outside is re-exported where it is used
+    (`session::procedure::SessionAt`); not as a sealed trait with exceptions of the lints.
 *   **Whether the values of a tuple binding belong together** is the reviewer's to judge
     ([Small return values](#small-return-values)).
 
@@ -320,7 +320,11 @@ A running object (`SessionLoop`, `ChannelLoop`, `ParticipantRuntime`) and the en
     plugin answers in the kernel's types
     ([PLUGINS.md](PLUGINS.md#errors-a-plugin-answers-the-kernel-in-the-kernels-types)). Named
     exceptions, whose only caller logs the error whole: `Plugin::register`, `Library::register`,
-    `SeedSection::seed`, `Actor::run`, `LibraryBuilder`, `Opens::open`.
+    `SeedSection::seed`, `Actor::run`, `LibraryBuilder`, `Opens::open`, `Compensation::undo`.
+*   An error that crosses a trust boundary names, in the terms of its interface, what the caller
+    may learn: no error of a crate beneath the interface, which would hand the caller that crate
+    (`SessionError::RunsElsewhere`, not the executor's `ProcedureError`); the domain's and the
+    API's are its terms. A fault behind it is one variant.
 
 ### Messages name what failed
 
@@ -345,7 +349,7 @@ never.
 ### Rolling back
 
 An act that stored something and then fails is rolled back in the kernel's name and its caller gets
-the error. A procedure records each step's undo in its `Compensation`, undone last first by the
+the error. A procedure records each step's undo in its `CompensationLog`, undone last first by the
 executor; a part kept or undone as a whole uses `compensation::all_or_nothing`. Elsewhere a step
 that rolls back is named `roll_back_…`. It is no transaction: what cannot be set back is logged.
 Exception: who is let go from a session stays let go if one channel fails to let them go

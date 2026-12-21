@@ -67,3 +67,39 @@ Decided by the maintainer on 2026-12-21, from the plan:
 ## History
 
 - **2026-12-21** — Opened with the maintainer's decisions on the questions of the plan.
+- **2026-12-21** — The first step, the move, implemented. `Procedure` cannot be implemented over
+  `InSession` by a blanket implementation once it is another crate's trait (Rust's orphan rule):
+  `procedure_in_session!` implements it for each procedure within a session instead, by two
+  generic functions of `in_session`. Only the kernel binds the executor to itself (`lock::bind`).
+- **2026-12-21** — The second step implemented. `carry_out` is handed the procedure's locks;
+  `Locks::locked` gives the proof of a key held exclusively, also of one beneath it, as the key
+  above covers it. The steps require it covered: `ChannelLoop::cancel_actors`, `open_thread`,
+  `close_thread`, `start_member`, `SessionController::set_workspace` and `set_project`,
+  `SessionAt::set_workspace` (storing and following it, taken back as a whole) and
+  `project::controller::lift`. The parts of a procedure that hand a proof on take the locks
+  (`take_in`, `thread::open`, `move_to`, the workspace's `attach`). `Compensation` is a trait,
+  `CompensationLog` one, and `open_thread` and both workspace steps return `Compensated`.
+  `start_member` keeps its reach, as `ResolvedParticipant` is the crate's; the lifecycle of
+  projects takes no proof, as the cascade of every holder hands it out (`Cascaded::lifecycle`).
+- **2026-12-21** — The third step, decided with the acceptance's question on the reach of the
+  executor: an error keeps to the trust boundary it crosses. `SessionError` and `ProjectError`
+  no longer wrap the executor's `ProcedureError`: a session another process runs is their
+  `RunsElsewhere`, Caelumora ending their `ShuttingDown`, and a fault of the procedure or of the
+  leases their `Failed`, judged along its chain as any other failure. A step's proof that does not
+  cover what it changes is such a fault too: the second step's `Uncovered` variants are folded
+  into `Failed`, the refusal its cause. A model is told a fault of the executor as a failure the
+  log explains, no longer in the executor's words. The REST server and the terminal no longer
+  link `caelumora-locks`. CODING-GUIDELINES *Types* states the rule, and AGENTS.md names the API
+  the frontends are handed among the trust boundaries.
+- **2026-12-21** — A fault older than the work, found in the review of the third step: an executor's
+  answer passed on bare in `anyhow` (a kernel gone as a session opened) was told as a failure, 500,
+  not as Caelumora ending, 503 `shutting_down`. `From<anyhow::Error> for SessionError` tells it as
+  the executor's answer is, held by a test.
+- **2026-12-21** — Steps from the acceptance, with the maintainer: `ProjectError` tells a session
+  another process runs as one variant, `RunsElsewhere(Option<SessionId>)`, named to who may read
+  it, `SessionElsewhere` gone; what `refused` answers whom is held by a test. `ScopeNotEmpty` lies
+  in the domain (`caelumora_domain::scope`), judged for users by the API, and the REST server no
+  longer links `caelumora-entity`. `scripts/type-size.sh` leaves out an item guarded for tests,
+  `cfg(any(test, …))` too, up to its end, no longer the rest of its file: `ChannelLoop` counts
+  150, not 100. Its size is issue
+  [708](708-the-channel-loop-is-still-one-type-of-some-150-methods.md).
