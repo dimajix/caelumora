@@ -94,7 +94,7 @@ impl caelumora_microkernel::Plugin for KernelPlugin {
     /// from the store they guard, which the kernel binds once it has opened it; it binds it over
     /// given policies too, where nobody reads it.
     fn register(&self, builder: &mut PluginBuilder<'_>) -> Result<(), WiringError> {
-        let backends = self.composition.backends().map_err(failed("the plugin kernel"))?;
+        let backends = self.composition.backends().map_err(|e| builder.failed(e))?;
         let backends = Arc::new(backends);
         let memberships = Arc::new(StoreMemberships::new());
         builder.service(policies(&self.composition, &memberships))?;
@@ -102,11 +102,6 @@ impl caelumora_microkernel::Plugin for KernelPlugin {
         builder.service(stores(&self.composition, &backends))?;
         builder.service(kernel(&self.composition, &backends, &memberships))
     }
-}
-
-/// How `client` is told to have failed, of the reason.
-fn failed(client: &'static str) -> impl Fn(anyhow::Error) -> WiringError {
-    move |source| WiringError::Failed { client: client.to_string(), source: source.into() }
 }
 
 /// The service `policies`, which learn who belongs to a group from `memberships`.
@@ -124,7 +119,7 @@ fn secrets(composition: &Arc<Composition>, backends: &Arc<Backends>) -> ServiceD
     ServiceDecl::new("secrets", move |wiring| {
         let policies = wiring.get::<Policies>()?;
         let secrets = composition.secrets(&backends, &policies);
-        Ok(Provided::new().with(Arc::new(secrets.map_err(failed("the service secrets"))?)))
+        Ok(Provided::new().with(Arc::new(secrets.map_err(|e| wiring.failed(e))?)))
     })
     .uses::<Policies>()
     .provides::<SecretManager>(SERVICES)
@@ -136,7 +131,7 @@ fn stores(composition: &Arc<Composition>, backends: &Arc<Backends>) -> ServiceDe
     ServiceDecl::new("stores", move |wiring| {
         let (policies, secrets) = (wiring.get::<Policies>()?, wiring.get::<SecretManager>()?);
         let stores = composition.stores(&backends, &policies, secrets);
-        let stores = stores.map_err(failed("the service stores"))?;
+        let stores = stores.map_err(|e| wiring.failed(e))?;
         Ok(Provided::new().with(Arc::new(stores.clone())).opens(Arc::new(Backing(stores))))
     })
     .uses::<Policies>()
@@ -166,7 +161,7 @@ fn kernel(
             memberships.bind(&builder.entity_stores().groups);
             composition.kernel(builder)
         });
-        let kernel = kernel.map_err(failed("the service kernel"))?;
+        let kernel = kernel.map_err(|e| wiring.failed(e))?;
         let files = composition.config.seed.clone();
         let seed = Arc::new(Seeding { kernel: Arc::clone(&kernel), files });
         Ok(Provided::new().with(kernel).opens(seed))

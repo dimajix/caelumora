@@ -76,8 +76,8 @@ impl Plugin for Refuses {
         "refuses"
     }
 
-    fn register(&self, _builder: &mut PluginBuilder<'_>) -> Result<(), WiringError> {
-        Err(WiringError::Failed { client: "the plugin refuses".into(), source: "broken".into() })
+    fn register(&self, builder: &mut PluginBuilder<'_>) -> Result<(), WiringError> {
+        Err(builder.failed("broken"))
     }
 }
 
@@ -85,18 +85,15 @@ impl Plugin for Refuses {
 fn a_plugin_that_cannot_register_ends_the_build() {
     let house = Brings("house", || vec![untouched()]);
     let error = refused(&[&house, &Refuses]);
-    assert_eq!(error.to_string(), "the plugin refuses failed", "named as it named itself");
+    assert_eq!(error.to_string(), "the plugin refuses failed", "named by its builder");
 }
 
 #[test]
 fn a_factory_that_fails_is_named_with_its_cause() {
-    let silent = Brings("silent", || {
-        vec![ServiceDecl::new("silent", |_| {
-            Err(WiringError::Failed { client: "the service silent".into(), source: "dark".into() })
-        })]
-    });
+    let silent =
+        Brings("silent", || vec![ServiceDecl::new("silent", |wiring| Err(wiring.failed("dark")))]);
     let error = refused(&[&silent]);
-    assert_eq!(error.to_string(), "the service silent failed", "named as it named itself");
+    assert_eq!(error.to_string(), "the service silent failed", "named by its wiring");
     assert_eq!(error.source().unwrap().to_string(), "dark", "its cause is kept");
 }
 

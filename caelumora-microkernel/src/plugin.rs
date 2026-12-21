@@ -3,6 +3,7 @@
 use crate::error::WiringError;
 use crate::reach::{Client, Reach};
 use crate::wiring::{Factory, Interface, Provided, Provision, Service, Wiring};
+use std::error::Error;
 
 /// A crate the program lists, which registers what it brings.
 pub trait Plugin {
@@ -73,6 +74,11 @@ impl PluginBuilder<'_> {
         let (plugin, client) = (self.plugin, self.client);
         self.services.push(Service { name, plugin, client, provides, uses, factory });
         Ok(())
+    }
+
+    /// The error of the plugin it serves, which cannot register for a reason of its own.
+    pub fn failed(&self, source: impl Into<Box<dyn Error + Send + Sync>>) -> WiringError {
+        WiringError::Failed { client: format!("the plugin {}", self.plugin), source: source.into() }
     }
 }
 
