@@ -442,7 +442,7 @@ not: within a service its own layers see each other, as the modules of a crate d
 |---|---|---|---|---|---|---|
 | a service's views | yes | yes | yes | yes (the models', the agents') | - | - |
 | a subject's API for frontends (`Sessions`), provided by its service or by `caelumora-procedures` | yes | - | - | - | - | - |
-| the executor of procedures (`caelumora-locks`) | yes | yes | yes (a follower) | - | - | - |
+| the executor of procedures (`caelumora-locks`) | - (by its subject's API) | yes | yes (an owner of procedures, a follower) | - | - | - |
 | a service's steps (`…Steps`, section 7) | - | yes | its own | - | - | - |
 | the locks (`LockTable`) | - | - (by the executor) | - (by the executor) | - | - | - |
 | an extension point of a holder (the prototype's `UserCompanion`, section 7) | - | - | the holder alone | - | - | - |
