@@ -21,6 +21,7 @@ issue files by `issues/generate.sh`, like [INDEX.md](INDEX.md) - never edit it b
 | No. | Status | Priority | Type | Issue |
 |---|---|---|---|---|
 | [669](669-a-deleted-agent-rests-in-its-channels.md) | open | medium | feature | Deleting an agent leaves it listed in every channel it took part in, resting, so that every place that meets it has to check whether it is still there - a running channel records its leave, a stopped one does not -, against the rule that deleting and restoring are events of an entity's lifecycle that stay visible as such, with all their consequences. Part of epic [632](632-epic-architecture-of-the-core.md). |
+| [711](711-a-shared-controller-outlives-its-documents-deletion.md) | open | medium | question | A controller this instance shares (`SharedControllers`) follows the changes of its document's attributes but not its deletion, and lives on while anything holds it, so that whoever holds or is handed it reads, and acts by, a document that is gone, such as an agent acting with the roles of an owner deleted after it was loaded. Part of epic [632](632-epic-architecture-of-the-core.md). |
 
 ## Sessions and channels
 

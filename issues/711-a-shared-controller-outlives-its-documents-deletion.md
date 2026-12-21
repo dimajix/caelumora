@@ -1,0 +1,65 @@
+# 711 — A shared controller outlives its document's deletion
+
+**Status:** open
+**Type:** question
+**Priority:** medium
+**Area:** Persistence
+**Epic:** [632](632-epic-architecture-of-the-core.md)
+**Summary:** A controller this instance shares (`SharedControllers`) follows the changes of its document's attributes but not its deletion, and lives on while anything holds it, so that whoever holds or is handed it reads, and acts by, a document that is gone, such as an agent acting with the roles of an owner deleted after it was loaded.
+
+## The problem
+
+`SharedControllers` keeps one controller per document in an instance, shared by all that use it,
+and has it read its document again at every announced change of its attributes
+(`SharedController::changed`, by default `changes_attributes()`). A deletion is not among them:
+the controller lives on, unchanged, for as long as anything holds it, and is handed out again to
+whoever asks (`SharedControllers::controller` loads only a controller that does not live).
+
+So a deleted document goes on in every controller that lives:
+
+- An agent's controller holds its owner's (`AgentController::owner`) and acts with the owner's
+  roles (`AgentController::security_context`). An owner deleted after the agent was loaded
+  leaves it their roles until the agent's controller goes.
+- A user's controller is held by the channels they take part in, their `UserActor` and every
+  agent they own. Who asks `UserManager::controller` for a deleted user is handed it.
+- An agent's controller outlives its deletion while an actor of it runs; `AgentManager::exists`
+  asks the store for that reason, and `ActorDirectory::resolve` asks it first.
+
+A user's deletion is not even announced: no API deletes a user, an operator deletes the record in
+the store (CHANNELS.md). No controller can follow what nobody announces.
+
+## Why it matters
+
+Each caller that builds a context or decides by a controller has to know that the controller may
+outlive its document, and ask the store besides: `ActorDirectory::resolve` for agents,
+`UserManager::controller` for users since issue
+[710](710-the-process-reaper-asks-in-the-name-of-who-no-longer-takes-part.md). What a controller
+already holds, an agent its owner's, no such check reaches, since it is read synchronously as the
+agent acts. The rule is a convention, kept at each place, and the harm where it is missed is
+rights kept by who is gone.
+
+## Considerations
+
+- **A pattern for every controller.** A shared controller follows its document's deletion as it
+  follows its changes: it learns it is deleted, answers so (a state of its own, or the registry
+  dropping it from what it hands out), and what holds it, an agent its owner's, reads that. Then
+  no caller asks the store besides, and the checks of 710 and of the agents go.
+- **What a controller does once deleted.** Its document may be restored, so it cannot simply end;
+  a deleted user's controller gives no roles, a deleted agent's is handed to nobody. What each
+  kind answers is the kind's, the following is `SharedControllers`'.
+- **A deletion has to be announced.** Every kind's deletion through its `Lifecycle` is announced
+  (`EntityChange::Deleted`). A user's is not: it needs an act that deletes a user, or the users'
+  controllers read anew from time to time, as the controllers that lost announcements are.
+- Related: issue [710](710-the-process-reaper-asks-in-the-name-of-who-no-longer-takes-part.md)
+  fixes what is built anew (B of its decision); this issue is what is held.
+
+## Done when
+
+It is decided how a shared controller follows its document's deletion, for every kind, and the
+checks that ask the store besides the controllers are gone.
+
+## History
+
+- **2026-12-21** — Opened with the maintainer, from the review of issue
+  [710](710-the-process-reaper-asks-in-the-name-of-who-no-longer-takes-part.md): 710 has
+  `UserManager::controller` ask the store, this issue is the general pattern for all controllers.
