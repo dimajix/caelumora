@@ -91,3 +91,7 @@ Decided by the maintainer on 2026-12-21, from the plan:
   log explains, no longer in the executor's words. The REST server and the terminal no longer
   link `caelumora-locks`. CODING-GUIDELINES *Types* states the rule, and AGENTS.md names the API
   the frontends are handed among the trust boundaries.
+- **2026-12-21** — A fault older than the work, found in the review of the third step: an executor's
+  answer passed on bare in `anyhow` (a kernel gone as a session opened) was told as a failure, 500,
+  not as Caelumora ending, 503 `shutting_down`. `From<anyhow::Error> for SessionError` tells it as
+  the executor's answer is, held by a test.
