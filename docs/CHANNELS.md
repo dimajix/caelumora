@@ -30,7 +30,7 @@ channels' scopes, its workspace if made for it - goes with it (`ScopedEntities`,
 deleted with it - not one deleted by hand before, nor one whose name was taken meanwhile -, purging
 it purges them. They are found in the kernel's name, but deleted and restored in the name of whoever
 deletes or restores the session (issue 320): if something is left they may not delete, the session
-is kept and the deletion fails with `ScopeNotEmpty` (`scoped`, raised by the session as
+is kept and the deletion fails with `ScopeNotEmpty` (the domain's `scope`, raised by the session as
 `SessionError::ScopeNotEmpty`), saying how much of which kind is left; what they may not restore
 stays deleted, and the session comes back all the same. The session is marked before its scope is
 deleted, so that nothing of it goes unless the session's deletion was granted; all of it carries the

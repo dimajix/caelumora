@@ -48,54 +48,6 @@ use std::future::Future;
 use std::sync::Arc;
 use tracing::{info, warn};
 
-/// What is left in the scope of something being deleted, which the caller may not delete.
-///
-/// What they may delete was deleted, and the holder is kept. `left` says how many of each kind are
-/// left, not which, since they need not be the caller's to read. The message is meant for users and
-/// answers for itself, alone or in the error of what holds the scope.
-#[derive(Debug, thiserror::Error)]
-#[
-    error(
-        "The {} is not deleted: {} of what lies in its scope may not be deleted by you",
-        shown_holder(.holder),
-        shown_left(.left),
-    )
-]
-pub struct ScopeNotEmpty {
-    /// The scope of what was to be deleted, such as a session's.
-    pub holder: Scope,
-    /// How many of each kind are left.
-    pub left: Vec<(EntityKind, usize)>,
-}
-
-impl ScopeNotEmpty {
-    /// Refuses the deletion of what holds `holder` if anything is `left`.
-    pub fn require_empty(holder: &Scope, left: Vec<(EntityKind, usize)>) -> Result<(), Self> {
-        if left.is_empty() {
-            return Ok(());
-        }
-        Err(Self { holder: holder.clone(), left })
-    }
-}
-
-/// What holds the scope `holder`, as an error names it.
-fn shown_holder(holder: &Scope) -> String {
-    match holder {
-        Scope::SessionScope { session_id } => format!("session {session_id}"),
-        Scope::ChannelScope { session_id, channel_id } => {
-            format!("channel {channel_id} of session {session_id}")
-        }
-        Scope::ProjectScope { project_id } => format!("project {project_id}"),
-        // Nothing else holds a scope that is deleted with it.
-        _ => "holder of the scope".to_string(),
-    }
-}
-
-/// How many of each kind are left, as an error says it: "1 agent, 2 workspace".
-fn shown_left(left: &[(EntityKind, usize)]) -> String {
-    left.iter().map(|(kind, count)| format!("{count} {kind}")).collect::<Vec<_>>().join(", ")
-}
-
 /// A kind whose documents a holder holds in its scopes: its `Lifecycle`, as `ScopedEntities` goes
 /// through it, whatever the kind.
 ///

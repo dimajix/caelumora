@@ -20,11 +20,11 @@
 use crate::kernel::Kernel;
 use async_trait::async_trait;
 use caelumora_domain::removal::Removal;
+use caelumora_domain::scope::ScopeNotEmpty;
 use caelumora_domain::scope::{Holder, Scope};
 use caelumora_domain::store::{EntityKind, StoreError, StoreResult};
 use caelumora_entity::compensation::CompensationLog;
 use caelumora_entity::lifecycle::Lifecycle;
-use caelumora_entity::scoped::ScopeNotEmpty;
 use caelumora_security::SecurityContext;
 use caelumora_store::Deleted;
 use std::sync::Arc;

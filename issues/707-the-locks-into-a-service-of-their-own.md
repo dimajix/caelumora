@@ -95,3 +95,11 @@ Decided by the maintainer on 2026-12-21, from the plan:
   answer passed on bare in `anyhow` (a kernel gone as a session opened) was told as a failure, 500,
   not as Caelumora ending, 503 `shutting_down`. `From<anyhow::Error> for SessionError` tells it as
   the executor's answer is, held by a test.
+- **2026-12-21** — Steps from the acceptance, with the maintainer: `ProjectError` tells a session
+  another process runs as one variant, `RunsElsewhere(Option<SessionId>)`, named to who may read
+  it, `SessionElsewhere` gone; what `refused` answers whom is held by a test. `ScopeNotEmpty` lies
+  in the domain (`caelumora_domain::scope`), judged for users by the API, and the REST server no
+  longer links `caelumora-entity`. `scripts/type-size.sh` leaves out an item guarded for tests,
+  `cfg(any(test, …))` too, up to its end, no longer the rest of its file: `ChannelLoop` counts
+  150, not 100. Its size is issue
+  [708](708-the-channel-loop-is-still-one-type-of-some-150-methods.md).

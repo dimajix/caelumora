@@ -26,11 +26,11 @@ pub use view::ProjectView;
 use crate::session::SessionError;
 use anyhow::Error;
 use caelumora_domain::project::{Project, ProjectId};
+use caelumora_domain::scope::ScopeNotEmpty;
 use caelumora_domain::session::SessionId;
 use caelumora_domain::store::StoreError;
 use caelumora_domain::user::UserId;
 use caelumora_domain::value::ValueError;
-use caelumora_entity::scoped::ScopeNotEmpty;
 use caelumora_locks::{ProcedureError, Uncovered};
 
 #[derive(Debug, thiserror::Error)]

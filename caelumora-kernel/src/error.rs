@@ -13,7 +13,6 @@ use crate::session::view::AgentContextError;
 use crate::session::SessionError;
 use caelumora_api::error::{component_message, store_message, user_message_with};
 use caelumora_domain::security::Refused;
-use caelumora_entity::scoped::ScopeNotEmpty;
 use std::error::Error;
 
 /// The message to show a user for `error`: the outermost error in its chain whose type is known to
@@ -46,9 +45,6 @@ fn judged(e: &(dyn Error + 'static)) -> Option<String> {
             SessionError::Failed(_) => None,
             _ => Some(e.to_string()),
         }
-    } else if let Some(e) = e.downcast_ref::<ScopeNotEmpty>() {
-        // How many of which kind are left, never which: whoever holds the scope raises it.
-        Some(e.to_string())
     } else if let Some(e) = e.downcast_ref::<ProjectError>() {
         // As a workspace's; what a session of it reported is judged further along the chain.
         match e {
@@ -95,7 +91,7 @@ mod tests {
     use caelumora_domain::channel::{ChannelId, ThreadId};
     use caelumora_domain::content::ContentId;
     use caelumora_domain::lock::Key;
-    use caelumora_domain::scope::Scope;
+    use caelumora_domain::scope::{Scope, ScopeNotEmpty};
     use caelumora_domain::session::SessionId;
     use caelumora_domain::store::StoreError;
     use caelumora_domain::store::Stored;

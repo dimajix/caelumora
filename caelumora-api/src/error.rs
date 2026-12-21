@@ -14,6 +14,7 @@ use crate::reader::ViewError;
 use crate::workspace::{StorageError, WorkspaceError};
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::content::ContentId;
+use caelumora_domain::scope::ScopeNotEmpty;
 use caelumora_domain::secret::SecretError;
 use caelumora_domain::store::StoreError;
 use caelumora_domain::template::TemplateError;
@@ -214,6 +215,9 @@ fn judged(e: &(dyn Error + 'static)) -> Option<String> {
     } else if let Some(e) = e.downcast_ref::<TemplateError>() {
         Some(e.to_string())
     } else if let Some(e) = e.downcast_ref::<ValueError>() {
+        Some(e.to_string())
+    } else if let Some(e) = e.downcast_ref::<ScopeNotEmpty>() {
+        // How many of which kind are left, never which: whoever holds the scope raises it.
         Some(e.to_string())
     } else if let Some(e) = e.downcast_ref::<StoreError>() {
         store_message(e)

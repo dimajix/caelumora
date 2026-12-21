@@ -88,7 +88,7 @@ flowchart TD
     agents -. "test-support" .-> store
     api & entity & kernel & locks & logging & rest_api & rest_server & security & store --> domain
     entity & kernel & rest_server & store_home & store_json & store_postgres --> store
-    kernel & locks & rest_server & subagents --> entity
+    kernel & locks & subagents --> entity
     kernel & rest_server --> events
     kernel & store_home & subagents --> locks
 ```
