@@ -53,10 +53,10 @@ pub enum ProjectError {
     Invalid(#[from] ValueError),
     #[error(transparent)]
     Store(StoreError),
-    /// A session of the project it would change runs in another process, to a caller who may read
-    /// that session.
-    #[error("the session {0} runs in another process")]
-    RunsElsewhere(SessionId),
+    /// A session of the project it would change runs in another process: named to a caller who
+    /// may read that session, `None` to one who may read the project alone.
+    #[error("{} runs in another process", running_elsewhere(*.0))]
+    RunsElsewhere(Option<SessionId>),
     /// Caelumora is ending: nothing is started or changed any more.
     #[error("Caelumora is shutting down: nothing is started or changed any more")]
     ShuttingDown,
@@ -64,10 +64,6 @@ pub enum ProjectError {
     /// changes (`Uncovered`), or of the leases of its sessions: a failure judged along its chain.
     #[error("{0}")]
     Failed(#[source] Error),
-    /// A session of the project another process holds (issue 554), to a caller who may not read
-    /// that session: which one is not told (issue 659).
-    #[error("a session of the project runs in another process")]
-    SessionElsewhere,
     /// A session of the project that could not be deleted, restored or purged with it.
     #[error("a session of the project: {0}")]
     Session(#[source] Error),
@@ -97,7 +93,7 @@ impl From<Uncovered> for ProjectError {
 impl From<ProcedureError> for ProjectError {
     fn from(error: ProcedureError) -> Self {
         match SessionError::from(error) {
-            SessionError::RunsElsewhere(id) => Self::RunsElsewhere(id),
+            SessionError::RunsElsewhere(id) => Self::RunsElsewhere(Some(id)),
             SessionError::ShuttingDown => Self::ShuttingDown,
             fault => Self::Failed(fault.untyped()),
         }
@@ -106,11 +102,31 @@ impl From<ProcedureError> for ProjectError {
 
 pub type ProjectResult<T> = Result<T, ProjectError>;
 
+/// The session that runs in another process, as `ProjectError::RunsElsewhere` names it: by its id,
+/// or as a session of the project where the caller may not read it.
+fn running_elsewhere(session: Option<SessionId>) -> String {
+    match session {
+        Some(id) => format!("the session {id}"),
+        None => "a session of the project".to_string(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::ProjectError;
     use caelumora_domain::session::SessionId;
     use caelumora_locks::ProcedureError;
+
+    /// A session of the project that runs in another process is named to who may read it, and
+    /// told as a session of the project otherwise: one fact, with its name or without.
+    #[test]
+    fn a_session_running_elsewhere_is_named_or_told_as_one_of_the_project() {
+        let id = SessionId::new();
+        let named = ProjectError::RunsElsewhere(Some(id)).to_string();
+        assert_eq!(named, format!("the session {id} runs in another process"), "named");
+        let unnamed = ProjectError::RunsElsewhere(None).to_string();
+        assert_eq!(unnamed, "a session of the project runs in another process", "unnamed");
+    }
 
     /// What the executor answers instead of carrying a procedure of a project out is the project's
     /// error in its own terms, as a session's error tells it.
@@ -118,7 +134,10 @@ mod tests {
     fn what_the_executor_answers_is_told_in_the_projects_terms() {
         let id = SessionId::new();
         let elsewhere = ProjectError::from(ProcedureError::RunsElsewhere(id));
-        assert!(matches!(elsewhere, ProjectError::RunsElsewhere(of) if of == id), "{elsewhere:?}");
+        assert!(
+            matches!(elsewhere, ProjectError::RunsElsewhere(Some(of)) if of == id),
+            "{elsewhere:?}"
+        );
         let ending = ProjectError::from(ProcedureError::Gone);
         assert!(matches!(ending, ProjectError::ShuttingDown), "{ending:?}");
         let fault = ProjectError::from(ProcedureError::Ended);

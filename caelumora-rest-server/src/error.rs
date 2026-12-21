@@ -398,9 +398,7 @@ impl From<ProjectError> for ApiError {
             ProjectError::Invalid(e) => e.into(),
             ProjectError::Store(e) => e.into(),
             ProjectError::Session(e) => e.into(),
-            ProjectError::RunsElsewhere(_) | ProjectError::SessionElsewhere => {
-                Self::conflict("session_runs_elsewhere", detail)
-            }
+            ProjectError::RunsElsewhere(_) => Self::conflict("session_runs_elsewhere", detail),
             ProjectError::ShuttingDown => Self::unavailable("shutting_down", detail),
             ProjectError::Failed(e) => e.into(),
         }
@@ -1076,12 +1074,12 @@ mod tests {
         };
         assert_eq!(answer(ProjectError::ScopeNotEmpty(left)), (409, "scope_not_empty".to_string()));
         assert_eq!(
-            answer(ProjectError::SessionElsewhere),
+            answer(ProjectError::RunsElsewhere(None)),
             (409, "session_runs_elsewhere".to_string()),
             "a session of it another process holds, unnamed"
         );
         assert_eq!(
-            answer(ProjectError::RunsElsewhere(SessionId::new())),
+            answer(ProjectError::RunsElsewhere(Some(SessionId::new()))),
             (409, "session_runs_elsewhere".to_string()),
             "a session of it another process holds, named to who may read it"
         );

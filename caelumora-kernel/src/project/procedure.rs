@@ -462,8 +462,8 @@ enum Seen {
 
 /// What a procedure on project `id`, found as `seen` says, answers `context`, refused as it
 /// enumerated - `refusal`, that another process holds a session of it (`Procedure::refused`): the
-/// refusal if they may read that session, live or deleted; `ProjectError::SessionElsewhere`,
-/// naming none, if they may read the project; and `ProjectError::NotFound` as for a project that
+/// refusal if they may read that session, live or deleted; `ProjectError::RunsElsewhere` naming
+/// none if they may read the project; and `ProjectError::NotFound` as for a project that
 /// is not there otherwise - so that a session another process holds is named only to whoever may
 /// read it. A session whose lease cannot be asked (`Unleased`) is a fault, answered as such
 /// (`ProjectError::Failed`): that names no session.
@@ -487,7 +487,7 @@ async fn refused(
         Seen::Deleted => store.get_deleted(context, id).await.is_ok(),
     };
     match project_seen {
-        true => ProjectError::SessionElsewhere,
+        true => ProjectError::RunsElsewhere(None),
         false => ProjectError::NotFound(id),
     }
 }
@@ -633,7 +633,7 @@ mod tests {
         assert!(
             matches!(
                 &refused,
-                Err(ProjectError::RunsElsewhere(it)) if *it == id
+                Err(ProjectError::RunsElsewhere(Some(it))) if *it == id
             ),
             "left to the other: {refused:?}"
         );
