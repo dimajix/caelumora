@@ -193,12 +193,17 @@ impl From<ProcedureError> for SessionError {
 }
 
 /// What a building block of a session, which answers `anyhow`, failed with, as a procedure of the
-/// session answers it: the session's own error as it is, the store's as the session's error makes
-/// it (`From<StoreError>`), anything else as `Failed`.
+/// session answers it: the session's own error as it is, the executor's and the store's as the
+/// session's error makes them (`From<ProcedureError>`, `From<StoreError>`), anything else as
+/// `Failed`.
 impl From<anyhow::Error> for SessionError {
     fn from(error: anyhow::Error) -> Self {
         let error = match error.downcast::<SessionError>() {
             Ok(own) => return own,
+            Err(error) => error,
+        };
+        let error = match error.downcast::<ProcedureError>() {
+            Ok(executor) => return executor.into(),
             Err(error) => error,
         };
         match error.downcast::<StoreError>() {
@@ -867,6 +872,20 @@ mod tests {
         let SessionError::Failed(cause) = &error else { panic!("a failure, not {error:?}") };
         let refused = cause.downcast_ref::<Uncovered>().map(|uncovered| uncovered.key);
         assert_eq!(refused, Some(key), "the refusal kept as its cause: {error:?}");
+    }
+
+    /// A building block's error that holds the executor's answer, below a context too, is told in
+    /// the session's terms as that answer is: a kernel gone as a session opens is Caelumora
+    /// ending, not a failure.
+    #[test]
+    fn the_executors_answer_within_a_building_blocks_error_is_told_in_the_sessions_terms() {
+        let gone = anyhow::Error::new(ProcedureError::Gone).context("starting a session");
+        let error = SessionError::from(gone);
+        assert!(matches!(error, SessionError::ShuttingDown), "Caelumora ending: {error:?}");
+        let id = SessionId::new();
+        let elsewhere = anyhow::Error::new(ProcedureError::RunsElsewhere(id));
+        let error = SessionError::from(elsewhere);
+        assert!(matches!(error, SessionError::RunsElsewhere(of) if of == id), "named: {error:?}");
     }
 
     /// What the executor answers instead of carrying a procedure out is the session's error in its
