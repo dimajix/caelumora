@@ -53,4 +53,8 @@ only participant is a deleted user is ended.
   kept as a question that cannot be answered, would keep the process for good; it is left out as
   the channel leaves it out. The tests found the directory resolving a deleted user whose
   controller lived on; it asks the store, as for agents.
+- **2026-12-21** — Decided with the maintainer from the review: `acting::owner_context` had the
+  same fault for the owner of a channel or a session, building their components and commands with
+  the roles of a deleted user whose controller lived on. It asks the store whether they exist, as
+  the directory does now, in a second commit of this issue.
 
