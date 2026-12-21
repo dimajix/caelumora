@@ -1037,9 +1037,10 @@ holding what it did.
     changed to its subject's manager - no facade kept until step 6.
 5.  **The subjects into crates of their own**, as section 8 cuts them, one step each. The first
     brings the microkernel ([its plan](2026-12-18-service-architecture-first-move.md)): its
-    crate, and three services wired by it, made, then opened (section 3) - the policies, the event
-    bus in `caelumora-events`, which uses them, and the kernel, which uses both, registered by its
-    plugin `KernelPlugin`, its stores and its seed opened as it opens -; the programs listing their
+    crate, and five services wired by it, made, then opened (section 3) - the policies, the event
+    bus in `caelumora-events`, the secrets, the stores, which open themselves, and the kernel, which
+    uses the four and loads its seed as it opens; all but the bus are registered by the kernel's
+    plugin `KernelPlugin` (decided 2026-12-20) -; the programs listing their
     plugins by one function their tests share. Then the locks, the secrets, the texts, the seed,
     the users, the groups, the platform's agents - the agent side's runtime renamed
     `caelumora-cognition` first -, the projects, the content, the templates, the components, the
@@ -1050,8 +1051,10 @@ holding what it did.
     manager (step 4). `KernelPlugin` holds today's kernel as one service while it is cut: it
     registers one service fewer with each move, the kernel wired what it made before - the
     policies too, which it registers beside the kernel until the groups leave it (the plan's
-    question 7). With the last move, what is left of today's kernel is the sessions service
-    (`caelumora-sessions`, section 10), and `KernelPlugin` its plugin, named by its subject.
+    question 7). The stores need a step too, whose place in this order is open: before a second
+    service uses them, they hold the policies their stores check by. With the last move, what is
+    left of today's kernel is the sessions service (`caelumora-sessions`, section 10), and
+    `KernelPlugin` its plugin, named by its subject.
 6.  **The sessions service's client API** (673, for the REST server and the terminal), and *Layers*
     changed: the frontends declare their uses, which measure what the API offers (section 7). With
     it the person's actor into `caelumora-persons`, `AgentKinds` into the kinds of actors.

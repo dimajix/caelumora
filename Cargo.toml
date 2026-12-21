@@ -4,6 +4,7 @@ members = [
     "caelumora-security",
     "caelumora-store",
     "caelumora-entity",
+    "caelumora-events",
     "caelumora-api",
     "caelumora-kernel",
     "caelumora-agents",
@@ -14,6 +15,7 @@ members = [
     "caelumora-rest-server",
     "caelumora-skills",
     "caelumora-memory",
+    "caelumora-microkernel",
     "caelumora-notes",
     "caelumora-compaction",
     "caelumora-artifacts",
@@ -118,6 +120,7 @@ caelumora-domain = { path = "caelumora-domain" }
 caelumora-security = { path = "caelumora-security" }
 caelumora-store = { path = "caelumora-store" }
 caelumora-entity = { path = "caelumora-entity" }
+caelumora-events = { path = "caelumora-events" }
 caelumora-api = { path = "caelumora-api" }
 caelumora-kernel = { path = "caelumora-kernel" }
 caelumora-agents = { path = "caelumora-agents" }
@@ -126,6 +129,7 @@ caelumora-rest-api = { path = "caelumora-rest-api" }
 caelumora-rest-server = { path = "caelumora-rest-server" }
 caelumora-skills = { path = "caelumora-skills", default-features = false }
 caelumora-memory = { path = "caelumora-memory", default-features = false }
+caelumora-microkernel = { path = "caelumora-microkernel" }
 caelumora-notes = { path = "caelumora-notes", default-features = false }
 caelumora-compaction = { path = "caelumora-compaction" }
 caelumora-artifacts = { path = "caelumora-artifacts", default-features = false }

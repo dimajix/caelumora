@@ -1,9 +1,9 @@
 //! The kernel: what everything in a process shares, built once, and the runtimes it gives a channel
 //! and an actor.
 //!
-//! - The `Kernel` holds the process-wide services and managers - the policies, the stores, the
-//!   event bus, the controllers, the component kinds -, made once by the `KernelBuilder`
-//!   (`builder`) from the configuration and what the plugins register (issue 323).
+//! - The `Kernel` holds the process-wide services and managers: the policies, the stores and the
+//!   event bus it is given, and the controllers and component kinds the `KernelBuilder`
+//!   (`builder`) makes once, of the configuration and what the plugins register.
 //! - A `ChannelRuntime` (`channel`) is what a channel is built with: the
 //!   services it reads once, by name, the user commands and controller of
 //!   its session, and a handle to the channel itself (issues 360, 361).
@@ -15,6 +15,8 @@
 //! - What the plugins and the kernel bind to the views of an agent's work is kept as its extensions
 //!   (`extension`, issue 516); where the stores keep the work's session and channel on the host is
 //!   one of the kernel's (`directories`, issue 577).
+//! - The `KernelPlugin` (`plugin`) joins the kernel to a program as services of the microkernel:
+//!   the policies, the secrets, the stores and the kernel itself.
 //! - In whose name an actor acts or a graph of components is built is an `Acting` (`acting`, issues
 //!   516, 520): what the kernel builds the context of each call from.
 
@@ -26,6 +28,7 @@ mod call_policy;
 mod channel;
 mod directories;
 mod extension;
+mod plugin;
 mod work;
 
 pub use acting::Acting;
@@ -34,11 +37,11 @@ pub use actor::ParticipantRuntime;
 pub use agent::AgentRuntime;
 pub use builder::KernelBuilder;
 pub(crate) use channel::ChannelRuntime;
+pub use plugin::KernelPlugin;
 
 use crate::agent::AgentManager;
 use crate::component::BuildContext;
 use crate::component::ComponentBuilder;
-use crate::event::EventBus;
 use crate::group::GroupManager;
 use crate::lock::ProcedureExecutor;
 use crate::project::ProjectManager;
@@ -59,6 +62,7 @@ use caelumora_domain::component::ComponentConfig;
 use caelumora_domain::prompt_catalogue::PromptCatalogue;
 use caelumora_domain::session::Session;
 use caelumora_entity::scoped::ScopedEntities;
+use caelumora_events::bus::EventBus;
 use caelumora_security::confidentiality::ConfidentialityPolicy;
 use caelumora_security::secret::SecretManager;
 use caelumora_security::{AccessPolicy, Policies};

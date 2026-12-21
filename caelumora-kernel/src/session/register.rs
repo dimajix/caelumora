@@ -3,7 +3,6 @@
 //! or stored (issues 554, 601, 639).
 
 use super::{SessionError, SessionLoop};
-use crate::event::EventBus;
 use crate::kernel::Kernel;
 use crate::lock::{ProcedureError, SessionLeases};
 use crate::session::channel::Ending;
@@ -14,6 +13,7 @@ use caelumora_domain::security::SecurityAttributes;
 use caelumora_domain::session;
 use caelumora_domain::session::{Session, SessionId};
 use caelumora_domain::store::Stored;
+use caelumora_events::bus::EventBus;
 use caelumora_security::{ActionType, Enforcement, Policies, SecurityContext};
 use caelumora_store::sessions::{SessionLease, SessionLocks};
 use caelumora_store::EntityStore;

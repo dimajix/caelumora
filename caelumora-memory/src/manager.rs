@@ -9,7 +9,7 @@ use caelumora_domain::agent::{Agent, AgentId};
 use caelumora_domain::store::StoreResult;
 use caelumora_entity::dependent::Dependent;
 use caelumora_entity::lifecycle::Lifecycle;
-use caelumora_kernel::event::EventBus;
+use caelumora_events::bus::EventBus;
 use caelumora_store::EntityStore;
 use std::collections::HashMap;
 use std::fmt;

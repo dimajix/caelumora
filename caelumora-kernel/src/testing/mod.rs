@@ -28,7 +28,7 @@ use crate::backend::Backends;
 use crate::component::ComponentRegistry;
 use crate::error::refusal;
 use crate::group::GroupManager;
-use crate::kernel::{Kernel, KernelBuilder, ParticipantRuntime};
+use crate::kernel::{Kernel, KernelBuilder, KernelPlugin, ParticipantRuntime};
 use crate::lock::{Conflict, Key, Locks, Procedure};
 use crate::plugin::Plugin;
 use crate::procedure::project::Move;
@@ -100,6 +100,9 @@ use caelumora_domain::value::text::{Description, Introduction};
 use caelumora_domain::workspace::WorkspaceId;
 use caelumora_entity::compensation::Compensation;
 use caelumora_entity::lifecycle::Lifecycle;
+use caelumora_events::bus::EventBus;
+use caelumora_events::plugin::EventsPlugin;
+use caelumora_microkernel::{FrontendDecl, MicrokernelBuilder};
 use caelumora_security::confidentiality::{ConfidentialityPolicy, ConfidentialityRules};
 use caelumora_security::secret::SecretManager;
 use caelumora_security::{
@@ -421,12 +424,15 @@ impl TestKernel<'_> {
     /// As `Backends::with_plugins`, `KernelBuilder::new`, `plugin`, `library` and `build`.
     pub fn try_build(self) -> Result<Arc<Kernel>> {
         let secrets = Arc::new(SecretManager::of_test_vaults(Arc::clone(&self.access_policy)));
+        let policies = Policies::new(self.access_policy, self.confidentiality);
+        let bus = Arc::new(EventBus::new(&policies));
         let mut builder = KernelBuilder::new(
             self.store,
             secrets,
-            Policies::new(self.access_policy, self.confidentiality),
+            policies,
+            bus,
             &self.config,
-            Backends::with_plugins(&self.plugins)?,
+            Arc::new(Backends::with_plugins(&self.plugins)?),
         )?;
         builder.registering_as(Origin::Test, |builder| (self.components)(builder.components()))?;
         for plugin in self.plugins {
@@ -440,6 +446,18 @@ impl TestKernel<'_> {
         })?;
         builder.build()
     }
+}
+
+/// The kernel `config` describes, with `plugins` and without libraries, made and opened as a
+/// program does it: by the microkernel.
+///
+/// # Errors
+/// As `MicrokernelBuilder::build` and `WiredMicrokernel::open`.
+pub async fn kernel_of(config: AppConfig, plugins: Vec<Arc<dyn Plugin>>) -> Result<Arc<Kernel>> {
+    let plugin = KernelPlugin::new(config, plugins, Vec::new());
+    let wired = MicrokernelBuilder::new().platform(&EventsPlugin).platform(&plugin).build()?;
+    let test = FrontendDecl::new("test", |wiring| wiring.get::<Kernel>());
+    Ok(wired.open().await?.frontend(test.uses::<Kernel>())?)
 }
 
 /// The role every user of the world holds.

@@ -1439,7 +1439,6 @@ impl Procedure for Follow {
 mod tests {
     use super::{Follow, LetGo, LetGoFromThread, TakeIn, TakeIntoThread};
     use crate::component::BUNDLE_REF_KIND;
-    use crate::event::SubscriptionTopic;
     use crate::kernel::Kernel;
     use crate::lock::testing::{waits_for, Held};
     use crate::lock::Key;
@@ -1470,6 +1469,7 @@ mod tests {
     use caelumora_domain::store::StoreError;
     use caelumora_domain::user::testing::make_user;
     use caelumora_domain::user::{User, UserId};
+    use caelumora_events::bus::SubscriptionTopic;
     use caelumora_security::SecurityContext;
     use caelumora_store::memory::MemoryStore;
     use caelumora_store::testing::record_users;

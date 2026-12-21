@@ -10,7 +10,6 @@ use crate::backend::{Backends, NamedBackends};
 use crate::component::{ComponentBuilder, ComponentRegistry};
 use crate::content::ContentStorage;
 use crate::dependent::{KeepsBehind, SessionChannels, States};
-use crate::event::EventBus;
 use crate::group::{GroupManager, ParticipantGroups};
 use crate::library::ForLibrary;
 use crate::lock::ProcedureExecutor;
@@ -60,13 +59,13 @@ use caelumora_entity::dependent::Dependent;
 use caelumora_entity::document::NamedGroups;
 use caelumora_entity::lifecycle::Lifecycle;
 use caelumora_entity::scoped::{HeldKind, ScopeHolders, ScopedEntities};
+use caelumora_events::bus::EventBus;
 use caelumora_security::confidentiality::ConfidentialityPolicy;
 use caelumora_security::secret::SecretManager;
 use caelumora_security::{AccessPolicy, Policies};
 use caelumora_store::directories::StoreDirectories;
-use caelumora_store::memberships::StoreMemberships;
 use caelumora_store::sessions::SessionLocks;
-use caelumora_store::{EntityStore, EntityStores, Persistence, PersistenceBackend};
+use caelumora_store::{EntityStore, EntityStores, Persistence};
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 use std::any::TypeId;
@@ -109,7 +108,7 @@ pub struct KernelBuilder {
     content_storages: Arc<NamedBackends<dyn ContentStorage>>,
     /// The backends the kernel and the plugins registered, which make what a plugin's service is
     /// served by (`make_named`, issue 520), with the services they may ask for.
-    backends: Backends,
+    backends: Arc<Backends>,
     backend_services: Services,
     attachments: Arc<AttachmentManager>,
     groups: Arc<GroupManager>,
@@ -223,23 +222,24 @@ impl KernelBuilder {
     /// The builder of the kernel everything in a process shares, with the kernel's services and
     /// managers made. `policies` are those the whole process was configured with: the access policy
     /// decides tool calls and what may be done to a channel, the confidentiality policy what may
-    /// flow where (issue 304). `persistence` keeps the entities of every kind, the kernel's and the
-    /// plugins', and the states; the builder opens its stores by `policies`, so that they check by
-    /// nothing else (issue 449). Of `config`, the kernel takes what it runs by itself, so that a
-    /// binary cannot drop a configured part for a default: the global user commands (`commands`),
-    /// the components that replace built-in defaults of facets of which an agent has one
-    /// (`component_defaults`, issue 99), what the system restricts of tool calls (`approvals`,
-    /// issue 13), the storages workspaces are made in (`workspaces`, issue 253), the storages of
-    /// content (`content`, issue 282), what a message may carry (`attachments`, issue 282), the
-    /// user backends (`users`) and the sections of the plugins and the libraries. The component
-    /// kinds agents and sessions are built from are the built-in ones
+    /// flow where. `persistence` keeps the entities of every kind, the kernel's and the plugins',
+    /// and the states; the builder opens its stores by `policies`, so that they check by nothing
+    /// else. `event_bus`, made of the same policies, carries what is announced.
+    ///
+    /// Of `config`, the kernel takes what it runs by itself, so that a binary cannot drop a
+    /// configured part for a default: the global user commands (`commands`), the components that
+    /// replace built-in defaults of facets of which an agent has one (`component_defaults`), what
+    /// the system restricts of tool calls (`approvals`), the storages workspaces are made in
+    /// (`workspaces`), the storages of content (`content`), what a message may carry
+    /// (`attachments`), the user backends (`users`) and the sections of the plugins and the
+    /// libraries. The component kinds agents and sessions are built from are the built-in ones
     /// (`ComponentRegistry::built_in`); a plugin adds its own, and a test stand-ins, such as a
-    /// model of its own (issue 130), through `components`. Their configurations are built with the
-    /// bundles in the builder's stores (`ComponentBuilder`). `backends` makes the
-    /// storages and the user backends `config` names (issue 324), what holds the sessions and tells
-    /// the directories beside the entity store it names, where its type has them (`make_beside`,
-    /// issue 657), and what the services of the plugins are served by (`make_named`):
-    /// `Backends::with_plugins` of the plugins registered afterwards.
+    /// model of its own, through `components`. Their configurations are built with the bundles in
+    /// the builder's stores (`ComponentBuilder`). `backends` makes the storages and the user
+    /// backends `config` names, what holds the sessions and tells the directories beside the entity
+    /// store it names, where its type has them (`make_beside`), and what the services of the
+    /// plugins are served by (`make_named`): `Backends::with_plugins` of the plugins registered
+    /// afterwards.
     ///
     /// # Errors
     /// If a store of the kernel's kinds cannot be opened, or a storage of workspaces or of content,
@@ -249,14 +249,14 @@ impl KernelBuilder {
         persistence: Persistence,
         secret_manager: Arc<SecretManager>,
         policies: Policies,
+        event_bus: Arc<EventBus>,
         config: &AppConfig,
-        backends: Backends,
+        backends: Arc<Backends>,
     ) -> Result<Self> {
         let access_policy = Arc::clone(policies.access_policy());
         let confidentiality = Arc::clone(policies.confidentiality());
         let entity_stores = EntityStores::open(&persistence, &policies)?;
         let scope_holders = scope_holders(&entity_stores);
-        let event_bus = Arc::new(EventBus::new(&policies));
         // What a backend may ask for: the policies, the secrets and, for a user backend, the
         // records of the users.
         let backend_services = Services::empty()
@@ -444,53 +444,6 @@ impl KernelBuilder {
             },
         )?;
         Ok(extensions)
-    }
-
-    /// The builder of the kernel as `config` describes it, with `plugins` registered: the policy,
-    /// learning who belongs to a group from the store it guards (issue 23), the policy of what may
-    /// flow where (issue 304), the secrets, the stores, the built-in component kinds and the
-    /// backends of the kernel and of the plugins (issue 324) - first the plugins' backends, then
-    /// what is made of them, then the rest of what the plugins bring. The secrets are made before
-    /// the stores, whose backends may need one to connect, and the backends of the stores are
-    /// opened last (`Persistence::open`, issue 447), once the plugins have opened the stores of
-    /// their kinds.
-    ///
-    /// # Errors
-    /// `RegisteredTwice` if a plugin brings a backend of a type registered for its service already
-    /// (`Backends::with_plugins`); if a vault of secrets or a store cannot be made, the vaults
-    /// cannot be used together, a store cannot be opened, or as `new` and `plugin`.
-    pub async fn from_config(config: &AppConfig, plugins: &[&dyn Plugin]) -> Result<Self> {
-        let backends = Backends::with_plugins(plugins)?;
-        // The policy is made before the store it guards, and bound to the kernel's once it exists.
-        let memberships = Arc::new(StoreMemberships::new());
-        let policies = Policies::configured(config, Arc::<StoreMemberships>::clone(&memberships));
-        let access_policy = Arc::clone(policies.access_policy());
-        let secret_services = Services::empty()
-            .with(Arc::clone(&access_policy))
-            .with(Arc::clone(policies.confidentiality()));
-        let vaults = backends.make_vaults(&config.secrets, &secret_services)?;
-        let secret_manager = Arc::new(
-            SecretManager::new(vaults, Arc::clone(&access_policy))
-                .context("Cannot make the vaults of secrets")?,
-        );
-        // The stores, over the backends the configuration names (issue 446),
-        // which may ask for the secrets (issue 447).
-        let store_services = secret_services.with(Arc::clone(&secret_manager));
-        let backend = |what: &str, name: &str, backend: &BackendConfig| {
-            backends.make_one::<dyn PersistenceBackend>(what, name, backend, &store_services)
-        };
-        let states = backend("state store", "state_store", &config.persistence.state_store)?;
-        let entities = backend("entity store", "entity_store", &config.persistence.entity_store)?;
-        let persistence =
-            Persistence::new(entities, states).context("Cannot make the state store")?;
-        let mut builder =
-            Self::new(persistence.clone(), secret_manager, policies, config, backends)?;
-        memberships.bind(&builder.entity_stores().groups);
-        for plugin in plugins {
-            builder.plugin(*plugin)?;
-        }
-        persistence.open().await.context("Cannot open the stores")?;
-        Ok(builder)
     }
 
     /// Registers what `plugin` brings, as the plugin's.
@@ -1036,7 +989,7 @@ mod tests {
     use super::*;
     use crate::session::command::CommandProvider;
     use crate::session::moderator::{Moderator, ResponderPolicy};
-    use crate::testing::{Script, ScriptedAgents, TestKernel};
+    use crate::testing::{kernel_of, Script, ScriptedAgents, TestKernel};
     use crate::user::Credential;
     use caelumora_api::component::{ComponentFacets, ComponentKind, LibraryComponents};
     use caelumora_api::function::FunctionProvider;
@@ -1048,19 +1001,35 @@ mod tests {
     use caelumora_domain::turn::TurnState;
     use caelumora_security::AllowAllPolicy;
     use std::fs;
-    use tokio::runtime::Runtime;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    /// Keeps content in the storage `kept`, which is there as it registers; it notes that it did.
+    #[derive(Default)]
+    struct KeepsContent(AtomicBool);
+
+    impl Plugin for KeepsContent {
+        fn name(&self) -> &'static str {
+            "keeps_content"
+        }
+
+        fn register(&self, kernel: &mut KernelBuilder) -> Result<()> {
+            assert!(
+                kernel.content_storages().get("kept").is_some(),
+                "for their owners to be made with"
+            );
+            self.0.store(true, Ordering::Relaxed);
+            Ok(())
+        }
+    }
 
     #[tokio::test]
     async fn the_backends_the_configuration_names_are_made_when_the_kernel_is_built() {
         let dir = tempfile::tempdir().unwrap();
         let yaml = format!("secrets:\n  vaults: {{}}\nworkspaces:\n  storage:\n    main:\n      type: local\n      root: \"{0}\"\ncontent:\n  storage:\n    kept:\n      type: local\n      root: \"{0}\"\nusers:\n  backends:\n    - type: accept_any\n", dir.path().display());
-        let builder =
-            KernelBuilder::from_config(&AppConfig::from_yaml(&yaml).unwrap(), &[]).await.unwrap();
-        assert!(
-            builder.content_storages().get("kept").is_some(),
-            "for their owners to be made with"
-        );
-        let kernel = builder.build().unwrap();
+        let config = AppConfig::from_yaml(&yaml).unwrap();
+        let keeps = Arc::new(KeepsContent::default());
+        let kernel = kernel_of(config, vec![Arc::clone(&keeps) as Arc<dyn Plugin>]).await.unwrap();
+        assert!(keeps.0.load(Ordering::Relaxed), "the storage of content asked as it registered");
         assert_eq!(kernel.workspace_manager().storages().collect::<Vec<_>>(), [("main", false)]);
         let alice = kernel
             .user_manager()
@@ -1096,7 +1065,7 @@ mod tests {
                 ["vaults of secrets", "falls back to 'team'"],
             ),
         ] {
-            let refused = KernelBuilder::from_config(&AppConfig::from_yaml(yaml).unwrap(), &[])
+            let refused = kernel_of(AppConfig::from_yaml(yaml).unwrap(), Vec::new())
                 .await
                 .map(|_| ())
                 .expect_err(yaml);
@@ -1113,9 +1082,7 @@ mod tests {
             let root = dir.path().display();
             let yaml = format!("workspaces:\n  storage:\n    main:\n      type: local\n      root: \"{root}\"\n      shell: {shell}\n");
             let config = AppConfig::from_yaml(&yaml).unwrap();
-            let runtime = Runtime::new().unwrap();
-            let builder = runtime.block_on(KernelBuilder::from_config(&config, &[])).unwrap();
-            let kernel = builder.build().map(drop);
+            let kernel = TestKernel { config, ..Default::default() }.try_build().map(drop);
             assert_eq!(kernel.is_ok(), built, "with a shell: {shell}, got {kernel:?}");
             if let Err(refused) = kernel {
                 assert!(refused.to_string().contains("needs a running runtime"), "{refused:#}");
@@ -1484,11 +1451,8 @@ mod tests {
             "  gemma4: \"{0}/gemma4\"\n  default: \"{0}/default\"\n",
             dir.path().display()
         ));
-        let kernel = KernelBuilder::from_config(&AppConfig::from_yaml(&config).unwrap(), &[])
-            .await
-            .unwrap()
-            .build()
-            .unwrap();
+        let config = AppConfig::from_yaml(&config).unwrap();
+        let kernel = kernel_of(config.clone(), Vec::new()).await.unwrap();
         let prompts = kernel.prompts();
         assert_eq!(
             prompts.render("kernel.given_up_cause.failed", ()).unwrap(),
@@ -1519,12 +1483,7 @@ mod tests {
 
         fs::write(dir.path().join("gemma4").join("kernel.yaml"), "given_up_cause:\n  gone: away\n")
             .unwrap();
-        let refused = KernelBuilder::from_config(&AppConfig::from_yaml(&config).unwrap(), &[])
-            .await
-            .unwrap()
-            .build()
-            .map(|_| ())
-            .expect_err("no such text");
+        let refused = kernel_of(config, Vec::new()).await.map(|_| ()).expect_err("no such text");
         assert!(format!("{refused:#}").contains("'kernel.given_up_cause.gone'"), "{refused:#}");
     }
 

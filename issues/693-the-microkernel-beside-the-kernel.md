@@ -1,6 +1,6 @@
 # 693 — The microkernel with its first services
 
-**Status:** open
+**Status:** done
 **Type:** refactoring
 **Priority:** medium
 **Area:** Code structure
@@ -25,14 +25,15 @@ invent its wiring again.
 - Step 2, the microkernel beside a kernel built before it and registered as built, would check
   nothing - one service, one frontend, no use between them -, so it is folded into the first move
   (decided 2026-12-19), after steps 3 and 4.
-- Three services: the policies, the event bus moved whole into `caelumora-events`, made of them,
-  and the kernel (its service, registered by `KernelPlugin` in `caelumora-kernel`), made of both.
-  The service of the policies is registered by `KernelPlugin` beside the kernel, until the groups
-  leave the kernel (decided 2026-12-19).
-- Made, then opened (decided 2026-12-19): wiring is synchronous; what opens - the kernel's stores
-  (`Persistence::open`, issue 447), its seed - is opened after every service is made, in the order
-  of the build (`Opens`, `WiredMicrokernel::open`); `build` gives the `WiredMicrokernel`, which
-  only opens, and opening gives the `Microkernel`, which alone builds frontends.
+- Five services: the policies, the event bus moved whole into `caelumora-events`, the secrets, the
+  stores, and the kernel, made of the four. All but the bus are registered by `KernelPlugin` in
+  `caelumora-kernel` for now: the policies until the groups leave the kernel, the secrets and the
+  stores until their own steps (decided 2026-12-19 and 2026-12-20).
+- Made, then opened (decided 2026-12-19): wiring is synchronous; what opens - the stores, by
+  themselves (`Persistence::open`, issue 447), then the kernel, which loads its seed - is opened
+  after every service is made, in the order of the build (`Opens`, `WiredMicrokernel::open`);
+  `build` gives the `WiredMicrokernel`, which only opens, and opening gives the `Microkernel`, which
+  alone builds frontends.
 - The interface is the design's section 3, cut to what the move calls (the plan, section 3), with
   uses, the order of the build and the refusal of a cycle; the agent side, the sections of the
   configuration, the extension points and the containers come with the steps that call them.
@@ -43,7 +44,8 @@ invent its wiring again.
 ## Done when
 
 - `caelumora-microkernel` exists with its tests, the bus is in `caelumora-events`, and the
-  policies, the bus and the kernel are services wired by it, made, then opened.
+  policies, the bus, the secrets, the stores and the kernel are services wired by it, made, then
+  opened.
 - Each program lists its plugins with the microkernel by one function, which its `kernel_of` and
   its tests share; the tests differ only in how their `KernelPlugin` is made.
 - No behaviour changes: every test of the workspace passes with its assertions unchanged, and both
@@ -70,3 +72,20 @@ invent its wiring again.
   alone builds frontends: the running result bears the name. All questions of the plan are
   decided. The move is committed in two: the bus into its crate first, without a change of
   behaviour, then the kernel through the microkernel, which comes with its first user.
+- **2026-12-20** — The plan is checked against the code after issues 694, 695 and 706, and its eight
+  decisions hold. The maintainer decided four more (the plan, section 11): the secrets and the
+  stores are services of their own from this move on, registered by `KernelPlugin` for now, so that
+  the stores open themselves before the seed is loaded, and `KernelBuilder::from_config` goes; the
+  server shares its plugins with its routes as `Arc`s; the tests against Postgres run on the one of
+  `test/docker-compose.yml`; `KernelPlugin` lies in `kernel/plugin.rs`. *Considerations* and *Done
+  when* are aligned with them.
+- **2026-12-20** — Done, in two commits. The bus lies in `caelumora-events` with `EventsPlugin`;
+  `caelumora-microkernel` wires the five services, made, then opened, and the programs and the tests
+  that build from a configuration start the kernel through it (`kernel_of`, `testing::kernel_of`);
+  `KernelBuilder::from_config` is gone. As built and recorded in the plan, `KernelBuilder::new`
+  takes the backends as an `Arc`: they are gathered once as `KernelPlugin` registers and shared by
+  `secrets`, `stores` and `kernel`, since a plugin's backends may share state, such as the
+  connections of `caelumora-store-postgres`. Two tests changed as the plan says: the one of the
+  backends asks for the storage of content in a plugin of its own, the one without a runtime builds
+  by `TestKernel`. Every other assertion stays. Both programs were started by hand, the server also
+  twice against Postgres.

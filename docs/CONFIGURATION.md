@@ -57,11 +57,11 @@ How backends are made:
     (`Backends::built_in`), a plugin's by `Plugin::backends`, asked before anything is made. A
     type is registered once per service; nothing registered is replaced. A new backend is a crate
     linked into the program, no edit of the kernel.
-*   The backends are made once, as the kernel is built (`KernelBuilder::from_config`), in this
+*   The backends are made once, as the services of the kernel are made (`KernelPlugin`), in this
     order: the vaults of secrets, which need only the policies; the stores, which may ask for a
-    secret; the storages and user backends. The stores' backends are opened last, once the plugins
-    opened the stores of their kinds (`PersistenceBackend::open`), so that one that cannot be made
-    ready fails the start.
+    secret; the storages and user backends, as the kernel is built. The stores' backends are opened
+    once every service is made, so after the plugins opened the stores of their kinds
+    (`PersistenceBackend::open`), and one that cannot be made ready fails the start.
 *   The backends a section names by name reach their owner as one `NamedBackends`. The owner uses
     the one named, or the one there is; among several, one has to be named
     (`NamedBackends::chosen`). What is kept names the backend it lies in and finds it by that name

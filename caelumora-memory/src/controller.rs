@@ -21,7 +21,7 @@ use caelumora_domain::event::{Announcing, GlobalEvent};
 use caelumora_domain::message::MessageId;
 use caelumora_domain::store::{StoreError, StoreResult, StoreResultExt, Stored};
 use caelumora_entity::lifecycle::Lifecycle;
-use caelumora_kernel::event::EventBus;
+use caelumora_events::bus::EventBus;
 use caelumora_security::SecurityContext;
 use caelumora_store::EntityStore;
 use std::fmt;
@@ -202,7 +202,7 @@ mod tests {
     use caelumora_domain::event::EntityChange;
     use caelumora_domain::ledger::Change;
     use caelumora_domain::user::UserId;
-    use caelumora_kernel::event::SubscriptionTopic;
+    use caelumora_events::bus::SubscriptionTopic;
     use caelumora_security::confidentiality::ConfidentialityRules;
     use caelumora_security::{AccessPolicy, ActionType, OwnershipPolicy, Policies, Verb};
     use caelumora_store::testing::stored_agent;

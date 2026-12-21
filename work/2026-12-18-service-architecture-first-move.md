@@ -1,25 +1,24 @@
 # The microkernel with its first move: plan
 
 The plan of the first move of step 5 of [the design](2026-12-18-service-architecture.md) (section
-11), which brings the microkernel: its crate, and the first three services it wires - the policies,
-the event bus in `caelumora-events`, and the kernel, registered by its plugin `KernelPlugin` -,
-made, then opened; the programs built through it. Step 2, the microkernel beside a kernel
-registered as built, is folded into it (decided 2026-12-19, question 1). It comes after steps 3 and
-4, which do not need the microkernel. Written against `main` at `81b653bc`, after issue 690;
-nothing of it is built yet. The files it names are today's: once steps 3 and 4 have landed - the
-entity machinery a library, the `ControllerManager` dissolved into the subjects' modules (the
-design's section 7) -, they are named again before the move begins. The decisions of section 11
-are the maintainer's of 2026-12-19.
+11), which brings the microkernel: its crate, and the first five services it wires - the policies,
+the event bus in `caelumora-events`, the secrets, the stores and the kernel, all but the bus
+registered by the kernel's plugin `KernelPlugin` -, made, then opened; the programs built through
+it. Step 2, the microkernel beside a kernel registered as built, is folded into it (decided
+2026-12-19, question 1). It comes after steps 3 and 4, which do not need the microkernel. Written
+against `main` at `81b653bc` and checked again on 2026-12-20 against `aa8be4902`, after steps 3 and
+4 (issues 694, 695) and issue 706. The decisions of section 11 are the maintainer's of 2026-12-19
+and 2026-12-20.
 
 ## 1. What the move is for
 
 The microkernel is the one new concept of the design. Beside a kernel built before it and handed
 to it as built, it would check nothing: one service, one frontend, no use between them, and the
 program taking back the kernel it has just handed in. So it comes with the first services it
-wires: the event bus leaves the kernel, the policies are made by a service of their own, and the
-kernel is a service made of both. The uses between services, the order of the build and the
-refusal of a cycle have their first user in the code, and the start - made, then opened - is the
-microkernel's.
+wires: the event bus leaves the kernel, the policies, the secrets and the stores are made by
+services of their own, and the kernel is a service made of all four. The uses between services, the
+order of the build and the refusal of a cycle have their first user in the code, and the start -
+made, then opened, the stores before the seed - is the microkernel's.
 
 It changes no behaviour: the kernel is made of the same configuration, with the same plugins and
 libraries, and opens its stores and loads its seed as today; what the programs do with it stays.
@@ -29,7 +28,7 @@ The tests hold it by their assertions, unchanged; their helpers build through th
 
 *   **The microkernel itself follows no entry of PATTERNS.md.** It is the architecture question
     of epic 692, decided with the design (sections 3 and 6); the move adds its entry to
-    PATTERNS.md, under *Code*, beside *Services are held*:
+    PATTERNS.md, the first under *Code*:
 
     > **Wired by the microkernel.** A service declares the interfaces it provides, each with its
     > reach, and those it uses; the microkernel makes it of what it declared, and refuses a use
@@ -52,11 +51,14 @@ The tests hold it by their assertions, unchanged; their helpers build through th
     of Caelumora.
 
 The crate is the prototype's `microkernel` (`work/2026-12-18-service-architecture/microkernel/`),
-cut to what the move uses, with `Opens` added. Taken over: the circles and roles with their reach
-(`reach.rs`), the graph of services with the refusal of an undeclared use, of an unreachable one
-and of a cycle, and the order of the build (`graph.rs`), the declaration of services and the plugin
-(`plugin.rs`), the frontends and the builder (`microkernel.rs`), and the errors (`error.rs`). Not
-taken over yet, since nothing of the move calls it (*Nothing without a user*):
+cut to what the move uses. New in it are `Opens`, `WiredMicrokernel` and `OpenError`, and the order
+the services were made in: the prototype's `Built` keeps them in the order they were registered, and
+the opening needs that of the build. Its members with a reach of their own (`pub(crate)`) become
+private or `pub`, as the rule on members asks (issue 706). Taken over: the circles and roles with
+their reach (`reach.rs`), the graph of services with the refusal of an undeclared use, of an
+unreachable one and of a cycle, and the order of the build (`graph.rs`), the declaration of services
+and the plugin (`plugin.rs`), the frontends and the builder (`microkernel.rs`), and the errors
+(`error.rs`). Not taken over yet, since nothing of the move calls it (*Nothing without a user*):
 
 | What | Comes with |
 |---|---|
@@ -222,25 +224,12 @@ handling › Types*) asks a trait method for a specific error type, and names th
 traits whose only caller is the top of the program and logs the error whole. `Opens::open` is
 one: its one caller is `WiredMicrokernel::open`, which names the service and hands the error on
 to the program's start, nothing telling its errors apart. The move adds it to that list
-(`Plugin::register`, `Library::register`, `SeedSection::seed`, `Actor::run`).
+(`Plugin::register`, `Library::register`, `SeedSection::seed`, `Actor::run`, `LibraryBuilder`).
 
 What the move changes of the kernel's builder, and of the bus as it leaves the kernel:
 
 ```rust
 impl KernelBuilder {
-    /// The builder of the kernel `config` describes, of `policies` and `bus`, with `plugins`
-    /// registered: its secrets, its stores and its backends made, the stores not yet opened
-    /// (`Persistence::open`, by the kernel's opening).
-    ///
-    /// # Errors
-    /// As today, but a store that cannot be opened, which its opening reports.
-    pub fn from_config(
-        config: &AppConfig,
-        plugins: &[&dyn Plugin],
-        policies: Policies,
-        bus: Arc<EventBus>,
-    ) -> Result<KernelBuilder>;
-
     /// The builder of a kernel over `persistence`, with `secret_manager`, `policies` and `bus`, as
     /// `config` configures it, its backends made of `backends`.
     ///
@@ -252,14 +241,26 @@ impl KernelBuilder {
         policies: Policies,
         bus: Arc<EventBus>,
         config: &AppConfig,
-        backends: Backends,
+        backends: Arc<Backends>,
     ) -> Result<KernelBuilder>;
 }
 ```
 
+`KernelBuilder::from_config` goes (question 9): the secrets and the stores it makes before `new` are
+services of their own, and `new` takes what the kernel's factory is wired. The builder has one
+constructor then.
+
+The routes of the REST server take the plugins as they are shared with the kernel's (question 10):
+
+```rust
+/// The routes of the API: the kernel's and those of `plugins`, ...
+pub fn api(state: Arc<AppState>, plugins: &[Arc<dyn RestPlugin>]) -> Router;
+```
+
 `caelumora-events` offers what `event.rs` offers today, under the same names - `EventBus` with
-`new`, `subscribe`, `subscribe_all` and `subscribe_session`, `EventSubscription` with `receiver`
-and `into_receiver`, `SubscriptionTopic` -, and makes public the four items the session's
+`new`, `subscribe`, `subscribe_all`, `subscribe_session` and `subscriptions`, by which the shared
+controllers of four kinds follow the bus, `EventSubscription` with `receiver` and `into_receiver`,
+`SubscriptionTopic` -, and makes public the four items the session's
 subscription uses (section 4):
 
 ```rust
@@ -298,10 +299,9 @@ The plugins of the move:
 /// the policies its subscriptions are asked by.
 pub struct EventsPlugin;
 
-/// The kernel as a plugin of the microkernel (`caelumora-kernel`): the service `kernel`, made of
-/// the bus and the policies, its stores opened and its seed loaded as it opens - and the service
-/// `policies` (question 7).
-pub struct KernelPlugin { /* the configuration, the plugins and libraries, how it is made */ }
+/// The kernel as a plugin of the microkernel (`caelumora-kernel`): the service `kernel`, its seed
+/// loaded as it opens, and beneath it the services `policies`, `secrets` and `stores`.
+pub struct KernelPlugin { /* the configuration, the plugins, the libraries, what is given */ }
 
 impl KernelPlugin {
     /// The plugin of the kernel `config` configures, with the kernel's `plugins` and `libraries`.
@@ -312,8 +312,7 @@ impl KernelPlugin {
 #[cfg(any(test, feature = "test-support"))]
 impl KernelPlugin {
     /// The plugin of a kernel over the stores `persistence` and the policies `policies`, as
-    /// `config` configures it, with `plugins` and `libraries`: the program's kernel, as a test
-    /// builds it of stores and policies of its own (question 4).
+    /// `config` configures it, with `plugins` and `libraries`.
     pub fn over(
         config: AppConfig,
         plugins: Vec<Arc<dyn Plugin>>,
@@ -324,79 +323,92 @@ impl KernelPlugin {
 }
 
 impl caelumora_microkernel::Plugin for EventsPlugin { /* name "events", one service */ }
-impl caelumora_microkernel::Plugin for KernelPlugin { /* name "kernel"; two services */ }
+impl caelumora_microkernel::Plugin for KernelPlugin { /* name "kernel"; four services */ }
 ```
 
-**Both constructors share one factory.** `KernelPlugin` holds, beside the configuration, the
-plugins and the libraries, how its kernel is made - a private `enum`: of the configuration, or
-over a given persistence and policies. The factory of `kernel` differs only in its first call: of
-the configuration it calls `from_config`; over given stores it makes the secrets of the plugins'
-vaults and calls `KernelBuilder::new`, as `kernel_over` does today. Both then register the
-libraries, build, and hand the same opening: `Persistence::open`, then the seed of `config`, which
-the tests' configurations leave empty, so that they seed as they do today. The service
-`policies` provides the given policies over given stores, and makes them of the configuration
-otherwise.
+**The two constructors differ in two services.** Over a given persistence and policies, `stores` and
+`policies` provide what is given; otherwise they make them of the configuration. The secrets and the
+kernel are made one way, of what they are wired, and everything is opened one way: the stores, then
+the seed of `config`, which the tests' configurations leave empty, so that they seed as they do
+today.
 
-`KernelPlugin` lies in `caelumora-kernel/src/kernel/microkernel.rs`, where `EventsPlugin` lies in
-`caelumora-events/src/plugin.rs`, as a plugin's registration does by convention: a difference by
-intent, since `caelumora_kernel::plugin` is taken by the module of today's `Plugin`, which plugins
-of the kernel implement.
+`KernelPlugin` lies in `caelumora-kernel/src/kernel/plugin.rs` (question 12), as `EventsPlugin` in
+`caelumora-events/src/plugin.rs`, where a plugin's registration lies by convention.
+`caelumora_kernel::plugin`, the trait the kernel's plugins implement, is another module.
 
-## 4. The three services, made, then opened
+The doc comments above say what each item is for; written into the code they follow the rules on
+comments, without asides between dashes.
+
+## 4. The five services, made, then opened
 
 | Service | Provides (reach) | Uses | Made | Opens |
 |---|---|---|---|---|
 | `policies` | `Policies` (Platform: `Service`) | - | `Policies::configured`, over the `StoreMemberships` the kernel binds | - |
 | `bus` | `EventBus` (Platform: `Service`) | `Policies` | `EventBus::new` | - |
-| `kernel` | `Kernel` (Platform: `Frontend`) | `Policies`, `EventBus` | the making of `KernelBuilder::from_config`, the plugins, the libraries, `build` | `Persistence::open`, then the seed |
+| `secrets` | `SecretManager` (Platform: `Service`) | `Policies` | the vaults the configuration names, of the plugins' backends | - |
+| `stores` | `Persistence` (Platform: `Service`) | `Policies`, `SecretManager` | the backends the configuration names, which may ask for a secret | `Persistence::open` |
+| `kernel` | `Kernel` (Platform: `Frontend`) | `Policies`, `EventBus`, `SecretManager`, `Persistence` | `KernelBuilder::new`, the plugins, the libraries, `build` | the seed |
 
-**The bus leaves the kernel whole.** `caelumora-kernel/src/event.rs` (1,168 lines) links the domain,
-`caelumora-security` and `tokio`, nothing of the kernel, and moves into `caelumora-events` as it
-is. Four of its items are crate-private today and used by the session's subscription
-(`session/mod.rs:308`, `:373`, `:456`, issue 590): `SubscriptionTopic::of_participant`,
-`Following`, `EventSubscription::following` and `EventBus::follow`. They become public in the new
-crate, the one widening of the move (section 3); their doc comments say for what. The kernel made
-the bus in `KernelBuilder::new` (`kernel/builder.rs:253`); it takes it now, as it takes the
-policies, so `KernelBuilder::new` gains the bus as a parameter. In the first commit (section 9)
-`TestKernel` and `kernel_over` make one of their policies, as the kernel did; in the second,
-`kernel_over` is replaced by the program's function, where `EventsPlugin` makes it, and
-`TestKernel`, which builds by `KernelBuilder` alone, goes on making it. `Kernel::event_bus` stays,
-the route by which the frontends read the events until step 6. `Kernel` reaches the frontends
-alone: no service uses it in the move (*Nothing without a user*), and the reach `Service` comes
-with the first that does.
+**The stores open themselves.** Who uses the stores asks for the store of its kind as it is made, so
+the stores know every kind once all services are made; opened first, as what others use, they
+connect, migrate and make the tables of them all. That the kinds come before the opening, which
+`from_config` keeps by its order today, follows from the two phases. It is the target's picture,
+where `caelumora-store` is a service of its own (the design's section 8). `KernelPlugin` registers
+`secrets` and `stores` for now, as it registers `policies`: both are made of the backends the
+kernel's plugins bring, which the kernel gathers (`Backends::with_plugins`). `secrets` leaves with
+the step of the secrets, `stores` with a step of its own (issue 696), before which the service holds
+the policies itself: whoever is handed a `Persistence` opens a store with policies of its choice,
+which holds as long as the kernel alone uses it.
+
+**The bus leaves the kernel whole.** `caelumora-kernel/src/event.rs` (1,178 lines, with its tests,
+which use the domain and `caelumora-security` alone) links the domain, `caelumora-security` and
+`tokio`, nothing of the kernel, and moves into `caelumora-events` as it is. Four of its items are
+crate-private today and used by the session's subscription (`session/mod.rs:320`, `:387`, `:469`,
+issue 590): `SubscriptionTopic::of_participant`, `Following`, `EventSubscription::following` and
+`EventBus::follow`. They become public in the new crate, the one widening of the move (section 3);
+their doc comments say what holds, as theirs do today. The kernel made the bus in
+`KernelBuilder::new` (`kernel/builder.rs:259`); it takes it now, as it takes the policies, so
+`KernelBuilder::new` gains the bus as a parameter. In the first commit (section 9) `TestKernel` and
+`kernel_over` make one of their policies, as the kernel did; in the second, `kernel_over` is
+replaced by the program's function, where `EventsPlugin` makes it, and `TestKernel`, which builds by
+`KernelBuilder` alone, goes on making it. That the bus is made of the policies the kernel is given,
+which `KernelBuilder::new` cannot check, is held by the wiring: both take the one `Policies` of the
+process (compare issue 449). `Kernel::event_bus` stays, the route by which the
+frontends read the events until step 6. `Kernel` reaches the frontends alone: no service uses it in
+the move (*Nothing without a user*), and the reach `Service` comes with the first that does.
 
 **The policies are made before the kernel, as today.** The kernel makes them in `from_config`
 over a `StoreMemberships` (`caelumora-store/src/memberships.rs`), which it binds to its store of
 groups once that exists: the policy is made before the store it guards. That stays; the service
 `policies` makes them, and the kernel binds the same `StoreMemberships`. `policies` is registered
 by `KernelPlugin` (question 7), which makes the `StoreMemberships` as it registers and hands it to
-both factories: that of `policies` makes the policies over it, that of `kernel` binds
-it to the store of groups after `from_config`, by `KernelBuilder::entity_stores()`, so that
-`from_config` is given no memberships, only the policies. It is bound after the plugins have
-registered, where today before: a registration is synchronous and asks no policy of a group, the
-memberships being asked asynchronously alone.
+both factories: that of `policies` makes the policies over it, that of `kernel` binds it to the
+store of groups (`KernelBuilder::entity_stores`) right after `KernelBuilder::new`, before any plugin
+registers, as today. Over given policies the store is bound too, where nobody reads it: one way
+for both constructors.
 
 **The kernel is made, then opened.** `KernelBuilder::from_config` is asynchronous today only for
-its last line, `persistence.open().await`. It is split: the making stays in `from_config`, which
-becomes synchronous and is given the policies and the bus; the opening of the persistence moves
-into the kernel's `Opens`, which then loads the seed (`Kernel::seed`). So the stores are opened
-after the libraries have registered and the kernel is built, where today they are opened before.
-Nothing between reads a store: a library cannot reach one (`LibraryBuilder` has no store), `build`
-opens no kind, neither awaits, and `ProcessReaper` reacts to events alone; `build` does read files,
-the variants of the prompts (`caelumora-domain/src/prompt_catalogue.rs:204`), which need no store.
+its last line, `persistence.open().await`. Its making becomes the factories', synchronous; the
+opening is the stores', after which the kernel loads its seed (`Kernel::seed`). So the stores are
+opened after the libraries have registered and the kernel is built, where today they are opened
+before. Nothing between reads a store: no plugin reads one as it registers, a library cannot reach
+one (`LibraryBuilder` has no store), and `build` opens no kind. The one task `build` starts, the
+`ProcessReaper`'s where a storage has a shell, checks at once and then by events and by time, but
+asks the stores only about processes its storages list, and none runs before a session does. `build`
+does read files, the variants of the prompts (`PromptCatalogue::add_variant`), which need no store.
 The tests that start the kernel and the start of both programs hold it (section 8). Two things of
 the start change, both named in the report: the order of its errors - a database that cannot be
 reached failed before an unclaimed section of the configuration or a variant of the prompts that
 cannot be read, and fails after them now -, and a `build` that fails leaves no database migrated
 behind, since it is not opened yet.
 
-**The plugins and libraries of today stay the kernel's.** They register with the `KernelBuilder`
-as today, told apart by their origin (`Origin::Plugin`, `Origin::Library`), which already is the
-circle the design gives them. `KernelPlugin` holds them as `Arc`s, since its factory is `'static`;
-the server shares its `RestPlugin`s with its routes by the same `Arc`s. A plugin of today is listed
-with the microkernel once its subject leaves the kernel. Until then the program composes in two
-places, the `KernelBuilder` and the `MicrokernelBuilder`: a second way of composing, which the
-design accepts for the time of the steps and which the last of them retires.
+**The plugins and libraries of today stay the kernel's.** They register with the `KernelBuilder` as
+today, told apart by their origin (`Origin::Plugin`, `Origin::Library`), which already is the circle
+the design gives them. `KernelPlugin` holds them as `Arc`s, since its factory is `'static`; the
+server shares its `RestPlugin`s with its routes by the same `Arc`s (question 10). A plugin of today
+is listed with the microkernel once its subject leaves the kernel. Until then the program composes
+in two places, the `KernelBuilder` and the `MicrokernelBuilder`: a second way of composing, which
+the design accepts for the time of the steps and which the last of them retires.
 
 **`Services` and the `ComponentRegistry` stay in the kernel.** The services offered to the component
 kinds, the registry of the kinds and the check that keeps the libraries to their side
@@ -445,45 +457,61 @@ by the crates whose code names its interfaces - the kernel, the kernel side of t
 both levels, the REST server and the terminal -, until they are handed them by the wiring
 (step 6). And since an arrow from the box of the plugins is drawn only where every crate in it
 has it (`crate-graph.sh`), `plugins --> api` and `plugins --> kernel` become one arrow from each
-of the other plugins; the prose of the section says so.
+of the other plugins, as the legend of the graph says.
 
 ## 7. Files
 
 | File | Change |
 |---|---|
-| `caelumora-microkernel/Cargo.toml`, `src/lib.rs`, `src/reach.rs`, `src/graph.rs`, `src/plugin.rs`, `src/microkernel.rs`, `src/error.rs` | new: the prototype's crate, cut to section 3, with `Opens` and `OpenError`; its lints the workspace's (`[lints] workspace = true`) |
+| `caelumora-microkernel/Cargo.toml`, `src/lib.rs`, `src/reach.rs`, `src/wiring.rs`, `src/opening.rs`, `src/plugin.rs`, `src/microkernel.rs`, `src/error.rs` | new: the prototype's crate, cut to section 3, with `Opens` and `OpenError`; the prototype's `graph.rs` is `wiring.rs`, `Opens` lies in `opening.rs`; its lints the workspace's (`[lints] workspace = true`) |
 | `caelumora-microkernel/tests/` | new: tests of wiring, reach, order, opening and frontends, over neutral stand-ins (section 8) |
 | `caelumora-events/Cargo.toml`, `src/lib.rs`, `src/bus.rs`, `src/plugin.rs` | new: `event.rs` moved whole, `EventsPlugin` |
 | `caelumora-kernel/src/event.rs` | gone; its users import from `caelumora-events` |
 | `Cargo.toml` | the two members, in `[workspace.dependencies]` |
-| `caelumora-kernel/Cargo.toml`, `src/kernel/builder.rs`, `src/kernel/microkernel.rs`, `src/kernel/mod.rs`, `src/testing/mod.rs` | `from_config` synchronous and given the policies and the bus, `new` given the bus, their doc comments; `KernelPlugin` with its two services and its opening; `TestKernel` making its bus; `caelumora-events/test-support` enabled by `test-support`; in `testing`, a function that builds and opens the kernel of a configuration through the microkernel, with `EventsPlugin` and `KernelPlugin::new`, as the programs do |
-| `caelumora-kernel/src/plugin.rs` (tests at `:327`, `:380`, `:389`, `:406`, `:416`), `src/kernel/builder.rs` (tests at `:974`, `:1015`, `:1385`, `:1420`) | the tests of building from a configuration, through that function; their assertions stay, an error's message read as its chain, which keeps the kernel's message behind the service's name |
+| `caelumora-kernel/Cargo.toml`, `src/kernel/builder.rs`, `src/kernel/plugin.rs`, `src/kernel/mod.rs`, `src/testing/mod.rs` | `from_config` gone, `new` given the bus; `KernelPlugin` with its four services, of which the stores and the kernel open something; `TestKernel` making its bus; `caelumora-events/test-support` enabled by `test-support`; in `testing`, a function that builds and opens the kernel of a configuration through the microkernel, with `EventsPlugin` and `KernelPlugin::new`, as the programs do |
+| `caelumora-kernel/src/plugin.rs`, `src/kernel/builder.rs` | the tests of building from a configuration (section 8) |
 | `caelumora-store-postgres/src/tests.rs:848` | `a_kernel_keeps_its_entities_and_its_states_in_postgres` through that function, so that its tables are made by `WiredMicrokernel::open`, where they were made in `from_config`; its assertions stay |
-| `caelumora-store/src/lib.rs` (`PersistenceBackend::open`, `Persistence::open`) | their doc comments: opened by the kernel's opening, once the kernel is built |
+| `caelumora-store/src/lib.rs` (`PersistenceBackend::open`, `Persistence::open`) | their doc comments hold as they are: opened once every kind is opened, before anything reads |
+| `caelumora-rest-server/src/routes/mod.rs` (`:211`, `:484`), `caelumora-artifacts/tests/artifacts.rs` (`:588`) | the routes take the plugins as `Arc`s |
 | `caelumora-app/Cargo.toml`, `src/main.rs`; `caelumora-tui/Cargo.toml`, `src/main.rs` | the function listing the plugins, shared by `kernel_of` and the tests; the plugins as `Arc`s; the synchronous tests that take the kernel made asynchronous, as they open it (question 8) |
 | the plugins that import the bus (`caelumora-artifacts`, `-memory`, `-notes`, `-skills`, `-rest-server`, `-tui`) | the import from `caelumora-events`; for the four on both levels an optional dependency under `kernel` (section 6) |
 | `scripts/crates.sh`, `scripts/library-deps.sh`, `.githooks/pre-commit` | `caelumora-events` a plugin; the microkernel links no crate of Caelumora, and the header of `library-deps.sh` and the hook's comment on it say so beside the libraries |
 | `docs/CRATES.md` | the two crates and their edges, the two rules of *What the graph keeps* changed (section 6); `crate-graph.sh --check` in the pre-commit hook checks the graph |
 | `docs/PATTERNS.md` | the entry *Wired by the microkernel* (section 2) |
-| `docs/ARCHITECTURE.md`, `docs/PLUGINS.md`, `docs/EVENTS.md` | the microkernel and its start; a plugin of the kernel and one of the microkernel; where the bus lives |
-| `docs/STORAGE.md` (`:65-68`) | the backends opened by the kernel's opening (`WiredMicrokernel::open`), no longer by `from_config`; who makes a kernel of stores of their own still opens them |
-| `docs/CODING-GUIDELINES.md` | *Error handling › Types*: `Opens::open` among the named exceptions (section 3); *Testing* (`:741-744`): a test of the program's kernel builds by `KernelPlugin::over` through the program's function, a test of building from a configuration through the microkernel with `KernelPlugin::new`, as the programs do |
+| `docs/ARCHITECTURE.md`, `docs/PLUGINS.md` (`:22`), `docs/EVENTS.md` (`:90`) | the two crates in the table, `event` no module of the kernel any longer; the microkernel and its start; a plugin of the kernel and one of the microkernel; where the bus lives |
+| `docs/CONFIGURATION.md` (`:60`) | the vaults made by the service `secrets`, the stores' backends by `stores`, which opens them, the others by `kernel` |
+| `docs/STORAGE.md` (`:65-68`) | the backends opened by the service `stores` (`WiredMicrokernel::open`), no longer by `from_config`; who makes a kernel of stores of their own still opens them |
+| `docs/CODING-GUIDELINES.md` | *Error handling › Types*: `Opens::open` among the named exceptions (section 3); *Testing* (`:424`): `KernelBuilder::new` called by `TestKernel` and `KernelPlugin` alone; a test of the program's kernel builds by `KernelPlugin::over` through the program's function, a test of building from a configuration through the microkernel with `KernelPlugin::new`, as the programs do |
 
-Found along the way, fixed in the change: the doc comment of `KernelBuilder::extensions`
-(`caelumora-kernel/src/kernel/builder.rs:126-127`) begins with a fragment of another,
-`The services the libraries provide (LibraryBuilder::provide), which a library's kinds may`, left
-by an earlier edit.
+The rulebook stands at 22,207 of its 23,000 tokens; the entry of PATTERNS.md, the lines of
+ARCHITECTURE.md and those of CODING-GUIDELINES.md add about 400, so nothing has to go. Comments
+that move from `from_config` into `KernelPlugin` lose their issue numbers, as every added line.
 
 ## 8. Tests
 
-**What holds the behaviour.** Every test of the workspace keeps its assertions. The kernel's own
-tests build it by `TestKernel` (named in 43 files) or `KernelBuilder`, which now make the bus of
+**What holds the behaviour.** Every test of the workspace keeps its assertions; of two, named
+below, the place or the way the kernel is built changes with them. The kernel's own
+tests build it by `TestKernel` (named in 46 files) or `KernelBuilder`, which now make the bus of
 their policies; `cargo test --workspace` and `cargo clippy --workspace --all-targets` pass as
 before. Of the programs' start, the terminal's `kernel_of` is run by a test of `caelumora-tui`
 (`home.rs`, issue 609); the server's tests build through the function its `kernel_of` uses, so that
 they hold its composition. The start itself - the configuration read, the stores opened, the seed
 loaded - is checked by starting both programs, the server against `examples/config.yaml` and the
 terminal, and stated so in the report.
+
+**The tests that build from a configuration.** Eleven calls of `from_config` in tests. All but one
+go through the microkernel, by the function of `testing` (section 7); the messages they compare are
+the whole chain (`{:#}`), which keeps the kernel's behind the service's name:
+
+| Test | Call | Built by |
+|---|---|---|
+| `a_backend_of_the_stores_is_given_the_secrets` | `plugin.rs:327` | the microkernel |
+| `a_backend_of_the_entities_alone_is_no_state_store` | `plugin.rs:380`, `:389` | the microkernel |
+| `a_plugin_brings_a_backend_of_a_service_of_the_kernel` | `plugin.rs:406`, `:416` | the microkernel |
+| `the_backends_the_configuration_names_are_made_when_the_kernel_is_built` | `builder.rs:1058`, `:1099` | the microkernel; the assertion that the storage of content is there before `build` moves into a plugin of the test, asked as it registers |
+| `the_kernel_is_not_built_outside_a_runtime_where_a_storage_has_a_shell` | `builder.rs:1117` | `TestKernel` outside a runtime, no longer from a configuration with its secrets and stores, which it does not concern; making the storages needs no runtime, only `build` does (`ProcessReaper::new`); its message is compared without the chain and stays so |
+| `the_variants_of_the_texts_are_read_when_the_kernel_is_built` | `builder.rs:1487`, `:1522` | the microkernel |
+| `a_kernel_keeps_its_entities_and_its_states_in_postgres` | `caelumora-store-postgres/src/tests.rs:848` | the microkernel |
 
 **New tests.**
 
@@ -497,12 +525,14 @@ terminal, and stated so in the report.
     service, nothing after it opened; a frontend built of what it declared and refused what it did
     not; a service that provides nothing made too; the `compile_fail` example of `Wiring`.
 *   `caelumora-events`: the bus's tests move with it.
-*   `caelumora-kernel`: `KernelPlugin` makes a kernel of the bus and the policies it is wired, opens
-    its stores as it opens and not before, and hands a frontend that declared the kernel.
+*   `caelumora-kernel`: `KernelPlugin` makes a kernel of what it is wired, the stores are opened as
+    the microkernel opens and not before, with every kind asked for, and before the seed is loaded;
+    a frontend that declared the kernel is handed it.
 
 **Not held by `cargo test` alone.** The Postgres test returns without a database
 (`CAELUMORA_TEST_POSTGRES_URL` unset), and it is the one that holds that the tables are made as the
-kernel opens: it is run against Postgres before the step is reported, and the report says so.
+stores open: it is run against the Postgres of `test/docker-compose.yml` before the step is
+reported, and the report says so.
 
 ## 9. One step, two commits
 
@@ -515,13 +545,15 @@ so that no commit holds a crate nobody uses.
 1.  **The bus into its crate.** `event.rs` into `caelumora-events` with its tests, the four items
     made public, its feature `test-support`, the imports and the optional dependencies,
     `KernelBuilder::new` given the bus, `TestKernel` and `kernel_over` making it of their policies,
-    `scripts/crates.sh`, `docs/CRATES.md` and `docs/EVENTS.md`. The bus is not wired yet: the
-    kernel's `from_config` makes it of its policies, as `KernelBuilder::new` did.
+    `docs/ARCHITECTURE.md`, `docs/CRATES.md` and `docs/EVENTS.md`. The bus is not wired yet: the
+    kernel's `from_config` makes it of its policies, as `KernelBuilder::new` did, and the crate is
+    one beneath the kernel, as `caelumora-entity`.
 2.  **The kernel through the microkernel.** `caelumora-microkernel` with its tests, the member, the
-    rule of `library-deps.sh`; `EventsPlugin`, `KernelPlugin` with its services and its opening,
-    `from_config` synchronous, both programs and the tests through the functions that build
-    through it, the documents, among them the entry of `docs/PATTERNS.md`, the fix found along the
-    way. The programs started and checked by hand, the Postgres test run against Postgres.
+    rule of `library-deps.sh`; `EventsPlugin` and with it the crate among the plugins of
+    `scripts/crates.sh`, with the rules of `docs/CRATES.md` this changes; `KernelPlugin` with its
+    services and its opening, `from_config` gone, both programs and the tests through the functions
+    that build through it, the documents, among them the entry of `docs/PATTERNS.md`. The programs
+    started and checked by hand, the Postgres test run against Postgres.
 
 ## 10. Risks
 
@@ -534,10 +566,12 @@ so that no commit holds a crate nobody uses.
     meet in `caelumora-kernel` and the programs. The code names the microkernel's by its crate,
     `caelumora_microkernel::Plugin` - two segments, as `absolute_paths` allows -, until step 5
     retires today's.
-*   **The builder's parameters.** `from_config` takes four (section 3), the memberships bound by
-    `KernelPlugin` after it; `KernelBuilder::new` takes six, the bus added to five. A bundle of them
-    would be no new concept (*Few generic types*), and `new` has three callers, as today:
-    `from_config`, `TestKernel` and `KernelPlugin::over`, which takes the place of `kernel_over`.
+*   **The builder's parameters.** `KernelBuilder::new` takes six, the bus added to five. The
+    backends come as `Arc<Backends>`: `secrets`, `stores` and `kernel` make theirs of the one
+    gathered as `KernelPlugin` registers, since what makes the backends of a plugin may share
+    state (the connections of `caelumora-store-postgres`). A bundle
+    of them would be no new concept (*Few generic types*), and `new` has two callers: `TestKernel`
+    and `KernelPlugin`.
 *   **Prototype code into production.** The crate comes from a prototype that was reviewed as one;
     its code is reviewed again as new code of the workspace, by the workspace's lints and rules.
 
@@ -582,5 +616,23 @@ Decided 2026-12-19:
     opening does nothing. Not kept by convention alone (A), nor refused at run time (C), an error
     for what the type makes impossible.
 
-The first move brings three services - the policies, the bus, the kernel - since the bus is made
-of the policies, which the kernel made before (decided 2026-12-19).
+The bus is made of the policies, which the kernel made before, so the policies are a service too
+(decided 2026-12-19).
+
+Decided 2026-12-20, after the check against the code:
+
+9.  **Who holds the stores and opens them.** *D*: the secrets and the stores are services of their
+    own, as in the design's target, registered by `KernelPlugin` for now (section 4). The plan had
+    left open where the kernel's opening takes the `Persistence` from. `KernelBuilder::new` takes
+    what the kernel is wired, `from_config` goes, and the order of the opening has a user: the
+    stores, then the seed. Not `KernelPlugin` making both within the kernel's factory (A), which the
+    next steps take apart again; nor the builder handing out its `Persistence` (B) or `from_config`
+    answering it beside the builder (C): the one lets every plugin open a store with policies of its
+    own, the other ties two values together for one caller.
+10. **How the server shares its plugins with its routes.** *A*: both hold them as `Arc`s, and
+    `routes::api` takes `&[Arc<dyn RestPlugin>]`. Not the list made twice (B), the same only as long
+    as no plugin has a state.
+11. **Where the test against Postgres runs.** The maintainer runs the Postgres of
+    `test/docker-compose.yml` beside the environment the work is done in.
+12. **Where `KernelPlugin` lies.** *A*: in `kernel/plugin.rs`, as every plugin's registration lies
+    in a `plugin.rs`. Not in `kernel/microkernel.rs` (B), as planned before.

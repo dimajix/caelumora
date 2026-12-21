@@ -24,6 +24,7 @@ flowchart TD
 
     subgraph plugins["Plugins"]
         decision["caelumora-decision"]
+        events["caelumora-events"]
         model["caelumora-model"]
         model_ollama["caelumora-model-ollama"]
         model_comfyui["caelumora-model-comfyui"]
@@ -53,6 +54,7 @@ flowchart TD
     entity["caelumora-entity"]
     kernel["caelumora-kernel"]
     logging["caelumora-logging"]
+    microkernel["caelumora-microkernel"]
     rest_api["caelumora-rest-api"]
     rest_server["caelumora-rest-server"]
     security["caelumora-security"]
@@ -63,17 +65,19 @@ flowchart TD
     skills -. "library" .-> compaction
     both --> domain
     both -. "kernel" .-> entity
+    both -. "kernel" .-> events
     both -. "kernel" .-> kernel
     artifacts & rest_server & skills --> rest_api
     notes -. "server" .-> rest_api
     artifacts & notes & skills -. "server" .-> rest_server
     both -. "kernel" .-> security
     both -. "kernel" .-> store
-    plugins --> api
+    decision & kernel & model & model_comfyui & model_ollama & model_systemone & open_terminal & rest_server & store_home & store_json & store_postgres & subagents --> api
     plugins --> domain
-    plugins --> kernel
+    decision & model & model_comfyui & model_ollama & model_systemone & open_terminal & rest_server & store_home & store_json & store_postgres & subagents --> kernel
+    events & kernel --> microkernel
     decision & model_comfyui & model_ollama & model_systemone --> model
-    decision & entity & kernel & model & model_systemone & open_terminal & rest_server & store & store_json & store_postgres & subagents --> security
+    decision & entity & events & kernel & model & model_systemone & open_terminal & rest_server & store & store_json & store_postgres & subagents --> security
     store_home --> store_json
     a2a & compaction & tool_attachment & tool_image & tool_mcp & tool_openapi & tool_web & tool_workspace --> agents
     libraries --> api
@@ -83,9 +87,8 @@ flowchart TD
     agents -. "test-support" .-> store
     api & entity & kernel & logging & rest_api & rest_server & security & store --> domain
     entity & kernel & rest_server & store_home & store_json & store_postgres --> store
-    kernel & rest_server --> api
     kernel & rest_server & subagents --> entity
-    rest_server --> kernel
+    kernel & rest_server --> events
 ```
 <!-- crate-graph.sh: end -->
 
@@ -127,8 +130,15 @@ The graph is not only what has grown, but holds rules of the design:
     at once - without their features, and with `library` alone. `caelumora-agents` links the kernel
     and the stores only with `test-support`, the feature its tests and those of other libraries
     build the kernel's world with.
-*   A plugin links the kernel, which it extends (see [PLUGINS.md](PLUGINS.md)).
-*   Nothing but the programs depends on a plugin - but a plugin that brings a backend of another
+*   `caelumora-microkernel` links no crate of the workspace: it wires services by type and knows
+    no subject. `scripts/library-deps.sh` checks it.
+*   A plugin of the kernel links the kernel, which it extends (see [PLUGINS.md](PLUGINS.md)). A
+    plugin of the microkernel alone, as `caelumora-events`, links what its services use and the
+    microkernel, not the kernel.
+*   Nothing but the programs depends on a plugin - but a crate whose code names the interface of a
+    service of the microkernel, which links the plugin of that service until it is handed the
+    interface by the wiring (`caelumora-events`, linked by the kernel, the kernel side of the crates
+    on both levels, the REST server and the terminal), a plugin that brings a backend of another
     plugin's service, as `caelumora-model-ollama`, `caelumora-model-comfyui` and
     `caelumora-model-systemone` bring ones of the models of `caelumora-model` (issues 520, 525,
     551), or asks that service, as `caelumora-decision` asks it for a decision model's client, or

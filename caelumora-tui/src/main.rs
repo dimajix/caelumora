@@ -34,9 +34,10 @@ use caelumora_domain::agent::Personality;
 use caelumora_domain::component::ComponentBundle;
 use caelumora_domain::config::AppConfig;
 use caelumora_domain::template::SessionTemplate;
+use caelumora_events::bus::EventBus;
+use caelumora_events::plugin::EventsPlugin;
 use caelumora_functions::library::FunctionsLibrary;
-use caelumora_kernel::event::EventBus;
-use caelumora_kernel::kernel::{Kernel, KernelBuilder};
+use caelumora_kernel::kernel::{Kernel, KernelPlugin};
 use caelumora_kernel::plugin::Plugin;
 use caelumora_kernel::session::procedure::follower::SessionFollower;
 use caelumora_kernel::session::view::{Viewer, Views};
@@ -45,6 +46,7 @@ use caelumora_kernel::user::{Credential, UserController};
 use caelumora_logging::{init, LogTarget};
 use caelumora_memory::library::MemoryLibrary;
 use caelumora_memory::plugin::MemoryPlugin;
+use caelumora_microkernel::{FrontendDecl, MicrokernelBuilder};
 use caelumora_model::plugin::ModelPlugin;
 use caelumora_model_comfyui::plugin::ComfyUiModelPlugin;
 use caelumora_model_ollama::plugin::{with_local_model, OllamaModelPlugin};
@@ -185,66 +187,61 @@ impl Args {
 }
 
 /// The plugins the terminal builds its kernel with (issue 323).
-fn plugins() -> Vec<Box<dyn Plugin>> {
+fn plugins() -> Vec<Arc<dyn Plugin>> {
     vec![
-        Box::new(SkillsPlugin),
-        Box::new(ArtifactsPlugin),
-        Box::new(MemoryPlugin),
-        Box::new(NotesPlugin),
-        Box::new(SubAgentsPlugin),
-        Box::new(OpenTerminalPlugin),
-        Box::new(ModelPlugin),
-        Box::new(OllamaModelPlugin),
-        Box::new(ComfyUiModelPlugin),
-        Box::new(SystemOneModelPlugin),
-        Box::new(DecisionPlugin),
-        Box::new(HomeStorePlugin),
-        Box::new(JsonStorePlugin),
-        Box::new(PostgresStorePlugin),
+        Arc::new(SkillsPlugin),
+        Arc::new(ArtifactsPlugin),
+        Arc::new(MemoryPlugin),
+        Arc::new(NotesPlugin),
+        Arc::new(SubAgentsPlugin),
+        Arc::new(OpenTerminalPlugin),
+        Arc::new(ModelPlugin),
+        Arc::new(OllamaModelPlugin),
+        Arc::new(ComfyUiModelPlugin),
+        Arc::new(SystemOneModelPlugin),
+        Arc::new(DecisionPlugin),
+        Arc::new(HomeStorePlugin),
+        Arc::new(JsonStorePlugin),
+        Arc::new(PostgresStorePlugin),
     ]
 }
 
 /// The libraries the terminal builds its kernel with, of the agent side (issue 516) - first the
 /// essential one, the agents' (issue 370) -, the last telling the agents where `log` lies, if it is
 /// a file (issue 577).
-fn libraries(log: LogTarget) -> Vec<Box<dyn Library>> {
-    let mut libraries: Vec<Box<dyn Library>> = vec![
-        Box::new(AgentsLibrary),
-        Box::new(FunctionsLibrary),
-        Box::new(CompactionLibrary),
-        Box::new(McpToolLibrary),
-        Box::new(OpenApiToolLibrary),
-        Box::new(A2aLibrary),
-        Box::new(WorkspaceToolLibrary),
-        Box::new(ImageToolLibrary),
-        Box::new(AttachmentToolLibrary),
-        Box::new(WebToolLibrary),
-        Box::new(SkillsLibrary),
-        Box::new(ArtifactsLibrary),
-        Box::new(MemoryLibrary),
-        Box::new(NotesLibrary),
+fn libraries(log: LogTarget) -> Vec<Arc<dyn Library>> {
+    let mut libraries: Vec<Arc<dyn Library>> = vec![
+        Arc::new(AgentsLibrary),
+        Arc::new(FunctionsLibrary),
+        Arc::new(CompactionLibrary),
+        Arc::new(McpToolLibrary),
+        Arc::new(OpenApiToolLibrary),
+        Arc::new(A2aLibrary),
+        Arc::new(WorkspaceToolLibrary),
+        Arc::new(ImageToolLibrary),
+        Arc::new(AttachmentToolLibrary),
+        Arc::new(WebToolLibrary),
+        Arc::new(SkillsLibrary),
+        Arc::new(ArtifactsLibrary),
+        Arc::new(MemoryLibrary),
+        Arc::new(NotesLibrary),
     ];
     if let LogTarget::File(log) = log {
-        libraries.push(Box::new(ProgramLibrary::new(log)));
+        libraries.push(Arc::new(ProgramLibrary::new(log)));
     }
     libraries
 }
 
-/// The kernel of the program, built from `config` with its plugins and libraries, the agents told
-/// where `log` lies (`libraries`), and seeded as `config` says.
+/// The kernel of the program, as `config` describes it, with its plugins and libraries, the agents
+/// told where `log` lies (`libraries`): built, its stores opened and its seed loaded.
 ///
 /// # Errors
-/// As `KernelBuilder::from_config`, `library` and `build`, and `Kernel::seed`.
+/// As `MicrokernelBuilder::build` and `WiredMicrokernel::open`.
 async fn kernel_of(config: &AppConfig, log: LogTarget) -> Result<Arc<Kernel>> {
-    let plugins = plugins();
-    let plugins: Vec<&dyn Plugin> = plugins.iter().map(Box::as_ref).collect();
-    let mut builder = KernelBuilder::from_config(config, &plugins).await?;
-    for library in libraries(log) {
-        builder.library(library.as_ref())?;
-    }
-    let kernel = builder.build()?;
-    kernel.seed(&config.seed).await?;
-    Ok(kernel)
+    let plugin = KernelPlugin::new(config.clone(), plugins(), libraries(log));
+    let wired = MicrokernelBuilder::new().platform(&EventsPlugin).platform(&plugin).build()?;
+    let terminal = FrontendDecl::new("terminal", |wiring| wiring.get::<Kernel>());
+    Ok(wired.open().await?.frontend(terminal.uses::<Kernel>())?)
 }
 
 /// The sessions the terminal reaches in `kernel`, built from `config`, for the user named `user`,

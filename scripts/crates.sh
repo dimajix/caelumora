@@ -8,6 +8,6 @@ caelumora-tool-image caelumora-tool-mcp caelumora-tool-openapi caelumora-tool-we
 caelumora-tool-workspace caelumora-functions'
 both_levels='caelumora-skills caelumora-artifacts caelumora-memory caelumora-notes'
 library_side='extension.rs component.rs library.rs'
-plugins='caelumora-decision caelumora-model caelumora-model-ollama caelumora-model-comfyui
-caelumora-model-systemone caelumora-subagents
+plugins='caelumora-decision caelumora-events caelumora-model caelumora-model-ollama
+caelumora-model-comfyui caelumora-model-systemone caelumora-subagents
 caelumora-open-terminal caelumora-store-json caelumora-store-home caelumora-store-postgres'

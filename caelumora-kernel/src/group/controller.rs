@@ -64,7 +64,6 @@ impl TeamController {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::event::{EventBus, SubscriptionTopic};
     use crate::group::GroupManager;
     use caelumora_domain::actor::ActorId;
     use caelumora_domain::event::{EntityChange, GlobalEvent};
@@ -73,6 +72,7 @@ mod tests {
     use caelumora_domain::store::Stored;
     use caelumora_domain::user::User;
     use caelumora_domain::value::name::{Name, ScopedName};
+    use caelumora_events::bus::{EventBus, SubscriptionTopic};
     use caelumora_security::{OwnershipPolicy, Policies};
     use caelumora_store::testing::ContendedStore;
     use caelumora_store::{EntityStores, Persistence};

@@ -320,7 +320,7 @@ A running object (`SessionLoop`, `ChannelLoop`, `ParticipantRuntime`) and the en
     plugin answers in the kernel's types
     ([PLUGINS.md](PLUGINS.md#errors-a-plugin-answers-the-kernel-in-the-kernels-types)). Named
     exceptions, whose only caller logs the error whole: `Plugin::register`, `Library::register`,
-    `SeedSection::seed`, `Actor::run`, `LibraryBuilder`.
+    `SeedSection::seed`, `Actor::run`, `LibraryBuilder`, `Opens::open`.
 
 ### Messages name what failed
 
@@ -421,8 +421,10 @@ is a [finding](../AGENTS.md#findings), and no visibility is widened for it.
     Store fixtures are `caelumora_store::testing`'s, policies `caelumora_security::testing`'s.
 *   **A kernel** is built with `testing::TestKernel`, naming only what differs:
     `TestKernel { libraries: vec![&AgentsLibrary], ..Default::default() }.build()`
-    (`try_build()` for one that must fail). Only `caelumora-app` calls `KernelBuilder::new`; a test
-    of the configuration goes through `KernelBuilder::from_config`. Most tests share
+    (`try_build()` for one that must fail). Only `TestKernel` and `KernelPlugin` call
+    `KernelBuilder::new`. A test of the configuration goes through the microkernel, as the programs
+    do (`testing::kernel_of`); one of a program's kernel through the program's `kernel_of`. Most
+    tests share
     `session::testing::test_kernel()` and `owned_kernel(rules)`.
 *   **A session** is made as the kernel makes it: running by `Kernel::create_session`
     (`session::testing::create`), stored by `session::testing::persist`. `bare_session` is for

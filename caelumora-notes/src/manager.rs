@@ -13,7 +13,7 @@ use caelumora_domain::query::{Filter, Query};
 use caelumora_domain::store::{StoreResult, StoreResultExt};
 use caelumora_entity::dependent::Dependent;
 use caelumora_entity::lifecycle::Lifecycle;
-use caelumora_kernel::event::EventBus;
+use caelumora_events::bus::EventBus;
 use caelumora_security::SecurityContext;
 use caelumora_store::EntityStore;
 use std::collections::HashMap;

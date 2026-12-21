@@ -33,7 +33,6 @@ pub(crate) fn scope_holders(stores: &EntityStores) -> Arc<ScopeHolders> {
 
 #[cfg(test)]
 mod tests {
-    use crate::event::EventBus;
     use crate::testing::World;
     use caelumora_domain::actor::ActorId;
     use caelumora_domain::channel::ChannelId;
@@ -47,6 +46,7 @@ mod tests {
     use caelumora_domain::store::StoreError;
     use caelumora_entity::lifecycle::Lifecycle;
     use caelumora_entity::testing::changes_of;
+    use caelumora_events::bus::EventBus;
     use caelumora_security::SecurityContext;
     use std::slice;
     use std::sync::Arc;

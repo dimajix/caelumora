@@ -39,8 +39,8 @@ use caelumora_domain::value::name::{Name, NameMatch, ScopedName};
 use caelumora_domain::value::secret_ref::SecretRef;
 use caelumora_domain::work::Work;
 use caelumora_kernel::backend::Backends;
-use caelumora_kernel::kernel::KernelBuilder;
 use caelumora_kernel::secret::env::EnvSecretBackend;
+use caelumora_kernel::testing::kernel_of;
 use caelumora_security::secret::SecretManager;
 use caelumora_security::{Admission, AllowAllPolicy, OwnershipPolicy, Policies, SecurityContext};
 use caelumora_store::documents::Document;
@@ -845,11 +845,9 @@ async fn a_kernel_keeps_its_entities_and_its_states_in_postgres() {
         database.connection.schema(), database.connection.schema(),
     );
     let config = AppConfig::from_yaml(&yaml).unwrap();
-    let kernel = KernelBuilder::from_config(&config, &[&PostgresStorePlugin])
+    let kernel = kernel_of(config, vec![Arc::new(PostgresStorePlugin)])
         .await
-        .expect("opened against the test database")
-        .build()
-        .unwrap();
+        .expect("opened against the test database");
     let pool = database.connection.pool().await.unwrap();
     let kinds: Vec<String> =
         sqlx::query_scalar("SELECT name FROM kinds ORDER BY name").fetch_all(pool).await.unwrap();

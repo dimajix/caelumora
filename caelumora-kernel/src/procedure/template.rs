@@ -367,7 +367,6 @@ mod tests {
     use crate::agent::AgentError;
     use crate::agent::AgentManager;
     use crate::component::BUNDLE_REF_KIND;
-    use crate::event::EventBus;
     use crate::session::testing::*;
     use caelumora_domain::agent::testing::make_personality;
     use caelumora_domain::agent::{Agent, Personality, PersonalityId};
@@ -393,6 +392,7 @@ mod tests {
     use caelumora_domain::value::name::{Name, ScopedName};
     use caelumora_domain::value::ValueError;
     use caelumora_domain::workspace::Workspace;
+    use caelumora_events::bus::EventBus;
     use caelumora_security::{AccessPolicy, ActionType, Policies, Verb};
     use caelumora_store::memory::MemoryStore;
     use caelumora_store::testing::record_users;

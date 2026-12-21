@@ -59,8 +59,8 @@ use caelumora_domain::value::name::ScopedName;
 use caelumora_domain::value::text::Description;
 use caelumora_domain::workspace::Workspace;
 use caelumora_entity::scoped::ScopeNotEmpty;
+use caelumora_events::bus::{EventSubscription, SubscriptionTopic};
 use caelumora_kernel::component::testing::{built, descriptor};
-use caelumora_kernel::event::{EventSubscription, SubscriptionTopic};
 use caelumora_kernel::group::GroupSpec;
 use caelumora_kernel::kernel::Kernel;
 use caelumora_kernel::plugin::Plugin;
@@ -585,7 +585,7 @@ fn api_of(world: &World) -> Router {
         compartments: Default::default(),
         shutdown: Default::default(),
     });
-    let plugins: [Box<dyn RestPlugin>; 1] = [Box::new(ArtifactsPlugin)];
+    let plugins: [Arc<dyn RestPlugin>; 1] = [Arc::new(ArtifactsPlugin)];
     api(state, &plugins)
 }
 

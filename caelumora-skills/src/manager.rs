@@ -23,7 +23,7 @@ use caelumora_domain::value::name::ScopedName;
 use caelumora_domain::value::text::Description;
 use caelumora_entity::document::{NamedGroups, StoredDocument};
 use caelumora_entity::lifecycle::Lifecycle;
-use caelumora_kernel::event::EventBus;
+use caelumora_events::bus::EventBus;
 use caelumora_security::Policies;
 use caelumora_security::SecurityContext;
 use caelumora_store::EntityStore;

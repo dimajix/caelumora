@@ -473,10 +473,12 @@ dependencies = [
  "caelumora-compaction",
  "caelumora-decision",
  "caelumora-domain",
+ "caelumora-events",
  "caelumora-functions",
  "caelumora-kernel",
  "caelumora-logging",
  "caelumora-memory",
+ "caelumora-microkernel",
  "caelumora-model",
  "caelumora-model-comfyui",
  "caelumora-model-ollama",
@@ -519,6 +521,7 @@ dependencies = [
  "caelumora-api",
  "caelumora-domain",
  "caelumora-entity",
+ "caelumora-events",
  "caelumora-kernel",
  "caelumora-rest-api",
  "caelumora-rest-server",
@@ -616,6 +619,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "caelumora-events"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "caelumora-domain",
+ "caelumora-microkernel",
+ "caelumora-security",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "caelumora-functions"
 version = "0.1.0"
 dependencies = [
@@ -643,7 +658,9 @@ dependencies = [
  "caelumora-api",
  "caelumora-domain",
  "caelumora-entity",
+ "caelumora-events",
  "caelumora-kernel",
+ "caelumora-microkernel",
  "caelumora-security",
  "caelumora-store",
  "chrono",
@@ -686,6 +703,7 @@ dependencies = [
  "caelumora-api",
  "caelumora-domain",
  "caelumora-entity",
+ "caelumora-events",
  "caelumora-kernel",
  "caelumora-security",
  "caelumora-store",
@@ -694,6 +712,15 @@ dependencies = [
  "tokio",
  "tracing",
  "uuid",
+]
+
+[[package]]
+name = "caelumora-microkernel"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "thiserror",
+ "tokio",
 ]
 
 [[package]]
@@ -795,6 +822,7 @@ dependencies = [
  "caelumora-api",
  "caelumora-domain",
  "caelumora-entity",
+ "caelumora-events",
  "caelumora-kernel",
  "caelumora-rest-api",
  "caelumora-rest-server",
@@ -855,6 +883,7 @@ dependencies = [
  "caelumora-api",
  "caelumora-domain",
  "caelumora-entity",
+ "caelumora-events",
  "caelumora-kernel",
  "caelumora-rest-api",
  "caelumora-security",
@@ -898,6 +927,7 @@ dependencies = [
  "caelumora-compaction",
  "caelumora-domain",
  "caelumora-entity",
+ "caelumora-events",
  "caelumora-kernel",
  "caelumora-rest-api",
  "caelumora-rest-server",
@@ -1151,10 +1181,12 @@ dependencies = [
  "caelumora-compaction",
  "caelumora-decision",
  "caelumora-domain",
+ "caelumora-events",
  "caelumora-functions",
  "caelumora-kernel",
  "caelumora-logging",
  "caelumora-memory",
+ "caelumora-microkernel",
  "caelumora-model",
  "caelumora-model-comfyui",
  "caelumora-model-ollama",
