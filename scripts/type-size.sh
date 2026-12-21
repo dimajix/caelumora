@@ -17,13 +17,15 @@ else
 fi
 LC_ALL=C awk -v threshold="$threshold" -v changed="$changed" '
     BEGIN { n = split(changed, c, "\n"); for (i = 1; i <= n; i++) touched[c[i]] = 1 }
-    FNR == 1 { owner = ""; guarded = 0; skip = 0 }
-    # An item guarded for tests is left out up to its end: a line of its own (`mod tests;`), or
-    # its block, closed by the first `}` at the start of a line.
-    skip { if (/^\}/) skip = 0; next }
-    /^#\[cfg\(test\)\]/ { guarded = 1; next }
-    guarded && /^#/ { next }
-    guarded { guarded = 0; if (!/;$/) skip = 1; next }
+    FNR == 1 { owner = ""; guarded = 0; attribute = 0; skip = 0 }
+    # An item guarded for tests (`cfg(test)`, `cfg(any(test, ...))`) is left out with the
+    # attributes after its guard, up to its end: a line ending in `;` or `{}`, or else the first
+    # line at the start of a line that closes it, `}` or one ending in `;`.
+    attribute { if (/^\)?\]$/) attribute = 0; next }
+    skip { if (/^\}/ || /^[^ \t].*;$/) skip = 0; next }
+    /^#\[cfg\((any\()?test[,)]/ { guarded = 1; next }
+    guarded && /^#\[/ { if (!/\]$/) attribute = 1; next }
+    guarded { guarded = 0; if (!/;$/ && !/\{\}$/) skip = 1; next }
     /^impl(<[^>]*>)? [A-Za-z_][A-Za-z0-9_]*(<[^>]*>)? *(where.*)?\{?$/ {
         owner = $0
         sub(/^impl(<[^>]*>)? /, "", owner); sub(/[<{ ].*/, "", owner)
