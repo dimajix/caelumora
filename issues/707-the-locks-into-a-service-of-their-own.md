@@ -81,3 +81,13 @@ Decided by the maintainer on 2026-12-21, from the plan:
   `CompensationLog` one, and `open_thread` and both workspace steps return `Compensated`.
   `start_member` keeps its reach, as `ResolvedParticipant` is the crate's; the lifecycle of
   projects takes no proof, as the cascade of every holder hands it out (`Cascaded::lifecycle`).
+- **2026-12-21** — The third step, decided with the acceptance's question on the reach of the
+  executor: an error keeps to the trust boundary it crosses. `SessionError` and `ProjectError`
+  no longer wrap the executor's `ProcedureError`: a session another process runs is their
+  `RunsElsewhere`, Caelumora ending their `ShuttingDown`, and a fault of the procedure or of the
+  leases their `Failed`, judged along its chain as any other failure. A step's proof that does not
+  cover what it changes is such a fault too: the second step's `Uncovered` variants are folded
+  into `Failed`, the refusal its cause. A model is told a fault of the executor as a failure the
+  log explains, no longer in the executor's words. The REST server and the terminal no longer
+  link `caelumora-locks`. CODING-GUIDELINES *Types* states the rule, and AGENTS.md names the API
+  the frontends are handed among the trust boundaries.

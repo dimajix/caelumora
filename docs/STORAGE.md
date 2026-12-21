@@ -1088,7 +1088,7 @@ The kernel is cut so that this stays possible:
     with its configuration, where its type has one, by the service `locks`): a procedure holds it
     as it locks something of the session, and the session's run as long as it runs here, sharing
     the one lease of the process (`SessionLeases`, issue 659); a procedure on a session another
-    process holds is refused (`ProcedureError::RunsElsewhere`). The backend `home` holds a session
+    process holds is refused (`SessionError::RunsElsewhere`). The backend `home` holds a session
     by the lock of a file of the file system, which the end of a process lets go of; `json` and
     `postgres` hold none, though `json` keeps its writes apart between processes: a session of
     theirs is held within its process alone.

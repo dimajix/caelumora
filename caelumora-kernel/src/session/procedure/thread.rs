@@ -139,9 +139,9 @@ impl InSession for Open {
 /// circle is open (`ChannelLoop::draw_in_author`, `draw_in_author`, issue 602).
 ///
 /// # Errors
-/// `SessionError::Uncovered` if `locks` do not hold the thread exclusively; `ChannelNotFound` for a
-/// channel `context` may not read; `AlreadyParticipant` for an agent it is to own that takes part
-/// in the session already; as `require_opening`,
+/// `SessionError::Failed`, its cause `Uncovered`, if `locks` do not hold the thread exclusively;
+/// `ChannelNotFound` for a channel `context` may not read; `AlreadyParticipant` for an agent it is
+/// to own that takes part in the session already; as `require_opening`,
 /// `participant::require_thread_entry`, `participant::take_into_session`,
 /// `ChannelLoop::open_thread`, `participant::take_into_channel` and
 /// `participant::take_into_thread`; what reading or storing the state of a channel that does not

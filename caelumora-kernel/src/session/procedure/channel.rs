@@ -673,8 +673,9 @@ impl InSession for Reclassify {
 /// configured, `ChannelError::NotCleared` if it is raised above a participant; what resolving a
 /// participant reports (`ActorDirectory::resolve_existing`); whatever storing it reports - but
 /// the fitting of a running channel's history, which its loop logs and stores with the next
-/// change, as it does an announcement of a thread; `SessionError::Uncovered` if `locked`, the proof
-/// of the procedure that holds the channel, does not cover it, before its turns are cancelled.
+/// change, as it does an announcement of a thread; `SessionError::Failed`, its cause `Uncovered`,
+/// if `locked`, the proof of the procedure that holds the channel, does not cover it, before its
+/// turns are cancelled.
 pub(crate) async fn reclassify(
     kernel: &Kernel,
     locked: &Locked<'_>,

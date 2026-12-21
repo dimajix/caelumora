@@ -79,10 +79,9 @@ impl Procedure for Delete {
 
     /// # Errors
     /// `InvalidScope` for a session's own, which goes with the session; `ScopeNotEmpty` with how
-    /// many sessions and what else are left; `Procedure` - `ProcedureError::RunsElsewhere` - for a
-    /// session another process runs (issue 554), which keeps the project as it is; `Session` if
-    /// deleting a session failed otherwise; what reading its sessions reported; or whatever the
-    /// store reports, `PermissionDenied` included.
+    /// many sessions and what else are left; `RunsElsewhere` for a session another process runs,
+    /// which keeps the project as it is; `Session` if deleting a session failed otherwise; what
+    /// reading its sessions reported; or whatever the store reports, `PermissionDenied` included.
     async fn carry_out(
         self,
         read: ProjectResult<()>,
@@ -321,9 +320,9 @@ impl Procedure for Lift {
     }
 
     /// # Errors
-    /// `NotFound` if there is no such project or the caller does not reach it; `Procedure` -
-    /// `ProcedureError::RunsElsewhere` - if another process holds its session; otherwise as
-    /// `controller::lift` - `InvalidScope`, `PermissionDenied`, `Validation`, `NameTaken`.
+    /// `NotFound` if there is no such project or the caller does not reach it; `RunsElsewhere` if
+    /// another process holds its session; otherwise as `controller::lift` - `InvalidScope`,
+    /// `PermissionDenied`, `Validation`, `NameTaken`.
     async fn carry_out(
         self,
         read: ProjectResult<()>,
@@ -463,10 +462,11 @@ enum Seen {
 
 /// What a procedure on project `id`, found as `seen` says, answers `context`, refused as it
 /// enumerated - `refusal`, that another process holds a session of it (`Procedure::refused`): the
-/// refusal if they may read that session, live or deleted; `ProjectError::SessionElsewhere`, naming
-/// none, if they may read the project; and `ProjectError::NotFound` as for a project that is not
-/// there otherwise - so that a session another process holds is named only to whoever may read it
-/// (issue 659).
+/// refusal if they may read that session, live or deleted; `ProjectError::SessionElsewhere`,
+/// naming none, if they may read the project; and `ProjectError::NotFound` as for a project that
+/// is not there otherwise - so that a session another process holds is named only to whoever may
+/// read it. A session whose lease cannot be asked (`Unleased`) is a fault, answered as such
+/// (`ProjectError::Failed`): that names no session.
 async fn refused(
     kernel: &Kernel,
     context: &SecurityContext,
@@ -475,7 +475,7 @@ async fn refused(
     refusal: ProcedureError,
 ) -> ProjectError {
     let session = match &refusal {
-        ProcedureError::RunsElsewhere(session) | ProcedureError::Unleased(session, _) => *session,
+        ProcedureError::RunsElsewhere(session) => *session,
         _ => return refusal.into(),
     };
     if procedure::sees(kernel, context, session).await {
@@ -543,7 +543,7 @@ fn lock_sessions(
 
 #[cfg(test)]
 mod tests {
-    use super::{Delete, Lift, Purge, Restore};
+    use super::{refused, Delete, Lift, Purge, Restore, Seen};
     use crate::lock::testing::{waits_for, Held};
     use crate::project::controller::lift;
     use crate::project::ProjectError;
@@ -558,10 +558,10 @@ mod tests {
     use caelumora_domain::project::{Project, ProjectId};
     use caelumora_domain::scope::{Holder, Scope};
     use caelumora_domain::session::testing::make_session;
-    use caelumora_domain::store::Stored;
+    use caelumora_domain::store::{StoreError, Stored};
     use caelumora_domain::user::UserId;
     use caelumora_locks::testing::TestLocks;
-    use caelumora_locks::ProcedureError;
+    use caelumora_locks::{ProcedureError, Uncovered};
     use caelumora_security::SecurityContext;
     use std::sync::atomic::Ordering;
     use std::sync::Arc;
@@ -633,12 +633,28 @@ mod tests {
         assert!(
             matches!(
                 &refused,
-                Err(ProjectError::Procedure(ProcedureError::RunsElsewhere(it))) if *it == id
+                Err(ProjectError::RunsElsewhere(it)) if *it == id
             ),
             "left to the other: {refused:?}"
         );
         locks.elsewhere.lock().unwrap().remove(&id);
         executor.run(Lift::new(&ctx, own, "results", mine)).await.expect("lifted once let go");
+    }
+
+    /// A session of the project whose lease cannot be asked is a fault of the procedure, told as
+    /// such to whoever may read the project, not as a session another process runs.
+    #[tokio::test]
+    async fn a_session_that_cannot_be_leased_is_a_fault_not_one_run_elsewhere() {
+        let world = World::new().await;
+        let alice = World::as_user(world.alice);
+        let session = world.shared_session(&[], &[]).await;
+        let own = session.session().project;
+        let backend = StoreError::Backend("a lock".into());
+        let unleased = ProcedureError::Unleased(session.id(), backend);
+
+        let answered = refused(&world.kernel, &alice, own, Seen::Live, unleased).await;
+
+        assert!(matches!(answered, ProjectError::Failed(_)), "a fault: {answered:?}");
     }
 
     /// Issue 469: a project whose members' group cannot come back stays deleted, marked as it was,
@@ -771,7 +787,11 @@ mod tests {
 
         let locked = locks.locked(other).expect("held");
         let refused = lift(&project, &locked, &alice, "results", mine).await;
-        assert!(matches!(refused, Err(ProjectError::Uncovered(_))), "refused: {refused:?}");
+        let uncovered = match &refused {
+            Err(ProjectError::Failed(cause)) => cause.downcast_ref::<Uncovered>().is_some(),
+            _ => false,
+        };
+        assert!(uncovered, "refused, uncovered: {refused:?}");
         let stored = world.kernel.entity_stores().projects.get(&alice, own).await.unwrap();
         assert!(stored.is_own(), "still its session's own");
     }

@@ -181,7 +181,8 @@ impl SessionController {
     /// workspace by `SessionAt::set_workspace`, which stores it by this step.
     ///
     /// # Errors
-    /// `SessionError::Uncovered` if `locked` does not cover the session; as [`Self::update`].
+    /// `SessionError::Failed`, its cause `Uncovered`, if `locked` does not cover the session; as
+    /// [`Self::update`].
     pub async fn set_workspace(
         self: &Arc<Self>,
         locked: &Locked<'_>,
@@ -203,7 +204,8 @@ impl SessionController {
     /// session. Whether the session may lie in it is the caller's to have asked.
     ///
     /// # Errors
-    /// `SessionError::Uncovered` if `locked` does not cover the session; as [`Self::update`].
+    /// `SessionError::Failed`, its cause `Uncovered`, if `locked` does not cover the session; as
+    /// [`Self::update`].
     pub async fn set_project(
         &self,
         locked: &Locked<'_>,

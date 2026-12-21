@@ -248,7 +248,7 @@ type Change = Box<
 /// Changes an attribute of session `id` on behalf of `context`, running or not, by its controller
 /// (`SessionController::set_*`, each asking `UpdateSession` as it stores): held for it against
 /// the other processes, so that the session's one writer stays the process that holds it - one that
-/// another process holds refuses it (`ProcedureError::RunsElsewhere`) -, and one that does not run
+/// another process holds refuses it (`SessionError::RunsElsewhere`) -, and one that does not run
 /// is not started. Where it runs, its loop reads what it holds of it live. A procedure within the
 /// session (`InSession`), which holds a session that runs shared: an attribute conflicts with no
 /// structural change, only with another write of it, which its revision keeps apart. Unlike it,
@@ -887,9 +887,7 @@ pub async fn resume_interrupted(kernel: &Kernel) -> usize {
                 info!("Session {id} started again: work was under way in it");
                 started += 1;
             }
-            Err(SessionError::Procedure(
-                error @ (ProcedureError::ShuttingDown | ProcedureError::Gone),
-            )) => {
+            Err(error @ SessionError::ShuttingDown) => {
                 info!("Sessions are no longer started again: {error}");
                 break;
             }
@@ -977,7 +975,7 @@ mod tests {
     use caelumora_domain::value::name::{Name, ScopedName};
     use caelumora_domain::value::time_zone::TimeZone;
     use caelumora_entity::compensation::CompensationLog;
-    use caelumora_locks::{Conflict, Locks, Procedure, ProcedureError};
+    use caelumora_locks::{Conflict, Locks, Procedure};
     use caelumora_security::SecurityContext;
     use caelumora_store::memory::MemoryStore;
     use caelumora_store::testing::record_users;
@@ -1889,7 +1887,7 @@ mod tests {
         let refused = refused.expect_err("refused while another process holds it");
         let elsewhere = matches!(
             refused,
-            SessionError::Procedure(ProcedureError::RunsElsewhere(it)) if it == id
+            SessionError::RunsElsewhere(it) if it == id
         );
         assert!(elsewhere, "as running elsewhere: {refused:?}");
         assert_eq!(stored().await.name.as_str(), "renamed", "unchanged");
@@ -1908,7 +1906,7 @@ mod tests {
             let error = result.expect_err("refused");
             matches!(
                 error.downcast_ref(),
-                Some(SessionError::Procedure(ProcedureError::RunsElsewhere(it))) if *it == id
+                Some(SessionError::RunsElsewhere(it)) if *it == id
             )
         };
 
@@ -2389,7 +2387,7 @@ mod tests {
         let refused = |result: Result<Arc<SessionLoop>>| {
             matches!(
                 result.err().and_then(|e| e.downcast::<SessionError>().ok()),
-                Some(SessionError::Procedure(ProcedureError::ShuttingDown))
+                Some(SessionError::ShuttingDown)
             )
         };
         assert!(refused(kernel.open_session(&alice, stored).await), "a stored one is not started");

@@ -90,7 +90,7 @@ flowchart TD
     entity & kernel & rest_server & store_home & store_json & store_postgres --> store
     kernel & locks & rest_server & subagents --> entity
     kernel & rest_server --> events
-    kernel & rest_server & store_home & subagents --> locks
+    kernel & store_home & subagents --> locks
 ```
 <!-- crate-graph.sh: end -->
 
@@ -105,7 +105,7 @@ those it takes with other features than their default ones.
 | Program | Depends on |
 |---|---|
 | `caelumora-app` | every crate of the graph but `caelumora-entity`, `caelumora-locks`, `caelumora-rest-api`, `caelumora-security`, `caelumora-store` and `caelumora-store-home` |
-| `caelumora-tui` | every crate of the graph but `caelumora-entity`, `caelumora-rest-api`, `caelumora-rest-server` and `caelumora-store`; `caelumora-artifacts`, `caelumora-memory`, `caelumora-notes` and `caelumora-skills` with `kernel` and `library` alone |
+| `caelumora-tui` | every crate of the graph but `caelumora-entity`, `caelumora-locks`, `caelumora-rest-api`, `caelumora-rest-server` and `caelumora-store`; `caelumora-artifacts`, `caelumora-memory`, `caelumora-notes` and `caelumora-skills` with `kernel` and `library` alone |
 <!-- crate-graph.sh: end -->
 
 Until issue [522](../issues/522-two-crates-named-model.md), `caelumora-domain` was named

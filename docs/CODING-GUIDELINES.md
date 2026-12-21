@@ -321,6 +321,10 @@ A running object (`SessionLoop`, `ChannelLoop`, `ParticipantRuntime`) and the en
     ([PLUGINS.md](PLUGINS.md#errors-a-plugin-answers-the-kernel-in-the-kernels-types)). Named
     exceptions, whose only caller logs the error whole: `Plugin::register`, `Library::register`,
     `SeedSection::seed`, `Actor::run`, `LibraryBuilder`, `Opens::open`, `Compensation::undo`.
+*   An error that crosses a trust boundary names, in the terms of its interface, what the caller
+    may learn: no error of a crate beneath the interface, which would hand the caller that crate
+    (`SessionError::RunsElsewhere`, not the executor's `ProcedureError`); the domain's and the
+    API's are its terms. A fault behind it is one variant.
 
 ### Messages name what failed
 

@@ -71,7 +71,6 @@ use caelumora_kernel::testing::{
 };
 use caelumora_kernel::workspace::testing::{files_in, reader_in, shell_in};
 use caelumora_kernel::workspace::{WorkspaceSpec, WorkspaceView};
-use caelumora_locks::ProcedureError;
 use caelumora_security::SecurityContext;
 use caelumora_store::testing::record_users;
 use serde_json::json;
@@ -4332,7 +4331,7 @@ async fn a_session_another_process_holds_is_told_of_only_to_who_sees_it() {
     let runs_elsewhere = |refused: &Result<(), anyhow::Error>| {
         matches!(
             refused.as_ref().map_err(|e| e.downcast_ref::<SessionError>()),
-            Err(Some(SessionError::Procedure(ProcedureError::RunsElsewhere(it)))) if *it == id
+            Err(Some(SessionError::RunsElsewhere(it))) if *it == id
         )
     };
     let not_found = |refused: &Result<(), anyhow::Error>| {

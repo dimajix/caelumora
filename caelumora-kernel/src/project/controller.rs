@@ -152,11 +152,11 @@ impl ProjectController {
 /// is lifted once.
 ///
 /// # Errors
-/// `Uncovered` if `locked` does not cover the project, which stays as it is then; `NotFound` if the
-/// caller does not reach it; `InvalidScope` for a project that is shared already
-/// or a scope a shared project does not lie in; `StoreError::Invalid` for a name that is none;
-/// otherwise whatever the store reports - `StoreError::Validation` for the name `own` or another
-/// user's scope, `NameTaken` where the name is taken.
+/// `Failed`, its cause `Uncovered`, if `locked` does not cover the project, which stays as it is
+/// then; `NotFound` if the caller does not reach it; `InvalidScope` for a project that is shared
+/// already or a scope a shared project does not lie in; `StoreError::Invalid` for a name that is
+/// none; otherwise whatever the store reports - `StoreError::Validation` for the name `own` or
+/// another user's scope, `NameTaken` where the name is taken.
 pub(super) async fn lift(
     controller: &ProjectController,
     locked: &Locked<'_>,

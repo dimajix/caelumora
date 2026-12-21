@@ -450,6 +450,7 @@ fn told(error: impl Into<Error>) -> SubAgentError {
 mod tests {
     use super::*;
     use caelumora_domain::security::Refused;
+    use caelumora_domain::session::SessionId;
 
     /// Issue 558: what the access policy refused comes back as a refusal, saying what was refused
     /// and not by which rule; anything else as a failure, as users are told it.
@@ -466,5 +467,20 @@ mod tests {
         );
         let broken = told(AgentError::Store(StoreError::Backend("the disk is full".to_string())));
         assert!(matches!(broken, SubAgentError::Failed(_)), "{broken}");
+    }
+
+    /// A fault of the executor is told the model as a failure the log explains, not in the
+    /// executor's words; that another process runs the session is told as the kernel tells it.
+    #[test]
+    fn a_fault_of_the_executor_is_told_as_a_failure_the_log_explains() {
+        let fault = SubAgentError::from(ProcedureError::Ended);
+        assert!(
+            matches!(&fault, SubAgentError::Failed(text) if text == "it failed; the log tells why"),
+            "{fault}"
+        );
+        let id = SessionId::new();
+        let elsewhere = SubAgentError::from(ProcedureError::RunsElsewhere(id));
+        let told = SessionError::RunsElsewhere(id).to_string();
+        assert!(matches!(&elsewhere, SubAgentError::Failed(text) if *text == told), "{elsewhere}");
     }
 }

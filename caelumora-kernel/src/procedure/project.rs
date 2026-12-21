@@ -246,6 +246,7 @@ mod tests {
     use caelumora_domain::store::Stored;
     use caelumora_domain::user::UserId;
     use caelumora_locks::testing::TestLocks;
+    use caelumora_locks::Uncovered;
     use caelumora_security::SecurityContext;
     use std::sync::atomic::Ordering;
     use std::sync::Arc;
@@ -390,7 +391,11 @@ mod tests {
 
         let locked = locks.locked(other).expect("held");
         let refused = session.controller().set_project(&locked, &alice, ProjectId::new()).await;
-        assert!(matches!(refused, Err(SessionError::Uncovered(_))), "refused: {refused:?}");
+        let uncovered = match &refused {
+            Err(SessionError::Failed(cause)) => cause.downcast_ref::<Uncovered>().is_some(),
+            _ => false,
+        };
+        assert!(uncovered, "refused, uncovered: {refused:?}");
         assert_eq!(session.session().project, lying_in, "lies where it lay");
     }
 }

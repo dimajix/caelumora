@@ -717,8 +717,8 @@ async fn require_entry(
 /// As `history_start`, `ChannelLoop::add_actor` and `ChannelStateController::join`;
 /// `ChannelError::AlreadyParticipant` or `NotInSession`; what storing the channel reports - a
 /// `StoreError` if whoever stores it may not change it; `ChannelError::Stopped` if the channel
-/// stopped before it started the actor; `SessionError::Uncovered` if one started again is not held
-/// exclusively by `locks`.
+/// stopped before it started the actor; `SessionError::Failed`, its cause `Uncovered`, if one
+/// started again is not held exclusively by `locks`.
 #[expect(
     clippy::too_many_arguments,
     reason = "a part of a procedure: its log and its locks beside what it acts on"

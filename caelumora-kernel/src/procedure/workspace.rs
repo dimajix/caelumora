@@ -240,6 +240,7 @@ mod tests {
     use caelumora_domain::user::UserId;
     use caelumora_domain::workspace::Workspace;
     use caelumora_locks::testing::TestLocks;
+    use caelumora_locks::Uncovered;
     use caelumora_security::SecurityContext;
     use serde_json::json;
     use std::sync::atomic::Ordering;
@@ -335,8 +336,11 @@ mod tests {
 
         let locked = locks.locked(other).expect("held");
         let refused = reached.set_workspace(&locked, &alice, Some(docs)).await;
-        let refused = refused.err();
-        assert!(matches!(refused, Some(SessionError::Uncovered(_))), "refused: {refused:?}");
+        let uncovered = match &refused {
+            Err(SessionError::Failed(cause)) => cause.downcast_ref::<Uncovered>().is_some(),
+            _ => false,
+        };
+        assert!(uncovered, "refused, uncovered: {:?}", refused.err());
         assert_eq!(session.session().workspace, None, "not stored");
         assert!(session.workspace().is_err(), "nor held");
         world.kernel.stop_session(&alice, session.id()).await.unwrap();

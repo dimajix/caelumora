@@ -127,19 +127,19 @@ pub enum SessionError {
     /// session or channel is kept.
     #[error(transparent)]
     ScopeNotEmpty(#[from] ScopeNotEmpty),
-    /// What the executor of procedures failed with: the sessions are shut down as the process
-    /// ends (issue 297), and none is started any more, among it (issue 593).
-    #[error(transparent)]
-    Procedure(#[from] ProcedureError),
-    /// A step was handed a proof of a lock that does not cover what it changes: a fault of its
-    /// procedure, shown to nobody.
-    #[error(transparent)]
-    Uncovered(#[from] Uncovered),
+    /// A session it would change runs in another process that shares the stores, or is leased
+    /// there: nothing of it is changed here meanwhile.
+    #[error("The session {0} runs in another process")]
+    RunsElsewhere(SessionId),
+    /// Caelumora is ending: its sessions are shut down, and nothing is started or changed any more.
+    #[error("Caelumora is shutting down: nothing is started or changed any more")]
+    ShuttingDown,
     /// What a store reported.
     #[error(transparent)]
     Store(StoreError),
-    /// What anything else a procedure of a session asked failed with - a template, a workspace,
-    /// a channel -, judged further along its chain.
+    /// What anything else a procedure of a session asked failed with (a template, a workspace, a
+    /// channel), and the faults of the procedure itself: the executor's, and a step's proof that
+    /// does not cover what it changes (`Uncovered`). Judged further along its chain.
     #[error("{0}")]
     Failed(#[source] anyhow::Error),
 }
@@ -170,18 +170,35 @@ impl SessionError {
     }
 }
 
+/// A step's proof that does not cover what it changes: a fault of the procedure that handed it.
+impl From<Uncovered> for SessionError {
+    fn from(error: Uncovered) -> Self {
+        Self::Failed(error.into())
+    }
+}
+
+/// What the executor of procedures answered instead of carrying one out, in the session's terms:
+/// a session another process runs, and that Caelumora is ending. Anything else is a fault of the
+/// procedure or of the leases, a failure judged along its chain as any other (`Failed`).
+impl From<ProcedureError> for SessionError {
+    fn from(error: ProcedureError) -> Self {
+        match error {
+            ProcedureError::RunsElsewhere(id) => Self::RunsElsewhere(id),
+            ProcedureError::ShuttingDown | ProcedureError::Gone => Self::ShuttingDown,
+            fault @ (ProcedureError::Nested
+            | ProcedureError::Ended
+            | ProcedureError::Unleased(..)) => Self::Failed(fault.into()),
+        }
+    }
+}
+
 /// What a building block of a session, which answers `anyhow`, failed with, as a procedure of the
-/// session answers it: the session's own error as it is, a step's proof that does not cover what
-/// it changes as `Uncovered`, the store's as the session's error makes it
-/// (`From<StoreError>`), anything else as `Failed`.
+/// session answers it: the session's own error as it is, the store's as the session's error makes
+/// it (`From<StoreError>`), anything else as `Failed`.
 impl From<anyhow::Error> for SessionError {
     fn from(error: anyhow::Error) -> Self {
         let error = match error.downcast::<SessionError>() {
             Ok(own) => return own,
-            Err(error) => error,
-        };
-        let error = match error.downcast::<Uncovered>() {
-            Ok(uncovered) => return uncovered.into(),
             Err(error) => error,
         };
         match error.downcast::<StoreError>() {
@@ -621,7 +638,7 @@ mod tests {
     use caelumora_domain::user::testing::make_user;
     use caelumora_domain::user::User;
     use caelumora_domain::value::name::Name;
-    use caelumora_locks::Uncovered;
+    use caelumora_locks::{ProcedureError, Uncovered};
     use caelumora_security::SecurityContext;
     use caelumora_store::testing::record_users;
     use caelumora_store::testing::stored_agent;
@@ -838,18 +855,41 @@ mod tests {
         );
     }
 
-    /// A building block's error that holds a step's refused proof, below a context too, is the
-    /// session's `Uncovered`, not a failure of no kind.
+    /// A building block's error that holds a step's refused proof, below a context too, is a
+    /// failure of the session that keeps the proof's refusal as its cause, with the key it names.
     #[test]
-    fn a_proof_refused_within_a_building_blocks_error_is_uncovered() {
+    fn a_proof_refused_within_a_building_blocks_error_is_a_failure_with_its_cause() {
         let key = Key::Session(SessionId::new());
         let failed = anyhow::Error::new(Uncovered { key }).context("starting a member");
 
         let error = SessionError::from(failed);
 
-        assert!(
-            matches!(&error, SessionError::Uncovered(uncovered) if uncovered.key == key),
-            "{error:?}"
-        );
+        let SessionError::Failed(cause) = &error else { panic!("a failure, not {error:?}") };
+        let refused = cause.downcast_ref::<Uncovered>().map(|uncovered| uncovered.key);
+        assert_eq!(refused, Some(key), "the refusal kept as its cause: {error:?}");
+    }
+
+    /// What the executor answers instead of carrying a procedure out is the session's error in its
+    /// own terms: a session held elsewhere named, Caelumora ending, and a fault of the procedure or
+    /// of the leases as a failure whose cause is kept for the log.
+    #[test]
+    fn what_the_executor_answers_is_told_in_the_sessions_terms() {
+        let id = SessionId::new();
+        let elsewhere = SessionError::from(ProcedureError::RunsElsewhere(id));
+        assert!(matches!(elsewhere, SessionError::RunsElsewhere(of) if of == id), "{elsewhere:?}");
+        for ending in [ProcedureError::ShuttingDown, ProcedureError::Gone] {
+            let error = SessionError::from(ending);
+            assert!(matches!(error, SessionError::ShuttingDown), "{error:?}");
+        }
+        let unleased = ProcedureError::Unleased(id, StoreError::Backend("a lock".to_string()));
+        for fault in [ProcedureError::Nested, ProcedureError::Ended, unleased] {
+            let shown = fault.to_string();
+            let error = SessionError::from(fault);
+            let kept = match &error {
+                SessionError::Failed(cause) => cause.downcast_ref::<ProcedureError>().is_some(),
+                _ => false,
+            };
+            assert!(kept, "{shown}: a failure that keeps its cause, not {error:?}");
+        }
     }
 }
