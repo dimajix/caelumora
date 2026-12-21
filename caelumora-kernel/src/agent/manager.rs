@@ -63,8 +63,8 @@ impl AgentManager {
     /// The manager of the agents `agents` keeps, whose personalities lie in `personalities`.
     ///
     /// An agent acts with the roles its owner has in `users`, and `groups` tells of the groups the
-    /// access lists name. What changes is announced on `events`, which the controllers follow;
-    /// each is handed out as `policies` let read its agent.
+    /// access lists name. What changes is announced as `agents` announces, and the controllers
+    /// follow `events`; each is handed out as `policies` let read its agent.
     pub fn new(
         agents: Arc<Lifecycle<Agent>>,
         personalities: Arc<dyn EntityStore<Personality>>,
@@ -75,9 +75,7 @@ impl AgentManager {
     ) -> Self {
         let access_policy = Arc::clone(policies.access_policy());
         let subscriptions = events.subscriptions();
-        let policy = Arc::clone(&access_policy);
-        let store = Arc::clone(agents.store());
-        let loader = AgentLoader::new(store, events, policy, groups, users);
+        let loader = AgentLoader::new(Arc::clone(&agents), groups, users);
         Self {
             agents,
             personalities,

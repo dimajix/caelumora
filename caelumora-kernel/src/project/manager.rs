@@ -47,8 +47,8 @@ impl ProjectManager {
     ///
     /// The groups of their members follow them by the dependent part `participants`. `users` tells
     /// of the users their members are, and `groups` of the groups the access lists name. What
-    /// changes is announced on `events`, which the controllers follow; each is handed out as
-    /// `policies` let read its project.
+    /// changes is announced as `projects` announces, and the controllers follow `events`; each is
+    /// handed out as `policies` let read its project.
     pub fn new(
         projects: Arc<Lifecycle<Project>>,
         participants: Arc<ParticipantGroups>,
@@ -58,9 +58,7 @@ impl ProjectManager {
         policies: &Policies,
     ) -> Self {
         let subscriptions = events.subscriptions();
-        let store = Arc::clone(projects.store());
-        let policy = Arc::clone(policies.access_policy());
-        let loader = ProjectLoader::new(store, events, policy, groups, users, participants);
+        let loader = ProjectLoader::new(Arc::clone(&projects), groups, users, participants);
         Self { projects, controllers: SharedControllers::new(loader, policies, subscriptions) }
     }
 

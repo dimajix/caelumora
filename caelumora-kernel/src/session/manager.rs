@@ -8,13 +8,10 @@ use crate::project::OwnProject;
 use crate::session::channel::ChannelController;
 use crate::session::SessionController;
 use caelumora_domain::channel::{Channel, ChannelId};
-use caelumora_domain::security::SecuredMut;
 use caelumora_domain::session::{Session, SessionId};
-use caelumora_domain::store::Stored;
-use caelumora_entity::document::{LiveDocument, NamedGroups};
+use caelumora_entity::document::NamedGroups;
 use caelumora_entity::lifecycle::Lifecycle;
 use caelumora_entity::registry::LiveRegistry;
-use caelumora_events::bus::EventBus;
 use caelumora_security::Policies;
 use std::fmt;
 use std::sync::Arc;
@@ -37,7 +34,6 @@ pub(crate) struct SessionManager {
     participants: Arc<ParticipantGroups>,
     /// The groups the access lists of the documents name.
     groups: Arc<dyn NamedGroups>,
-    events: Arc<EventBus>,
     policies: Policies,
     sessions: LiveRegistry<SessionId, SessionController>,
     channels: LiveRegistry<ChannelId, ChannelController>,
@@ -54,15 +50,14 @@ impl SessionManager {
     /// and of the sessions' own projects `own_projects` finds.
     ///
     /// The groups of their participants follow them by the dependent part `participants`. `groups`
-    /// tells of the groups the access lists name. What changes is announced on `events`, and asked
-    /// of `policies`.
+    /// tells of the groups the access lists name. What changes is announced as the lifecycles
+    /// announce, and asked of `policies`.
     pub fn new(
         session_lifecycle: Arc<Lifecycle<Session>>,
         channel_lifecycle: Arc<Lifecycle<Channel>>,
         own_projects: Arc<OwnProject>,
         participants: Arc<ParticipantGroups>,
         groups: Arc<dyn NamedGroups>,
-        events: Arc<EventBus>,
         policies: &Policies,
     ) -> Self {
         Self {
@@ -71,7 +66,6 @@ impl SessionManager {
             own_projects,
             participants,
             groups,
-            events,
             policies: policies.clone(),
             sessions: LiveRegistry::default(),
             channels: LiveRegistry::default(),
@@ -105,7 +99,7 @@ impl SessionManager {
     /// as it now stands, or one made of it.
     pub async fn session_controller(&self, session: Session) -> Arc<SessionController> {
         let made = || {
-            let document = self.live(session.clone(), &self.session_lifecycle);
+            let document = self.session_lifecycle.live(session.clone(), Arc::clone(&self.groups));
             SessionController::new(document, Arc::clone(&self.participants))
         };
         SessionController::shared_in(&self.sessions, session.clone(), made).await
@@ -114,26 +108,11 @@ impl SessionManager {
     /// The controller of `channel` in this instance, as `session_controller` gives a session's.
     pub async fn channel_controller(&self, channel: Channel) -> Arc<ChannelController> {
         let made = || {
-            let document = self.live(channel.clone(), &self.channel_lifecycle);
+            let document = self.channel_lifecycle.live(channel.clone(), Arc::clone(&self.groups));
             let participants = Arc::clone(&self.participants);
             ChannelController::new(document, self.policies.clone(), participants)
         };
         ChannelController::shared_in(&self.channels, channel.clone(), made).await
-    }
-
-    /// `document`, live, written to the store of `lifecycle`.
-    fn live<T: Stored + SecuredMut>(
-        &self,
-        document: T,
-        lifecycle: &Lifecycle<T>,
-    ) -> LiveDocument<T> {
-        LiveDocument::new(
-            document,
-            Arc::clone(lifecycle.store()),
-            Arc::clone(&self.groups),
-            Arc::clone(self.policies.access_policy()),
-            Arc::<EventBus>::clone(&self.events),
-        )
     }
 }
 

@@ -946,7 +946,6 @@ impl KernelBuilder {
                 own_projects,
                 Arc::clone(&self.participant_groups),
                 Arc::<GroupManager>::clone(&self.groups),
-                Arc::clone(&self.event_bus),
                 &self.policies,
             ));
             Kernel {

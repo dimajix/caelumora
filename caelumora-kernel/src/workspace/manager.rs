@@ -53,9 +53,9 @@ impl WorkspaceManager {
     /// The manager of the workspaces `workspaces` keeps, whose files lie in `storages`, by their
     /// names: the ones that remove the places as the workspaces' lifecycle purges them.
     ///
-    /// `groups` tells of the groups the access lists name. What changes is announced on `events`,
-    /// which the controllers follow; what `policies` let is asked of a new one's classification,
-    /// of each hand-out of a controller and of what is done through it.
+    /// `groups` tells of the groups the access lists name. What changes is announced as
+    /// `workspaces` announces, and the controllers follow `events`; what `policies` let is asked of
+    /// a new one's classification, of each hand-out of a controller and of what is done through it.
     pub fn new(
         workspaces: Arc<Lifecycle<Workspace>>,
         storages: Arc<NamedBackends<dyn WorkspaceStorage>>,
@@ -64,9 +64,8 @@ impl WorkspaceManager {
         policies: &Policies,
     ) -> Self {
         let subscriptions = events.subscriptions();
-        let store = Arc::clone(workspaces.store());
         let files = Arc::clone(&storages);
-        let loader = WorkspaceLoader::new(store, files, events, policies, groups);
+        let loader = WorkspaceLoader::new(Arc::clone(&workspaces), files, policies, groups);
         Self {
             workspaces,
             confidentiality: Arc::clone(policies.confidentiality()),

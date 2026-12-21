@@ -22,12 +22,14 @@
 
 use crate::compensation::all_or_nothing;
 use crate::dependent::Dependent;
+use crate::document::{LiveDocument, NamedGroups};
 use crate::scoped::ScopeHolders;
 use async_trait::async_trait;
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::event::{Announcing, EventPublisher, GlobalEvent};
 use caelumora_domain::removal::Removal;
 use caelumora_domain::scope::{Scope, Scoped};
+use caelumora_domain::security::SecuredMut;
 use caelumora_domain::store::{StoreError, StoreResult, StoreResultExt, Stored};
 use caelumora_security::{AccessPolicy, ActionType, Enforcement, SecurityContext};
 use caelumora_store::{Deleted, EntityStore};
@@ -44,11 +46,13 @@ use tracing::{info, warn};
 /// makes a change announces it, an undo as much as the change it undoes. Its dependent parts go and
 /// come back with a document. Its dependents are purged as the document is purged or discarded.
 /// Where the kind is guarded (`guarded`), a document is put into a scope only while the holder of
-/// the scope is there.
+/// the scope is there. A controller's live document is made by it (`live`), so that its changes
+/// are stored, asked and announced as the lifecycle's are.
 pub struct Lifecycle<T: Stored> {
     store: Arc<dyn EntityStore<T>>,
     events: Arc<dyn EventPublisher>,
-    /// Asked what a caller may make before anything else is read (`require_creatable`).
+    /// Asked what a caller may make before anything else is read (`require_creatable`), and by its
+    /// live documents ahead of the store (`live`).
     policy: Arc<dyn AccessPolicy>,
     /// The dependents of each document, purged in this order before the document is purged.
     dependents: Vec<Arc<dyn Dependent<T>>>,
@@ -177,6 +181,18 @@ impl<T: Stored> Lifecycle<T> {
     /// The store of the kind, for what is read and changed of it apart from its lifecycle.
     pub fn store(&self) -> &Arc<dyn EntityStore<T>> {
         &self.store
+    }
+
+    /// `document`, live: written to the kind's store, a change asked of the lifecycle's policy
+    /// ahead of the store and announced through its events. `groups` tells of the groups its access
+    /// lists name.
+    pub fn live(&self, document: T, groups: Arc<dyn NamedGroups>) -> LiveDocument<T>
+    where
+        T: SecuredMut,
+    {
+        let store = Arc::clone(&self.store);
+        let policy = Arc::clone(&self.policy);
+        LiveDocument::new(document, store, groups, policy, Arc::clone(&self.events))
     }
 
     /// Requires that `ctx` may make `document`: `Create…` of its kind with its attributes, then the

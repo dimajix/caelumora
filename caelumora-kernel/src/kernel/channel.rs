@@ -239,27 +239,18 @@ impl ChannelRuntime {
     /// keeps its controller (`restarted`).
     pub fn outside_a_session(kernel: Arc<Kernel>, session: Session, channel: Channel) -> Self {
         use crate::group::{GroupManager, ParticipantGroups};
-        use caelumora_entity::document::LiveDocument;
         use caelumora_entity::lifecycle::Lifecycle;
         let command_executor = Arc::new(CommandExecutor::empty(Arc::clone(kernel.access_policy())));
         let stores = kernel.entity_stores();
         let event_bus = kernel.event_bus();
-        let groups = kernel.group_manager();
-        let events = Arc::<EventBus>::clone(event_bus);
-        let policies = kernel.policies();
-        let policy = Arc::clone(policies.access_policy());
-        let named = Arc::<GroupManager>::clone(groups);
-        let store = Arc::clone(&stores.sessions);
-        let session = LiveDocument::new(session, store, named, policy, events);
+        let sessions = kernel.session_manager();
+        let named = || Arc::<GroupManager>::clone(kernel.group_manager());
+        let session = sessions.session_lifecycle().live(session, named());
         let lifecycle = Lifecycle::permitting(&stores.groups, Arc::<EventBus>::clone(event_bus));
         let participants = Arc::new(ParticipantGroups::new(&Arc::new(lifecycle)));
         let session = SessionController::new(session, Arc::clone(&participants));
-        let events = Arc::<EventBus>::clone(event_bus);
-        let policy = Arc::clone(policies.access_policy());
-        let named = Arc::<GroupManager>::clone(groups);
-        let store = Arc::clone(&stores.channels);
-        let channel = LiveDocument::new(channel, store, named, policy, events);
-        let channel = ChannelController::new(channel, policies.clone(), participants);
+        let channel = sessions.channel_lifecycle().live(channel, named());
+        let channel = ChannelController::new(channel, kernel.policies().clone(), participants);
         Self::new(kernel, command_executor, Arc::new(session), Arc::new(channel), Weak::new())
     }
 

@@ -403,7 +403,7 @@ mod tests {
     use caelumora_domain::value::ValueError;
     use caelumora_entity::lifecycle::Lifecycle;
     use caelumora_entity::testing::Announced;
-    use caelumora_security::{AllowAllPolicy, Policies};
+    use caelumora_security::Policies;
     use caelumora_store::{EntityStores, Persistence};
     use chrono::{Duration, Utc};
 
@@ -421,13 +421,11 @@ mod tests {
         events: Arc<dyn EventPublisher>,
         stores: &EntityStores,
     ) -> SessionController {
-        let policy = Arc::new(AllowAllPolicy::new());
         let groups = Arc::new(GroupManager::permitting(stores, Arc::clone(&events)));
         let lifecycle = Lifecycle::permitting(&stores.groups, Arc::clone(&events));
         let participants = Arc::new(ParticipantGroups::new(&Arc::new(lifecycle)));
-        let store = Arc::clone(&stores.sessions);
-        let document = LiveDocument::new(session, store, groups, policy, events);
-        SessionController::new(document, participants)
+        let sessions = Lifecycle::permitting(&stores.sessions, events);
+        SessionController::new(sessions.live(session, groups), participants)
     }
 
     #[tokio::test]
