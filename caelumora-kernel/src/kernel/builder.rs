@@ -941,7 +941,7 @@ impl KernelBuilder {
                 own_projects,
                 Arc::clone(&self.participant_groups),
                 Arc::<GroupManager>::clone(&self.groups),
-                &self.policies,
+                Arc::clone(self.policies.confidentiality()),
             ));
             Kernel {
                 policies: self.policies,

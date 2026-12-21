@@ -244,7 +244,8 @@ impl ChannelRuntime {
         let session = sessions.session_lifecycle().live(session, named());
         let session = SessionController::new(session, Arc::clone(&participants));
         let channel = sessions.channel_lifecycle().live(channel, named());
-        let channel = ChannelController::new(channel, kernel.policies().clone(), participants);
+        let confidentiality = Arc::clone(kernel.policies().confidentiality());
+        let channel = ChannelController::new(channel, confidentiality, participants);
         Self::new(kernel, command_executor, Arc::new(session), Arc::new(channel), Weak::new())
     }
 

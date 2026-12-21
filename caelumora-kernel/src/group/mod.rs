@@ -453,7 +453,8 @@ mod tests {
             Lifecycle::permitting(&stores.channels, Arc::new(()))
                 .with_part(Arc::<ParticipantGroups>::clone(&participants));
         let document = channels.live(channel.clone(), named);
-        let controller = ChannelController::new(document, policies, participants);
+        let confidentiality = Arc::clone(policies.confidentiality());
+        let controller = ChannelController::new(document, confidentiality, participants);
         let bob = ActorId::User(UserId::new());
         controller.add_participant(&system, Participant::of(bob).unwrap()).await.unwrap();
         let listed_before = controller.add_participant(&system, Participant::of(bob).unwrap());

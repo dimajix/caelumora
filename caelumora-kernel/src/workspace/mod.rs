@@ -43,10 +43,8 @@ pub use view::WorkspaceView;
 
 use caelumora_api::workspace::{WorkspaceError, WorkspaceResult};
 use caelumora_domain::confidentiality::Classification;
-use caelumora_domain::store::Stored;
-use caelumora_domain::workspace::Workspace;
 use caelumora_security::confidentiality::{ConfidentialityPolicy, ConfidentialityQuestions};
-use caelumora_security::{AccessPolicy, ActionType, Enforcement, SecurityContext, WRITE};
+use caelumora_security::SecurityContext;
 use storage::WorkspaceStorage;
 
 /// Whether `classification` may be given at all, and whether `storage`, configured as
@@ -69,23 +67,4 @@ pub(crate) fn require_classification(
         WorkspaceError::StorageNotCleared(storage_name.to_string())
     })?;
     policy.require_cleared_for(ctx, classification, || WorkspaceError::NotCleared)
-}
-
-/// Whether whoever `ctx` acts for may change the files of `workspace`
-/// (`WriteWorkspace`, issue 23), once they reached it.
-///
-/// # Errors
-/// `ReadOnly` if they may not.
-pub(crate) async fn require_write(
-    access_policy: &dyn AccessPolicy,
-    ctx: &SecurityContext,
-    workspace: &Workspace,
-) -> WorkspaceResult<()> {
-    access_policy
-        .require(
-            ctx,
-            ActionType::custom(Workspace::KIND, &WRITE, &workspace.security_attributes),
-            |refused| WorkspaceError::ReadOnly { id: workspace.id, refused },
-        )
-        .await
 }

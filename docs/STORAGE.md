@@ -921,7 +921,8 @@ controllers of documents.
     that a change of its own document asks, in the caller's name, whoever calls it: the verb of its
     kind, asked by the store as it stores - and ahead by the `Writing`, of the access policy its
     document holds, where the change answers or asks of others before it stores: an access change,
-    the members set (`reached_to_change`, issue 677) -, and a verb or a rule of its own by itself -
+    the members set (`reached_to_change`, issue 677) -, a verb of its own of its document, of the
+    access policy it holds (`StoredDocument::require`), and a rule of its own by itself -
     reclassifying a channel (`ChannelController::require_reclassifying`), the classification a
     workspace's storage holds. A procedure asks the same ahead where it must know it before it asks
     or changes anything of others - reclassifying a channel asks its participants' clearance after
@@ -980,7 +981,9 @@ controllers of documents.
     `UserController` holds no `LiveDocument`: the user's record belongs to the system and is only
     kept current, and their profile is created with its first change and announced as it stands, to
     its user and the kernel alone. The `WorkspaceController` also holds the storage its workspace
-    lies in and the confidentiality policy, which a new classification is asked of. A personality
+    lies in and the confidentiality policy, which a new classification is asked of; the
+    `ChannelController` holds the confidentiality policy, asked whether a new classification may be
+    given at all. A personality
     has no controller (issue 406): personalities are changed in the store, and its `LivePersonality`
     only holds the one copy every running agent of a personality answers from (see below).
 *   **The memory and the notes.** The writers of an agent's memory and of its notes in a channel

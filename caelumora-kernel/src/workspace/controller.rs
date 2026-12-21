@@ -3,8 +3,8 @@
 use crate::backend::NamedBackends;
 use crate::session::view::{channel_reading, ReadingBasis};
 use crate::workspace::reaper::scope_of;
+use crate::workspace::require_classification;
 use crate::workspace::storage::WorkspaceStorage;
-use crate::workspace::{require_classification, require_write};
 use async_trait::async_trait;
 use caelumora_api::error::StorageGone;
 use caelumora_api::workspace::files::{WorkspaceFiles, WorkspaceFilesReader};
@@ -22,7 +22,7 @@ use caelumora_domain::workspace::{Workspace, WorkspaceId, WorkspaceUpdateEvent};
 use caelumora_entity::controller::{ControllerLoader, SharedController};
 use caelumora_entity::document::{LiveDocument, NamedGroups};
 use caelumora_entity::lifecycle::Lifecycle;
-use caelumora_security::{AccessQuestions, Policies, SecurityContext, Verb};
+use caelumora_security::{AccessQuestions, Policies, SecurityContext, Verb, WRITE};
 use std::sync::Arc;
 use tracing::warn;
 
@@ -49,8 +49,8 @@ pub struct WorkspaceController {
     /// The storage the workspace's files lie in; none if it is no longer
     /// configured.
     storage: Option<Arc<dyn WorkspaceStorage>>,
-    /// Who may change its files (`WriteWorkspace`, issue 23), and what may flow where and who is
-    /// cleared for what (issue 304).
+    /// Who may read a session and the workspace in a channel, and what may flow where and who is
+    /// cleared for what. Who may change its files is asked of its document (`WriteWorkspace`).
     policies: Policies,
 }
 
@@ -104,7 +104,7 @@ impl WorkspaceController {
     /// As `reader`, and `ReadOnly` if they may not change its files.
     pub async fn files(&self, ctx: &SecurityContext) -> WorkspaceResult<Arc<dyn WorkspaceFiles>> {
         let workspace = self.reached(ctx).await?;
-        require_write(self.policies.access_policy().as_ref(), ctx, &workspace).await?;
+        self.require_write(ctx, &workspace).await?;
         self.made(&workspace).await
     }
 
@@ -121,6 +121,10 @@ impl WorkspaceController {
     /// when the workspace is gone, without saying which of them failed. Whether the caller may read
     /// the session and the channel is not asked here: whoever gives them reached them (`files_in`,
     /// the views).
+    ///
+    /// The workspace is read in the kernel's name, and whether the caller may read it is asked here
+    /// of the access policy, not by the store: the store would also ask their clearance for its
+    /// classification, for which the flow both ways stands here.
     ///
     /// # Errors
     /// Whatever reading the workspace reports, other than its absence.
@@ -260,7 +264,7 @@ impl WorkspaceController {
             .await?
             .ok_or(WorkspaceError::NotUsableInChannel)?;
         if need == Grant::Write {
-            require_write(self.policies.access_policy().as_ref(), ctx, &workspace).await?;
+            self.require_write(ctx, &workspace).await?;
         }
         Ok(workspace)
     }
@@ -365,6 +369,20 @@ impl WorkspaceController {
     /// reports.
     async fn reached(&self, ctx: &SecurityContext) -> WorkspaceResult<Workspace> {
         self.workspace.reached(ctx).await.map_err(WorkspaceError::from)
+    }
+
+    /// Requires that whoever `ctx` acts for may change the files of `workspace`, this one as they
+    /// reached it (`WriteWorkspace`, asked by its document).
+    ///
+    /// # Errors
+    /// `ReadOnly` if they may not.
+    async fn require_write(
+        &self,
+        ctx: &SecurityContext,
+        workspace: &Workspace,
+    ) -> WorkspaceResult<()> {
+        let read_only = |refused| WorkspaceError::ReadOnly { id: workspace.id, refused };
+        self.workspace.require(ctx, &WRITE, workspace, read_only).await
     }
 
     /// The storage `workspace` - this one, as reached - lies in.

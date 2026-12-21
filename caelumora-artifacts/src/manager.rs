@@ -99,8 +99,8 @@ pub struct ArtifactManager {
     /// The groups the artifacts' lists name: the controllers prune their lists of those gone and
     /// ask of a list that names one.
     groups: Arc<dyn NamedGroups>,
-    /// Who may create and write an artifact, and what may flow where (issue 304): into a storage
-    /// that keeps it.
+    /// Who may create an artifact, and what may flow where: into a storage that keeps it. Who may
+    /// add a version is asked of its document.
     policies: Policies,
     storages: Arc<NamedBackends<dyn ContentStorage>>,
     /// The storage new artifacts are made in, with its name.
@@ -180,7 +180,7 @@ impl ArtifactManager {
     /// The controller of `artifact`, read already by whoever asks for it.
     fn controller_of(&self, artifact: &Artifact) -> ArtifactController {
         let document = self.artifacts.stored(artifact, Arc::clone(&self.groups));
-        ArtifactController::new(document, Arc::clone(self.policies.access_policy()))
+        ArtifactController::new(document)
     }
 
     /// Publishes `content` - its size and its bytes, as a file of a workspace is read -, classified

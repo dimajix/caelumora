@@ -304,7 +304,8 @@ A running object (`SessionLoop`, `ChannelLoop`, `ParticipantRuntime`) and the en
     `channel_reading`); who hands them out lends `policies()` beside `access_policy()` and
     `confidentiality()`. A kernel component takes each policy from its
     `ComponentContext`; a library's component holds none.
-*   No service is passed beside the object that holds it: the function becomes its method.
+*   No service is held or passed beside the object that holds it: the function becomes its method
+    (a controller asks its kind's own verbs of its document, `StoredDocument::require`).
 *   Accessors lend (`&Arc<dyn …>`, `&dyn …`); a keeper clones with `Arc::clone`.
 *   A check reads as its question (`views.access_policy().may::<Agent>(…)`). A type asked often in
     someone's name holds that name with the services, as `Views` holds its viewer.

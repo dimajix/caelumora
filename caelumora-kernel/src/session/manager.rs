@@ -12,7 +12,7 @@ use caelumora_domain::session::{Session, SessionId};
 use caelumora_entity::document::NamedGroups;
 use caelumora_entity::lifecycle::Lifecycle;
 use caelumora_entity::registry::LiveRegistry;
-use caelumora_security::Policies;
+use caelumora_security::confidentiality::ConfidentialityPolicy;
 use std::fmt;
 use std::sync::Arc;
 
@@ -35,7 +35,8 @@ pub(crate) struct SessionManager {
     participants: Arc<ParticipantGroups>,
     /// The groups the access lists of the documents name.
     groups: Arc<dyn NamedGroups>,
-    policies: Policies,
+    /// Asked by a channel's controller whether a classification may be given at all.
+    confidentiality: Arc<dyn ConfidentialityPolicy>,
     sessions: LiveRegistry<SessionId, SessionController>,
     channels: LiveRegistry<ChannelId, ChannelController>,
 }
@@ -52,14 +53,15 @@ impl SessionManager {
     ///
     /// The groups of their participants follow them as a part of the lifecycles; the controllers
     /// take a participant out of `participants` first. `groups` tells of the groups the access
-    /// lists name. What changes is announced as the lifecycles announce, and asked of `policies`.
+    /// lists name. What changes is announced and asked as the lifecycles announce and ask.
+    /// `confidentiality` is asked whether a channel's classification may be given at all.
     pub fn new(
         session_lifecycle: Arc<Lifecycle<Session>>,
         channel_lifecycle: Arc<Lifecycle<Channel>>,
         own_projects: Arc<OwnProject>,
         participants: Arc<ParticipantGroups>,
         groups: Arc<dyn NamedGroups>,
-        policies: &Policies,
+        confidentiality: Arc<dyn ConfidentialityPolicy>,
     ) -> Self {
         Self {
             session_lifecycle,
@@ -67,7 +69,7 @@ impl SessionManager {
             own_projects,
             participants,
             groups,
-            policies: policies.clone(),
+            confidentiality,
             sessions: LiveRegistry::default(),
             channels: LiveRegistry::default(),
         }
@@ -111,7 +113,8 @@ impl SessionManager {
         let made = || {
             let document = self.channel_lifecycle.live(channel.clone(), Arc::clone(&self.groups));
             let participants = Arc::clone(&self.participants);
-            ChannelController::new(document, self.policies.clone(), participants)
+            let confidentiality = Arc::clone(&self.confidentiality);
+            ChannelController::new(document, confidentiality, participants)
         };
         ChannelController::shared_in(&self.channels, channel.clone(), made).await
     }

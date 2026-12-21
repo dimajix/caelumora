@@ -21,14 +21,14 @@ use async_trait::async_trait;
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::event::{Announcing, EventPublisher, GlobalEvent};
 use caelumora_domain::group::{GroupId, Membered};
-use caelumora_domain::security::{AclEntry, Grant, SecuredMut, Subject};
+use caelumora_domain::security::{AclEntry, Grant, Refused, SecuredMut, Subject};
 use caelumora_domain::store::{
     Address, StoreError, StoreResult, StoreResultExt, Stored, Updatable,
 };
 use caelumora_domain::user::UserId;
 use caelumora_domain::value::name::{Name, Named};
 use caelumora_domain::value::text::{Described, Description};
-use caelumora_security::{AccessPolicy, ActionType, Enforcement, SecurityContext};
+use caelumora_security::{AccessPolicy, ActionType, CustomVerb, Enforcement, SecurityContext};
 use caelumora_store::EntityStore;
 use std::fmt::{self, Debug};
 use std::sync::Arc;
@@ -38,18 +38,20 @@ use tracing::{debug, info, warn};
 /// A document as its controller writes it, read as stored.
 ///
 /// It holds where the document lies, the store it is written to, the groups its access lists name
-/// and are pruned of once gone, the access policy a change asks ahead of the store, where its
-/// changes are announced, and the dependent parts that follow each change. A controller of a kind
-/// nobody holds live, such as a team, holds it as it is. Each change begins from the document as
-/// stored, and is changed, stored and announced by a `Writing`. Nothing orders two changes in this
-/// instance but their revisions: each is stored on the one it read. A `LiveDocument` holds it live.
+/// and are pruned of once gone, the access policy a change asks ahead of the store and a verb of
+/// the kind's own is asked of (`require`), where its changes are announced, and the dependent parts
+/// that follow each change. A controller of a kind nobody holds live, such as a team, holds it as
+/// it is. Each change begins from the document as stored, and is changed, stored and announced by a
+/// `Writing`. Nothing orders two changes in this instance but their revisions: each is stored on
+/// the one it read. A `LiveDocument` holds it live.
 pub struct StoredDocument<T: Stored> {
     id: T::Id,
     address: Address<T>,
     store: Arc<dyn EntityStore<T>>,
     groups: Arc<dyn NamedGroups>,
     /// Asked, before the store asks, whether whoever a change is for may make it, where the change
-    /// answers or asks of others (`Writing::reached_to_change`).
+    /// answers or asks of others (`Writing::reached_to_change`), and whether someone may do one of
+    /// the kind's own actions to it (`require`).
     access_policy: Arc<dyn AccessPolicy>,
     event_publisher: Arc<dyn EventPublisher>,
     /// What follows every change of it, once stored and before it is announced
@@ -69,8 +71,9 @@ impl<T: Stored + SecuredMut> StoredDocument<T> {
     /// `parts` at every change, once it is stored and before it is announced
     /// (`DependentPart::follow`).
     ///
-    /// A change is asked of `access_policy` where the writer asks ahead of the store. `groups`
-    /// tells whether a group its access lists name is gone, or may be named.
+    /// A change is asked of `access_policy` where the writer asks ahead of the store, and so is a
+    /// verb of the kind's own (`require`). `groups` tells whether a group its access lists name is
+    /// gone, or may be named.
     pub fn new(
         document: &T,
         store: Arc<dyn EntityStore<T>>,
@@ -95,6 +98,22 @@ impl<T: Stored + SecuredMut> StoredDocument<T> {
     pub async fn write<'a>(&'a self, ctx: &'a SecurityContext) -> StoreResult<Writing<'a, T>> {
         let document = self.reached(&SecurityContext::system()).await?;
         Ok(Writing::new(self, ctx, Arc::new(document), None))
+    }
+
+    /// Requires that `ctx` may do the kind's own `verb` to `document`, this document as read
+    /// (`ActionType::custom`), refused as `refusal` makes it.
+    ///
+    /// # Errors
+    /// What `refusal` makes of the refusal if they may not.
+    pub async fn require<E: Send>(
+        &self,
+        ctx: &SecurityContext,
+        verb: &'static CustomVerb,
+        document: &T,
+        refusal: impl FnOnce(Refused) -> E + Send,
+    ) -> Result<(), E> {
+        let action = ActionType::custom(T::KIND, verb, document.security_attributes());
+        self.access_policy.require(ctx, action, refusal).await
     }
 
     /// The document as `ctx` reaches it in the store, read and cleared for as the views reach it.
@@ -131,8 +150,9 @@ impl<T: Stored + SecuredMut> LiveDocument<T> {
     /// `document`, written to `store`, announced through `event_publisher`, followed by `parts`
     /// at every change, as a `StoredDocument` is.
     ///
-    /// A change is asked of `access_policy` where the writer asks ahead of the store. `groups`
-    /// tells whether a group its access lists name is gone, or may be named.
+    /// A change is asked of `access_policy` where the writer asks ahead of the store, and so is a
+    /// verb of the kind's own (`require`). `groups` tells whether a group its access lists name is
+    /// gone, or may be named.
     pub fn new(
         document: T,
         store: Arc<dyn EntityStore<T>>,
@@ -229,6 +249,21 @@ impl<T: Stored + SecuredMut> LiveDocument<T> {
     /// (`Announcing::announce`).
     pub fn announce(&self, event: GlobalEvent) {
         self.stored.event_publisher.announce(event, &**self.current.load());
+    }
+
+    /// Requires that `ctx` may do the kind's own `verb` to `document`, as a `StoredDocument`
+    /// requires it (`StoredDocument::require`).
+    ///
+    /// # Errors
+    /// What `refusal` makes of the refusal if they may not.
+    pub async fn require<E: Send>(
+        &self,
+        ctx: &SecurityContext,
+        verb: &'static CustomVerb,
+        document: &T,
+        refusal: impl FnOnce(Refused) -> E + Send,
+    ) -> Result<(), E> {
+        self.stored.require(ctx, verb, document, refusal).await
     }
 }
 
@@ -761,7 +796,7 @@ mod tests {
     use caelumora_domain::user::UserId;
     use caelumora_domain::value::name::ScopedName;
     use caelumora_domain::workspace::Workspace;
-    use caelumora_security::{OwnershipPolicy, Policies};
+    use caelumora_security::{OwnershipPolicy, Policies, WRITE};
     use caelumora_store::{EntityStores, Persistence};
     use std::sync::Mutex;
     use std::time::Duration;
@@ -1129,6 +1164,35 @@ mod tests {
             (stored.name, stored.security_attributes),
             (agent.name, agent.security_attributes)
         );
+    }
+
+    /// A kind's own verb is asked of the document's policy on the document as read: its owner may
+    /// do it, and whoever else is refused as the caller makes the refusal.
+    #[tokio::test]
+    async fn a_kinds_own_verb_is_asked_of_the_documents_policy() {
+        let policy = Arc::new(OwnershipPolicy::new());
+        let stores = EntityStores::open(&Persistence::in_memory(), &Policies::permitting_all());
+        let stores = stores.unwrap();
+        let owner = UserId::new();
+        let mut workspace = Workspace::new(
+            ScopedName::new("docs", Scope::GlobalScope).unwrap(),
+            "main",
+            Classification::PUBLIC,
+            ActorId::User(owner),
+        );
+        stores.workspaces.create(&SecurityContext::system(), &mut workspace).await.unwrap();
+        let workspaces = Lifecycle::new(&stores.workspaces, Arc::new(()), policy);
+        let document = workspaces.stored(&workspace, known(&[]));
+        let (theirs, stranger) = (ActorId::User(owner), ActorId::User(UserId::new()));
+        let asked = |actor| {
+            let ctx = SecurityContext::new(actor);
+            let workspace = &workspace;
+            let document = &document;
+            async move { document.require(&ctx, &WRITE, workspace, |_| "refused").await }
+        };
+
+        assert_eq!(asked(theirs).await, Ok(()), "its owner may");
+        assert_eq!(asked(stranger).await, Err("refused"), "as the caller makes it");
     }
 
     /// A change is announced as the document was classified as the change began and as it is, also
