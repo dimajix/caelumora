@@ -173,7 +173,7 @@ grace.
 
 As Caelumora ends - SIGINT or SIGTERM to the server, a signal, `/exit` or an error to the TUI -
 the sessions are shut down in order (`session::procedure::shut_down`, issue 297). From then on the
-kernel's `ProcedureExecutor` admits no procedure: a request that reaches a session - opening one
+kernel's `KernelExecutor` admits no procedure: a request that reaches a session - opening one
 that runs too - is refused (`ProcedureError::ShuttingDown`, issue 593), as one that would start a
 session another process runs is (`ProcedureError::RunsElsewhere`, issue 554). Once the procedures
 under way are done, every running session is stopped as `session::procedure::Stop` stops it, all at

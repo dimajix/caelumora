@@ -29,7 +29,7 @@ pub(crate) use register::{Found, SessionRegister};
 pub use spec::{ChannelSpec, SessionSpec};
 
 use crate::kernel::{ChannelRuntime, Kernel};
-use crate::lock::{ProcedureError, ProcedureExecutor};
+use crate::lock::KernelExecutor;
 use crate::session::channel::ChannelLoop;
 use crate::session::command::CommandExecutor;
 use crate::session::view::{Viewer, Views};
@@ -54,6 +54,7 @@ use caelumora_domain::value::name::Name;
 use caelumora_domain::workspace::WorkspaceId;
 use caelumora_entity::scoped::ScopeNotEmpty;
 use caelumora_events::bus::{EventBus, EventSubscription, Following, SubscriptionTopic};
+use caelumora_locks::ProcedureError;
 use caelumora_security::confidentiality::{ConfidentialityPolicy, ConfidentialityQuestions};
 use caelumora_security::{Policies, SecurityContext};
 use dashmap::DashMap;
@@ -442,8 +443,8 @@ impl SessionLoop {
 
     /// The executor of the kernel, for an entry point that reaches the session from within it - a
     /// command run in one of its channels, a plugin's writer bound to it - to carry out the
-    /// procedures of its participants (issue 593); never for a building block of one.
-    pub fn procedures(&self) -> &Arc<ProcedureExecutor> {
+    /// procedures of its participants; never for a building block of one.
+    pub fn procedures(&self) -> &Arc<KernelExecutor> {
         self.kernel.procedures()
     }
 

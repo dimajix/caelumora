@@ -67,3 +67,7 @@ Decided by the maintainer on 2026-12-21, from the plan:
 ## History
 
 - **2026-12-21** — Opened with the maintainer's decisions on the questions of the plan.
+- **2026-12-21** — The first step, the move, implemented. `Procedure` cannot be implemented over
+  `InSession` by a blanket implementation once it is another crate's trait (Rust's orphan rule):
+  `procedure_in_session!` implements it for each procedure within a session instead, by two
+  generic functions of `in_session`. Only the kernel binds the executor to itself (`lock::bind`).

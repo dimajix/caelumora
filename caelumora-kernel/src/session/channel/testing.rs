@@ -15,7 +15,7 @@ mod listener;
 pub(crate) use listener::{Listener, Told};
 
 use crate::kernel::{ChannelRuntime, Kernel, ParticipantRuntime};
-use crate::lock::{Conflict, Key, Locks, Procedure, ProcedureExecutor};
+use crate::lock::KernelExecutor;
 use crate::session::channel::invocations::AdmittedInvocation;
 use crate::session::channel::thread::Thread;
 use crate::session::channel::{
@@ -57,6 +57,7 @@ use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::content::ContentId;
 use caelumora_domain::history::testing::{envelopes_of, messages_of};
 use caelumora_domain::history::{Attended, Audience, History, Reader, Recorded, Takes};
+use caelumora_domain::lock::Key;
 use caelumora_domain::message::Message;
 use caelumora_domain::message::MessageId;
 use caelumora_domain::operation::OperationDescription;
@@ -69,6 +70,7 @@ use caelumora_domain::user::UserId;
 use caelumora_domain::value::name::Name;
 use caelumora_domain::work::TurnId;
 use caelumora_entity::compensation::Compensation;
+use caelumora_locks::{Conflict, Locks, Procedure};
 use caelumora_security::{AccessPolicy, ActionType, Policies, SecurityContext};
 use caelumora_store::testing::record_users;
 use caelumora_store::testing::stored_agent;
@@ -953,7 +955,7 @@ impl ChannelLoop {
 /// # Errors
 /// What `change` fails with.
 pub(crate) async fn under_hold(
-    procedures: &ProcedureExecutor,
+    procedures: &KernelExecutor,
     key: Key,
     change: impl Future<Output = Result<()>> + Send + 'static,
 ) -> Result<()> {
@@ -973,6 +975,7 @@ impl Procedure for Holding {
     type Plan = ();
     type Output = ();
     type Error = Error;
+    type Context = Kernel;
 
     async fn enumerate(&self, _: &Kernel, locks: &mut Locks<'_>) -> Result<(), Conflict> {
         locks.exclusive(self.key)

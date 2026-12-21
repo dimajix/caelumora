@@ -53,6 +53,7 @@ flowchart TD
     domain["caelumora-domain"]
     entity["caelumora-entity"]
     kernel["caelumora-kernel"]
+    locks["caelumora-locks"]
     logging["caelumora-logging"]
     microkernel["caelumora-microkernel"]
     rest_api["caelumora-rest-api"]
@@ -85,10 +86,11 @@ flowchart TD
     libraries --> domain
     agents -. "test-support" .-> kernel
     agents -. "test-support" .-> store
-    api & entity & kernel & logging & rest_api & rest_server & security & store --> domain
+    api & entity & kernel & locks & logging & rest_api & rest_server & security & store --> domain
     entity & kernel & rest_server & store_home & store_json & store_postgres --> store
-    kernel & rest_server & subagents --> entity
+    kernel & locks & rest_server & subagents --> entity
     kernel & rest_server --> events
+    kernel & rest_server & store_home & subagents --> locks
 ```
 <!-- crate-graph.sh: end -->
 
@@ -102,7 +104,7 @@ those it takes with other features than their default ones.
 <!-- crate-graph.sh: programs -->
 | Program | Depends on |
 |---|---|
-| `caelumora-app` | every crate of the graph but `caelumora-entity`, `caelumora-rest-api`, `caelumora-security`, `caelumora-store` and `caelumora-store-home` |
+| `caelumora-app` | every crate of the graph but `caelumora-entity`, `caelumora-locks`, `caelumora-rest-api`, `caelumora-security`, `caelumora-store` and `caelumora-store-home` |
 | `caelumora-tui` | every crate of the graph but `caelumora-entity`, `caelumora-rest-api`, `caelumora-rest-server` and `caelumora-store`; `caelumora-artifacts`, `caelumora-memory`, `caelumora-notes` and `caelumora-skills` with `kernel` and `library` alone |
 <!-- crate-graph.sh: end -->
 
@@ -134,7 +136,8 @@ The graph is not only what has grown, but holds rules of the design:
     no subject. `scripts/library-deps.sh` checks it.
 *   A plugin of the kernel links the kernel, which it extends (see [PLUGINS.md](PLUGINS.md)). A
     plugin of the microkernel alone, as `caelumora-events`, links what its services use and the
-    microkernel, not the kernel.
+    microkernel, not the kernel. A crate of a service that the kernel's plugin registers, as
+    `caelumora-locks`, links what the service uses and neither: it lies beneath the kernel.
 *   Nothing but the programs depends on a plugin - but a crate whose code names the interface of a
     service of the microkernel, which links the plugin of that service until it is handed the
     interface by the wiring (`caelumora-events`, linked by the kernel, the kernel side of the crates

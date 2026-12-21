@@ -3,7 +3,6 @@
 //! participants.
 
 use crate::kernel::Kernel;
-use crate::lock::{Conflict, Locks, Procedure, ProcedureError};
 use crate::session::procedure::in_session::{found, SessionAt};
 use crate::session::procedure::{lock_if_there, refused};
 use crate::session::SessionError;
@@ -17,6 +16,7 @@ use caelumora_domain::session::{Session, SessionId};
 use caelumora_domain::store::{StoreError, Stored};
 use caelumora_domain::workspace::{Workspace, WorkspaceId};
 use caelumora_entity::compensation::Compensation;
+use caelumora_locks::{Conflict, Locks, Procedure, ProcedureError};
 use caelumora_security::{ActionType, Enforcement, SecurityContext};
 use std::sync::Arc;
 use tracing::info;
@@ -52,6 +52,7 @@ impl Procedure for AttachWorkspace {
     type Plan = bool;
     type Output = ();
     type Error = SessionError;
+    type Context = Kernel;
 
     /// Not one there is none of.
     async fn enumerate(&self, kernel: &Kernel, locks: &mut Locks<'_>) -> Result<bool, Conflict> {
@@ -96,6 +97,7 @@ impl Procedure for DetachWorkspace {
     type Plan = bool;
     type Output = ();
     type Error = SessionError;
+    type Context = Kernel;
 
     /// Not one there is none of.
     async fn enumerate(&self, kernel: &Kernel, locks: &mut Locks<'_>) -> Result<bool, Conflict> {

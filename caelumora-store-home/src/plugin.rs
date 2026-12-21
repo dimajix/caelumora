@@ -10,8 +10,8 @@ use caelumora_kernel::backend::Backends;
 use caelumora_kernel::content::ContentStorage;
 use caelumora_kernel::kernel::KernelBuilder;
 use caelumora_kernel::plugin::Plugin;
+use caelumora_locks::SessionLocks;
 use caelumora_store::directories::StoreDirectories;
-use caelumora_store::sessions::SessionLocks;
 use caelumora_store::PersistenceBackend;
 use std::sync::Arc;
 

@@ -1,20 +1,55 @@
-//! `SessionLeases`: the leases of this process on sessions against the other processes that share
-//! the stores (issue 554), one per session, shared by whoever needs it - a session's run, and every
-//! procedure that locks it (issue 659).
+//! The leases of this process on sessions against the other processes that share the stores: the
+//! backend that holds a session (`SessionLocks`), and `SessionLeases`, one lease per session,
+//! shared by whoever needs it - a session's run, and every procedure that locks it.
 
-use crate::lock::ProcedureError;
+use crate::ProcedureError;
 use caelumora_domain::session::SessionId;
 use caelumora_domain::store::StoreResult;
-use caelumora_store::sessions::{SessionLease, SessionLocks};
 use std::collections::HashMap;
-use std::fmt;
+use std::fmt::{self, Debug};
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 
-/// The leases of this process on sessions against the other processes that share the stores (issue
-/// 554): one per session, kept as long as anyone here keeps it - the session's run while it runs
-/// here (`SessionRegister::start`), a procedure while it locks the session (`Locks`, issue 659) -
-/// and let go once nobody does.
-pub(crate) struct SessionLeases {
+/// Leases sessions against the other processes that share the stores: a session runs in one
+/// process, and no other starts, deletes, restores or purges it meanwhile.
+pub trait SessionLocks: Debug + Send + Sync {
+    /// Leases session `id` for this process; `None` if another process leased it.
+    ///
+    /// # Errors
+    /// If what holds it cannot be made or asked.
+    fn try_lease(&self, id: SessionId) -> StoreResult<Option<SessionLease>>;
+
+    /// Removes what leasing session `id` keeps, once the session is purged, while the caller leases
+    /// it: nothing of a session purged stays behind.
+    ///
+    /// # Errors
+    /// If what holds it cannot be removed.
+    fn forget(&self, id: SessionId) -> StoreResult<()>;
+}
+
+/// The lease of a session for this process, for as long as it is kept: dropping it lets the
+/// session go.
+pub struct SessionLease {
+    /// What its backend keeps while it holds the session, let go as it is dropped.
+    _held: Box<dyn Send + Sync>,
+}
+
+impl Debug for SessionLease {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SessionLease").finish_non_exhaustive()
+    }
+}
+
+impl SessionLease {
+    /// The lease kept by `held`, whatever its backend keeps while it holds a session.
+    pub fn new(held: impl Send + Sync + 'static) -> Self {
+        Self { _held: Box::new(held) }
+    }
+}
+
+/// The leases of this process on sessions against the other processes that share the stores: one
+/// per session, kept as long as anyone here keeps it (a session's run while it runs here, a
+/// procedure while it locks the session, `Locks`) and let go once nobody does.
+pub struct SessionLeases {
     /// What holds a session against the other processes, if any share the stores.
     locks: Option<Arc<dyn SessionLocks>>,
     /// The leases kept here, found while anyone keeps them.
@@ -66,7 +101,7 @@ impl SessionLeases {
     }
 
     /// Removes what holding session `id` keeps against the other processes, once it is purged,
-    /// while the caller holds it; nothing where no other process shares the stores (issue 554).
+    /// while the caller holds it; nothing where no other process shares the stores.
     ///
     /// # Errors
     /// As `SessionLocks::forget`.

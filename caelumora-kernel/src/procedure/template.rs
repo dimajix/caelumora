@@ -9,7 +9,6 @@
 
 use crate::agent::AgentSpec;
 use crate::kernel::Kernel;
-use crate::lock::{Conflict, Key, Locks, Procedure};
 use crate::procedure::project::move_to;
 use crate::procedure::workspace::require_attachable;
 use crate::session::procedure::in_session::{ChannelAt, SessionAt};
@@ -22,6 +21,7 @@ use async_trait::async_trait;
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::channel::{HistoryAccess, Participant, ThreadId};
 use caelumora_domain::group::GroupId;
+use caelumora_domain::lock::Key;
 use caelumora_domain::security::Subject;
 use caelumora_domain::session::{Session, SessionId};
 use caelumora_domain::store::{StoreError, Stored};
@@ -34,6 +34,7 @@ use caelumora_domain::value::name::Name;
 use caelumora_domain::value::time_zone::TimeZone;
 use caelumora_domain::workspace::{WorkspaceChoice, WorkspaceId};
 use caelumora_entity::compensation::Compensation;
+use caelumora_locks::{Conflict, Locks, Procedure};
 use caelumora_security::{ActionType, Enforcement, SecurityContext};
 use caelumora_store::EntityStores;
 use std::sync::Arc;
@@ -66,6 +67,7 @@ impl Procedure for Create {
     type Plan = ();
     type Output = Arc<SessionLoop>;
     type Error = SessionError;
+    type Context = Kernel;
 
     async fn enumerate(&self, _: &Kernel, locks: &mut Locks<'_>) -> Result<(), Conflict> {
         locks.exclusive(Key::Session(self.id))?;

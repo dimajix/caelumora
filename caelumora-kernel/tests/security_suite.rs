@@ -54,7 +54,6 @@ use caelumora_events::bus::{EventSubscription, SubscriptionTopic};
 use caelumora_kernel::agent::{AgentError, AgentSpec};
 use caelumora_kernel::component::BUNDLE_REF_KIND;
 use caelumora_kernel::group::{GroupError, GroupSpec, GroupView};
-use caelumora_kernel::lock::ProcedureError;
 use caelumora_kernel::procedure::workspace::{AttachWorkspace, DetachWorkspace};
 use caelumora_kernel::project::{ProjectError, ProjectSpec, ProjectView};
 use caelumora_kernel::session::actor::user::UserActor;
@@ -72,6 +71,7 @@ use caelumora_kernel::testing::{
 };
 use caelumora_kernel::workspace::testing::{files_in, reader_in, shell_in};
 use caelumora_kernel::workspace::{WorkspaceSpec, WorkspaceView};
+use caelumora_locks::ProcedureError;
 use caelumora_security::SecurityContext;
 use caelumora_store::testing::record_users;
 use serde_json::json;

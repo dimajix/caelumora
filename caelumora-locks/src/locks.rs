@@ -1,6 +1,7 @@
-//! The table of what each procedure holds and which waits where, and `Locks`, through which a
-//! procedure enumerating its objects locks them - and holds the sessions they lie in against the
-//! other processes that share the stores (`SessionLeases`, issue 659).
+//! How a procedure holds its objects: the table of what each holds and which waits where, `Locks`,
+//! through which a procedure enumerating its objects locks them, and the run of a procedure under
+//! them (`carry_out`). `Locks` holds the sessions the objects lie in against the other processes
+//! that share the stores too (`SessionLeases`).
 //!
 //! A key is held shared by any number of procedures or exclusively by one. A lock is never waited
 //! for while anything is held: a conflict defers the procedure (`Deferred`), which lets go of
@@ -9,10 +10,11 @@
 //! its place while it enumerates again, until it locks the key, defers elsewhere or is done. A key
 //! is in the table only while it is held or waited for.
 
-use super::{Key, ProcedureError};
-use crate::lock::SessionLeases;
+use crate::{Procedure, ProcedureError, SessionLease, SessionLeases};
+use caelumora_domain::lock::Key;
 use caelumora_domain::session::SessionId;
-use caelumora_store::sessions::SessionLease;
+use caelumora_entity::compensation::{all_or_nothing, Compensation};
+use std::any;
 use std::collections::hash_map::Entry as MapEntry;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::pin::pin;
@@ -27,11 +29,11 @@ use tracing::warn;
 const LONG_WAIT: Duration = Duration::from_secs(10);
 
 /// Which of the procedures under way one is, for the table.
-pub(super) type ProcedureId = u64;
+pub(crate) type ProcedureId = u64;
 
 /// How a key is held.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub(super) enum Mode {
+enum Mode {
     /// It stays as it is: others may hold it shared too.
     Shared,
     /// It is changed: nobody else holds it.
@@ -40,9 +42,9 @@ pub(super) enum Mode {
 
 /// A procedure, as the table names it in the log: its id and the name of its type.
 #[derive(Debug, Clone, Copy)]
-pub(super) struct Locker {
-    pub id: ProcedureId,
-    pub name: &'static str,
+struct Locker {
+    id: ProcedureId,
+    name: &'static str,
 }
 
 /// Who holds a key and how, and who waits for it, in order.
@@ -70,7 +72,7 @@ impl Entry {
 
 /// The keys held and waited for by the procedures under way.
 #[derive(Debug, Default)]
-pub(super) struct Table {
+pub(crate) struct Table {
     entries: sync::Mutex<HashMap<Key, Entry>>,
     /// Told whenever a key is let go or a waiter leaves its queue.
     changed: Notify,
@@ -176,9 +178,12 @@ impl Table {
             .map(|entry| entry.lockers.values().map(|(_, name)| *name).collect())
             .unwrap_or_default()
     }
+}
 
+/// What the tests see of the table.
+#[cfg(test)]
+impl Table {
     /// Whether `key` is in the table: held or waited for.
-    #[cfg(test)]
     pub fn knows(&self, key: Key) -> bool {
         self.entries().contains_key(&key)
     }
@@ -195,7 +200,7 @@ pub struct Conflict(());
 
 /// That a procedure found an object locked and is deferred: it waits for `key` as `mode` asks.
 #[derive(Debug)]
-pub(super) struct Deferred {
+struct Deferred {
     key: Key,
     mode: Mode,
 }
@@ -203,7 +208,7 @@ pub(super) struct Deferred {
 /// What a procedure enumerating found, for its executor: deferred, to wait and enumerate again, or
 /// refused, with why.
 #[derive(Debug)]
-pub(super) enum Unlocked {
+enum Unlocked {
     Deferred(Deferred),
     Refused(ProcedureError),
 }
@@ -230,7 +235,7 @@ pub struct Locks<'t> {
 impl<'t> Locks<'t> {
     /// The locks of `locker` in `table`, leasing the sessions they lock by `leases`, none locked
     /// yet.
-    pub(super) fn new(table: &'t Table, leases: &'t SessionLeases, locker: Locker) -> Self {
+    fn new(table: &'t Table, leases: &'t SessionLeases, locker: Locker) -> Self {
         Self {
             table,
             leases,
@@ -302,7 +307,7 @@ impl<'t> Locks<'t> {
 
     /// What the procedure `enumerated`, unless a lock conflicted as it did - also where it did not
     /// pass the conflict on: then what refused or deferred it.
-    pub(super) fn checked<T>(&mut self, enumerated: Result<T, Conflict>) -> Result<T, Unlocked> {
+    fn checked<T>(&mut self, enumerated: Result<T, Conflict>) -> Result<T, Unlocked> {
         if let Some(refusal) = self.refusal.take() {
             return Err(Unlocked::Refused(refusal));
         }
@@ -319,7 +324,7 @@ impl<'t> Locks<'t> {
     /// Lets go of everything, and waits at the key `deferred` names until it is its turn there. Its
     /// place there is known before it waits, so that a wait given up - dropped - leaves the queue
     /// too.
-    pub(super) async fn wait_for(&mut self, deferred: Deferred) {
+    async fn wait_for(&mut self, deferred: Deferred) {
         self.release();
         let Deferred { key, mode } = deferred;
         if let Some(queued) = self.queued.replace(key).filter(|queued| *queued != key) {
@@ -329,7 +334,7 @@ impl<'t> Locks<'t> {
     }
 
     /// Gives up the place it kept in a queue, once it enumerated without locking that key.
-    pub(super) fn settle(&mut self) {
+    fn settle(&mut self) {
         if let Some(queued) = self.queued.take() {
             self.table.leave_queue(self.locker.id, queued);
         }
@@ -350,10 +355,44 @@ impl Drop for Locks<'_> {
     }
 }
 
+/// Carries `procedure`, of `id`, out in `context`, locking in `table` and leasing by `leases`:
+/// enumerates it until it holds what it found without a conflict, waiting at each conflict that
+/// defers it holding nothing - and answers one that refuses it at once, as the procedure answers a
+/// refusal -; then carries it out, undoing what it recorded if it fails, and lets go of everything.
+pub(crate) async fn carry_out<P: Procedure>(
+    table: &Table,
+    leases: &SessionLeases,
+    context: &P::Context,
+    id: ProcedureId,
+    procedure: P,
+) -> Result<P::Output, P::Error> {
+    let name = any::type_name::<P>();
+    let mut locks = Locks::new(table, leases, Locker { id, name });
+    let plan = loop {
+        let enumerated = procedure.enumerate(context, &mut locks).await;
+        match locks.checked(enumerated) {
+            Ok(plan) => break plan,
+            Err(Unlocked::Deferred(deferred)) => locks.wait_for(deferred).await,
+            Err(Unlocked::Refused(refusal)) => {
+                drop(locks);
+                return procedure.refused(context, refusal).await;
+            }
+        }
+    };
+    locks.settle();
+    let carried_out = all_or_nothing(name, async |log: &mut Compensation| {
+        procedure.carry_out(plan, context, log).await
+    })
+    .await;
+    drop(locks);
+    carried_out
+}
+
 #[cfg(test)]
 mod tests {
     use super::{Locker, Locks, Table, Unlocked};
-    use crate::lock::{Key, SessionLeases};
+    use crate::SessionLeases;
+    use caelumora_domain::lock::Key;
     use caelumora_domain::session::SessionId;
     use std::time::Duration;
     use tokio::time;

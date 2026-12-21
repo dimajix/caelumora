@@ -21,7 +21,7 @@ use caelumora_domain::config::AppConfig;
 use caelumora_events::plugin::EventsPlugin;
 use caelumora_functions::library::FunctionsLibrary;
 use caelumora_kernel::kernel::{Kernel, KernelPlugin};
-use caelumora_kernel::lock::ProcedureExecutor;
+use caelumora_kernel::lock::KernelExecutor;
 use caelumora_kernel::plugin::Plugin;
 use caelumora_kernel::session::procedure;
 use caelumora_kernel::session::procedure::follower::SessionFollower;
@@ -174,7 +174,7 @@ const CONNECTIONS_CLOSE: Duration = Duration::from_secs(1);
 /// their actors keeping what they are in the middle of, and the `local` shell's processes ended,
 /// within `SHUTDOWN_BOUND` - meanwhile requests are still answered, but one that reaches a session,
 /// a procedure, refused; then `shutdown` ends every stream, and the server takes no new request.
-async fn shutdown_on_signal(procedures: Arc<ProcedureExecutor>, shutdown: CancellationToken) {
+async fn shutdown_on_signal(procedures: Arc<KernelExecutor>, shutdown: CancellationToken) {
     signalled().await;
     tracing::info!("Caelumora is shutting down");
     procedure::shut_down(&procedures).await;

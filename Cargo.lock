@@ -660,6 +660,7 @@ dependencies = [
  "caelumora-entity",
  "caelumora-events",
  "caelumora-kernel",
+ "caelumora-locks",
  "caelumora-microkernel",
  "caelumora-security",
  "caelumora-store",
@@ -678,6 +679,20 @@ dependencies = [
  "tokio-util",
  "tracing",
  "uuid",
+]
+
+[[package]]
+name = "caelumora-locks"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "caelumora-domain",
+ "caelumora-entity",
+ "thiserror",
+ "tokio",
+ "tokio-util",
+ "tracing",
 ]
 
 [[package]]
@@ -885,6 +900,7 @@ dependencies = [
  "caelumora-entity",
  "caelumora-events",
  "caelumora-kernel",
+ "caelumora-locks",
  "caelumora-rest-api",
  "caelumora-security",
  "caelumora-store",
@@ -968,6 +984,7 @@ dependencies = [
  "caelumora-api",
  "caelumora-domain",
  "caelumora-kernel",
+ "caelumora-locks",
  "caelumora-security",
  "caelumora-store",
  "caelumora-store-json",
@@ -1033,6 +1050,7 @@ dependencies = [
  "caelumora-domain",
  "caelumora-entity",
  "caelumora-kernel",
+ "caelumora-locks",
  "caelumora-security",
  "caelumora-store",
  "rand",
@@ -1184,6 +1202,7 @@ dependencies = [
  "caelumora-events",
  "caelumora-functions",
  "caelumora-kernel",
+ "caelumora-locks",
  "caelumora-logging",
  "caelumora-memory",
  "caelumora-microkernel",

@@ -34,7 +34,7 @@ pub use workspace::{RUN_COMMAND_NAME, SHELL_KIND};
 
 use crate::component::ComponentRegistry;
 use crate::error::{refusal, user_message};
-use crate::lock::Procedure;
+use crate::kernel::Kernel;
 use crate::session::actor::user::{CallUnderWay, UserActor};
 use crate::session::channel::ChannelLoop;
 use crate::session::view::{ChannelView, ParticipantView, SessionView, Views};
@@ -59,6 +59,7 @@ use caelumora_domain::tool::{ToolCall, ToolResultStatus};
 use caelumora_domain::type_map::TypeKey;
 use caelumora_domain::value::name::{named, Name};
 use caelumora_domain::work::TurnId;
+use caelumora_locks::Procedure;
 use caelumora_security::{AccessPolicy, ActionType, Enforcement, SecurityContext};
 use serde_json::Value;
 use std::fmt::Debug;
@@ -220,7 +221,7 @@ impl<'p> CommandContext<'p> {
         make: impl FnOnce(SessionId) -> P,
     ) -> Result<P::Output, Error>
     where
-        P: Procedure<Error = SessionError>,
+        P: Procedure<Error = SessionError, Context = Kernel>,
     {
         let session = self.running_session()?;
         let procedure = make(session.id());

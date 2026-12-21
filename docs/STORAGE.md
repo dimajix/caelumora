@@ -89,12 +89,12 @@ writes before it runs what it tests, it writes through stores it opens by polici
 by `Policies::permitting_all()` -, while the kernel it runs checks by its own.
 
 What goes with the stores without being one - what holds their sessions against other processes
-(`SessionLocks`), where they keep what lies in a scope on the host (`StoreDirectories`) - is a
-backend of its own: `KernelBuilder::new` makes it beside the entity store, of the type and the
+(`SessionLocks`, of `caelumora-locks`), where they keep what lies in a scope on the host
+(`StoreDirectories`) - is a backend of its own, made beside the entity store, of the type and the
 parameters `persistence.entity_store` names, where that type has one (`Backends::make_beside`,
-issue 657) - `home` has both, the others neither. So a kernel of stores of its own gets them too,
-and a test that shares its stores with another process names the backends of its plugin there
-(`SharedStore`).
+issue 657): the leases' by the service `locks`, the directories by `KernelBuilder::new` - `home`
+has both, the others neither. So a kernel of stores of its own gets them too, and a test that
+shares its stores with another process names the backends of its plugin there (`SharedStore`).
 
 Every stored type says what it is to its store (`Stored`): its kind, `Stored::KIND`, an `EntityKind`
 named by a string (`"skill"`) that is unique among the kinds; its id - a UUID under a type of its
@@ -1085,13 +1085,13 @@ The kernel is cut so that this stays possible:
     share one store - the terminal program, started in two terminals (issue
     [554](../issues/554-the-terminal-program-keeps-its-data-like-a-server.md)) -, the store holds a
     session for the process that runs it (`SessionLocks`, a backend made beside the entity store's
-    with its configuration, where its type has one): a procedure holds it as it locks something
-    of the session, and the session's run as long as it runs here, sharing the one lease of the
-    process (`SessionLeases`, issue 659); a procedure on a session another process holds is
-    refused (`ProcedureError::RunsElsewhere`). The
-    backend `home` holds a session by the lock of a file of the file system, which the end of a
-    process lets go of; `json` and `postgres` hold none, though `json` keeps its writes apart
-    between processes: a session of theirs is held within its process alone.
+    with its configuration, where its type has one, by the service `locks`): a procedure holds it
+    as it locks something of the session, and the session's run as long as it runs here, sharing
+    the one lease of the process (`SessionLeases`, issue 659); a procedure on a session another
+    process holds is refused (`ProcedureError::RunsElsewhere`). The backend `home` holds a session
+    by the lock of a file of the file system, which the end of a process lets go of; `json` and
+    `postgres` hold none, though `json` keeps its writes apart between processes: a session of
+    theirs is held within its process alone.
 *   **Agents and users run in several instances at once**, with an actor and a controller in each.
     Between instances they are kept in step through the global events, carried by an event bus the
     instances share.

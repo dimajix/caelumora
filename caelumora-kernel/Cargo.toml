@@ -10,6 +10,7 @@ caelumora-store.workspace = true
 caelumora-security.workspace = true
 caelumora-entity.workspace = true
 caelumora-events.workspace = true
+caelumora-locks.workspace = true
 caelumora-microkernel.workspace = true
 caelumora-api.workspace = true
 anyhow.workspace = true
@@ -46,6 +47,7 @@ test-support = [
     "caelumora-security/test-support",
     "caelumora-entity/test-support",
     "caelumora-events/test-support",
+    "caelumora-locks/test-support",
 ]
 
 [dev-dependencies]

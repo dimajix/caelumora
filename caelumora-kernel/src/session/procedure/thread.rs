@@ -17,7 +17,6 @@ use super::participant::{
     take_into_session, take_into_thread, Entry, Exit, ThreadEntry,
 };
 use crate::kernel::Kernel;
-use crate::lock::{Conflict, Key, Locks};
 use crate::session::channel::{
     self, require_opening, require_origin, ChannelController, ChannelStateController, ThreadSpec,
 };
@@ -28,8 +27,10 @@ use caelumora_domain::actor::ActorId;
 use caelumora_domain::agent::AgentId;
 use caelumora_domain::channel::{ChannelId, ChannelState, HistoryAccess, ThreadId};
 use caelumora_domain::history::Reader;
+use caelumora_domain::lock::Key;
 use caelumora_domain::session::SessionId;
 use caelumora_entity::compensation::Compensation;
+use caelumora_locks::{Conflict, Locks};
 use caelumora_security::SecurityContext;
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -62,6 +63,8 @@ impl Open {
         Self { context, session, channel, thread: ThreadId::new(), spec }
     }
 }
+
+procedure_in_session!(Open);
 
 #[async_trait]
 impl InSession for Open {
@@ -335,6 +338,8 @@ impl Close {
     }
 }
 
+procedure_in_session!(Close);
+
 #[async_trait]
 impl InSession for Close {
     type Plan = ();
@@ -476,7 +481,6 @@ async fn close(
 mod tests {
     use super::{Close, Open};
     use crate::lock::testing::{waits_for, Held};
-    use crate::lock::Key;
     use crate::session::channel::testing::{given_from, settled};
     use crate::session::channel::{require_opening, ChannelError, ThreadSpec};
     use crate::session::procedure::follower::SessionFollower;
@@ -496,6 +500,7 @@ mod tests {
     };
     use caelumora_domain::event::GlobalEvent;
     use caelumora_domain::history::{Attended, Reader};
+    use caelumora_domain::lock::Key;
     use caelumora_domain::message::MessageId;
     use caelumora_domain::store::StoreError;
     use caelumora_domain::work::TurnId;

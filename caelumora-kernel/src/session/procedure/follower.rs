@@ -15,12 +15,13 @@
 use super::participant::Follow;
 use super::thread::Close;
 use crate::kernel::Kernel;
-use crate::lock::{Procedure, ProcedureExecutor};
+use crate::lock::KernelExecutor;
 use crate::session::{SessionError, SessionLoop, SessionRegister};
 use caelumora_domain::agent::Agent;
 use caelumora_domain::channel::{self, Channel, ChannelId, ThreadId};
 use caelumora_domain::event::{EntityChange, GlobalEvent};
 use caelumora_domain::session::SessionId;
+use caelumora_locks::Procedure;
 use caelumora_security::SecurityContext;
 use std::sync::Arc;
 use tokio::sync::broadcast::error::RecvError;
@@ -66,7 +67,7 @@ impl SessionFollower {
 
 /// Carries out by `procedures` what `event` asks to be followed in the sessions `sessions` runs,
 /// if anything: an agent deleted or restored, a delegation let go in a running session.
-fn follow(sessions: &SessionRegister, procedures: &Arc<ProcedureExecutor>, event: &GlobalEvent) {
+fn follow(sessions: &SessionRegister, procedures: &Arc<KernelExecutor>, event: &GlobalEvent) {
     if let Some((agent, EntityChange::Deleted | EntityChange::Restored)) = event.about::<Agent>() {
         carry_out(procedures, Follow::agent(agent), format!("following agent {agent}"));
     }
@@ -80,7 +81,7 @@ fn follow(sessions: &SessionRegister, procedures: &Arc<ProcedureExecutor>, event
 
 /// Follows by `procedures` every running session of `sessions` again, as after events were lost:
 /// its agents, and each thread of its running channels whose delegation is let go.
-async fn follow_again(sessions: Arc<SessionRegister>, procedures: Arc<ProcedureExecutor>) {
+async fn follow_again(sessions: Arc<SessionRegister>, procedures: Arc<KernelExecutor>) {
     for session in sessions.running_ids() {
         carry_out(&procedures, Follow::session(session), format!("following session {session}"));
         let Some(running) = sessions.running(session) else { continue };
@@ -94,7 +95,7 @@ async fn follow_again(sessions: Arc<SessionRegister>, procedures: Arc<ProcedureE
 /// events, and as the session starts, whose channels announced it as they were built, before the
 /// session ran (`session::procedure::started`).
 pub(crate) async fn close_delegations_let_go(
-    procedures: &Arc<ProcedureExecutor>,
+    procedures: &Arc<KernelExecutor>,
     session: &SessionLoop,
 ) {
     for channel in session.channels() {
@@ -106,7 +107,7 @@ pub(crate) async fn close_delegations_let_go(
 
 /// Closes `thread` of `channel` in `session` with the agent it owns, in the kernel's name.
 fn close(
-    procedures: &Arc<ProcedureExecutor>,
+    procedures: &Arc<KernelExecutor>,
     session: SessionId,
     channel: ChannelId,
     thread: ThreadId,
@@ -116,9 +117,9 @@ fn close(
 }
 
 /// Carries `procedure` out in a task of its own, logging what it fails with as `what` it was.
-fn carry_out<P>(procedures: &Arc<ProcedureExecutor>, procedure: P, what: String)
+fn carry_out<P>(procedures: &Arc<KernelExecutor>, procedure: P, what: String)
 where
-    P: Procedure<Error = SessionError> + 'static,
+    P: Procedure<Error = SessionError, Context = Kernel> + 'static,
 {
     let procedures = Arc::clone(procedures);
     tokio::spawn(async move {

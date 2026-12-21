@@ -18,7 +18,8 @@ the rules the graph keeps, is in [CRATES.md](CRATES.md).
 | `caelumora-entity` | The machinery every kind of entity is built on: its `Lifecycle` with what goes with a document, the writing of its document (`LiveDocument`, `StoredDocument`, `Writing`), the `LiveRegistry` and the shared controllers of a kind (`SharedControllers`). It knows no kind: what it needs of one it asks through a trait the kind's owner answers. The kernel and the plugins build their kinds on it; a library does not link it. |
 | `caelumora-microkernel` | Makes the services of a program of each other, by type and by reach, and opens them. It knows no subject and links no crate of the workspace. See [The microkernel](#the-microkernel). |
 | `caelumora-events` | The event bus: changes of entities, announced to whoever follows them and may read them. See [EVENTS.md](EVENTS.md). |
-| `caelumora-kernel` | Where everything runs, [by subject](#the-kernels-modules): sessions with their channels, agents, users, groups, workspaces, projects, and beneath them components, locks, content storages, secrets. Its centre is the `Kernel`, built once by the `KernelBuilder`. |
+| `caelumora-locks` | What keeps procedures apart: the trait `Procedure`, the `ProcedureExecutor`, which carries one out while it holds the objects it locks, and the leases of sessions against the other processes (`SessionLeases`, `SessionLocks`). It holds no subject: the objects it locks and the sessions it leases are named by the domain (`Key`, `SessionId`). See [Managers and controllers](#managers-and-controllers). |
+| `caelumora-kernel` | Where everything runs, [by subject](#the-kernels-modules): sessions with their channels, agents, users, groups, workspaces, projects, and beneath them components, content storages, secrets, and the binding of the procedures to the kernel. Its centre is the `Kernel`, built once by the `KernelBuilder`. |
 | `caelumora-api` | What a library is given and declares: `ActorRuntime`, `WorkRuntime`, the readers, the components, `LibraryBuilder`, the facets of the models, and the errors they answer in. It depends on the domain alone. |
 | `caelumora-agents` | What an agent does in a channel: both kinds of agent, the one owner of an agent's state in a channel, the turn, and the facets components serve. The essential library (`AgentsLibrary`); without it the program is a chat between users. |
 | `caelumora-rest-api` | The wire of the REST API, so that a client reads it without the server. |
@@ -41,11 +42,11 @@ session lies in `session`: its channels, the actors, the moderators, the command
 and the views from which everything else is reached.
 
 Beneath the subjects lies what they share: `component`, `content`, `secret`, the kinds' common
-machinery, and `lock`, which keeps procedures apart. Only `component` reaches back up: its
-registry registers the moderators and commands of `session`. A procedure over several subjects, such
-as creating a session from a template, lies in `procedure`, which calls the subjects and is called
-by none. `kernel` builds it all and is what the rest is reached through (`KernelBuilder`, `Kernel`,
-`KernelPlugin`).
+machinery, and `lock`, which binds the executor of the procedures to the kernel. Only `component`
+reaches back up: its registry registers the moderators and commands of `session`. A procedure over
+several subjects, such as creating a session from a template, lies in `procedure`, which calls the
+subjects and is called by none. `kernel` builds it all and is what the rest is reached through
+(`KernelBuilder`, `Kernel`, `KernelPlugin`).
 A plugin's crate is cut the same way for its kind.
 
 ## The microkernel
@@ -59,10 +60,10 @@ without waiting, and refuses a factory that asks for what it did not declare. `o
 services open (`Opens`), in the same order, and only the running `Microkernel` builds a
 **frontend**, which declares what it uses as a service does.
 
-The services of today are the policies, the event bus (`EventsPlugin`), the secrets, the stores,
-which open their backends, and the kernel, which loads its seed as it opens (`KernelPlugin`). The
-kernel reaches the frontends alone. Its plugins and libraries register with the `KernelBuilder`.
-Which crate leaves the kernel as a service of its own, and when, is epic
+The services of today are the policies, the event bus (`EventsPlugin`), the locks, the secrets,
+the stores, which open their backends, and the kernel, which loads its seed as it opens
+(`KernelPlugin`). The kernel reaches the frontends alone. Its plugins and libraries register with
+the `KernelBuilder`. Which crate leaves the kernel as a service of its own, and when, is epic
 [692](../issues/692-epic-a-service-architecture.md).
 
 ## Plugins
@@ -228,9 +229,11 @@ projects, channels, threads, someone's part in a session) that has to hold some 
 other such changes. The conflict decides whether a change is one, not what it changes.
 
 *   Frontends, commands, a plugin's writer and the session follower make a procedure; the
-    `ProcedureExecutor` carries it out in a task of its own. The executor holds the kernel weakly,
-    as the register does, and refuses a procedure carried out within another. Procedures reach
-    running sessions through `Kernel::session_register`.
+    `ProcedureExecutor` of `caelumora-locks` carries it out in a task of its own, in the context
+    its owner hands it (`Procedure::Context`), and refuses a procedure carried out within another.
+    The kernel's procedures are carried out in the kernel: its binding of the executor
+    (`KernelExecutor`, `Kernel::procedures`) holds the kernel weakly, as the register does.
+    Procedures reach running sessions through `Kernel::session_register`.
 *   It locks top-down, by keys that name the object's path: exclusively what it changes, shared
     what has to stay, and each key's parents shared with it. An object found locked defers it: it
     lets go of everything, waits and enumerates again, so no order of locks is needed. Who waits

@@ -13,13 +13,13 @@ use super::manager::lifecycle;
 use super::{ProjectError, ProjectResult};
 use crate::error::is_forbidden;
 use crate::kernel::Kernel;
-use crate::lock::{Conflict, Key, Locks, Procedure, ProcedureError};
 use crate::session::procedure::holder::{self, Cascaded, Within};
 use crate::session::procedure::{
     self, delete as delete_session, purge as purge_session, restore as restore_session,
 };
 use crate::session::SessionError;
 use async_trait::async_trait;
+use caelumora_domain::lock::Key;
 use caelumora_domain::project::{Project, ProjectId};
 use caelumora_domain::query::{Filter, Query};
 use caelumora_domain::removal::Removal;
@@ -28,6 +28,7 @@ use caelumora_domain::session::{Session, SessionField, SessionId};
 use caelumora_domain::store::{EntityKind, StoreResultExt, Stored};
 use caelumora_entity::compensation::{all_or_nothing, Compensation};
 use caelumora_entity::lifecycle::Lifecycle;
+use caelumora_locks::{Conflict, Locks, Procedure, ProcedureError};
 use caelumora_security::SecurityContext;
 use caelumora_store::Deleted;
 use std::sync::Arc;
@@ -62,6 +63,7 @@ impl Procedure for Delete {
     type Plan = ProjectResult<()>;
     type Output = bool;
     type Error = ProjectError;
+    type Context = Kernel;
 
     async fn enumerate(
         &self,
@@ -143,6 +145,7 @@ impl Procedure for Restore {
     type Plan = ProjectResult<()>;
     type Output = Project;
     type Error = ProjectError;
+    type Context = Kernel;
 
     async fn enumerate(
         &self,
@@ -217,6 +220,7 @@ impl Procedure for Purge {
     type Plan = ProjectResult<()>;
     type Output = bool;
     type Error = ProjectError;
+    type Context = Kernel;
 
     async fn enumerate(
         &self,
@@ -291,6 +295,7 @@ impl Procedure for Lift {
     type Plan = ProjectResult<()>;
     type Output = ();
     type Error = ProjectError;
+    type Context = Kernel;
 
     async fn enumerate(
         &self,
@@ -535,7 +540,6 @@ fn lock_sessions(
 mod tests {
     use super::{Delete, Lift, Purge, Restore};
     use crate::lock::testing::{waits_for, Held};
-    use crate::lock::{Key, ProcedureError};
     use crate::project::ProjectError;
     use crate::project::ProjectSpec;
     use crate::session::testing::{create, failing_kernel, shared_kernel};
@@ -544,11 +548,13 @@ mod tests {
     use caelumora_domain::channel::Channel;
     use caelumora_domain::component::testing::make_bundle;
     use caelumora_domain::group::{Group, GroupId};
+    use caelumora_domain::lock::Key;
     use caelumora_domain::project::Project;
     use caelumora_domain::scope::{Holder, Scope};
     use caelumora_domain::session::testing::make_session;
     use caelumora_domain::store::Stored;
     use caelumora_domain::user::UserId;
+    use caelumora_locks::ProcedureError;
     use caelumora_security::SecurityContext;
     use std::sync::atomic::Ordering;
     use std::sync::Arc;

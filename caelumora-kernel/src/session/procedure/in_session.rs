@@ -5,14 +5,15 @@
 //! nothing of their own: what a change asks is the procedure's, what it records the controllers'.
 
 use crate::kernel::Kernel;
-use crate::lock::{Conflict, Key, Locks, Procedure};
 use crate::session::channel::{ChannelController, ChannelLoop, ChannelStateController};
 use crate::session::{reaches, Found, SessionController, SessionError, SessionLoop, Unavailable};
 use async_trait::async_trait;
 use caelumora_domain::channel::{Channel, ChannelId};
+use caelumora_domain::lock::Key;
 use caelumora_domain::session::{Session, SessionId};
 use caelumora_domain::store::{StoreError, StoreResultExt};
 use caelumora_entity::compensation::Compensation;
+use caelumora_locks::{Conflict, Locks};
 use caelumora_security::{AccessQuestions, SecurityContext, Verb, JOIN};
 use std::sync::Arc;
 
@@ -40,7 +41,8 @@ fn lock_session(kernel: &Kernel, locks: &mut Locks<'_>, id: SessionId) -> Result
 /// reach is neither locked nor held against the other processes, and answered as one that is not
 /// there (`SessionError::NotFound`); one they reach is locked (`lock_session`), and found for the
 /// procedure as it is carried out, in the kernel's name, running here or stored (`SessionAt`): none
-/// starts it but opening it (`session::procedure::Open`).
+/// starts it but opening it (`session::procedure::Open`). An implementor is a procedure once
+/// `procedure_in_session!` names it.
 #[async_trait]
 pub trait InSession: Send + Sync + 'static {
     /// As `Procedure::Plan`.
@@ -224,41 +226,80 @@ pub enum Reaching {
     Joining,
 }
 
-#[async_trait]
-impl<P: InSession> Procedure for P {
-    /// What `P` enumerated, or why its caller does not reach the session.
-    type Plan = Result<P::Plan, SessionError>;
-    type Output = P::Output;
-    type Error = SessionError;
+/// Implements `Procedure` for each procedure within a session named (`InSession`): reached, locked
+/// and found by `enumerate` and `carry_out`. A blanket implementation over `InSession` would be one
+/// of another crate's trait for any type, which Rust refuses.
+macro_rules! procedure_in_session {
+    ($($procedure:ty),+ $(,)?) => {$(
+        #[async_trait::async_trait]
+        impl caelumora_locks::Procedure for $procedure {
+            /// What it enumerated, or why its caller does not reach the session.
+            type Plan = Result<
+                <$procedure as $crate::session::procedure::in_session::InSession>::Plan,
+                $crate::session::SessionError,
+            >;
+            type Output = <$procedure as $crate::session::procedure::in_session::InSession>::Output;
+            type Error = $crate::session::SessionError;
+            type Context = $crate::kernel::Kernel;
 
-    async fn enumerate(
-        &self,
-        kernel: &Kernel,
-        locks: &mut Locks<'_>,
-    ) -> Result<Self::Plan, Conflict> {
-        let Reach { context, session, by } = self.reach();
-        if let Err(error) = reached(kernel, context, session, by).await {
-            return Ok(Err(error));
+            async fn enumerate(
+                &self,
+                kernel: &$crate::kernel::Kernel,
+                locks: &mut caelumora_locks::Locks<'_>,
+            ) -> Result<Self::Plan, caelumora_locks::Conflict> {
+                $crate::session::procedure::in_session::enumerate(self, kernel, locks).await
+            }
+
+            /// # Errors
+            /// `SessionError::NotFound` if there is no such session or its caller does not reach
+            /// it; as `found` and the procedure.
+            async fn carry_out(
+                self,
+                plan: Self::Plan,
+                kernel: &$crate::kernel::Kernel,
+                log: &mut caelumora_entity::compensation::Compensation,
+            ) -> Result<Self::Output, $crate::session::SessionError> {
+                $crate::session::procedure::in_session::carry_out(self, plan, kernel, log).await
+            }
         }
-        lock_session(kernel, locks, session)?;
-        let running = kernel.session_register().running(session);
-        Ok(Ok(InSession::enumerate(self, kernel, running.as_deref(), locks).await?))
-    }
+    )+};
+}
 
-    /// # Errors
-    /// `SessionError::NotFound` if there is no such session or its caller does not reach it; as
-    /// `found` and `P`.
-    async fn carry_out(
-        self,
-        plan: Result<P::Plan, SessionError>,
-        kernel: &Kernel,
-        log: &mut Compensation,
-    ) -> Result<P::Output, SessionError> {
-        let plan = plan?;
-        let id = self.reach().session;
-        let session = found(kernel, &SecurityContext::system(), id).await?;
-        InSession::carry_out(self, plan, kernel, session, log).await
+/// `Procedure::enumerate` of `procedure`, within a session: reaches the session for its caller,
+/// locks it and enumerates below it.
+///
+/// # Errors
+/// `Conflict` as the locks answer.
+pub(crate) async fn enumerate<P: InSession>(
+    procedure: &P,
+    kernel: &Kernel,
+    locks: &mut Locks<'_>,
+) -> Result<Result<P::Plan, SessionError>, Conflict> {
+    let Reach { context, session, by } = procedure.reach();
+    if let Err(error) = reached(kernel, context, session, by).await {
+        return Ok(Err(error));
     }
+    lock_session(kernel, locks, session)?;
+    let running = kernel.session_register().running(session);
+    Ok(Ok(InSession::enumerate(procedure, kernel, running.as_deref(), locks).await?))
+}
+
+/// `Procedure::carry_out` of `procedure`, within a session: finds the session, as locked, and
+/// carries the procedure out in it.
+///
+/// # Errors
+/// `SessionError::NotFound` if there is no such session or its caller does not reach it; as
+/// `found` and `P`.
+pub(crate) async fn carry_out<P: InSession>(
+    procedure: P,
+    plan: Result<P::Plan, SessionError>,
+    kernel: &Kernel,
+    log: &mut Compensation,
+) -> Result<P::Output, SessionError> {
+    let plan = plan?;
+    let id = procedure.reach().session;
+    let session = found(kernel, &SecurityContext::system(), id).await?;
+    InSession::carry_out(procedure, plan, kernel, session, log).await
 }
 
 /// Whether `context` reaches session `id` as `by` asks, running or not.

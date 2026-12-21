@@ -3,7 +3,6 @@
 //! session's participants.
 
 use crate::kernel::Kernel;
-use crate::lock::{Conflict, Key, Locks, Procedure, ProcedureError};
 use crate::project::ProjectError;
 use crate::session::procedure::in_session::found;
 use crate::session::procedure::{lock_if_there, refused};
@@ -11,11 +10,13 @@ use crate::session::{SessionController, SessionError};
 use anyhow::{Error, Result};
 use async_trait::async_trait;
 use caelumora_domain::group::GroupId;
+use caelumora_domain::lock::Key;
 use caelumora_domain::project::{Project, ProjectId};
 use caelumora_domain::security::{Grant, Subject};
 use caelumora_domain::session::{Session, SessionId};
 use caelumora_domain::store::{StoreError, StoreResultExt, Stored};
 use caelumora_entity::compensation::Compensation;
+use caelumora_locks::{Conflict, Locks, Procedure, ProcedureError};
 use caelumora_security::{ActionType, Enforcement, SecurityContext};
 use std::sync::Arc;
 use tracing::{info, warn};
@@ -47,6 +48,7 @@ impl Procedure for Move {
     type Plan = bool;
     type Output = ();
     type Error = SessionError;
+    type Context = Kernel;
 
     /// Not one there is none of.
     async fn enumerate(&self, kernel: &Kernel, locks: &mut Locks<'_>) -> Result<bool, Conflict> {
@@ -222,7 +224,6 @@ async fn project_to_move_to(
 mod tests {
     use super::Move;
     use crate::lock::testing::{waits_for, Held};
-    use crate::lock::Key;
     use crate::project::ProjectSpec;
     use crate::session::testing::*;
     use crate::testing::World;
@@ -230,6 +231,7 @@ mod tests {
     use caelumora_domain::channel::testing::main_channel;
     use caelumora_domain::event::EntityChange;
     use caelumora_domain::group::GroupId;
+    use caelumora_domain::lock::Key;
     use caelumora_domain::project::Project;
     use caelumora_domain::scope::Scope;
     use caelumora_domain::security::Subject;

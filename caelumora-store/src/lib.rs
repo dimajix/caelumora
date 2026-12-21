@@ -11,7 +11,6 @@ pub mod documents;
 pub mod history;
 pub mod memberships;
 pub mod memory;
-pub mod sessions;
 pub mod states;
 #[cfg(any(test, feature = "test-support"))]
 pub mod suite;

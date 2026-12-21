@@ -94,10 +94,10 @@ What no tool checks:
     only gets shorter.
 *   **An item's `pub`** says it is the crate's API; no lint holds it, since a member's `pub` is its
     type's ([Visibility](#visibility)).
-*   **A crate-private trait with a public blanket implementation**
-    (`impl<P: InSession> Procedure for P`) is declared `pub` in a `pub(crate)` module, and what of
-    it is used outside is re-exported where it is used (`session::procedure::SessionAt`); not as a
-    sealed trait with exceptions of the lints.
+*   **A crate-private trait named in the implementation of a public trait** (`InSession`, in the
+    `Procedure` that `procedure_in_session!` implements) is declared `pub` in a `pub(crate)`
+    module, and what of it is used outside is re-exported where it is used
+    (`session::procedure::SessionAt`); not as a sealed trait with exceptions of the lints.
 *   **Whether the values of a tuple binding belong together** is the reviewer's to judge
     ([Small return values](#small-return-values)).
 

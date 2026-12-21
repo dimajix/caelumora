@@ -27,12 +27,12 @@ which builds the kernel in two steps and registers the libraries after (see
 1.  Each plugin registers its backends (`backends`, see
     [CONFIGURATION.md](CONFIGURATION.md#backends)) with the kernel's (`Backends::with_plugins`),
     before anything is made: what the kernel's services are made of has to be known first.
-2.  The policies, the stores and the secrets are made, then the kernel's services, managers and
-    component kinds (`KernelBuilder::new`), with the backends the configuration names; then each
-    plugin registers the rest of what it brings (`register`). Once the libraries registered too,
-    `build` makes the kernel, and with it what goes with what the plugins registered: the
-    lifecycles of agents and of channels with the dependents the plugins add to them
-    (`Dependent`), and the lifecycles of the kinds that lie in scopes.
+2.  The policies, the locks, the secrets and the stores are made, then the kernel's services,
+    managers and component kinds (`KernelBuilder::new`), with the backends the configuration
+    names; then each plugin registers the rest of what it brings (`register`). Once the libraries
+    registered too, `build` makes the kernel, and with it what goes with what the plugins
+    registered: the lifecycles of agents and of channels with the dependents the plugins add to
+    them (`Dependent`), and the lifecycles of the kinds that lie in scopes.
 
 What the kernel, a plugin or a library registers - a backend of a service, a component kind or a
 single, a service, an extension and what commits a kind of staged change, a section of the

@@ -10,6 +10,7 @@ caelumora-security.workspace = true
 caelumora-store.workspace = true
 caelumora-api.workspace = true
 caelumora-kernel.workspace = true
+caelumora-locks.workspace = true
 caelumora-entity.workspace = true
 caelumora-events.workspace = true
 caelumora-rest-api.workspace = true

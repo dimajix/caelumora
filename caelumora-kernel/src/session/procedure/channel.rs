@@ -17,7 +17,6 @@ use super::holder::{self, Cascaded};
 use super::in_session::{ChannelAt, InSession, Reach, Reaching, SessionAt};
 use super::participant::{let_go_out_of, let_go_out_of_stopped, take_in, Entry};
 use crate::kernel::Kernel;
-use crate::lock::{Conflict, Key, Locks, Procedure};
 use crate::session::channel::ChannelLoop;
 use crate::session::{
     require_classification, unavailable, ChannelRun, ChannelSpec, SessionError, SessionLoop,
@@ -28,6 +27,7 @@ use caelumora_api::error::describe_chain;
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::channel::{Channel, ChannelId, HistoryAccess, Participant, ThreadId};
 use caelumora_domain::confidentiality::Classification;
+use caelumora_domain::lock::Key;
 use caelumora_domain::removal::Removal;
 use caelumora_domain::session::{Session, SessionId};
 use caelumora_domain::store::{StoreError, StoreResultExt, Stored};
@@ -36,6 +36,7 @@ use caelumora_domain::value::language::Language;
 use caelumora_domain::value::name::Name;
 use caelumora_entity::compensation::Compensation;
 use caelumora_entity::lifecycle::Lifecycle;
+use caelumora_locks::{Conflict, Locks, Procedure};
 use caelumora_security::{ActionType, Enforcement, SecurityContext};
 use caelumora_store::Deleted;
 use std::iter;
@@ -63,6 +64,8 @@ impl Create {
         Self { context: context.clone(), session, id: ChannelId::new(), spec }
     }
 }
+
+procedure_in_session!(Create);
 
 #[async_trait]
 impl InSession for Create {
@@ -260,6 +263,8 @@ impl Delete {
     }
 }
 
+procedure_in_session!(Delete);
+
 #[async_trait]
 impl InSession for Delete {
     type Plan = ();
@@ -350,6 +355,8 @@ impl Restore {
         Self { context: context.clone(), session, channel }
     }
 }
+
+procedure_in_session!(Restore);
 
 #[async_trait]
 impl InSession for Restore {
@@ -522,6 +529,7 @@ impl Procedure for Start {
     type Plan = bool;
     type Output = ();
     type Error = SessionError;
+    type Context = Kernel;
 
     async fn enumerate(&self, kernel: &Kernel, locks: &mut Locks<'_>) -> Result<bool, Conflict> {
         let Some(running) = kernel.session_register().running(self.session) else {
@@ -595,6 +603,8 @@ impl Reclassify {
         Self { context: context.clone(), session, channel, classification }
     }
 }
+
+procedure_in_session!(Reclassify);
 
 #[async_trait]
 impl InSession for Reclassify {
@@ -709,7 +719,6 @@ mod tests {
     use super::{Create, Delete, Reclassify, Restore};
     use crate::kernel::Kernel;
     use crate::lock::testing::{waits_for, Held};
-    use crate::lock::Key;
     use crate::session::channel::ChannelLoop;
     use crate::session::testing::{create, history_of, owned_kernel, rejection, spec, test_kernel};
     use crate::session::{ChannelSpec, SessionError};
@@ -724,6 +733,7 @@ mod tests {
     };
     use caelumora_domain::event::EntityChange;
     use caelumora_domain::history::Reader;
+    use caelumora_domain::lock::Key;
     use caelumora_domain::message::{Message, MessageId};
     use caelumora_domain::security::{Grant, Subject};
     use caelumora_domain::session::testing::make_session;

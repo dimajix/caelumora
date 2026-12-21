@@ -24,6 +24,7 @@ pub mod inquiry;
 pub(crate) mod intern;
 pub mod kept;
 pub mod ledger;
+pub mod lock;
 pub mod mention;
 pub mod message;
 pub mod operation;

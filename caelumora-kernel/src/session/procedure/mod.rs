@@ -16,17 +16,18 @@
 //! built of the steps offered here: a session made (`establish`, `record_creation`), locked
 //! (`lock_if_there`), found (`in_session::found`), and refused to who may not read it (`refused`).
 
+#[macro_use]
+pub(crate) mod in_session;
 pub mod channel;
 pub mod follower;
 pub(crate) mod holder;
-pub(crate) mod in_session;
 pub mod participant;
 pub mod thread;
 
 pub use in_session::SessionAt;
 
 use crate::kernel::Kernel;
-use crate::lock::{Conflict, Key, Locks, Procedure, ProcedureError, ProcedureExecutor};
+use crate::lock::KernelExecutor;
 use crate::session::channel::Ending;
 use crate::session::{
     require_classification, Found, SessionController, SessionError, SessionLoop, SessionRegister,
@@ -35,6 +36,7 @@ use anyhow::Result;
 use async_trait::async_trait;
 use caelumora_domain::agent::AgentChannelState;
 use caelumora_domain::channel::Channel;
+use caelumora_domain::lock::Key;
 use caelumora_domain::project::ProjectId;
 use caelumora_domain::removal::Removal;
 use caelumora_domain::session::{Session, SessionId};
@@ -42,6 +44,7 @@ use caelumora_domain::store::state::State;
 use caelumora_domain::store::{StoreError, StoreResult, StoreResultExt, Stored};
 use caelumora_entity::compensation::{all_or_nothing, Compensation};
 use caelumora_entity::lifecycle::Lifecycle;
+use caelumora_locks::{Conflict, Locks, Procedure, ProcedureError};
 use caelumora_security::{ActionType, Enforcement, SecurityContext, STOP};
 use caelumora_store::Deleted;
 use follower::close_delegations_let_go;
@@ -176,6 +179,8 @@ impl Open {
     }
 }
 
+procedure_in_session!(Open);
+
 #[async_trait]
 impl InSession for Open {
     type Plan = ();
@@ -270,6 +275,8 @@ impl Update {
     }
 }
 
+procedure_in_session!(Update);
+
 #[async_trait]
 impl InSession for Update {
     type Plan = ();
@@ -350,6 +357,7 @@ impl Procedure for Stop {
     type Plan = bool;
     type Output = bool;
     type Error = SessionError;
+    type Context = Kernel;
 
     /// Exclusively, so that a start under way is not missed (issue 62); not one there is none of.
     async fn enumerate(&self, kernel: &Kernel, locks: &mut Locks<'_>) -> Result<bool, Conflict> {
@@ -410,6 +418,7 @@ impl Procedure for Delete {
     type Plan = bool;
     type Output = bool;
     type Error = SessionError;
+    type Context = Kernel;
 
     /// Whether there is the session.
     async fn enumerate(&self, kernel: &Kernel, locks: &mut Locks<'_>) -> Result<bool, Conflict> {
@@ -460,6 +469,7 @@ impl Procedure for Restore {
     type Plan = bool;
     type Output = Session;
     type Error = SessionError;
+    type Context = Kernel;
 
     /// Whether there is the session.
     async fn enumerate(&self, kernel: &Kernel, locks: &mut Locks<'_>) -> Result<bool, Conflict> {
@@ -657,6 +667,7 @@ impl Procedure for Purge {
     type Plan = bool;
     type Output = bool;
     type Error = SessionError;
+    type Context = Kernel;
 
     /// Whether there is the session.
     async fn enumerate(&self, kernel: &Kernel, locks: &mut Locks<'_>) -> Result<bool, Conflict> {
@@ -807,6 +818,7 @@ impl Procedure for ShutDown {
     type Plan = Vec<SessionId>;
     type Output = ();
     type Error = SessionError;
+    type Context = Kernel;
 
     /// Every session that runs: none starts meanwhile, as the executor admits nothing any more and
     /// waited for what was under way.
@@ -839,7 +851,7 @@ impl Procedure for ShutDown {
 /// Shuts the sessions down as the process ends (issue 297): `procedures` admits nothing any more,
 /// and every session that runs is stopped (`ShutDown`). Returns within `SHUTDOWN_BOUND`, leaving
 /// whatever is still under way to end with the process: a shutdown that hangs is worse than none.
-pub async fn shut_down(procedures: &ProcedureExecutor) {
+pub async fn shut_down(procedures: &KernelExecutor) {
     match procedures.shut_down(ShutDown, SHUTDOWN_BOUND).await {
         Some(Ok(())) => info!("Every session is shut down"),
         Some(Err(error)) => warn!("The sessions were shut down, but: {error}"),
@@ -915,7 +927,6 @@ mod tests {
     use crate::error::is_forbidden;
     use crate::kernel::Kernel;
     use crate::lock::testing::{waits_for, Held};
-    use crate::lock::{Conflict, Key, Locks, Procedure, ProcedureError};
     use crate::project::ProjectSpec;
     use crate::session::channel::STOP_GRACE;
     use crate::session::command::CommandExecutor;
@@ -941,6 +952,7 @@ mod tests {
     use caelumora_domain::component::testing::make_bundle;
     use caelumora_domain::event::{EntityChange, GlobalEvent};
     use caelumora_domain::group::{Group, GroupId};
+    use caelumora_domain::lock::Key;
     use caelumora_domain::project::Project;
     use caelumora_domain::project::ProjectId;
     use caelumora_domain::query::{Filter, Query};
@@ -958,6 +970,7 @@ mod tests {
     use caelumora_domain::value::name::{Name, ScopedName};
     use caelumora_domain::value::time_zone::TimeZone;
     use caelumora_entity::compensation::Compensation;
+    use caelumora_locks::{Conflict, Locks, Procedure, ProcedureError};
     use caelumora_security::SecurityContext;
     use caelumora_store::memory::MemoryStore;
     use caelumora_store::testing::record_users;
@@ -1267,6 +1280,7 @@ mod tests {
             type Plan = ();
             type Output = ();
             type Error = anyhow::Error;
+            type Context = Kernel;
 
             async fn enumerate(&self, _: &Kernel, locks: &mut Locks<'_>) -> Result<(), Conflict> {
                 locks.exclusive(Key::Session(self.session.id))

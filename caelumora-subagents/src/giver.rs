@@ -13,6 +13,7 @@ use caelumora_api::reader::ViewError;
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::agent::{AgentId, PersonalityId};
 use caelumora_domain::channel::{ChannelId, Circle, ThreadId, ThreadOrigin};
+use caelumora_domain::lock::Key;
 use caelumora_domain::scope::Scope;
 use caelumora_domain::store::StoreError;
 use caelumora_domain::value::name::{named, Name};
@@ -21,11 +22,11 @@ use caelumora_entity::compensation::Compensation;
 use caelumora_kernel::agent::{AgentError, AgentManager, AgentSpec};
 use caelumora_kernel::error::{refusal, user_message};
 use caelumora_kernel::kernel::Kernel;
-use caelumora_kernel::lock::{Conflict, Key, Locks, Procedure, ProcedureError};
 use caelumora_kernel::session::channel::{ChannelError, ChannelLoop, ThreadSpec};
 use caelumora_kernel::session::procedure::{thread, SessionAt};
 use caelumora_kernel::session::view::Views;
 use caelumora_kernel::session::{SessionError, SessionLoop};
+use caelumora_locks::{Conflict, Locks, Procedure, ProcedureError};
 use caelumora_security::SecurityContext;
 use serde::Deserialize;
 use std::sync::Arc;
@@ -358,6 +359,7 @@ impl Procedure for Starting {
     type Plan = ();
     type Output = SubAgent;
     type Error = SubAgentError;
+    type Context = Kernel;
 
     async fn enumerate(&self, _: &Kernel, locks: &mut Locks<'_>) -> Result<(), Conflict> {
         let (session, channel) = (self.giver.session.id(), self.giver.channel);

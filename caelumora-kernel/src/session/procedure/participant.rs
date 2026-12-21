@@ -18,7 +18,6 @@
 
 use super::in_session::{ChannelAt, InSession, Reach, Reaching, SessionAt};
 use crate::kernel::Kernel;
-use crate::lock::{Conflict, Key, Locks, Procedure};
 use crate::session::channel::{
     history_start, ChannelController, ChannelError, ChannelLoop, ResolvedParticipant,
 };
@@ -28,9 +27,11 @@ use async_trait::async_trait;
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::agent::AgentId;
 use caelumora_domain::channel::{Channel, ChannelId, HistoryAccess, Participant, ThreadId};
+use caelumora_domain::lock::Key;
 use caelumora_domain::session::{Session, SessionId};
 use caelumora_domain::store::{StoreError, StoreResult, Stored};
 use caelumora_entity::compensation::{all_or_nothing, Compensation};
+use caelumora_locks::{Conflict, Locks, Procedure};
 use caelumora_security::{ActionType, Enforcement, SecurityContext, JOIN, OPEN_THREAD};
 use futures::future;
 use std::collections::{BTreeSet, HashSet};
@@ -81,6 +82,8 @@ impl TakeIn {
         Self { context: context.clone(), session, participant, coming_in: ComingIn::Joining(into) }
     }
 }
+
+procedure_in_session!(TakeIn);
 
 #[async_trait]
 impl InSession for TakeIn {
@@ -250,6 +253,8 @@ impl LetGo {
     }
 }
 
+procedure_in_session!(LetGo);
+
 #[async_trait]
 impl InSession for LetGo {
     type Plan = ();
@@ -332,6 +337,8 @@ impl TakeIntoThread {
     }
 }
 
+procedure_in_session!(TakeIntoThread);
+
 #[async_trait]
 impl InSession for TakeIntoThread {
     type Plan = ();
@@ -411,6 +418,8 @@ impl LetGoFromThread {
         Self { context, session, channel, thread, participant, exit: Exit::Leaving }
     }
 }
+
+procedure_in_session!(LetGoFromThread);
 
 #[async_trait]
 impl InSession for LetGoFromThread {
@@ -1373,6 +1382,7 @@ impl Procedure for Follow {
     type Plan = Vec<(SessionId, HashSet<AgentId>)>;
     type Output = ();
     type Error = SessionError;
+    type Context = Kernel;
 
     async fn enumerate(
         &self,
@@ -1441,7 +1451,6 @@ mod tests {
     use crate::component::BUNDLE_REF_KIND;
     use crate::kernel::Kernel;
     use crate::lock::testing::{waits_for, Held};
-    use crate::lock::Key;
     use crate::session::channel::{ChannelError, ChannelLoop, ThreadSpec};
     use crate::session::procedure::channel::Start;
     use crate::session::procedure::follower::SessionFollower;
@@ -1462,6 +1471,7 @@ mod tests {
     use caelumora_domain::event::{Announcing, GlobalEvent};
     use caelumora_domain::group::{Group, GroupId};
     use caelumora_domain::history::Reader;
+    use caelumora_domain::lock::Key;
     use caelumora_domain::scope::Scope;
     use caelumora_domain::security::{AclEntry, SecurityAttributes};
     use caelumora_domain::session::testing::make_session;

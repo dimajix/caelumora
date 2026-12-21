@@ -28,8 +28,7 @@ use crate::backend::Backends;
 use crate::component::ComponentRegistry;
 use crate::error::refusal;
 use crate::group::GroupManager;
-use crate::kernel::{Kernel, KernelBuilder, KernelPlugin, ParticipantRuntime};
-use crate::lock::{Conflict, Key, Locks, Procedure};
+use crate::kernel::{session_leases, Kernel, KernelBuilder, KernelPlugin, ParticipantRuntime};
 use crate::plugin::Plugin;
 use crate::procedure::project::Move;
 use crate::procedure::template::Create;
@@ -46,7 +45,7 @@ use crate::session::procedure::{
     channel, establish, record_creation, resume_interrupted, shut_down, Delete, Open, Purge,
     Restore, Stop,
 };
-use crate::session::testing::{SharedLocks, SharedStore};
+use crate::session::testing::SharedStore;
 use crate::session::view::{ChannelView, SessionView, Viewer};
 use crate::session::{SessionError, SessionLoop, SessionSpec};
 use crate::testing::checks::{Asking, Check};
@@ -77,6 +76,7 @@ use caelumora_domain::config::AppConfig;
 use caelumora_domain::config::{BackendConfig, ContentConfig, WorkspacesConfig};
 use caelumora_domain::event::{EventPublisher, GlobalEvent};
 use caelumora_domain::inquiry::{Inquiry, InquiryId};
+use caelumora_domain::lock::Key;
 use caelumora_domain::operation::Invoker;
 use caelumora_domain::privacy::SessionPrivacy;
 use caelumora_domain::project::{Project, ProjectId};
@@ -102,6 +102,8 @@ use caelumora_entity::compensation::Compensation;
 use caelumora_entity::lifecycle::Lifecycle;
 use caelumora_events::bus::EventBus;
 use caelumora_events::plugin::EventsPlugin;
+use caelumora_locks::testing::SharedLocks;
+use caelumora_locks::{Conflict, Locks, Procedure, ProcedureExecutor};
 use caelumora_microkernel::{FrontendDecl, MicrokernelBuilder};
 use caelumora_security::confidentiality::{ConfidentialityPolicy, ConfidentialityRules};
 use caelumora_security::secret::SecretManager;
@@ -421,18 +423,24 @@ impl TestKernel<'_> {
     /// The kernel, or why it could not be built - for a test of that.
     ///
     /// # Errors
-    /// As `Backends::with_plugins`, `KernelBuilder::new`, `plugin`, `library` and `build`.
+    /// As `Backends::with_plugins`, `Backends::make_beside`, `KernelBuilder::new`, `plugin`,
+    /// `library` and `build`.
     pub fn try_build(self) -> Result<Arc<Kernel>> {
         let secrets = Arc::new(SecretManager::of_test_vaults(Arc::clone(&self.access_policy)));
         let policies = Policies::new(self.access_policy, self.confidentiality);
         let bus = Arc::new(EventBus::new(&policies));
+        let backends = Arc::new(Backends::with_plugins(&self.plugins)?);
+        let leases = Arc::new(session_leases(&backends, &self.config)?);
+        let procedures = Arc::new(ProcedureExecutor::new(Arc::clone(&leases)));
         let mut builder = KernelBuilder::new(
             self.store,
             secrets,
             policies,
             bus,
+            procedures,
+            leases,
             &self.config,
-            Arc::new(Backends::with_plugins(&self.plugins)?),
+            backends,
         )?;
         builder.registering_as(Origin::Test, |builder| (self.components)(builder.components()))?;
         for plugin in self.plugins {
@@ -1269,6 +1277,7 @@ impl Procedure for Built {
     type Plan = ();
     type Output = Arc<SessionLoop>;
     type Error = SessionError;
+    type Context = Kernel;
 
     async fn enumerate(&self, _: &Kernel, locks: &mut Locks<'_>) -> Result<(), Conflict> {
         locks.exclusive(Key::Session(self.session.id))

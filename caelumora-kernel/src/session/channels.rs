@@ -261,7 +261,6 @@ impl SessionLoop {
 mod tests {
     use super::unavailable;
     use crate::error::is_forbidden;
-    use crate::lock::Key;
     use crate::session::channel::testing::under_hold;
     use crate::session::channel::{ChannelError, ChannelLoop};
     use crate::session::moderator::broadcast_policy::BROADCAST_POLICY_KIND;
@@ -286,6 +285,7 @@ mod tests {
     use caelumora_domain::component::{ComponentConfig, ComponentDescriptor};
     use caelumora_domain::event::EntityChange;
     use caelumora_domain::group::GroupId;
+    use caelumora_domain::lock::Key;
     use caelumora_domain::scope::Scope;
     use caelumora_domain::security::{Grant, Subject};
     use caelumora_domain::session::testing::make_session;

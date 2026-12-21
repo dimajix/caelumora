@@ -1067,13 +1067,13 @@ mod tests {
     use caelumora_domain::question::Questions;
     use caelumora_domain::tool::ToolResultStatus;
     use caelumora_kernel::kernel::Kernel;
-    use caelumora_kernel::lock::ProcedureError;
     use caelumora_kernel::session::actor::Shown;
     use caelumora_kernel::session::channel::ChannelLoop;
     use caelumora_kernel::session::testing::spec;
     use caelumora_kernel::session::view::Viewer;
     use caelumora_kernel::session::{SessionError, SessionLoop};
     use caelumora_kernel::testing::Script;
+    use caelumora_locks::ProcedureError;
     use caelumora_security::SecurityContext;
     use std::fs::File;
     use std::time::Duration;
