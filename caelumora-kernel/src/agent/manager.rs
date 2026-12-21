@@ -108,8 +108,9 @@ impl AgentManager {
     /// name, its attributes or the owner of one it builds an actor of, in its own name.
     ///
     /// # Errors
-    /// `StoreError::NotFound` if the agent does not exist, and equally if `ctx` may not read it;
-    /// whatever else the store reports.
+    /// `StoreError::NotFound` if the agent was never stored, or is gone with no controller of it
+    /// alive, and equally if `ctx` may not read it; one deleted is handed out while its controller
+    /// lives (`exists` asks the store). Whatever else the store reports.
     pub async fn controller(
         &self,
         ctx: &SecurityContext,
@@ -467,6 +468,27 @@ mod tests {
         bus.publish(given, SecurityAttributes::systems());
 
         eventually(|| agent.security_context(None).roles == alice.roles, "it has her roles").await;
+    }
+
+    /// An agent loaded once its owner is deleted acts with no roles, though their controller lives
+    /// on, held by an agent of theirs loaded before.
+    #[tokio::test]
+    async fn an_agent_loaded_once_its_owner_is_deleted_acts_with_no_roles() {
+        let (stores, _, manager) = manager();
+        let system = SecurityContext::system();
+        let staff = RoleId::new();
+        let mut alice = User { roles: vec![staff], ..make_user("alice") };
+        stores.users.create(&system, &mut alice).await.unwrap();
+        let owner = ActorId::User(alice.id);
+        let before = stored_agent(&stores, "before", make_personality("plain"), owner).await;
+        let after = stored_agent(&stores, "after", make_personality("other"), owner).await;
+        let before = manager.controller(&system, before.id).await.unwrap();
+
+        stores.users.delete(&system, alice.id, &Removal::now(ActorId::System)).await.unwrap();
+
+        let after = manager.controller(&system, after.id).await.unwrap();
+        assert_eq!(after.security_context(None).roles, [], "loaded once she is deleted");
+        drop(before);
     }
 
     /// The actors of a personality's agents answer from one copy of it, which takes in what is

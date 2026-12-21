@@ -37,8 +37,14 @@ are also two places to keep in step.
   channel leaves it out (`cannot_run`), not kept as a question that cannot be answered: a
   personality gone stays gone, and the process would run on for good.
 - `ActorDirectory::resolve` resolved a deleted user while their controller lived on, which this
-  instance keeps while a channel holds it: it asked agents whether they exist, not users. It asks
-  both now (`NamedUsers::exists`), as its doc said, and a starting channel leaves the user out.
+  instance keeps while anything holds it: it asked agents whether they exist, not users. The same
+  fault was in `acting::owner_context`, and in an agent loaded after its owner's deletion. Decided
+  with the maintainer (B): `UserManager::controller` asks the store at every hand-out and hands out
+  no controller of a user who is not stored, as its doc promised. That fixes every context built
+  anew; the REST server shuts a deleted user out at their next request, no longer only at the
+  renewal. What a controller already holds, an agent loaded before its owner's deletion, is issue
+  [711](711-a-shared-controller-outlives-its-documents-deletion.md), the pattern for all
+  controllers.
 
 ## Done when
 
@@ -57,4 +63,14 @@ only participant is a deleted user is ended.
   same fault for the owner of a channel or a session, building their components and commands with
   the roles of a deleted user whose controller lived on. It asks the store whether they exist, as
   the directory does now, in a second commit of this issue.
+- **2026-12-21** — Decided with the maintainer from the review of `owner_context`: not a check at
+  each caller, but `UserManager::controller` asking the store (B); the general pattern for all
+  controllers is issue [711](711-a-shared-controller-outlives-its-documents-deletion.md) (C). The
+  checks of the directory and of `owner_context` for users went with it.
+- **2026-12-21** — The review of B: its cost is a read of the user store at every hand-out of a
+  user's controller, so at every REST request and every stream opened; a controller not held is
+  read twice then, once whether the user exists, once by its loader. Stated in REST-SERVER.md, for
+  the maintainer to accept. A deleted user whose controller is held is named by their id now, as
+  the views name them. The test of an agent loaded before its owner's deletion, which kept their
+  roles, holds no more what issue 711 is to remove.
 

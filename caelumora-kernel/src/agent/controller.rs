@@ -18,8 +18,9 @@ use std::sync::Arc;
 #[derive(Debug)]
 pub struct AgentController {
     agent: LiveDocument<Agent>,
-    /// The live user who owns the agent, whose roles it acts with (issue
-    /// 304); none for an owner that is no user, or is gone.
+    /// The live user who owns the agent, whose roles it acts with; none for an owner that is no
+    /// user, or was gone as it was loaded. An owner deleted after the agent was loaded stays held,
+    /// with their roles, while this controller lives.
     owner: Option<Arc<UserController>>,
 }
 

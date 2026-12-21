@@ -11,7 +11,6 @@ use caelumora_domain::actor::ActorId;
 use caelumora_domain::channel::{Channel, ChannelId, Participant, ThreadId};
 use caelumora_domain::session::SessionId;
 use caelumora_domain::store::{StoreResult, StoreResultExt};
-use caelumora_entity::document::NamedUsers;
 use caelumora_security::SecurityContext;
 use std::sync::Arc;
 use tracing::warn;
@@ -48,11 +47,10 @@ impl ActorDirectory {
     ) -> Result<Option<ResolvedParticipant>> {
         let system = SecurityContext::system();
         let kind = match participant {
-            // A user's or an agent's controller outlives its deletion while a channel holds it.
-            Participant::User(id) if !self.users.exists(*id).await? => None,
             Participant::User(id) => {
                 self.users.controller(&system, *id).await.optional()?.map(ResolvedKind::User)
             }
+            // An agent's controller outlives its deletion while a channel holds it.
             Participant::Agent(id) if !self.agents.exists(*id).await? => None,
             Participant::Agent(id) => {
                 match self.agents.controller(&system, *id).await.optional()? {
@@ -85,7 +83,8 @@ impl ActorDirectory {
     }
 
     /// What `actor` is called: its user's or agent's current name, or its fixed one
-    /// (`ActorId::fixed_name`). One that cannot be named is called by its id, which is logged.
+    /// (`ActorId::fixed_name`). One that cannot be named, a deleted user among them, is called by
+    /// its id, which is logged, as the views call one they find no more.
     pub async fn named(&self, actor: ActorId) -> String {
         self.name_of(actor).await.unwrap_or_else(|e| {
             warn!("Cannot name {}: {}", actor, e);

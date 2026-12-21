@@ -1,18 +1,17 @@
-//! In whose name something acts or is built (`Acting`, issues 516, 520): what the kernel builds the
-//! context of each call from, never handed in by whoever acts.
+//! In whose name something acts or is built (`Acting`): what the kernel builds the context of each
+//! call from, never handed in by whoever acts.
 
 use crate::session::channel::{ChannelController, ResolvedParticipant};
 use crate::user::UserManager;
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::store::{StoreResult, StoreResultExt};
-use caelumora_entity::document::NamedUsers;
 use caelumora_security::SecurityContext;
 use std::sync::Arc;
 
 /// In whose name something acts or is built: the context of each of its calls, built by the kernel
 /// when the call is made - a participant's from what the controllers hold of it then, so that a
 /// role taken away applies at the next call -, or one given once. Public for a plugin that acts in
-/// that name later - the models' client of an agent (issue 520) -, which is given it as a service
+/// that name later - the models' client of an agent -, which is given it as a service
 /// of the components it builds (`BuildContext`); opaque, made by the kernel alone, and never part
 /// of `caelumora-api`: a library, which does not link the kernel, cannot name it.
 #[derive(Debug, Clone)]
@@ -63,12 +62,10 @@ impl Acting {
     }
 }
 
-/// The context in which what `owner` owns is built: a channel's components, a session's commands
-/// (issue 321) - what an `Acting` is given once (`ActingKind::Given`). A user's as their controller
-/// gives it, with their roles as they are now; a user who no longer exists, or an owner that is no
-/// user, with none - as an agent whose owner is gone. Read in the kernel's name. Whether the user
-/// exists is asked of the store, not of the controllers, which keep a user's controller while a
-/// channel holds it, also once the user was deleted.
+/// The context in which what `owner` owns is built: a channel's components, a session's
+/// commands. Such a context is what an `Acting` is given once (`ActingKind::Given`). A user's as
+/// their controller gives it, with their roles as they are now; a user who no longer exists,
+/// deleted ones included, or an owner that is no user, with none. Read in the kernel's name.
 ///
 /// # Errors
 /// Whatever the store reports, other than that the user is gone.
@@ -77,9 +74,7 @@ pub(crate) async fn owner_context(
     owner: ActorId,
 ) -> StoreResult<SecurityContext> {
     let user = match owner {
-        ActorId::User(id) if users.exists(id).await? => {
-            users.controller(&SecurityContext::system(), id).await.optional()?
-        }
+        ActorId::User(id) => users.controller(&SecurityContext::system(), id).await.optional()?,
         _ => None,
     };
     Ok(match user {
@@ -122,7 +117,7 @@ mod tests {
 
     /// A deleted owner builds with no roles, though this instance still holds their controller.
     #[tokio::test]
-    async fn a_deleted_owner_builds_with_no_roles_while_their_controller_lives() {
+    async fn a_deleted_owner_builds_with_no_roles() {
         let policies = Policies::permitting_all();
         let stores = EntityStores::open(&Persistence::in_memory(), &policies).unwrap();
         let events = Arc::new(EventBus::new(&policies));

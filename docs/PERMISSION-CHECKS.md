@@ -440,10 +440,10 @@ An agent's views are built per piece of work, with the agent's place, and handed
 
 - **Components are built in their owner's name.** An agent's in A, a channel's components and a
   session's commands in C, with the owner's roles as they are when they are built
-  (`acting::owner_context`); an owner who is gone, deleted while their controller lives on
-  among them, builds with none, as an agent whose owner is gone acts with none. Neither the
-  channel as an actor of its own nor the system: the first would need rights given to channels,
-  which nothing has, the second would ask nothing of what a configuration names.
+  (`acting::owner_context`); an owner who is gone builds with none, as an agent loaded once its
+  owner is gone acts with none. Neither the channel as an actor of its own nor the system: the
+  first would need rights given to channels, which nothing has, the second would ask nothing of
+  what a configuration names.
 - **The name is the build's alone.** What is asked in C is asked while building - a `ref`, a
   secret. No component keeps it; what it does later it does in the context of the act it serves:
   a moderator routes in the event's, a tool runs in the turn's. So a change of the owner's roles
