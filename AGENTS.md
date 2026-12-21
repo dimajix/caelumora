@@ -263,6 +263,8 @@ yours, since a fork has seen the work.
     `scripts/wrapping.sh`. Rewrap by script one paragraph of prose at a time, never a list, table
     or code block, never across files, then read the diff; edit a few words by hand.
 *   A rename across the repository leaves `issues/` alone.
+*   Long runs (the test suite, a commit through the hook) go to the background, so that the next
+    steps can be discussed meanwhile; the working tree stays untouched until they end.
 *   Never `pkill -f` a pattern that is in the current command line; kill the exact PID.
 *   With the IDE's MCP server (`mcp__rustrover__*`), rename a Rust symbol by
     `rename_refactoring` at its declaration (`contextSnippet`), then check `git diff --stat` and
