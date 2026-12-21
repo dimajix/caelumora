@@ -61,3 +61,8 @@ touches it. A part that owns its data would be testable without a running channe
 - **2026-12-21** — Opened with the maintainer, from the acceptance of issue
   [707](707-the-locks-into-a-service-of-their-own.md), as part of epic
   [698](698-epic-the-code-follows-the-revised-rules.md).
+- **2026-12-21** — `scripts/type-size.sh` fixed in the work of issue
+  [707](707-the-locks-into-a-service-of-their-own.md): it stopped counting a file at its first
+  `#[cfg(test)]` and counted blocks under `cfg(any(test, …))`; it now leaves out the guarded item
+  alone. It counts `ChannelLoop` at 150, three more than the 147 above, which were miscounted by
+  hand, and lists `AgentChannel` (52), `TurnUnderWay` (50) and `Views` (48), which it missed.
