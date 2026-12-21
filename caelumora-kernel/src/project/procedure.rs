@@ -460,13 +460,14 @@ enum Seen {
     Deleted,
 }
 
-/// What a procedure on project `id`, found as `seen` says, answers `context`, refused as it
-/// enumerated - `refusal`, that another process holds a session of it (`Procedure::refused`): the
-/// refusal if they may read that session, live or deleted; `ProjectError::RunsElsewhere` naming
-/// none if they may read the project; and `ProjectError::NotFound` as for a project that
-/// is not there otherwise - so that a session another process holds is named only to whoever may
-/// read it. A session whose lease cannot be asked (`Unleased`) is a fault, answered as such
-/// (`ProjectError::Failed`): that names no session.
+/// What a procedure on project `id`, found as `seen` says, answers `context` when the executor
+/// refused it as it enumerated (`Procedure::refused`) with `refusal`.
+///
+/// That another process holds a session of the project is told with the session named if
+/// `context` may read it, live or deleted, and without if they may read the project alone. To
+/// anybody else the project is not there (`ProjectError::NotFound`). So a session another process
+/// holds is named only to whoever may read it. Any other refusal, a session whose lease cannot be
+/// asked among them, is a fault of the procedure and names no session (`ProjectError::Failed`).
 async fn refused(
     kernel: &Kernel,
     context: &SecurityContext,
@@ -655,6 +656,36 @@ mod tests {
         let answered = refused(&world.kernel, &alice, own, Seen::Live, unleased).await;
 
         assert!(matches!(answered, ProjectError::Failed(_)), "a fault: {answered:?}");
+    }
+
+    /// A session of the project another process holds is named to who may read it, told as one of
+    /// the project to who may read the project alone, and not told to anybody else, for whom the
+    /// project is not there.
+    #[tokio::test]
+    async fn a_session_held_elsewhere_is_told_as_far_as_the_caller_may_read() {
+        let world = World::new().await;
+        let alice = World::as_user(world.alice);
+        let projects = world.kernel.project_manager();
+        let theirs = Scope::UserScope { user_id: world.alice };
+        let project = projects.create(&alice, ProjectSpec::new("report", theirs)).await.unwrap();
+        let controller = projects.controller(&alice, project.id).await.unwrap();
+        controller.set_members(&alice, vec![world.bob]).await.unwrap();
+        let session = create(&world.kernel, &alice, make_session("hers", world.alice)).await;
+        let id = session.unwrap().id();
+        world.kernel.move_session(&alice, id, Some(project.id)).await.unwrap();
+        let kernel = &world.kernel;
+        let answer = |who: UserId| {
+            let refusal = ProcedureError::RunsElsewhere(id);
+            let context = World::as_user(who);
+            async move { refused(kernel, &context, project.id, Seen::Live, refusal).await }
+        };
+
+        let named = answer(world.alice).await;
+        assert!(matches!(named, ProjectError::RunsElsewhere(Some(it)) if it == id), "{named:?}");
+        let member = answer(world.bob).await;
+        assert!(matches!(member, ProjectError::RunsElsewhere(None)), "unnamed: {member:?}");
+        let stranger = answer(world.carol).await;
+        assert!(matches!(stranger, ProjectError::NotFound(it) if it == project.id), "{stranger:?}");
     }
 
     /// Issue 469: a project whose members' group cannot come back stays deleted, marked as it was,
