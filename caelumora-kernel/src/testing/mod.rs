@@ -1047,7 +1047,7 @@ impl GroupManager {
     pub fn permitting(stores: &EntityStores, events: Arc<dyn EventPublisher>) -> Self {
         let groups = Lifecycle::permitting(&stores.groups, Arc::clone(&events));
         let users = UserManager::permitting(Vec::new(), stores, Arc::clone(&events));
-        Self::new(Arc::new(groups), Arc::new(users), events, &Policies::permitting_all())
+        Self::new(Arc::new(groups), Arc::new(users))
     }
 }
 

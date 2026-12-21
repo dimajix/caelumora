@@ -78,7 +78,7 @@ pub async fn eventually(done: impl Fn() -> bool, what: &str) {
 impl<T: Stored> Lifecycle<T> {
     /// The lifecycle of the documents in `store`, announced through `events`, with no dependents.
     ///
-    /// Its policy permits all, asked by `require_creatable` and by its live documents.
+    /// Its policy permits all, asked by `require_creatable` and by its controllers' documents.
     pub fn permitting(store: &Arc<dyn EntityStore<T>>, events: Arc<dyn EventPublisher>) -> Self {
         Lifecycle::new(store, events, Arc::new(AllowAllPolicy::new()))
     }

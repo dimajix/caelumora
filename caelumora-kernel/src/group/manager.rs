@@ -9,14 +9,13 @@
 
 use super::{GroupError, GroupResult, GroupSpec, TeamController};
 use async_trait::async_trait;
-use caelumora_domain::event::EventPublisher;
 use caelumora_domain::group::{Group, GroupId};
 use caelumora_domain::removal::Removal;
 use caelumora_domain::store::{StoreResult, StoreResultExt};
 use caelumora_domain::value::name::ScopedName;
-use caelumora_entity::document::{NamedGroups, NamedUsers, StoredDocument};
+use caelumora_entity::document::{NamedGroups, NamedUsers};
 use caelumora_entity::lifecycle::Lifecycle;
-use caelumora_security::{AccessPolicy, Policies, SecurityContext};
+use caelumora_security::SecurityContext;
 use caelumora_store::Deleted;
 use std::fmt;
 use std::sync::Arc;
@@ -29,10 +28,6 @@ pub struct GroupManager {
     groups: Arc<Lifecycle<Group>>,
     /// The users, asked whether each member a team is given exists.
     users: Arc<dyn NamedUsers>,
-    /// Where a change of a team is announced.
-    events: Arc<dyn EventPublisher>,
-    /// Asked whether a team may be changed ahead of the store, by its controller.
-    access_policy: Arc<dyn AccessPolicy>,
 }
 
 impl fmt::Debug for GroupManager {
@@ -42,17 +37,12 @@ impl fmt::Debug for GroupManager {
 }
 
 impl GroupManager {
-    /// The manager of the groups `groups` keeps, a change of a team announced on `events`.
+    /// The manager of the groups of `groups`, whose lifecycle stores, asks and announces every
+    /// change of a team.
     ///
-    /// `users` tells whether a member a team is given exists. `policies` are asked by a team's
-    /// controller where it asks ahead of the store.
-    pub fn new(
-        groups: Arc<Lifecycle<Group>>,
-        users: Arc<dyn NamedUsers>,
-        events: Arc<dyn EventPublisher>,
-        policies: &Policies,
-    ) -> Self {
-        Self { groups, users, events, access_policy: Arc::clone(policies.access_policy()) }
+    /// `users` tells whether a member a team is given exists.
+    pub fn new(groups: Arc<Lifecycle<Group>>, users: Arc<dyn NamedUsers>) -> Self {
+        Self { groups, users }
     }
 
     /// The controller of team `id`, handed to `ctx` only if it reaches the team, read and cleared
@@ -70,18 +60,11 @@ impl GroupManager {
         ctx: &SecurityContext,
         id: GroupId,
     ) -> GroupResult<TeamController> {
-        let store = self.groups.store();
-        let team = store.get(ctx, id).await?;
+        let team = self.groups.store().get(ctx, id).await?;
         if !team.is_team() {
             return Err(GroupError::NotATeam(id));
         }
-        let document = StoredDocument::new(
-            &team,
-            Arc::clone(store),
-            Arc::<Self>::clone(self),
-            Arc::clone(&self.access_policy),
-            Arc::clone(&self.events),
-        );
+        let document = self.groups.stored(&team, Arc::<Self>::clone(self));
         Ok(TeamController::new(document, Arc::clone(&self.users)))
     }
 
@@ -189,6 +172,7 @@ mod tests {
     use caelumora_domain::security::SecurityAttributes;
     use caelumora_domain::store::{StoreError, Stored};
     use caelumora_domain::user::UserId;
+    use caelumora_security::Policies;
     use caelumora_store::documents::Document;
     use caelumora_store::memory::MemoryStore;
     use caelumora_store::{EntityStores, Persistence, PersistenceBackend};

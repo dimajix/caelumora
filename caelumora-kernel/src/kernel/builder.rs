@@ -307,12 +307,8 @@ impl KernelBuilder {
             Arc::clone(&access_policy),
         ));
         let participant_groups = Arc::new(ParticipantGroups::new(&group_lifecycle));
-        let groups = Arc::new(GroupManager::new(
-            group_lifecycle,
-            Arc::<UserManager>::clone(&user_manager),
-            Arc::<EventBus>::clone(&event_bus),
-            &policies,
-        ));
+        let users = Arc::<UserManager>::clone(&user_manager);
+        let groups = Arc::new(GroupManager::new(group_lifecycle, users));
         let places: Arc<dyn Dependent<Workspace>> =
             Arc::<NamedBackends<dyn WorkspaceStorage>>::clone(&storages);
         let workspace_lifecycle = Arc::new(

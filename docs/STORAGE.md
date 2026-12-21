@@ -941,10 +941,10 @@ controllers of documents.
     those of agents, users, workspaces and projects take over changes announced elsewhere (see
     [Following changes](#following-changes)), while a session's and a channel's are the one writer
     of their document in the one instance where the session runs.
-*   **One shape.** Every controller of a document holds it as a `LiveDocument` (issue 358), made
-    by its kind's `Lifecycle` (`live`), or, of a kind nobody holds live, as a `StoredDocument`
-    (issue 677), which begins each change from the document as stored and keeps no copy - a
-    `LiveDocument` is a `StoredDocument` held live.
+*   **One shape.** Every controller of a document holds it as a `LiveDocument` (issue 358), or,
+    of a kind nobody holds live, as a `StoredDocument` (issue 677), each made by its kind's
+    `Lifecycle` (`live`, `stored`). A `StoredDocument` begins each change from the document as
+    stored and keeps no copy - a `LiveDocument` is a `StoredDocument` held live.
     A change of either is a `Writing`, begun on behalf of whom it is for (`write(ctx)`), whose
     reach and permissions it asks; a `StoredDocument`'s begins from the document as stored, read in
     the kernel's name, as a `LiveDocument`'s from its live copy - whether they reach it was asked

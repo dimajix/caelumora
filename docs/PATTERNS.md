@@ -86,10 +86,10 @@ event, where still possible. Not kept yet: a deleted agent rests in its channels
 
 The one writer of an entity's attributes: live where running sessions hold it (`LiveDocument`),
 as stored otherwise (`StoredDocument`). Every setter enforces what a change of its own document
-asks, stores, takes it over and announces it. Its `LiveDocument` is made by its kind's `Lifecycle`
-(`live`), so that it writes, asks and announces as the lifecycle does. Shared controllers (agent,
-user, workspace, project) are made by their kind's loader and handed out by its `SharedControllers`,
-only to who may read what they show.
+asks, stores, takes it over and announces it. Its document is made by its kind's `Lifecycle`
+(`live`, `stored`), so that it writes, asks and announces as the lifecycle does. Shared controllers
+(agent, user, workspace, project) are made by their kind's loader and handed out by its
+`SharedControllers`, only to who may read what they show.
 **Not:** asking what concerns other objects (that is the procedure's); a frontend keeping one
 beyond its act.
 [STORAGE.md](STORAGE.md#controllers)

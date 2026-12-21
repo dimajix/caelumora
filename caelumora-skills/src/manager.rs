@@ -15,16 +15,14 @@ use crate::controller::{require_classification, SkillController};
 use crate::extension::SkillResult;
 use crate::skill::{Skill, SkillBody, SkillId};
 use caelumora_domain::confidentiality::Classification;
-use caelumora_domain::event::EventPublisher;
 use caelumora_domain::removal::Removal;
 use caelumora_domain::scope::Scope;
 use caelumora_domain::store::StoreResultExt;
 use caelumora_domain::value::name::ScopedName;
 use caelumora_domain::value::text::Description;
-use caelumora_entity::document::{NamedGroups, StoredDocument};
+use caelumora_entity::document::NamedGroups;
 use caelumora_entity::lifecycle::Lifecycle;
-use caelumora_events::bus::EventBus;
-use caelumora_security::Policies;
+use caelumora_security::confidentiality::ConfidentialityPolicy;
 use caelumora_security::SecurityContext;
 use caelumora_store::EntityStore;
 use std::fmt;
@@ -38,10 +36,8 @@ pub struct SkillManager {
     skills: Arc<Lifecycle<Skill>>,
     /// The groups the skills' lists name: the controllers prune their lists of those gone.
     groups: Arc<dyn NamedGroups>,
-    events: Arc<EventBus>,
-    /// Who may do what, which the controllers' documents ask where they ask ahead of the store,
-    /// and what may flow where and who is cleared for what (issue 304).
-    policies: Policies,
+    /// What may flow where and who is cleared for what.
+    confidentiality: Arc<dyn ConfidentialityPolicy>,
 }
 
 impl fmt::Debug for SkillManager {
@@ -51,19 +47,19 @@ impl fmt::Debug for SkillManager {
 }
 
 impl SkillManager {
-    /// The manager of the skills in `skills`, announcing on `events`.
+    /// The manager of the skills of `skills`, whose changes the lifecycle announces.
     ///
-    /// Who may do what is asked by the store of `skills`, which every write goes through, the
-    /// clearance for a skill reached included. It is asked of `policies` by a controller's document
-    /// where it asks ahead of the store. The manager and the controllers ask `policies` themselves
-    /// what may flow where. `groups` tells whether a group a skill's list names is gone.
+    /// Who may do what is asked by the store of `skills`, which every write goes through. The
+    /// store asks it of the clearance for a skill reached as well. A controller's document asks it
+    /// ahead of the store, as `skills` makes the document. The manager and the controllers ask
+    /// `confidentiality` themselves what may flow where. `groups` tells whether a group a skill's
+    /// list names is gone.
     pub fn new(
         skills: Arc<Lifecycle<Skill>>,
         groups: Arc<dyn NamedGroups>,
-        events: Arc<EventBus>,
-        policies: &Policies,
+        confidentiality: Arc<dyn ConfidentialityPolicy>,
     ) -> Self {
-        Self { skills, groups, events, policies: policies.clone() }
+        Self { skills, groups, confidentiality }
     }
 
     /// The store of skills, which the views read (`SkillView`, the `SkillReader`).
@@ -98,7 +94,7 @@ impl SkillManager {
             classification,
             owner,
         );
-        let confidentiality = self.policies.confidentiality().as_ref();
+        let confidentiality = self.confidentiality.as_ref();
         require_classification(confidentiality, ctx, &skill.classification)?;
         // Making it asked before the session is read, in the caller's name, who learns nothing
         // they could not read; the store asks again.
@@ -121,12 +117,8 @@ impl SkillManager {
         id: SkillId,
     ) -> SkillResult<SkillController> {
         let skill = self.skills.store().get(ctx, id).await?;
-        let groups = Arc::clone(&self.groups);
-        let events: Arc<dyn EventPublisher> = Arc::<EventBus>::clone(&self.events);
-        let policy = Arc::clone(self.policies.access_policy());
-        let store = Arc::clone(self.skills.store());
-        let document = StoredDocument::new(&skill, store, groups, policy, events);
-        Ok(SkillController::new(document, Arc::clone(self.policies.confidentiality())))
+        let document = self.skills.stored(&skill, Arc::clone(&self.groups));
+        Ok(SkillController::new(document, Arc::clone(&self.confidentiality)))
     }
 
     /// Deletes skill `id` (`DeleteSkill`): marked, kept. `false` if there

@@ -22,7 +22,7 @@
 
 use crate::compensation::all_or_nothing;
 use crate::dependent::Dependent;
-use crate::document::{LiveDocument, NamedGroups};
+use crate::document::{LiveDocument, NamedGroups, StoredDocument};
 use crate::scoped::ScopeHolders;
 use async_trait::async_trait;
 use caelumora_domain::actor::ActorId;
@@ -46,13 +46,13 @@ use tracing::{info, warn};
 /// makes a change announces it, an undo as much as the change it undoes. Its dependent parts go and
 /// come back with a document. Its dependents are purged as the document is purged or discarded.
 /// Where the kind is guarded (`guarded`), a document is put into a scope only while the holder of
-/// the scope is there. A controller's live document is made by it (`live`), so that its changes
-/// are stored, asked and announced as the lifecycle's are.
+/// the scope is there. A controller's document is made by it, live or as stored (`live`,
+/// `stored`), so that its changes are stored, asked and announced as the lifecycle's are.
 pub struct Lifecycle<T: Stored> {
     store: Arc<dyn EntityStore<T>>,
     events: Arc<dyn EventPublisher>,
     /// Asked what a caller may make before anything else is read (`require_creatable`), and by its
-    /// live documents ahead of the store (`live`).
+    /// controllers' documents ahead of the store (`live`, `stored`).
     policy: Arc<dyn AccessPolicy>,
     /// The dependents of each document, purged in this order before the document is purged.
     dependents: Vec<Arc<dyn Dependent<T>>>,
@@ -193,6 +193,18 @@ impl<T: Stored> Lifecycle<T> {
         let store = Arc::clone(&self.store);
         let policy = Arc::clone(&self.policy);
         LiveDocument::new(document, store, groups, policy, Arc::clone(&self.events))
+    }
+
+    /// `document` as stored: written to the kind's store, each change begun from it as stored,
+    /// asked of the lifecycle's policy ahead of the store and announced through its events.
+    /// `groups` tells of the groups its access lists name.
+    pub fn stored(&self, document: &T, groups: Arc<dyn NamedGroups>) -> StoredDocument<T>
+    where
+        T: SecuredMut,
+    {
+        let store = Arc::clone(&self.store);
+        let policy = Arc::clone(&self.policy);
+        StoredDocument::new(document, store, groups, policy, Arc::clone(&self.events))
     }
 
     /// Requires that `ctx` may make `document`: `Create…` of its kind with its attributes, then the
