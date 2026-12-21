@@ -158,10 +158,11 @@ impl<T: Stored> Lifecycle<T> {
     }
 
     /// The same lifecycle, purging `dependents` with each document, in their order, as it is purged
-    /// or discarded.
+    /// or discarded, after the dependents it has.
     #[must_use]
-    pub fn with_dependents(self, dependents: Vec<Arc<dyn Dependent<T>>>) -> Self {
-        Self { dependents, ..self }
+    pub fn with_dependents(mut self, dependents: Vec<Arc<dyn Dependent<T>>>) -> Self {
+        self.dependents.extend(dependents);
+        self
     }
 
     /// The scopes the parts of `document` hold, whose content goes with it
@@ -193,8 +194,8 @@ impl<T: Stored> Lifecycle<T> {
     {
         let store = Arc::clone(&self.store);
         let policy = Arc::clone(&self.policy);
-        let document = LiveDocument::new(document, store, groups, policy, Arc::clone(&self.events));
-        document.following(self.parts.clone())
+        let events = Arc::clone(&self.events);
+        LiveDocument::new(document, store, groups, policy, events, self.parts.clone())
     }
 
     /// `document` as stored: written to the kind's store, each change begun from it as stored,
@@ -206,9 +207,8 @@ impl<T: Stored> Lifecycle<T> {
     {
         let store = Arc::clone(&self.store);
         let policy = Arc::clone(&self.policy);
-        let document =
-            StoredDocument::new(document, store, groups, policy, Arc::clone(&self.events));
-        document.following(self.parts.clone())
+        let events = Arc::clone(&self.events);
+        StoredDocument::new(document, store, groups, policy, events, self.parts.clone())
     }
 
     /// Requires that `ctx` may make `document`: `Create…` of its kind with its attributes, then the

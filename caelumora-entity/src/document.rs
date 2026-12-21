@@ -65,7 +65,9 @@ impl<T: Stored> Debug for StoredDocument<T> {
 }
 
 impl<T: Stored + SecuredMut> StoredDocument<T> {
-    /// The stored `document`, written to `store`, announced through `event_publisher`.
+    /// The stored `document`, written to `store`, announced through `event_publisher`, followed by
+    /// `parts` at every change, once it is stored and before it is announced
+    /// (`DependentPart::follow`).
     ///
     /// A change is asked of `access_policy` where the writer asks ahead of the store. `groups`
     /// tells whether a group its access lists name is gone, or may be named.
@@ -75,17 +77,10 @@ impl<T: Stored + SecuredMut> StoredDocument<T> {
         groups: Arc<dyn NamedGroups>,
         access_policy: Arc<dyn AccessPolicy>,
         event_publisher: Arc<dyn EventPublisher>,
+        parts: Vec<Arc<dyn DependentPart<T>>>,
     ) -> Self {
         let (id, address) = (document.id(), document.address());
-        let parts = Vec::new();
         Self { id, address, store, groups, access_policy, event_publisher, parts }
-    }
-
-    /// The document, followed by `parts` at every change, once it is stored and before it is
-    /// announced (`DependentPart::follow`).
-    pub fn following(mut self, parts: Vec<Arc<dyn DependentPart<T>>>) -> Self {
-        self.parts = parts;
-        self
     }
 
     /// Begins a change of the document on behalf of `ctx`, from the document as stored, read in the
@@ -118,7 +113,7 @@ impl<T: Stored + SecuredMut> StoredDocument<T> {
 /// live and announced. The revision keeps a change from overwriting another. The lock held
 /// meanwhile keeps the live copy and the announcements in the order the changes were stored. Every
 /// change drops from its access lists the entries naming a group that is gone, and is followed by
-/// the dependent parts it was built following (`StoredDocument::following`). What a controller
+/// the dependent parts it was made with. What a controller
 /// does besides, such as an event of its own, it does between the steps of a `Writing`.
 pub struct LiveDocument<T: Stored> {
     stored: StoredDocument<T>,
@@ -133,7 +128,8 @@ impl<T: Stored + Debug> Debug for LiveDocument<T> {
 }
 
 impl<T: Stored + SecuredMut> LiveDocument<T> {
-    /// `document`, written to `store`, announced through `event_publisher`.
+    /// `document`, written to `store`, announced through `event_publisher`, followed by `parts`
+    /// at every change, as a `StoredDocument` is.
     ///
     /// A change is asked of `access_policy` where the writer asks ahead of the store. `groups`
     /// tells whether a group its access lists name is gone, or may be named.
@@ -143,19 +139,14 @@ impl<T: Stored + SecuredMut> LiveDocument<T> {
         groups: Arc<dyn NamedGroups>,
         access_policy: Arc<dyn AccessPolicy>,
         event_publisher: Arc<dyn EventPublisher>,
+        parts: Vec<Arc<dyn DependentPart<T>>>,
     ) -> Self {
+        let events = event_publisher;
         Self {
-            stored: StoredDocument::new(&document, store, groups, access_policy, event_publisher),
+            stored: StoredDocument::new(&document, store, groups, access_policy, events, parts),
             current: ArcSwap::from_pointee(document),
             write_lock: Mutex::new(()),
         }
-    }
-
-    /// The document, followed by `parts` at every change, as a `StoredDocument` is
-    /// (`StoredDocument::following`).
-    pub fn following(mut self, parts: Vec<Arc<dyn DependentPart<T>>>) -> Self {
-        self.stored = self.stored.following(parts);
-        self
     }
 
     /// Where it lies: its id, or the id of the entity it lies in and its own.
@@ -811,6 +802,7 @@ mod tests {
             Arc::new(groups),
             Arc::clone(policies.access_policy()),
             Arc::new(()),
+            Vec::new(),
         );
 
         let ((), changed) = document.write(&system).await.change(|_| Ok(())).await.unwrap();
@@ -839,6 +831,7 @@ mod tests {
             known(&[]),
             Arc::clone(policies.access_policy()),
             Arc::<Announced>::clone(&announced),
+            Vec::new(),
         );
         let reader = Subject::Actor(ActorId::User(UserId::new()));
         let nobody = Subject::Actor(ActorId::User(UserId::new()));
@@ -874,6 +867,7 @@ mod tests {
             known(&[]),
             Arc::clone(policies.access_policy()),
             Arc::<Announced>::clone(&announced),
+            Vec::new(),
         );
         let writer =
             AclEntry { subject: Subject::Actor(ActorId::User(UserId::new())), grant: Grant::Write };
@@ -975,6 +969,7 @@ mod tests {
             known(&[]),
             Arc::clone(policies.access_policy()),
             Arc::<Announced>::clone(&announced),
+            Vec::new(),
         );
 
         document.write(&system).await.rename("helper").await.unwrap();
@@ -1005,6 +1000,7 @@ mod tests {
             known(&[]),
             Arc::clone(policies.access_policy()),
             Arc::<Announced>::clone(&announced),
+            Vec::new(),
         );
 
         document.write(&system).await.describe(Some("The figures")).await.unwrap();
@@ -1041,6 +1037,7 @@ mod tests {
             known(&[]),
             Arc::clone(policies.access_policy()),
             Arc::new(()),
+            Vec::new(),
         );
 
         let system = SecurityContext::system();
@@ -1074,6 +1071,7 @@ mod tests {
             known(&[]),
             Arc::clone(policies.access_policy()),
             Arc::<Announced>::clone(&announced),
+            Vec::new(),
         );
 
         let mut writing = document.write(&system).await.unwrap();
@@ -1113,6 +1111,7 @@ mod tests {
             known(&[]),
             Arc::clone(policies.access_policy()),
             Arc::new(()),
+            Vec::new(),
         );
         let stranger = SecurityContext::new(ActorId::User(UserId::new()));
 
@@ -1155,6 +1154,7 @@ mod tests {
             known(&[]),
             Arc::clone(policies.access_policy()),
             publisher,
+            Vec::new(),
         );
         let internal = Classification::general(Confidentiality::Internal);
         let confidential = Classification::general(Confidentiality::Confidential);
@@ -1262,6 +1262,7 @@ mod tests {
             Arc::new(groups),
             Arc::clone(policies.access_policy()),
             Arc::new(()),
+            Vec::new(),
         );
         let ctx = SecurityContext::new(ActorId::User(UserId::new()));
 
