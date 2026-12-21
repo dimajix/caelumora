@@ -941,7 +941,7 @@ Whether someone may take part in a channel is decided in one place, `Participati
 which the `Kernel` holds once for the instance with the policies it decides by: the `AccessPolicy`
 and the `ConfidentialityPolicy`. It is given a participant resolved - a `ResolvedParticipant`, what
 a document names resolved by the controllers into what its actor is built from, and the place it
-takes part in (`ResolvedParticipant::resolve`), which asks nothing -, and answers whether it may
+takes part in (`ActorDirectory::resolve`), which asks nothing -, and answers whether it may
 run, join or leave, lie where it may and is cleared for the channel, each a question of its own that
 whoever needs it asks in its order. The procedures ask it, under their locks, when someone is taken
 in or leaves, when a channel is created or restored (issue 593), and whether every participant the
@@ -1012,8 +1012,9 @@ channel it takes part in until it is restored. The channels follow its mark inst
     in the kernel's name, by a procedure that holds the agent there
     (`participant::Follow`), and announces it as a leave (`channel::LEFT`);
 *   a channel that starts leaves it out, as any participant that no longer exists -
-    `ResolvedParticipant::resolve` asks the store whether it exists, not the controllers, which keep
-    an agent's controller while an actor of it still runs;
+    a user's controller is handed out only while the user is stored (`UserManager::controller`),
+    and `ActorDirectory::resolve` asks the store whether an agent exists, not the controllers,
+    which keep an agent's controller while anything holds it;
 *   the views show it as a former participant, removed as its mark says, and keep its name, so that
     what it said keeps its sender.
 
@@ -1021,13 +1022,15 @@ The follower follows every agent's deletion and restoring, and after it lost eve
 agents of every running session again; a session looks at all its agents as it starts, as opening it
 does (`session::procedure::started`), so that a deletion or a restore while its channels were built
 is not missed. A user's deletion is not followed: a user acts only through a frontend, which shuts a
-deleted record out - the REST server at the latest as it renews the token (see
-[REST-SERVER.md](REST-SERVER.md#renewal)), the terminal as it starts -, while an agent acts on its
-own in every channel it takes part in. One thing of a deleted user goes on in a running channel
-until it starts again, and is accepted: its actor answers approvals by the user's standing rules -
-no API deletes a user, only an operator in the store, and rarely while a session of theirs runs. A
-session subscribes to the events of its participants as it is made, and follows each one it takes in
-as it takes them in, for their renames (see [`@`-Mentions](#-mentions)).
+deleted record out, while an agent acts on its own in every channel it takes part in. The REST
+server shuts it out at their next request, since the `UserManager` hands out no controller of a user
+who is not stored; the terminal as it starts. Two things of a deleted user go on: in a running
+channel until it starts again, their actor answers approvals by their standing rules, which is
+accepted; and an agent of theirs loaded before the deletion acts with their roles while its
+controller lives, until issue 711. No API deletes a user, only an operator in the store, rarely
+while a session of theirs runs. A session subscribes to the events of its participants as it is
+made, and follows each one it takes in as it takes them in, for their renames (see
+[`@`-Mentions](#-mentions)).
 
 Restoring the agent is refused if another agent took its name in its scope meanwhile. Otherwise it
 takes part again in every channel it rested in: the follower has its actor built anew, given the

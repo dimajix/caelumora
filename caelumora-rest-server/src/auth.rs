@@ -6,8 +6,10 @@
 //! which is bounded instead of solved:
 //!
 //! - tokens are short-lived and renewed by `require_auth` once past half their
-//!   lifetime - and only then is the `UserManager` asked whether the user
-//!   still exists, so a disabled user is out after at most one lifetime;
+//!   lifetime, and only then are the backends asked whether they still know
+//!   the user, so a disabled user is out after at most one lifetime; a user
+//!   whose record was deleted is out at their next request, since the
+//!   `UserManager` hands out no controller of a user who is not stored;
 //! - `auth_time` is carried over on renewal, so a login ends after
 //!   `max_session_secs` however active the user is.
 //!
@@ -438,7 +440,7 @@ async fn logout(State(auth): State<Arc<Auth>>) -> Response {
 /// Keeps a session alive while someone is watching a channel (issue 31).
 ///
 /// The work is done by `require_auth`, which renews the token when it is past
-/// half its lifetime - and only then asks the `UserManager` about the user.
+/// half its lifetime, and only then asks the backends about the user.
 /// This route exists so that clients have something to call for that and
 /// nothing else: it needs no body, returns none, and is distinguishable from
 /// `/auth/me` in the log.
@@ -483,6 +485,7 @@ mod tests {
     use super::*;
     use axum::body;
     use axum::body::Body;
+    use caelumora_domain::removal::Removal;
     use caelumora_domain::value::secret_ref::SecretRef;
     use caelumora_events::bus::EventBus;
     use caelumora_kernel::user::accept_any::AcceptAnyUserBackend;
@@ -715,6 +718,33 @@ mod tests {
             Some(""),
             "the cookie of an ended session is cleared"
         );
+    }
+
+    /// A user whose record was deleted is shut out at their next request, not only as their token
+    /// is renewed, though this instance still holds their controller.
+    #[tokio::test]
+    async fn a_deleted_user_is_shut_out_at_their_next_request() {
+        let store = Persistence::in_memory();
+        let stores = EntityStores::open(&store, &Policies::permitting_all()).unwrap();
+        let backend = AcceptAnyUserBackend::new(Arc::clone(&stores.users));
+        let auth = auth(store, vec![Arc::new(backend)]);
+        let alice = auth.users.authenticate("alice", &Credential::Password("x")).await.unwrap();
+        let system = SecurityContext::system();
+        let held = auth.users.controller(&system, alice.id).await.unwrap();
+        let removal = Removal::now(ActorId::System);
+        stores.users.delete(&system, alice.id, &removal).await.unwrap();
+        let now = Utc::now().timestamp();
+        // A fresh token, so that no renewal asks about the user first.
+        let token = auth.tokens.issue(alice.id, now, now).unwrap();
+        let refresh = Request::post("/auth/refresh")
+            .header(COOKIE, format!("{SESSION_COOKIE}={token}"))
+            .body(Body::empty())
+            .unwrap();
+
+        let response = router(auth).oneshot(refresh).await.unwrap();
+
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED, "her record is deleted");
+        drop(held);
     }
 
     #[tokio::test]

@@ -7,15 +7,14 @@
 //! answer and besides every `PROCESSES_CHECKED_EVERY`.
 
 use super::WorkspaceManager;
-use crate::agent::AgentManager;
 use crate::backend::NamedBackends;
-use crate::user::UserManager;
+use crate::session::channel::{cannot_run, ActorDirectory};
 use crate::workspace::storage::{ProcessKey, WorkspaceStorage};
 use caelumora_api::component::{ComponentError, ComponentResult};
-use caelumora_api::workspace::{WorkspaceError, WorkspaceResult};
+use caelumora_api::workspace::WorkspaceError;
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::agent::Agent;
-use caelumora_domain::channel::{self, Channel, ChannelId, Participant};
+use caelumora_domain::channel::{self, Channel, ChannelId};
 use caelumora_domain::event::{EntityChange, GlobalEvent};
 use caelumora_domain::security::Grant;
 use caelumora_domain::session::Session;
@@ -57,10 +56,8 @@ pub(crate) struct ProcessReaper {
     channels: Arc<dyn EntityStore<Channel>>,
     /// The workspaces asked whether a participant may use them.
     workspaces: Arc<WorkspaceManager>,
-    /// The agents a channel's participants are, with their personalities.
-    agents: Arc<AgentManager>,
-    /// The users a channel's participants are, with their roles as they are now.
-    users: Arc<UserManager>,
+    /// The users and agents a channel's participants are, resolved as the channel resolves them.
+    directory: ActorDirectory,
     /// The storages, by name, whose processes it ends.
     storages: Arc<NamedBackends<dyn WorkspaceStorage>>,
     /// The task that ends the processes nobody may run any longer; ends with the reaper.
@@ -74,8 +71,8 @@ impl fmt::Debug for ProcessReaper {
 }
 
 impl ProcessReaper {
-    /// The reaper of the processes of `storages`, asking what `sessions` and `channels` hold and
-    /// `workspaces`, `agents` and `users` give.
+    /// The reaper of the processes of `storages`, asking what `sessions` and `channels` hold,
+    /// `workspaces` give and `directory` resolves.
     ///
     /// Where one of the storages has a shell, it starts the task that ends the processes nobody may
     /// run any longer, woken by `events`.
@@ -88,8 +85,7 @@ impl ProcessReaper {
         channels: Arc<dyn EntityStore<Channel>>,
         events: &EventBus,
         workspaces: Arc<WorkspaceManager>,
-        agents: Arc<AgentManager>,
-        users: Arc<UserManager>,
+        directory: ActorDirectory,
         storages: Arc<NamedBackends<dyn WorkspaceStorage>>,
     ) -> ComponentResult<Arc<Self>> {
         let with_shell = storages.iter().any(|(_, storage)| storage.has_shell());
@@ -97,8 +93,7 @@ impl ProcessReaper {
             sessions,
             channels,
             workspaces,
-            agents,
-            users,
+            directory,
             storages,
             checker: OnceLock::new(),
         });
@@ -163,14 +158,16 @@ impl ProcessReaper {
         }
     }
 
-    /// Whether some current participant of the channel process `key` was started in - its scope -
-    /// could start it there, as `shell_in` asks: a process is its channel's, not its starter's
-    /// (issue 254). The session and the channel are read as they are stored now, in the kernel's
-    /// name; asked in each participant's name, with the kernel as initiator: it asks on its own.
+    /// Whether some current participant of the channel process `key` was started in, its scope,
+    /// could start it there, as `shell_in` asks: a process is its channel's, not its starter's.
+    /// The session and the channel are read as they are stored now, in the kernel's name. The
+    /// participants are resolved as a starting channel resolves them (`ActorDirectory`), one that
+    /// cannot be run left out (`cannot_run`), and asked in each one's context with the kernel as
+    /// initiator: it asks on its own.
     ///
     /// # Errors
     /// What the store reports.
-    async fn may_run(&self, (workspace, scope, _): &ProcessKey) -> WorkspaceResult<bool> {
+    async fn may_run(&self, (workspace, scope, _): &ProcessKey) -> anyhow::Result<bool> {
         let system = SecurityContext::system();
         let Some(channel_id) = channel_of(scope) else { return Ok(false) };
         let Some(channel) = self.channels.get(&system, channel_id).await.optional()? else {
@@ -184,36 +181,19 @@ impl ProcessReaper {
             return Ok(false);
         };
         for participant in &channel.participants {
-            let as_participant = match participant {
-                // One whose record is gone asks with no roles, as before.
-                Participant::User(user) => {
-                    match self.users.controller(&system, *user).await.optional()? {
-                        Some(controller) => controller.security_context(),
-                        None => SecurityContext::new(ActorId::User(*user)),
-                    }
-                }
-                Participant::Agent(agent) => {
-                    match self.agents.controller(&system, *agent).await.optional()? {
-                        Some(agent) => {
-                            let personality = self
-                                .agents
-                                .live_personality(agent.personality_id())
-                                .await
-                                .optional()?;
-                            let personality = personality.as_ref().map(|p| p.load());
-                            agent.security_context(
-                                personality.as_ref().and_then(|p| p.limiting_roles()),
-                            )
-                        }
-                        None => continue,
-                    }
-                }
+            let resolved =
+                self.directory.resolve(participant, channel.session_id, Some(channel.id));
+            let participant = match resolved.await {
+                Ok(Some(participant)) => participant,
+                Ok(None) => continue,
+                Err(e) if cannot_run(&e) => continue,
+                Err(e) => return Err(e),
             };
-            let ctx = SecurityContext { initiator_id: ActorId::System, ..as_participant };
+            let ctx = participant.context_in(&channel, ActorId::System);
             match workspace.usable_in_channel(&ctx, &session, &channel, Grant::Write).await {
                 Ok(_) => return Ok(true),
                 Err(WorkspaceError::NotUsableInChannel | WorkspaceError::ReadOnly { .. }) => {}
-                Err(e) => return Err(e),
+                Err(e) => return Err(e.into()),
             }
         }
         Ok(false)
@@ -271,8 +251,9 @@ mod tests {
     use super::*;
     use crate::workspace::testing::{session_with_workspace, shell_in, WithWorkspace};
     use caelumora_api::workspace::shell::Shell;
-    use caelumora_domain::channel::ChannelUpdateEvent;
+    use caelumora_domain::channel::{ChannelUpdateEvent, Participant};
     use caelumora_domain::event::EventPublisher;
+    use caelumora_domain::removal::Removal;
     use caelumora_domain::workspace::{ProcessStatus, WorkspaceId};
 
     /// A process started by the agent in the session's channel, still running, with its shell.
@@ -364,6 +345,59 @@ mod tests {
             shell.output(&id, 0, Duration::ZERO).await.unwrap().status,
             ProcessStatus::Killed,
             "nobody left who could"
+        );
+    }
+
+    /// A participant whose user is deleted takes part no longer: a process that only they could
+    /// still start in its channel, the workspace being theirs, is ended, as the channel resolves
+    /// them.
+    #[tokio::test]
+    async fn a_process_whose_only_participant_is_a_deleted_user_is_ended() {
+        let w = session_with_workspace().await;
+        let reaper = w.kernel.process_reaper();
+        let (shell, id) = running(&w).await;
+        let system = SecurityContext::system();
+        let stores = w.kernel.entity_stores();
+        let mut channel = stores.channels.get(&system, w.session.channels()[0].id()).await.unwrap();
+        channel.participants.retain(|participant| !matches!(participant, Participant::Agent(_)));
+        stores.channels.update(&system, &mut channel).await.unwrap();
+        let Some(Participant::User(owner)) = channel.participants.first().cloned() else {
+            panic!("the owner takes part: {:?}", channel.participants)
+        };
+
+        stores.users.delete(&system, owner, &Removal::now(ActorId::System)).await.unwrap();
+        reaper.end_unusable_processes().await;
+
+        assert_eq!(
+            shell.output(&id, 0, Duration::ZERO).await.unwrap().status,
+            ProcessStatus::Killed,
+            "the owner is deleted, nobody left who could start it"
+        );
+    }
+
+    /// An agent whose personality is gone cannot be run and is left out, as a starting channel
+    /// leaves it out: a process that only it could start is ended, not kept for a question that
+    /// cannot be answered.
+    #[tokio::test]
+    async fn a_process_whose_only_participant_cannot_be_run_is_ended() {
+        let w = session_with_workspace().await;
+        let reaper = w.kernel.process_reaper();
+        let (shell, id) = running(&w).await;
+        let system = SecurityContext::system();
+        let stores = w.kernel.entity_stores();
+        let mut channel = stores.channels.get(&system, w.session.channels()[0].id()).await.unwrap();
+        channel.participants.retain(|participant| matches!(participant, Participant::Agent(_)));
+        stores.channels.update(&system, &mut channel).await.unwrap();
+        let personality = stores.agents.get(&system, w.agent).await.unwrap().personality_id;
+        let removal = Removal::now(ActorId::System);
+
+        stores.personalities.delete(&system, personality, &removal).await.unwrap();
+        reaper.end_unusable_processes().await;
+
+        assert_eq!(
+            shell.output(&id, 0, Duration::ZERO).await.unwrap().status,
+            ProcessStatus::Killed,
+            "its agent's personality is gone, nobody left who could start it"
         );
     }
 

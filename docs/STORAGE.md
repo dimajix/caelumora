@@ -1042,6 +1042,12 @@ with the agent, and another one could make it another kind of agent, which only 
 What an actor is called, an entity's current name or the fixed name of an actor that is none, the
 `ActorDirectory` answers, which resolves the participants of a session to what they are here.
 
+A controller lives on while anything holds it, also once its document was deleted. So whether a
+user or an agent exists is asked of the store, not of the controllers: a user's controller is
+handed out only while the user is stored (`UserManager::controller`), and whoever needs to know of
+an agent asks `AgentManager::exists`. How a controller follows its document's deletion, for every
+kind, is issue 711.
+
 A missing record is `StoreError::NotFound`, which a lookup that expects it may be gone turns into
 `None`; a channel then leaves that participant out (see [CHANNELS.md](CHANNELS.md)). What a store
 keeps but cannot read as what it is to be - a state's document or journal, a chain's node or head,

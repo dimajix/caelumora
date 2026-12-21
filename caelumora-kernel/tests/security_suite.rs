@@ -5586,6 +5586,41 @@ async fn a_process_runs_on_only_while_some_participant_could_start_it_in_its_cha
     assert_eq!(shell.output(&id, 0, Duration::ZERO).await.unwrap().status, ProcessStatus::Killed);
 }
 
+/// A participant whose user is deleted is asked no longer whether they could start a process in
+/// their channel, though this instance still holds their controller: the kernel resolves the
+/// participants as a starting channel does. Who is left is asked at the next change, and once
+/// nobody may, the process ends. A deletion in the store is announced to nobody, so a change of
+/// the workspace wakes the kernel here.
+#[tokio::test]
+async fn a_process_is_not_kept_for_a_participant_whose_user_is_deleted() {
+    let world = World::new().await;
+    let alice = World::as_user(world.alice);
+    let spec = WorkspaceSpec::new("docs", Scope::UserScope { user_id: world.alice }, "shell");
+    let docs = world.kernel.workspace_manager().create(&alice, spec).await.unwrap();
+    let session = world.shared_session(&[], &[]).await;
+    world.kernel.attach_workspace(&alice, session.id(), docs.id, Some(Grant::Read)).await.unwrap();
+    let (_, shell) = shell_in(&session, session.channels()[0].id(), &alice).await.unwrap();
+    let shell = shell.expect("a shell");
+    let id = shell.start("sleep 30").await.unwrap();
+    let system = SecurityContext::system();
+    let users = &world.kernel.entity_stores().users;
+    users.delete(&system, world.alice, &Removal::now(ActorId::System)).await.unwrap();
+
+    let (ended, asked) = world
+        .recorded(async {
+            let docs = workspace(&world, docs.id).await;
+            docs.set_description(&system, Some("Drafts")).await.unwrap();
+            shell.output(&id, 0, Duration::from_secs(10)).await.unwrap()
+        })
+        .await;
+
+    assert_eq!(ended.status, ProcessStatus::Killed, "bob may not start it, alice is gone");
+    let asked: Vec<String> =
+        asked.lines().into_iter().filter(|line| line.contains("asked by system")).collect();
+    assert!(!asked.is_empty(), "who is left is asked");
+    assert!(!asked.iter().any(|line| line.starts_with("alice,")), "not alice: {asked:#?}");
+}
+
 /// Issue 294: a process an agent's call handed back as running is ended by a user through the
 /// workspace as the channel offers it - by whoever may change its files there, who could have
 /// started the process; not by who only reads them. A process is seen only in the channel it was

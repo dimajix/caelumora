@@ -1,5 +1,5 @@
-//! In whose name something acts or is built (`Acting`, issues 516, 520): what the kernel builds the
-//! context of each call from, never handed in by whoever acts.
+//! In whose name something acts or is built (`Acting`): what the kernel builds the context of each
+//! call from, never handed in by whoever acts.
 
 use crate::session::channel::{ChannelController, ResolvedParticipant};
 use crate::user::UserManager;
@@ -11,7 +11,7 @@ use std::sync::Arc;
 /// In whose name something acts or is built: the context of each of its calls, built by the kernel
 /// when the call is made - a participant's from what the controllers hold of it then, so that a
 /// role taken away applies at the next call -, or one given once. Public for a plugin that acts in
-/// that name later - the models' client of an agent (issue 520) -, which is given it as a service
+/// that name later - the models' client of an agent -, which is given it as a service
 /// of the components it builds (`BuildContext`); opaque, made by the kernel alone, and never part
 /// of `caelumora-api`: a library, which does not link the kernel, cannot name it.
 #[derive(Debug, Clone)]
@@ -62,10 +62,10 @@ impl Acting {
     }
 }
 
-/// The context in which what `owner` owns is built: a channel's components, a session's commands
-/// (issue 321) - what an `Acting` is given once (`ActingKind::Given`). A user's as their controller
-/// gives it, with their roles as they are now; a user who no longer exists, or an owner that is no
-/// user, with none - as an agent whose owner is gone. Read in the kernel's name.
+/// The context in which what `owner` owns is built: a channel's components, a session's
+/// commands. Such a context is what an `Acting` is given once (`ActingKind::Given`). A user's as
+/// their controller gives it, with their roles as they are now; a user who no longer exists,
+/// deleted ones included, or an owner that is no user, with none. Read in the kernel's name.
 ///
 /// # Errors
 /// Whatever the store reports, other than that the user is gone.
@@ -86,6 +86,7 @@ pub(crate) async fn owner_context(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use caelumora_domain::removal::Removal;
     use caelumora_domain::role::RoleId;
     use caelumora_domain::user::testing::make_user;
     use caelumora_domain::user::{User, UserId};
@@ -112,5 +113,25 @@ mod tests {
         assert!(gone.roles.is_empty(), "a user who is gone has none");
         let system = owner_context(&users, ActorId::System).await.unwrap();
         assert_eq!(system.principal_id, ActorId::System);
+    }
+
+    /// A deleted owner builds with no roles, though this instance still holds their controller.
+    #[tokio::test]
+    async fn a_deleted_owner_builds_with_no_roles() {
+        let policies = Policies::permitting_all();
+        let stores = EntityStores::open(&Persistence::in_memory(), &policies).unwrap();
+        let events = Arc::new(EventBus::new(&policies));
+        let users = UserManager::in_stores(&stores, &events, &policies);
+        let system = SecurityContext::system();
+        let staff = RoleId::new();
+        let mut alice = User { roles: vec![staff], ..make_user("alice") };
+        stores.users.create(&system, &mut alice).await.unwrap();
+        let held = users.controller(&system, alice.id).await.unwrap();
+
+        stores.users.delete(&system, alice.id, &Removal::now(ActorId::System)).await.unwrap();
+
+        let hers = owner_context(&users, ActorId::User(alice.id)).await.unwrap();
+        assert!(hers.roles.is_empty(), "deleted, she has none: {:?}", hers.roles);
+        drop(held);
     }
 }
