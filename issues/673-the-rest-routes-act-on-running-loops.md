@@ -64,3 +64,11 @@ their holds and the views.
   changes the row of the frontends.
 - **2026-12-19** — Its epic is [692](692-epic-a-service-architecture.md) now, of which it is step
   6, beside the issues of its other steps; it was 632's.
+- **2026-12-21** — The maintainer decided, with the plan of issue
+  [707](707-the-locks-into-a-service-of-their-own.md), that a frontend is handed one API per subject
+  (`Sessions`, `Projects`, …, in the module `api` of the subject's crate): whether an act is an
+  operation of the subject's service or a procedure across services is the implementation's. A
+  subject whose acts cross services has its API provided by `caelumora-procedures`, which forwards
+  what is the service's own and carries the rest out as procedures; one whose acts are its own
+  provides it itself. The sessions service's client API of this issue is so the API `Sessions`, and
+  `Procedures` is no interface for frontends (the design, section 7).
