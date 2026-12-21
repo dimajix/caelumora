@@ -50,6 +50,10 @@ rights kept by who is gone.
 - **A deletion has to be announced.** Every kind's deletion through its `Lifecycle` is announced
   (`EntityChange::Deleted`). A user's is not: it needs an act that deletes a user, or the users'
   controllers read anew from time to time, as the controllers that lost announcements are.
+- **The cost of 710.** `UserManager::controller` asks the store at every hand-out, so the REST
+  server reads the user store at every request and every stream opened, twice for a controller not
+  held. The maintainer accepted it for now; the pattern is to take it away, as a controller that
+  knows its document deleted answers so without asking the store.
 - Related: issue [710](710-the-process-reaper-asks-in-the-name-of-who-no-longer-takes-part.md)
   fixes what is built anew (B of its decision); this issue is what is held.
 
@@ -63,3 +67,6 @@ checks that ask the store besides the controllers are gone.
 - **2026-12-21** — Opened with the maintainer, from the review of issue
   [710](710-the-process-reaper-asks-in-the-name-of-who-no-longer-takes-part.md): 710 has
   `UserManager::controller` ask the store, this issue is the general pattern for all controllers.
+- **2026-12-21** — From the merge of issue
+  [710](710-the-process-reaper-asks-in-the-name-of-who-no-longer-takes-part.md): its cost, a read
+  of the user store at every REST request, is accepted until this issue takes it away.

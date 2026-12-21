@@ -1,6 +1,6 @@
 # 710 — The process reaper asks in the name of who no longer takes part
 
-**Status:** open
+**Status:** done
 **Type:** bug
 **Priority:** medium
 **Area:** Tools and approvals
@@ -73,4 +73,6 @@ only participant is a deleted user is ended.
   the maintainer to accept. A deleted user whose controller is held is named by their id now, as
   the views name them. The test of an agent loaded before its owner's deletion, which kept their
   roles, holds no more what issue 711 is to remove.
-
+- **2026-12-21** — Accepted by the maintainer and merged into `main`; done. The cost of B, a read
+  of the user store at every REST request, is accepted for now; a way without it is sought in
+  issue [711](711-a-shared-controller-outlives-its-documents-deletion.md).
