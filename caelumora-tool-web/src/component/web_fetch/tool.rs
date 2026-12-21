@@ -200,7 +200,7 @@ mod tests {
     use caelumora_domain::agent::{AgentId, Personality};
     use caelumora_domain::approval::Coverage;
     use caelumora_domain::channel::ThreadId;
-    use caelumora_domain::component::{ComponentConfig, ComponentDescriptor};
+    use caelumora_domain::component::testing::make_components;
     use caelumora_domain::tool::testing::make_tool_call;
     use caelumora_domain::tool::{ToolCall, ToolResultStatus};
     use caelumora_domain::work::Work;
@@ -453,13 +453,11 @@ mod tests {
         })
         .await;
         let mut working = Personality {
-            components: ComponentConfig {
-                component_nodes: vec![
-                    ComponentDescriptor::new("model", ONCE_MODEL_KIND),
-                    ComponentDescriptor::new("fetching", "fetching"),
-                    ComponentDescriptor::new("attachments", "attachments"),
-                ],
-            },
+            components: make_components(&[
+                ("model", ONCE_MODEL_KIND),
+                ("fetching", "fetching"),
+                ("attachments", "attachments"),
+            ]),
             ..world.personality("working", None, &[]).await
         };
         let personalities = &world.kernel.entity_stores().personalities;

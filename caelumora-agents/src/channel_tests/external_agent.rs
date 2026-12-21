@@ -16,6 +16,7 @@ use caelumora_domain::chain::Position;
 use caelumora_domain::channel::testing::{founded, make_channel};
 use caelumora_domain::channel::ThreadId;
 use caelumora_domain::channel::{Channel, ChannelId, HistoryAccess, Participant};
+use caelumora_domain::component::testing::make_components;
 use caelumora_domain::component::{ComponentConfig, ComponentDescriptor};
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::context::ContextItem;
@@ -59,7 +60,7 @@ async fn with_an_external_agent(remote: Arc<ScriptedExternalAgent>) -> Stuck {
 /// The components of an external personality: the remote agent, of the
 /// kind `external_channel` registers for it.
 fn external_components() -> ComponentConfig {
-    ComponentConfig { component_nodes: vec![ComponentDescriptor::new("remote", "test_remote")] }
+    make_components(&[("remote", "test_remote")])
 }
 
 /// A channel of alice and an external agent with `components`, built but
@@ -1564,9 +1565,7 @@ async fn an_external_agent_taken_in_again_while_stopped_gives_its_task_up_as_it_
         "hermes",
         Personality {
             kind: PersonalityKind::External,
-            components: ComponentConfig {
-                component_nodes: vec![ComponentDescriptor::new("remote", "test_remote")],
-            },
+            components: make_components(&[("remote", "test_remote")]),
             ..make_personality("remote")
         },
         ActorId::User(alice.id),
@@ -2480,15 +2479,15 @@ async fn an_external_agent_is_told_who_is_in_its_channel_and_who_joined_or_left_
 
     let (alice, bob) = (make_user("alice"), make_user("bob"));
     let participants = record_users(kernel.entity_stores(), &[&alice, &bob]).await;
-    let roster = ComponentDescriptor::new("participants", "channel_participants");
     let hermes = stored_agent(
         kernel.entity_stores(),
         "hermes",
         Personality {
             kind: PersonalityKind::External,
-            components: ComponentConfig {
-                component_nodes: vec![ComponentDescriptor::new("remote", "test_remote"), roster],
-            },
+            components: make_components(&[
+                ("remote", "test_remote"),
+                ("participants", "channel_participants"),
+            ]),
             ..make_personality("remote")
         },
         ActorId::User(alice.id),

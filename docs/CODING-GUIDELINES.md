@@ -417,8 +417,8 @@ is a [finding](../AGENTS.md#findings), and no visibility is widened for it.
     module that reaches what it needs, else after the type's own `impl`. No method of the type's
     own `impl` is guarded for tests.
 *   **Documents** start from the domain's makers (`make_personality`, `make_session`, `make_user`,
-    `make_template`, `make_channel`, `make_message`) and write what differs:
-    `Personality { kind, ..make_personality("remote") }`. An empty message is
+    `make_template`, `make_channel`, `make_message`, `make_bundle`, `make_components`) and write
+    what differs: `Personality { kind, ..make_personality("remote") }`. An empty message is
     `Message::new(classification)`. Stand-ins (`testing::ScriptedAgents`, test models) build
     messages as what they stand in for. A history written by hand has a context
     (`actor::testing::context_in`, or `EventContext::new`), never `EventContext::default()`.

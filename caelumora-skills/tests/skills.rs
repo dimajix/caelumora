@@ -25,6 +25,7 @@ use caelumora_domain::actor::{ActorEvent, ActorId};
 use caelumora_domain::agent::{AgentChannelState, AgentId, Personality};
 use caelumora_domain::channel::ThreadId;
 use caelumora_domain::channel::{ChannelId, ChannelState};
+use caelumora_domain::component::testing::make_components;
 use caelumora_domain::component::{ComponentConfig, ComponentDescriptor};
 use caelumora_domain::confidentiality::{Classification, Confidentiality, Place};
 use caelumora_domain::context::{KnowledgeRef, KnowledgeSource};
@@ -840,12 +841,7 @@ async fn with_a_skilled_agent() -> (World, Arc<SessionLoop>, Arc<ChannelLoop>, A
     })
     .await;
     let mut skilled = Personality {
-        components: ComponentConfig {
-            component_nodes: vec![
-                ComponentDescriptor::new("model", "silent"),
-                ComponentDescriptor::new("skills", SKILLS_KIND),
-            ],
-        },
+        components: make_components(&[("model", "silent"), ("skills", SKILLS_KIND)]),
         ..world.personality("skilled", None, &[]).await
     };
     world

@@ -3,6 +3,7 @@
 use super::*;
 use crate::tool::ask_user::ASK_USER_KIND;
 use caelumora_domain::channel::ThreadId;
+use caelumora_domain::component::testing::make_components;
 use caelumora_domain::component::ComponentConfig;
 use caelumora_domain::inquiry::{Asked, Inquiry, InquiryReply};
 use caelumora_domain::message::testing::make_message;
@@ -405,7 +406,6 @@ async fn sensitive_answers_reach_the_tool_alone_and_are_never_stored() {
 
 #[tokio::test]
 async fn ask_user_asks_whom_it_names_and_gives_the_model_the_answers() {
-    use caelumora_domain::component::ComponentDescriptor;
     use caelumora_domain::message::MessageRole;
     use caelumora_domain::question::Response;
     use caelumora_domain::tool::ToolCall;
@@ -428,8 +428,7 @@ async fn ask_user_asks_whom_it_names_and_gives_the_model_the_answers() {
         content: Some("Done.".to_string()),
         ..make_message(MessageId::new())
     };
-    let components =
-        ComponentConfig { component_nodes: vec![ComponentDescriptor::new("ask", ASK_USER_KIND)] };
+    let components = make_components(&[("ask", ASK_USER_KIND)]);
     let model = Scripted::new([ask("1", "@carol"), ask("2", "@alice"), done]);
     let Stuck { channel, context, agent, helper, mut events, running } =
         with_an_agent(Arc::new(model), components).await;

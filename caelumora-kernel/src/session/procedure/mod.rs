@@ -981,7 +981,6 @@ mod tests {
     use caelumora_store::testing::record_users;
     use caelumora_store::testing::stored_agent;
     use caelumora_store::{Deleted, Persistence, StateStore};
-    use serde_json::Value;
     use std::sync::atomic::Ordering;
     use std::sync::Arc;
     use std::time::Duration;
@@ -1339,7 +1338,7 @@ mod tests {
     #[tokio::test]
     async fn a_session_has_the_global_commands_and_its_own_but_no_name_twice() {
         use caelumora_domain::command::HELP_KIND;
-        use caelumora_domain::component::{ComponentConfig, ComponentDescriptor};
+        use caelumora_domain::component::testing::make_components;
         let kernel = test_kernel();
         let names = |executor: CommandExecutor| async move {
             executor
@@ -1382,14 +1381,7 @@ mod tests {
         // A second /help from the session's own configuration - with the same
         // component id, which is fine across the two configurations.
         let mut session = make_session("clashing", UserId::new());
-        session.components = ComponentConfig {
-            component_nodes: vec![ComponentDescriptor {
-                id: "help".to_string(),
-                kind: HELP_KIND.to_string(),
-                params: Value::Null,
-                fail_policy: Default::default(),
-            }],
-        };
+        session.components = make_components(&[("help", HELP_KIND)]);
         let error = kernel.new_command_executor(&session).await.expect_err("/help twice");
         assert!(error.to_string().contains("/help"), "{error}");
     }

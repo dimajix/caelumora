@@ -316,6 +316,7 @@ mod tests {
     use caelumora_domain::approval::{ApprovalDecision, ApprovalStatus};
     use caelumora_domain::channel::testing::bare_channel;
     use caelumora_domain::channel::ThreadId;
+    use caelumora_domain::component::testing::make_components;
     use caelumora_domain::component::{ComponentConfig, ComponentDescriptor};
     use caelumora_domain::config::AppConfig;
     use caelumora_domain::context::ModelProfile;
@@ -451,13 +452,11 @@ mod tests {
         };
         let kernel = kernel_with_gemma(config);
 
-        let components = ComponentConfig {
-            component_nodes: vec![
-                ComponentDescriptor::new("model", "gemma"),
-                ComponentDescriptor::new("time", CURRENT_TIME_KIND),
-                ComponentDescriptor::new("sleep", SLEEP_KIND),
-            ],
-        };
+        let components = make_components(&[
+            ("model", "gemma"),
+            ("time", CURRENT_TIME_KIND),
+            ("sleep", SLEEP_KIND),
+        ]);
         let context = BuildContext::new(SecurityContext::system(), kernel.services().clone());
         let built = kernel
             .component_builder()

@@ -168,7 +168,7 @@ mod tests {
     use super::*;
     use crate::testing::catalogue;
     use caelumora_agents::testing::with_agent_kinds;
-    use caelumora_domain::component::{ComponentConfig, ComponentDescriptor};
+    use caelumora_domain::component::testing::make_components;
     use caelumora_domain::type_map::TypeKey;
     use caelumora_kernel::component::testing::builder_of;
     use caelumora_kernel::component::BuildContext;
@@ -185,9 +185,7 @@ mod tests {
         // The agents' kinds, with a model whose profile names the variant.
         with_agent_kinds(&mut registry);
         register(&mut registry.library_components()).expect("registered once");
-        let config = ComponentConfig {
-            component_nodes: vec![ComponentDescriptor::new("workspace", WORKSPACE_KIND)],
-        };
+        let config = make_components(&[("workspace", WORKSPACE_KIND)]);
         let world = session_with_workspace().await;
         // The world runs the kernel alone: the texts of these tools are added.
         let context = BuildContext::new(

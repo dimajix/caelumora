@@ -260,9 +260,7 @@ async fn who_sees_a_running_agents_reasoning_follows_its_personality_as_last_tak
     })
     .await;
     let mut answering = Personality {
-        components: ComponentConfig {
-            component_nodes: vec![ComponentDescriptor::new("model", "answering")],
-        },
+        components: make_components(&[("model", "answering")]),
         reasoning_visibility: Visibility::Channel,
         ..world.personality("answering", None, &[]).await
     };
@@ -327,9 +325,7 @@ async fn what_only_an_agents_owner_sees_is_recorded_and_reaches_nobody_else() {
     })
     .await;
     let mut owners = Personality {
-        components: ComponentConfig {
-            component_nodes: vec![ComponentDescriptor::new("model", "answering")],
-        },
+        components: make_components(&[("model", "answering")]),
         reasoning_visibility: Visibility::Owner,
         ..world.personality("answering", None, &[]).await
     };
@@ -512,12 +508,7 @@ async fn asked_to_keep(
     })
     .await;
     let mut keeping = Personality {
-        components: ComponentConfig {
-            component_nodes: vec![
-                ComponentDescriptor::new("model", ONCE_MODEL_KIND),
-                ComponentDescriptor::new("keeping", "keeping"),
-            ],
-        },
+        components: make_components(&[("model", ONCE_MODEL_KIND), ("keeping", "keeping")]),
         reasoning_visibility,
         ..world.personality("keeping", None, &[]).await
     };
@@ -553,9 +544,7 @@ async fn the_owners_reasoning_streams_to_whoever_may_read_the_agents_context_alo
     })
     .await;
     let mut owners = Personality {
-        components: ComponentConfig {
-            component_nodes: vec![ComponentDescriptor::new("model", "answering")],
-        },
+        components: make_components(&[("model", "answering")]),
         reasoning_visibility: Visibility::Owner,
         ..world.personality("answering", None, &[]).await
     };
@@ -600,9 +589,7 @@ async fn who_is_given_the_owners_reasoning_is_asked_anew_in_each_turn() {
     })
     .await;
     let mut owners = Personality {
-        components: ComponentConfig {
-            component_nodes: vec![ComponentDescriptor::new("model", "answering")],
-        },
+        components: make_components(&[("model", "answering")]),
         reasoning_visibility: Visibility::Owner,
         ..world.personality("answering", None, &[]).await
     };
@@ -1154,9 +1141,7 @@ async fn asking_an_agent_to_answer_again_is_for_whoever_takes_part() {
     })
     .await;
     let mut answering = Personality {
-        components: ComponentConfig {
-            component_nodes: vec![ComponentDescriptor::new("model", "answering")],
-        },
+        components: make_components(&[("model", "answering")]),
         ..world.personality("answering", None, &[]).await
     };
     world
@@ -1256,9 +1241,7 @@ async fn nudging_an_agent_is_for_whoever_takes_part_and_it_responds_on_their_wor
     })
     .await;
     let mut silent = Personality {
-        components: ComponentConfig {
-            component_nodes: vec![ComponentDescriptor::new("model", "silent")],
-        },
+        components: make_components(&[("model", "silent")]),
         ..world.personality("silent", None, &[]).await
     };
     world.kernel.entity_stores().personalities.update(&World::system(), &mut silent).await.unwrap();
@@ -1617,12 +1600,7 @@ async fn with_a_call_asking_whom(
     })
     .await;
     let mut asking = Personality {
-        components: ComponentConfig {
-            component_nodes: vec![
-                ComponentDescriptor::new("model", ONCE_MODEL_KIND),
-                ComponentDescriptor::new("asking", "asking"),
-            ],
-        },
+        components: make_components(&[("model", ONCE_MODEL_KIND), ("asking", "asking")]),
         ..world.personality("asking", None, &[]).await
     };
     world.kernel.entity_stores().personalities.update(&World::system(), &mut asking).await.unwrap();
@@ -2710,12 +2688,7 @@ async fn a_tool_whose_remote_side_is_not_cleared_for_the_channel_is_not_offered_
     })
     .await;
     let mut sending = Personality {
-        components: ComponentConfig {
-            component_nodes: vec![
-                ComponentDescriptor::new("model", ONCE_MODEL_KIND),
-                ComponentDescriptor::new("outward", "outward"),
-            ],
-        },
+        components: make_components(&[("model", ONCE_MODEL_KIND), ("outward", "outward")]),
         ..world.personality("sending", None, &[]).await
     };
     world
@@ -2823,13 +2796,11 @@ async fn an_agent_asked_by_an_agent_acts_for_its_own_owner() {
         Ok(())
     })
     .await;
-    let with = |name: &'static str, components: Vec<ComponentDescriptor>| {
+    let with = |name: &'static str, components: ComponentConfig| {
         let world = &world;
         async move {
-            let mut personality = Personality {
-                components: ComponentConfig { component_nodes: components },
-                ..world.personality(name, None, &[]).await
-            };
+            let mut personality =
+                Personality { components, ..world.personality(name, None, &[]).await };
             world
                 .kernel
                 .entity_stores()
@@ -2840,15 +2811,9 @@ async fn an_agent_asked_by_an_agent_acts_for_its_own_owner() {
             personality
         }
     };
-    let relaying = with("relaying", vec![ComponentDescriptor::new("model", "relaying")]).await;
-    let calling = with(
-        "calling",
-        vec![
-            ComponentDescriptor::new("model", "calling"),
-            ComponentDescriptor::new("echo", ECHO_KIND),
-        ],
-    )
-    .await;
+    let relaying = with("relaying", make_components(&[("model", "relaying")])).await;
+    let calling =
+        with("calling", make_components(&[("model", "calling"), ("echo", ECHO_KIND)])).await;
     let relay = world.agent("relay", world.bob, &relaying).await;
     let doer = world.agent("doer", world.alice, &calling).await;
     let session = world.session_of(&[world.bob, world.carol], &[relay, doer], &[]).await;
@@ -2918,12 +2883,7 @@ async fn with_a_reader_of(
     })
     .await;
     let mut reading = Personality {
-        components: ComponentConfig {
-            component_nodes: vec![
-                ComponentDescriptor::new("model", "reading"),
-                ComponentDescriptor::new("history", CHANNEL_HISTORY_KIND),
-            ],
-        },
+        components: make_components(&[("model", "reading"), ("history", CHANNEL_HISTORY_KIND)]),
         ..world.personality("reading", None, &[]).await
     };
     world
@@ -3389,12 +3349,7 @@ async fn bob_speaks_while_alices_turn_works(
     })
     .await;
     let mut hearing = Personality {
-        components: ComponentConfig {
-            component_nodes: vec![
-                ComponentDescriptor::new("model", "held"),
-                ComponentDescriptor::new("echo", ECHO_KIND),
-            ],
-        },
+        components: make_components(&[("model", "held"), ("echo", ECHO_KIND)]),
         hears_during_turn: HearsDuringTurn { from: HearsFrom::All, others },
         ..world.personality("hearing", None, &[]).await
     };
@@ -3737,9 +3692,7 @@ async fn remote_personality(world: &World) -> Personality {
         // Cleared as its owner, for the channels of the world: an external
         // personality that names no roles is limited to what is public.
         roles: Some(vec![*STAFF]),
-        components: ComponentConfig {
-            component_nodes: vec![ComponentDescriptor::new("remote", "remote_at_work")],
-        },
+        components: make_components(&[("remote", "remote_at_work")]),
         ..world.personality("remote", None, &[]).await
     };
     world.kernel.entity_stores().personalities.update(&World::system(), &mut remote).await.unwrap();
@@ -4917,12 +4870,7 @@ async fn with_an_agent_marking_deciding_by(
     })
     .await;
     let mut marking = Personality {
-        components: ComponentConfig {
-            component_nodes: vec![
-                ComponentDescriptor::new("model", "silent"),
-                ComponentDescriptor::new("marking", "marking"),
-            ],
-        },
+        components: make_components(&[("model", "silent"), ("marking", "marking")]),
         ..world.personality("marking", None, &[]).await
     };
     world

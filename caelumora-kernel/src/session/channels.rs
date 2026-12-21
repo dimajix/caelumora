@@ -282,7 +282,7 @@ mod tests {
     };
     use caelumora_domain::command::HELP_KIND;
     use caelumora_domain::component::testing::make_bundle;
-    use caelumora_domain::component::{ComponentConfig, ComponentDescriptor};
+    use caelumora_domain::component::testing::make_components;
     use caelumora_domain::event::EntityChange;
     use caelumora_domain::group::GroupId;
     use caelumora_domain::lock::Key;
@@ -736,12 +736,7 @@ mod tests {
             refusal(session.create_channel(&ctx, unknown).await),
             SessionError::InvalidComponents(_)
         ));
-        let two = ComponentConfig {
-            component_nodes: vec![
-                ComponentDescriptor::new("one", BROADCAST_POLICY_KIND),
-                ComponentDescriptor::new("two", RANDOM_POLICY_KIND),
-            ],
-        };
+        let two = make_components(&[("one", BROADCAST_POLICY_KIND), ("two", RANDOM_POLICY_KIND)]);
         assert!(
             matches!(
                 refusal(
@@ -753,8 +748,7 @@ mod tests {
             ),
             "a channel has one policy"
         );
-        let command =
-            ComponentConfig { component_nodes: vec![ComponentDescriptor::new("help", HELP_KIND)] };
+        let command = make_components(&[("help", HELP_KIND)]);
         assert!(
             matches!(
                 refusal(

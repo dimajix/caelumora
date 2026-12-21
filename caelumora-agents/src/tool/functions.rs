@@ -92,7 +92,7 @@ mod tests {
     use crate::turn::TurnUnderWay;
     use caelumora_api::function::{FixedFunctions, FunctionError, FunctionResult};
     use caelumora_domain::agent::AgentId;
-    use caelumora_domain::component::{ComponentConfig, ComponentDescriptor};
+    use caelumora_domain::component::testing::make_components;
     use caelumora_domain::value::operation_name::OperationName;
     use caelumora_functions::echo::ECHO_KIND;
     use caelumora_functions::library::FunctionsLibrary;
@@ -168,12 +168,7 @@ mod tests {
             TestKernel { libraries: vec![&AgentsLibrary, &FunctionsLibrary], ..Default::default() }
                 .build();
         let context = BuildContext::new(SecurityContext::system(), kernel.services().clone());
-        let config = ComponentConfig {
-            component_nodes: vec![
-                ComponentDescriptor::new("echo", ECHO_KIND),
-                ComponentDescriptor::new("sleep", SLEEP_KIND),
-            ],
-        };
+        let config = make_components(&[("echo", ECHO_KIND), ("sleep", SLEEP_KIND)]);
         let built = kernel
             .component_builder()
             .build(&config, AgentActor::COMPONENT_FACETS, &context)

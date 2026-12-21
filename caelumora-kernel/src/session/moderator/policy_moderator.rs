@@ -955,15 +955,10 @@ mod tests {
     /// channel builds it (issue 174).
     async fn built(config: &[(&str, &str)]) -> Arc<dyn Moderator> {
         use caelumora_api::component::Services;
-        use caelumora_domain::component::{ComponentConfig, ComponentDescriptor};
+        use caelumora_domain::component::testing::make_components;
         let builder = builder_of(test_registry());
         let context = BuildContext::new(SecurityContext::default(), Services::empty());
-        let config = ComponentConfig {
-            component_nodes: config
-                .iter()
-                .map(|(id, kind)| ComponentDescriptor::new(id, kind))
-                .collect(),
-        };
+        let config = make_components(config);
         let container =
             builder.build(&config, ChannelLoop::COMPONENT_FACETS, &context).await.unwrap();
         container.one::<dyn Moderator>().await.unwrap().facet
