@@ -740,6 +740,7 @@ issues are kept is described in [README.md](README.md); those open or in progres
 | [704](704-types-with-many-methods.md) | open | About 20 types have more than 25 methods, `ChannelLoop` 98, where 90 % of the types have at most 12, and each may hold parts of its own or variants of one method. |
 | [705](705-concepts-to-merge.md) | open | A reader of the kernel meets about 40 concepts, several of which do one thing by two names or two mechanisms, and the service architecture adds about ten more terms above the services. |
 | [706](706-a-members-reach-is-its-types.md) | open | 1,359 methods and fields in 267 files carry a reach of their own (`pub(crate)`, `pub(super)`), so that a type can open a method to a single caller elsewhere without it being part of its interface, and 75 methods are opened so. |
+| [707](707-the-locks-into-a-service-of-their-own.md) | open | The lock table, the executor of procedures and the leases of sessions lie in the kernel, which every later move of epic 692 needs to carry its procedures out, and the steps of the procedures are kept from plugins and frontends by their reach alone, not by the lock they need. |
 
 ## Integrations
 
