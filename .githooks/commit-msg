@@ -1,0 +1,26 @@
+#!/bin/sh
+# A commit on a branch named after an issue names an issue first (AGENTS.md, "Branches and
+# commits"): on a branch `issue-<number>-...` the subject must begin with `Issue <number>: `,
+# mostly the branch's number, which is why any number passes. Enabled per clone with
+# `git config core.hooksPath .githooks`, as the pre-commit hook is.
+#
+# A merge, a `fixup!` or `squash!` commit and a commit with no branch checked out, as in a rebase,
+# are not checked; nor is a branch named after no issue, `main` among them.
+set -eu
+
+branch=$(git symbolic-ref --short -q HEAD) || exit 0
+case $branch in
+    issue-[0-9]*) number=$(echo "$branch" | sed 's/^issue-\([0-9]*\).*/\1/') ;;
+    *) exit 0 ;;
+esac
+[ -e "$(git rev-parse --git-dir)/MERGE_HEAD" ] && exit 0
+
+subject=$(grep -v '^#' "$1" | sed -n '/[^[:space:]]/{p;q;}')
+case $subject in
+    'fixup! '* | 'squash! '* | 'amend! '*) exit 0 ;;
+esac
+if ! echo "$subject" | grep -Eq '^Issue [0-9]+: '; then
+    echo "commit-msg: on $branch the subject begins with 'Issue $number: ' (AGENTS.md):" >&2
+    echo "    $subject" >&2
+    exit 1
+fi

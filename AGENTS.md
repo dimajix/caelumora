@@ -241,7 +241,7 @@ The rulebook is this file, CODING-GUIDELINES.md, PATTERNS.md, ARCHITECTURE.md an
     issue.
 *   A commit message: a short subject, a blank line, the body. A commit that belongs to an issue
     names it first (`Issue 264: …`), and so does every commit on a branch named after one, mostly
-    the same: the code names none, so the history does.
+    the same (`.githooks/commit-msg`): the code names none, so the history does.
 *   Use the remote's actual name (`git remote -v`; the maintainer's are `dimajix` and `github`). A
     pushed commit (`git branch -r --contains`) is not rewritten without approval.
 *   When the work is done, ask whether to merge, and merge only after the maintainer agreed: `git
