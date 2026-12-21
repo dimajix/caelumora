@@ -1275,7 +1275,7 @@ fn listed_in(channel: &Channel, participant: ActorId) -> Result<Participant> {
 }
 
 /// `listed`, a participant of `channel`, resolved (`ActorDirectory::resolve`); `None` for one
-/// that cannot be resolved - a deleted agent resting in the channel.
+/// that cannot be resolved: a deleted user, or a deleted agent resting in the channel.
 ///
 /// # Errors
 /// What resolving them reports.

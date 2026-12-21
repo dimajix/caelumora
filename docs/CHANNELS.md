@@ -941,7 +941,7 @@ Whether someone may take part in a channel is decided in one place, `Participati
 which the `Kernel` holds once for the instance with the policies it decides by: the `AccessPolicy`
 and the `ConfidentialityPolicy`. It is given a participant resolved - a `ResolvedParticipant`, what
 a document names resolved by the controllers into what its actor is built from, and the place it
-takes part in (`ResolvedParticipant::resolve`), which asks nothing -, and answers whether it may
+takes part in (`ActorDirectory::resolve`), which asks nothing -, and answers whether it may
 run, join or leave, lie where it may and is cleared for the channel, each a question of its own that
 whoever needs it asks in its order. The procedures ask it, under their locks, when someone is taken
 in or leaves, when a channel is created or restored (issue 593), and whether every participant the
@@ -1012,8 +1012,8 @@ channel it takes part in until it is restored. The channels follow its mark inst
     in the kernel's name, by a procedure that holds the agent there
     (`participant::Follow`), and announces it as a leave (`channel::LEFT`);
 *   a channel that starts leaves it out, as any participant that no longer exists -
-    `ResolvedParticipant::resolve` asks the store whether it exists, not the controllers, which keep
-    an agent's controller while an actor of it still runs;
+    `ActorDirectory::resolve` asks the store whether it exists, not the controllers, which keep a
+    user's or an agent's controller while a channel holds it;
 *   the views show it as a former participant, removed as its mark says, and keep its name, so that
     what it said keeps its sender.
 

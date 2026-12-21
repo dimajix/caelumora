@@ -231,7 +231,7 @@ pub enum ChannelError {
 /// that the participant cannot be run - its agent's personality, or the
 /// component bundles it includes (issue 270), are gone or not the
 /// agent's to read - rather than that the store failed.
-fn cannot_run(error: &Error) -> bool {
+pub(crate) fn cannot_run(error: &Error) -> bool {
     error.downcast_ref::<StoreError>().is_some_and(StoreError::is_absent_or_refused)
         || error
             .chain()

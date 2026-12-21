@@ -33,8 +33,12 @@ are also two places to keep in step.
   `ResolvedParticipant::context_in` gives, with the kernel as initiator. Its own code for users
   and agents goes, and with it its fields of the users and the agents. Decided with the
   maintainer.
-- An error resolving a participant, a personality gone, is what the reaper already does with a
-  question it cannot answer: the process runs on until it can be asked, logged.
+- A participant that cannot be run, an agent whose personality is gone, is left out as a starting
+  channel leaves it out (`cannot_run`), not kept as a question that cannot be answered: a
+  personality gone stays gone, and the process would run on for good.
+- `ActorDirectory::resolve` resolved a deleted user while their controller lived on, which this
+  instance keeps while a channel holds it: it asked agents whether they exist, not users. It asks
+  both now (`NamedUsers::exists`), as its doc said, and a starting channel leaves the user out.
 
 ## Done when
 
@@ -45,3 +49,8 @@ only participant is a deleted user is ended.
 
 - **2026-12-21** — Opened with the maintainer, from the findings of issue
   [695](695-the-kernel-transposed-from-layers-to-subjects.md).
+- **2026-12-21** — Implemented on `issue-710-reaper`. The review found that a personality gone,
+  kept as a question that cannot be answered, would keep the process for good; it is left out as
+  the channel leaves it out. The tests found the directory resolving a deleted user whose
+  controller lived on; it asks the store, as for agents.
+

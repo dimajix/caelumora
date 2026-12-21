@@ -904,13 +904,13 @@ impl KernelBuilder {
         let agent_lifecycle = Arc::new(agent_lifecycle.guarded(&self.scope_holders));
         let agents = Arc::new(self.agent_manager(Arc::clone(&agent_lifecycle)));
         self.provide(Arc::clone(&agents))?;
+        let actor_directory = ActorDirectory::new(&self.user_manager, &agents);
         let process_reaper = ProcessReaper::new(
             Arc::clone(&self.entity_stores.sessions),
             Arc::clone(&self.entity_stores.channels),
             &self.event_bus,
             Arc::clone(&self.workspaces),
-            Arc::clone(&agents),
-            Arc::clone(&self.user_manager),
+            actor_directory.clone(),
             Arc::clone(&self.storages),
         )?;
         let of_channels: [Arc<dyn Dependent<Channel>>; 2] =
@@ -921,7 +921,6 @@ impl KernelBuilder {
         let session_lifecycle = self.session_lifecycle(&channel_lifecycle, &own_projects);
         let scoped = Arc::new(ScopedEntities::new(self.held_kinds(agent_lifecycle)));
         let participation = Arc::new(Participation::new(&self.policies));
-        let actor_directory = ActorDirectory::new(&self.user_manager, &agents);
         let user_channel_states = Arc::new(self.user_channel_states());
         let projects = Arc::new(self.project_manager(project_lifecycle));
         let component_builder = Arc::new(ComponentBuilder::new(

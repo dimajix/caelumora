@@ -11,6 +11,7 @@ use caelumora_domain::actor::ActorId;
 use caelumora_domain::channel::{Channel, ChannelId, Participant, ThreadId};
 use caelumora_domain::session::SessionId;
 use caelumora_domain::store::{StoreResult, StoreResultExt};
+use caelumora_entity::document::NamedUsers;
 use caelumora_security::SecurityContext;
 use std::sync::Arc;
 use tracing::warn;
@@ -47,10 +48,11 @@ impl ActorDirectory {
     ) -> Result<Option<ResolvedParticipant>> {
         let system = SecurityContext::system();
         let kind = match participant {
+            // A user's or an agent's controller outlives its deletion while a channel holds it.
+            Participant::User(id) if !self.users.exists(*id).await? => None,
             Participant::User(id) => {
                 self.users.controller(&system, *id).await.optional()?.map(ResolvedKind::User)
             }
-            // An agent's controller outlives its deletion while a channel holds it.
             Participant::Agent(id) if !self.agents.exists(*id).await? => None,
             Participant::Agent(id) => {
                 match self.agents.controller(&system, *id).await.optional()? {
@@ -123,6 +125,7 @@ mod tests {
     use crate::testing::TestKernel;
     use caelumora_domain::agent::testing::make_personality;
     use caelumora_domain::approval::ApproverId;
+    use caelumora_domain::removal::Removal;
     use caelumora_domain::user::testing::make_user;
     use caelumora_domain::user::UserId;
     use caelumora_store::testing::stored_agent;
@@ -145,5 +148,27 @@ mod tests {
         assert_eq!(names, ["alice", "helper", "Approver", "system"]);
         let nobody = ActorId::User(UserId::new());
         assert_eq!(directory.named(nobody).await, nobody.to_string(), "by its id");
+    }
+
+    /// A deleted user is resolved no longer, though this instance still holds their controller.
+    #[tokio::test]
+    async fn a_deleted_user_is_not_resolved_while_their_controller_lives() {
+        let kernel = TestKernel::default().build();
+        let system = SecurityContext::system();
+        let stores = kernel.entity_stores();
+        let mut user = make_user("alice");
+        stores.users.create(&system, &mut user).await.unwrap();
+        let held = kernel.user_manager().controller(&system, user.id).await.unwrap();
+        let directory = ActorDirectory::new(kernel.user_manager(), kernel.agent_manager());
+        let alice = Participant::User(user.id);
+        let session = SessionId::new();
+        let found = directory.resolve(&alice, session, None).await.unwrap();
+        assert!(found.is_some(), "resolved while she exists");
+
+        stores.users.delete(&system, user.id, &Removal::now(ActorId::System)).await.unwrap();
+
+        let found = directory.resolve(&alice, session, None).await.unwrap();
+        assert!(found.is_none(), "not resolved once deleted");
+        drop(held);
     }
 }

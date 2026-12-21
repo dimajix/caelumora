@@ -167,10 +167,12 @@ A process nobody ends is ended by the kernel:
     first;
 *   once nobody may run it any longer where it was started. The `ProcessReaper`, woken by the events
     that can change who may use a workspace in a channel and besides every minute, asks for each
-    process whether some current participant of its channel could start it there, in that
-    participant's name with the kernel as initiator, of the session and the channel as they are
-    stored. A process whose question cannot be answered for now is kept. It also ends the processes
-    of a stopped session.
+    process whether some current participant of its channel could start it there, of the session
+    and the channel as they are stored. It resolves the participants as a starting channel does
+    (`ActorDirectory`): a deleted user or agent counts no longer, nor one that cannot be run, such
+    as an agent whose personality is gone. It asks in each one's context with the kernel as
+    initiator. A process whose question cannot be answered for now, the store failing, is kept. It
+    also ends the processes of a stopped session.
 
 The list of processes lives in memory, so what a restart leaves running is named, not closed:
 `open_terminal_docker` stops at start what an earlier run left; a process of an earlier run in an
