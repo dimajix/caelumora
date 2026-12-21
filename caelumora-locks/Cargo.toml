@@ -14,7 +14,8 @@ tokio-util = { workspace = true, features = ["rt"] }
 tracing.workspace = true
 
 [features]
-# What the tests of the locks' users share: sessions held against another process.
+# What the tests of the locks' users share: sessions held against another process (`SharedLocks`),
+# and the proof of a key held by a table of a test's own (`TestLocks`).
 test-support = []
 
 [dev-dependencies]

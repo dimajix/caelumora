@@ -29,7 +29,7 @@ use caelumora_domain::store::StoreError;
 use caelumora_domain::user::UserId;
 use caelumora_domain::value::ValueError;
 use caelumora_entity::scoped::ScopeNotEmpty;
-use caelumora_locks::ProcedureError;
+use caelumora_locks::{ProcedureError, Uncovered};
 
 #[derive(Debug, thiserror::Error)]
 pub enum ProjectError {
@@ -58,6 +58,10 @@ pub enum ProjectError {
     /// that session: which one is not told (issue 659).
     #[error("a session of the project runs in another process")]
     SessionElsewhere,
+    /// A step was handed a proof of a lock that does not cover what it changes: a fault of its
+    /// procedure, shown to nobody.
+    #[error(transparent)]
+    Uncovered(#[from] Uncovered),
     /// A session of the project that could not be deleted, restored or purged with it.
     #[error("a session of the project: {0}")]
     Session(#[source] Error),

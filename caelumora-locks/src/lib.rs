@@ -27,8 +27,9 @@
 //!
 //! No procedure is carried out within another: it would wait for the keys the other holds, and so
 //! for itself; the executor refuses it (`ProcedureError::Nested`). What holds the objects lies
-//! around them, in the executor: the objects know nothing of locking, and nothing of it is in their
-//! signatures.
+//! around them, in the executor: the objects know nothing of locking. Only a step that changes an
+//! object takes the proof that its procedure holds it (`Locked`), and refuses one that does not
+//! cover it (`Uncovered`).
 //!
 //! A procedure is carried out in a context (`Procedure::Context`): the services its owner finds its
 //! objects by and changes them through, handed to the executor with it. Each owner of procedures
@@ -42,7 +43,7 @@ pub mod testing;
 
 pub use executor::ProcedureExecutor;
 pub use leases::{SessionLease, SessionLeases, SessionLocks};
-pub use locks::{Conflict, Locks};
+pub use locks::{Conflict, Locked, Locks, Uncovered};
 
 use async_trait::async_trait;
 use caelumora_domain::session::SessionId;
@@ -74,12 +75,14 @@ pub trait Procedure: Send + Sync + 'static {
 
     /// Holding its objects, checks the state it finds - permissions too - and carries the change
     /// out by the services of `context` or refuses it, recording in `log` how to undo each step.
-    /// One that panics is not undone: its locks are let go and its caller is answered
-    /// `ProcedureError::Ended`, but what it did stays - which is why no procedure unwraps.
+    /// A step that changes an object is handed the proof that it holds the object (`locks`,
+    /// `Locks::locked`). One that panics is not undone: its locks are let go and its caller is
+    /// answered `ProcedureError::Ended`, but what it did stays, which is why no procedure unwraps.
     async fn carry_out(
         self,
         plan: Self::Plan,
         context: &Self::Context,
+        locks: &Locks<'_>,
         log: &mut CompensationLog,
     ) -> Result<Self::Output, Self::Error>;
 

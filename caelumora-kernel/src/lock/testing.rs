@@ -88,7 +88,13 @@ impl Procedure for Holding {
         }
     }
 
-    async fn carry_out(self, (): (), _: &Kernel, _: &mut CompensationLog) -> anyhow::Result<()> {
+    async fn carry_out(
+        self,
+        (): (),
+        _: &Kernel,
+        _: &Locks<'_>,
+        _: &mut CompensationLog,
+    ) -> anyhow::Result<()> {
         let _ = self.held.send(());
         self.release.acquire().await?.forget();
         Ok(())

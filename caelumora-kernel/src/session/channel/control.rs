@@ -6,7 +6,9 @@ use super::{ChannelError, ChannelLoop, ChannelLoopChange, Ending, LEAVE_GRACE};
 use anyhow::Result;
 use caelumora_domain::actor::{ActorId, ActorState};
 use caelumora_domain::channel::ThreadId;
+use caelumora_domain::lock::Key;
 use caelumora_domain::work::TurnId;
+use caelumora_locks::{Locked, Uncovered};
 use caelumora_security::{SecurityContext, Verb, CANCEL, WAKE};
 use std::sync::Arc;
 use tokio::time;
@@ -31,15 +33,29 @@ impl ChannelLoop {
     ) -> Result<Vec<String>> {
         self.require(context, Verb::Custom(&CANCEL), "cancelling").await?;
         thread.map(|thread| self.require_thread_open(thread)).transpose()?;
-        Ok(self.cancel_actors(thread))
+        Ok(self.end_turns(thread))
     }
 
-    /// Ends the turn under way in `thread` of every actor taking part in it - running there, or set
-    /// aside there waiting for a person, not one in another thread (issue 602) -, or every turn if
-    /// `None`, and keeps the thread quiet: what `cancel` does once permitted, and how the channel
-    /// follows its being lowered (`session::procedure::channel::reclassify`).
-    /// Returns the names of the actors that had such a turn.
-    pub(crate) fn cancel_actors(&self, thread: Option<ThreadId>) -> Vec<String> {
+    /// Ends the turn under way in `thread` of every actor taking part in it (running there, or set
+    /// aside there waiting for a person, not one in another thread), or every turn if `None`, and
+    /// keeps the thread quiet: a step of a procedure that holds the channel, `locked` its proof, as
+    /// the channel follows its being lowered (`session::procedure::channel::reclassify`). Returns
+    /// the names of the actors that had such a turn.
+    ///
+    /// # Errors
+    /// `Uncovered` if `locked` does not cover the channel; nothing is ended then.
+    pub fn cancel_actors(
+        &self,
+        locked: &Locked<'_>,
+        thread: Option<ThreadId>,
+    ) -> Result<Vec<String>, Uncovered> {
+        locked.require_covering(Key::Channel(self.session_id(), self.id))?;
+        Ok(self.end_turns(thread))
+    }
+
+    /// Ends the turns in `thread`, or in every thread if `None`, as `cancel_actors` does, without a
+    /// proof: for `cancel_actors`, and for the loop's own `cancel` once permitted.
+    fn end_turns(&self, thread: Option<ThreadId>) -> Vec<String> {
         for held in self.threads_in(thread) {
             held.set_quiet(true);
         }
@@ -235,7 +251,10 @@ mod tests {
     use crate::session::channel::tests::*;
     use caelumora_domain::actor::ActorId;
     use caelumora_domain::agent::AgentId;
+    use caelumora_domain::channel::{ChannelId, ThreadId};
+    use caelumora_domain::lock::Key;
     use caelumora_domain::user::testing::make_user;
+    use caelumora_locks::testing::TestLocks;
     use caelumora_security::AllowAllPolicy;
     use caelumora_security::{AccessPolicy, ActionType, SecurityContext};
     use std::sync::Arc;
@@ -353,5 +372,23 @@ mod tests {
         .await
         .expect("an answer, not a wait");
         assert!(refused.is_err(), "a stopped channel takes nothing");
+    }
+
+    /// Ending the turns of a channel takes the proof of its lock: one of another channel is
+    /// refused, and no thread falls quiet, as the proof of the channel makes it.
+    #[tokio::test]
+    async fn the_turns_of_a_channel_are_ended_by_the_proof_of_its_lock_alone() {
+        let alice = make_user("alice");
+        let channel = channel_with(&[&alice], Arc::new(AllowAllPolicy::new())).await;
+        let line = ThreadId::line(channel.id());
+        let other = Key::Channel(channel.session_id(), ChannelId::new());
+        let held = TestLocks::default();
+        let locks = held.holding(other);
+
+        let refused = channel.cancel_actors(&locks.locked(other).expect("held"), None);
+        assert!(refused.is_err(), "refused: {refused:?}");
+        assert!(!channel.is_quiet(line), "the line not quiet");
+        channel.cancel_actors_held(None);
+        assert!(channel.is_quiet(line), "as the proof of the channel makes it");
     }
 }

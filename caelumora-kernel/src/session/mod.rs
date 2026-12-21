@@ -54,7 +54,7 @@ use caelumora_domain::value::name::Name;
 use caelumora_domain::workspace::WorkspaceId;
 use caelumora_entity::scoped::ScopeNotEmpty;
 use caelumora_events::bus::{EventBus, EventSubscription, Following, SubscriptionTopic};
-use caelumora_locks::ProcedureError;
+use caelumora_locks::{ProcedureError, Uncovered};
 use caelumora_security::confidentiality::{ConfidentialityPolicy, ConfidentialityQuestions};
 use caelumora_security::{Policies, SecurityContext};
 use dashmap::DashMap;
@@ -131,6 +131,10 @@ pub enum SessionError {
     /// ends (issue 297), and none is started any more, among it (issue 593).
     #[error(transparent)]
     Procedure(#[from] ProcedureError),
+    /// A step was handed a proof of a lock that does not cover what it changes: a fault of its
+    /// procedure, shown to nobody.
+    #[error(transparent)]
+    Uncovered(#[from] Uncovered),
     /// What a store reported.
     #[error(transparent)]
     Store(StoreError),
@@ -167,12 +171,17 @@ impl SessionError {
 }
 
 /// What a building block of a session, which answers `anyhow`, failed with, as a procedure of the
-/// session answers it (issue 593): the session's own error as it is, the store's as the session's
-/// error makes it (`From<StoreError>`), anything else as `Failed`.
+/// session answers it: the session's own error as it is, a step's proof that does not cover what
+/// it changes as `Uncovered`, the store's as the session's error makes it
+/// (`From<StoreError>`), anything else as `Failed`.
 impl From<anyhow::Error> for SessionError {
     fn from(error: anyhow::Error) -> Self {
         let error = match error.downcast::<SessionError>() {
             Ok(own) => return own,
+            Err(error) => error,
+        };
+        let error = match error.downcast::<Uncovered>() {
+            Ok(uncovered) => return uncovered.into(),
             Err(error) => error,
         };
         match error.downcast::<StoreError>() {
@@ -568,12 +577,11 @@ impl SessionLoop {
     }
 
     /// Holds the workspace its document names now, live (issue 344): how the running session
-    /// follows the workspace attached to it or taken away (`procedure::workspace::AttachWorkspace`,
-    /// `DetachWorkspace`), or chosen as it was made (`procedure::template::Create`).
+    /// follows the workspace attached to it or taken away (`SessionAt::set_workspace`).
     ///
     /// # Errors
     /// Whatever reading the workspace reports but that it is gone; the session holds what it held.
-    pub(crate) async fn follow_workspace(&self) -> StoreResult<()> {
+    async fn follow_workspace(&self) -> StoreResult<()> {
         let named = self.session().workspace;
         let held = held_workspace(&self.workspaces, self.id, named).await?;
         self.workspace.store(held);
@@ -604,6 +612,7 @@ mod tests {
     use caelumora_domain::agent::Agent;
     use caelumora_domain::channel::HistoryAccess;
     use caelumora_domain::event::{EventPublisher, GlobalEvent};
+    use caelumora_domain::lock::Key;
     use caelumora_domain::security::SecurityAttributes;
     use caelumora_domain::security::{Grant, Subject};
     use caelumora_domain::session::testing::make_session;
@@ -612,6 +621,7 @@ mod tests {
     use caelumora_domain::user::testing::make_user;
     use caelumora_domain::user::User;
     use caelumora_domain::value::name::Name;
+    use caelumora_locks::Uncovered;
     use caelumora_security::SecurityContext;
     use caelumora_store::testing::record_users;
     use caelumora_store::testing::stored_agent;
@@ -825,6 +835,21 @@ mod tests {
         assert!(
             matches!(made, SessionError::Store(StoreError::NotFound { entity: "personality", .. })),
             "{made:?}"
+        );
+    }
+
+    /// A building block's error that holds a step's refused proof, below a context too, is the
+    /// session's `Uncovered`, not a failure of no kind.
+    #[test]
+    fn a_proof_refused_within_a_building_blocks_error_is_uncovered() {
+        let key = Key::Session(SessionId::new());
+        let failed = anyhow::Error::new(Uncovered { key }).context("starting a member");
+
+        let error = SessionError::from(failed);
+
+        assert!(
+            matches!(&error, SessionError::Uncovered(uncovered) if uncovered.key == key),
+            "{error:?}"
         );
     }
 }

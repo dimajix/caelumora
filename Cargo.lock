@@ -611,7 +611,6 @@ dependencies = [
  "caelumora-domain",
  "caelumora-security",
  "caelumora-store",
- "futures",
  "thiserror",
  "tokio",
  "tracing",

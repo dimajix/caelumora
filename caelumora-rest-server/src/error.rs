@@ -41,7 +41,7 @@ use caelumora_kernel::project::ProjectError;
 use caelumora_kernel::session::channel::ChannelError;
 use caelumora_kernel::session::view::AgentContextError;
 use caelumora_kernel::session::SessionError;
-use caelumora_locks::ProcedureError;
+use caelumora_locks::{ProcedureError, Uncovered};
 use serde::Serialize;
 use std::borrow::Cow;
 use tracing::field;
@@ -400,6 +400,7 @@ impl From<ProjectError> for ApiError {
             ProjectError::Store(e) => e.into(),
             ProjectError::Session(e) => e.into(),
             ProjectError::Procedure(e) => e.into(),
+            ProjectError::Uncovered(e) => e.into(),
             ProjectError::SessionElsewhere => Self::conflict("session_runs_elsewhere", detail),
         }
     }
@@ -421,6 +422,14 @@ impl From<ProcedureError> for ApiError {
                 Self::internal("internal_error", "the request", &error.into())
             }
         }
+    }
+}
+
+impl From<Uncovered> for ApiError {
+    /// A step handed a proof of a lock that does not cover what it changes: a fault of the
+    /// procedure, the server's, of which the client learns nothing.
+    fn from(error: Uncovered) -> Self {
+        Self::internal("internal_error", "the request", &error.into())
     }
 }
 
@@ -485,6 +494,7 @@ impl From<SessionError> for ApiError {
             SessionError::ProjectDeleted(_) => Self::conflict("project_deleted", detail),
             SessionError::ScopeNotEmpty(e) => e.into(),
             SessionError::Procedure(e) => e.into(),
+            SessionError::Uncovered(e) => e.into(),
             SessionError::Store(e) => e.into(),
             SessionError::Failed(e) => e.into(),
             SessionError::AlreadyParticipant { .. } => {
@@ -709,6 +719,7 @@ mod tests {
     use caelumora_domain::confidentiality::{Classification, Confidentiality};
     use caelumora_domain::content::ContentId;
     use caelumora_domain::inquiry::InquiryId;
+    use caelumora_domain::lock::Key;
     use caelumora_domain::message::MessageId;
     use caelumora_domain::project::ProjectId;
     use caelumora_domain::scope::Scope;
@@ -1332,6 +1343,24 @@ mod tests {
             answer(StorageError::UnknownProcess("7".to_string())),
             (404, "process_not_found".to_string()),
             "nor one not started in the channel"
+        );
+    }
+
+    /// A step handed a proof that does not cover what it changes is the server's fault, of which
+    /// the client learns nothing, from a session's procedure or a project's alike.
+    #[test]
+    fn a_proof_that_does_not_cover_a_step_is_an_internal_error() {
+        let uncovered = || Uncovered { key: Key::Session(SessionId::new()) };
+
+        assert_eq!(
+            answer(SessionError::Uncovered(uncovered())),
+            (500, "internal_error".to_string()),
+            "a session's"
+        );
+        assert_eq!(
+            answer(ProjectError::Uncovered(uncovered())),
+            (500, "internal_error".to_string()),
+            "a project's"
         );
     }
 }

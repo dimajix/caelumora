@@ -14,11 +14,13 @@ use caelumora_domain::agent::AgentId;
 use caelumora_domain::chain::Position;
 use caelumora_domain::channel::Participant;
 use caelumora_domain::channel::ThreadId;
+use caelumora_domain::lock::Key;
 use caelumora_domain::mention::MentionDirectory;
 use caelumora_domain::operation::{told_apart, OperationDescription};
 use caelumora_domain::question::{QuestionError, Questions};
 use caelumora_domain::security::SecurityAttributes;
 use caelumora_domain::value::name::{named, Name};
+use caelumora_locks::Locked;
 use caelumora_security::{ActionType, SecurityContext};
 use std::collections::{BTreeSet, HashSet};
 use std::sync::Arc;
@@ -67,18 +69,16 @@ impl ChannelLoop {
     /// kernel's name. What `run` answers once it started it.
     ///
     /// # Errors
-    /// As `add_actor`.
+    /// `Uncovered` if `locked` does not cover the participant, whose actor stays as it is then; as
+    /// `add_actor`.
     pub(crate) async fn start_member(
         &self,
+        locked: &Locked<'_>,
         resolved: ResolvedParticipant,
         open: Option<&BTreeSet<ThreadId>>,
     ) -> Result<Answer> {
-        if let Some(open) = open {
-            return self.add_actor(resolved, self.taking_part(open), None, None).await;
-        }
-        let (from, threads) = self.rejoining(resolved.actor_id()).await;
-        let joined = SecurityContext::system();
-        self.add_actor(resolved, self.taking_part(&threads), from, Some(&joined)).await
+        locked.require_covering(Key::Participant(self.session_id, resolved.actor_id()))?;
+        self.start_listed(resolved, open).await
     }
 
     /// Has the actors of the channel's agents follow whether the agents exist (issue 314) - of
@@ -133,7 +133,7 @@ impl ChannelLoop {
                         };
                         self.participation.require_runnable(&resolved).await?;
                         let open = self.attending().await.remove(&actor);
-                        Ok::<_, Error>(Some(self.start_member(resolved, open.as_ref()).await?))
+                        Ok::<_, Error>(Some(self.start_listed(resolved, open.as_ref()).await?))
                     }
                     .await;
                     match rejoined {
@@ -463,11 +463,12 @@ mod tests {
     use caelumora_domain::agent::{Personality, PersonalityKind};
     use caelumora_domain::chain::Position;
     use caelumora_domain::channel::{
-        Channel, ChannelId, HistoryAccess, ThreadId, ThreadOrigin, JOINED, LEFT,
+        Channel, ChannelId, HistoryAccess, Participant, ThreadId, ThreadOrigin, JOINED, LEFT,
     };
     use caelumora_domain::confidentiality::Classification;
     use caelumora_domain::group::GroupId;
     use caelumora_domain::history::{Reader, Takes};
+    use caelumora_domain::lock::Key;
     use caelumora_domain::message::MessageId;
     use caelumora_domain::security::{Grant, Subject};
     use caelumora_domain::session::testing::make_session;
@@ -475,7 +476,9 @@ mod tests {
     use caelumora_domain::user::testing::make_user;
     use caelumora_domain::user::UserId;
     use caelumora_domain::value::name::Name;
-    use caelumora_security::{ActionType, SecurityContext};
+    use caelumora_locks::testing::TestLocks;
+    use caelumora_locks::Uncovered;
+    use caelumora_security::{ActionType, AllowAllPolicy, SecurityContext};
     use caelumora_store::testing::record_users;
     use std::collections::{BTreeSet, HashSet};
     use std::sync::atomic::{AtomicBool, Ordering};
@@ -1674,5 +1677,25 @@ mod tests {
         main.open_thread_by_procedure(&alice, ThreadSpec::new(at_its)).await.unwrap();
         assert_eq!(attending().await, Some(BTreeSet::from([line])), "not drawn in");
         world.kernel.stop_session(&alice, id).await.unwrap();
+    }
+
+    /// Starting a member's actor takes the proof of the member's lock: one of another participant
+    /// is refused, and nothing is asked of `run`.
+    #[tokio::test]
+    async fn a_members_actor_is_started_by_the_proof_of_its_lock_alone() {
+        let alice = make_user("alice");
+        let channel = channel_with(&[&alice], Arc::new(AllowAllPolicy::new())).await;
+        let hers = Participant::User(alice.id);
+        let resolved = channel.resolve(&hers).await.expect("read").expect("found");
+        let other = Key::Participant(channel.session_id(), ActorId::User(UserId::new()));
+        let held = TestLocks::default();
+        let locks = held.holding(other);
+        let waiting = || channel.requests_rx.lock().unwrap().as_ref().map_or(0, |rx| rx.len());
+        let before = waiting();
+
+        let refused =
+            channel.start_member(&locks.locked(other).expect("held"), resolved, None).await;
+        assert!(refused.err().is_some_and(|e| e.is::<Uncovered>()), "refused");
+        assert_eq!(waiting(), before, "nothing asked of `run`");
     }
 }

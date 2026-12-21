@@ -87,6 +87,7 @@ impl Procedure for Delete {
         self,
         read: ProjectResult<()>,
         kernel: &Kernel,
+        _: &Locks<'_>,
         log: &mut CompensationLog,
     ) -> ProjectResult<bool> {
         read?;
@@ -165,6 +166,7 @@ impl Procedure for Restore {
         self,
         read: ProjectResult<()>,
         kernel: &Kernel,
+        _: &Locks<'_>,
         log: &mut CompensationLog,
     ) -> ProjectResult<Project> {
         read?;
@@ -238,6 +240,7 @@ impl Procedure for Purge {
         self,
         read: ProjectResult<()>,
         kernel: &Kernel,
+        _: &Locks<'_>,
         _: &mut CompensationLog,
     ) -> ProjectResult<bool> {
         read?;
@@ -325,12 +328,14 @@ impl Procedure for Lift {
         self,
         read: ProjectResult<()>,
         kernel: &Kernel,
+        locks: &Locks<'_>,
         _: &mut CompensationLog,
     ) -> ProjectResult<()> {
         let Self { context, id, name, scope } = self;
         read?;
+        let locked = locks.locked(Key::Project(id))?;
         let project = kernel.project_manager().controller(&context, id).await?;
-        lift(&project, &context, &name, scope).await
+        lift(&project, &locked, &context, &name, scope).await
     }
 
     async fn refused(self, kernel: &Kernel, refusal: ProcedureError) -> ProjectResult<()> {
@@ -540,6 +545,7 @@ fn lock_sessions(
 mod tests {
     use super::{Delete, Lift, Purge, Restore};
     use crate::lock::testing::{waits_for, Held};
+    use crate::project::controller::lift;
     use crate::project::ProjectError;
     use crate::project::ProjectSpec;
     use crate::session::testing::{create, failing_kernel, shared_kernel};
@@ -549,11 +555,12 @@ mod tests {
     use caelumora_domain::component::testing::make_bundle;
     use caelumora_domain::group::{Group, GroupId};
     use caelumora_domain::lock::Key;
-    use caelumora_domain::project::Project;
+    use caelumora_domain::project::{Project, ProjectId};
     use caelumora_domain::scope::{Holder, Scope};
     use caelumora_domain::session::testing::make_session;
     use caelumora_domain::store::Stored;
     use caelumora_domain::user::UserId;
+    use caelumora_locks::testing::TestLocks;
     use caelumora_locks::ProcedureError;
     use caelumora_security::SecurityContext;
     use std::sync::atomic::Ordering;
@@ -747,5 +754,25 @@ mod tests {
             stores.sessions.get_deleted(&system, session.id()).await.is_err(),
             "with its session"
         );
+    }
+
+    /// A project is lifted by the proof of its lock alone: one of another project is refused, and
+    /// the project stays its session's own.
+    #[tokio::test]
+    async fn a_project_is_lifted_by_the_proof_of_its_lock_alone() {
+        let world = World::new().await;
+        let alice = World::as_user(world.alice);
+        let own = world.shared_session(&[], &[]).await.session().project;
+        let project = world.kernel.project_manager().controller(&alice, own).await.unwrap();
+        let other = Key::Project(ProjectId::new());
+        let held = TestLocks::default();
+        let locks = held.holding(other);
+        let mine = Scope::UserScope { user_id: world.alice };
+
+        let locked = locks.locked(other).expect("held");
+        let refused = lift(&project, &locked, &alice, "results", mine).await;
+        assert!(matches!(refused, Err(ProjectError::Uncovered(_))), "refused: {refused:?}");
+        let stored = world.kernel.entity_stores().projects.get(&alice, own).await.unwrap();
+        assert!(stored.is_own(), "still its session's own");
     }
 }

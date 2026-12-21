@@ -705,7 +705,7 @@ async fn a_nudge_ends_the_quiet_of_its_thread_and_a_turn_is_asked_again_where_it
     let line = ThreadId::line(channel.id());
     let thread = aside(&channel, &context).await;
     channel.take_into_thread_by_procedure(&context, thread, helper_id).await.expect("taken in");
-    channel.cancel_actors(None);
+    channel.cancel_actors_held(None);
     let quiet = |thread| channel.thread(thread).is_some_and(|held| held.is_quiet());
     assert!(quiet(line) && quiet(thread), "both quiet after the cancel");
 

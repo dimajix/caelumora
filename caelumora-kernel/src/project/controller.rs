@@ -4,6 +4,7 @@ use super::{ProjectError, ProjectResult};
 use crate::group::ParticipantGroups;
 use async_trait::async_trait;
 use caelumora_domain::event::EventPublisher;
+use caelumora_domain::lock::Key;
 use caelumora_domain::project::{Project, ProjectId, ProjectUpdateEvent};
 use caelumora_domain::scope::Scope;
 use caelumora_domain::security::{AclEntry, Grant, Subject};
@@ -11,6 +12,7 @@ use caelumora_domain::store::StoreResult;
 use caelumora_domain::user::UserId;
 use caelumora_entity::controller::{ControllerLoader, SharedController};
 use caelumora_entity::document::{LiveDocument, NamedGroups, NamedUsers};
+use caelumora_locks::Locked;
 use caelumora_security::{AccessPolicy, SecurityContext};
 use caelumora_store::EntityStore;
 use std::sync::Arc;
@@ -144,21 +146,25 @@ impl ProjectController {
 /// it, the session included, which no longer takes it along.
 ///
 /// It is a step of the procedure that holds the project and its session
-/// (`project::procedure::Lift`), and no method of the controller, which is handed out to whoever
-/// may read the project. The project is reached first, so that who does not reach it learns nothing
-/// of it, and refused as stored under the lock of its writing, so that it is lifted once.
+/// (`project::procedure::Lift`), as `locked` proves, and no method of the controller, which is
+/// handed out to whoever may read the project. The project is reached first, so that who does not
+/// reach it learns nothing of it, and refused as stored under the lock of its writing, so that it
+/// is lifted once.
 ///
 /// # Errors
-/// `NotFound` if the caller does not reach it; `InvalidScope` for a project that is shared already
+/// `Uncovered` if `locked` does not cover the project, which stays as it is then; `NotFound` if the
+/// caller does not reach it; `InvalidScope` for a project that is shared already
 /// or a scope a shared project does not lie in; `StoreError::Invalid` for a name that is none;
 /// otherwise whatever the store reports - `StoreError::Validation` for the name `own` or another
 /// user's scope, `NameTaken` where the name is taken.
 pub(super) async fn lift(
     controller: &ProjectController,
+    locked: &Locked<'_>,
     ctx: &SecurityContext,
     name: &str,
     scope: Scope,
 ) -> ProjectResult<()> {
+    locked.require_covering(Key::Project(controller.id()))?;
     let mut writing = controller.project.write(ctx).await;
     let project = writing.reached().await?;
     if !project.is_own() || !matches!(scope, Scope::GlobalScope | Scope::UserScope { .. }) {

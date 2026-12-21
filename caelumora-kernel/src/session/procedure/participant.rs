@@ -31,7 +31,7 @@ use caelumora_domain::lock::Key;
 use caelumora_domain::session::{Session, SessionId};
 use caelumora_domain::store::{StoreError, StoreResult, Stored};
 use caelumora_entity::compensation::{all_or_nothing, CompensationLog};
-use caelumora_locks::{Conflict, Locks, Procedure};
+use caelumora_locks::{Conflict, Locked, Locks, Procedure};
 use caelumora_security::{ActionType, Enforcement, SecurityContext, JOIN, OPEN_THREAD};
 use futures::future;
 use std::collections::{BTreeSet, HashSet};
@@ -126,6 +126,7 @@ impl InSession for TakeIn {
         (): (),
         kernel: &Kernel,
         session: SessionAt,
+        locks: &Locks<'_>,
         log: &mut CompensationLog,
     ) -> Result<(), SessionError> {
         let Self { context, participant, coming_in, .. } = self;
@@ -164,7 +165,7 @@ impl InSession for TakeIn {
         let line = into.as_ref().map(|(channel, history)| {
             (channel, *history, ThreadId::line(channel.controller().id()))
         });
-        take_in(log, kernel, &session, &context, participant, entry, line).await
+        take_in(log, kernel, &session, &context, locks, participant, entry, line).await
     }
 }
 
@@ -283,6 +284,7 @@ impl InSession for LetGo {
         (): (),
         kernel: &Kernel,
         session: SessionAt,
+        _: &Locks<'_>,
         _: &mut CompensationLog,
     ) -> Result<(), SessionError> {
         let Self { context, participant, from, exit, .. } = self;
@@ -366,6 +368,7 @@ impl InSession for TakeIntoThread {
         (): (),
         kernel: &Kernel,
         session: SessionAt,
+        _: &Locks<'_>,
         log: &mut CompensationLog,
     ) -> Result<(), SessionError> {
         let Self { context, channel, thread, participant, entry, .. } = self;
@@ -446,6 +449,7 @@ impl InSession for LetGoFromThread {
         (): (),
         kernel: &Kernel,
         session: SessionAt,
+        _: &Locks<'_>,
         _: &mut CompensationLog,
     ) -> Result<(), SessionError> {
         let Self { context, channel, thread, participant, exit, .. } = self;
@@ -509,15 +513,20 @@ impl Entry {
 /// `into`, into that channel, seeing as much of its history as granted, taking part in that thread,
 /// by the way `entry` says; what that way asks of whoever takes them in is asked before (issue
 /// 593): first into the session (`take_into_session`), then into the channel
-/// (`take_into_channel`).
+/// (`take_into_channel`), `locks` giving the proofs of what its steps change.
 ///
 /// # Errors
 /// As `take_into_session` and `take_into_channel`.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "a part of a procedure: its log and its locks beside what it acts on"
+)]
 pub(crate) async fn take_in(
     log: &mut CompensationLog,
     kernel: &Kernel,
     session: &SessionAt,
     context: &SecurityContext,
+    locks: &Locks<'_>,
     participant: ActorId,
     entry: Entry,
     into: Option<(&ChannelAt, HistoryAccess, ThreadId)>,
@@ -526,7 +535,7 @@ pub(crate) async fn take_in(
     let resolved =
         take_into_session(log, kernel, session, context, participant, entry, channel).await?;
     let Some(line) = into else { return Ok(()) };
-    take_into_channel(log, kernel, session, context, resolved, entry, line).await
+    take_into_channel(log, kernel, session, context, locks, resolved, entry, line).await
 }
 
 /// The first part of taking `participant` in (`take_in`): everything is asked of them once, in
@@ -690,8 +699,9 @@ async fn require_entry(
 /// (`history_start`) - refused for one who takes part in it, or one the session does not list -,
 /// stored in the name the way `entry` says and announced by the channel's controller. In a running
 /// channel, one listed whose actor does not run and whose membership goes on, left out as the
-/// channel started, has it started again, recording nothing (`start_again`, issues 568, 659);
-/// anyone else has their actor started to take part in its thread (`ChannelLoop::add_actor`), and
+/// channel started, has it started again, recording nothing, by the proof `locks` give of the
+/// participant (`start_again`); anyone else has their actor started to take part in its thread
+/// (`ChannelLoop::add_actor`), and
 /// waited for - a founder's too, so that the channel holds it once taken in, as `run` takes it in
 /// (issue 659). In a channel that does not run, nobody is built: their join is recorded at once in
 /// its history by its state, as `run` records it (`ChannelStateController::join`, issue 659), and
@@ -707,12 +717,18 @@ async fn require_entry(
 /// As `history_start`, `ChannelLoop::add_actor` and `ChannelStateController::join`;
 /// `ChannelError::AlreadyParticipant` or `NotInSession`; what storing the channel reports - a
 /// `StoreError` if whoever stores it may not change it; `ChannelError::Stopped` if the channel
-/// stopped before it started the actor.
+/// stopped before it started the actor; `SessionError::Uncovered` if one started again is not held
+/// exclusively by `locks`.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "a part of a procedure: its log and its locks beside what it acts on"
+)]
 pub(crate) async fn take_into_channel(
     log: &mut CompensationLog,
     kernel: &Kernel,
     session: &SessionAt,
     context: &SecurityContext,
+    locks: &Locks<'_>,
     resolved: ResolvedParticipant,
     entry: Entry,
     (channel, history, thread): (&ChannelAt, HistoryAccess, ThreadId),
@@ -738,7 +754,8 @@ pub(crate) async fn take_into_channel(
         let memberships = channel.state().read(|s| s.attendance().memberships(participant)).await;
         if !memberships.is_empty() {
             let threads = memberships.into_keys().collect();
-            return start_again(running, resolved, &threads).await;
+            let locked = locks.locked(Key::Participant(in_session.id, participant))?;
+            return start_again(running, &locked, resolved, &threads).await;
         }
     }
     let from = match entry.founds() {
@@ -826,7 +843,7 @@ fn taking_back(
 }
 
 /// Starts again the actor of `resolved`, a member of the running channel `channel` whose actor does
-/// not run - left out as the channel started (issue 568) -, in `attending`, the threads of its
+/// not run, left out as the channel started, held by `locked`, in `attending`, the threads of its
 /// memberships, which go on: nothing is recorded, and what it sees of the history is what it was
 /// granted as it joined - a grant asked now is not taken (`ChannelLoop::start_member`, issue
 /// 659). Waited for until `run` started it. Nothing to take back if a later step fails: neither
@@ -837,11 +854,12 @@ fn taking_back(
 /// started the actor.
 async fn start_again(
     channel: &ChannelLoop,
+    locked: &Locked<'_>,
     resolved: ResolvedParticipant,
     attending: &BTreeSet<ThreadId>,
 ) -> Result<(), SessionError> {
     let participant = resolved.actor_id();
-    let started = channel.start_member(resolved, Some(attending)).await?;
+    let started = channel.start_member(locked, resolved, Some(attending)).await?;
     if !started.carried_out().await {
         let stopped = ChannelError::Stopped { participant, channel: channel.id() };
         return Err(Error::from(stopped).into());
@@ -1433,6 +1451,7 @@ impl Procedure for Follow {
         self,
         followed: Self::Plan,
         kernel: &Kernel,
+        _: &Locks<'_>,
         _: &mut CompensationLog,
     ) -> Result<(), SessionError> {
         let sessions = kernel.session_register();

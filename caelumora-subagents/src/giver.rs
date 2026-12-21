@@ -371,6 +371,7 @@ impl Procedure for Starting {
         self,
         (): (),
         kernel: &Kernel,
+        locks: &Locks<'_>,
         log: &mut CompensationLog,
     ) -> SubAgentResult<SubAgent> {
         let Self { giver, personality, origin, brief, turn, thread } = self;
@@ -408,7 +409,7 @@ impl Procedure for Starting {
         };
         // It runs: an agent of it starts the sub-agent.
         let session = SessionAt::Running(Arc::clone(&giver.session));
-        let opening = thread::open(log, kernel, &session, &context, channel, thread, &spec);
+        let opening = thread::open(log, kernel, &session, &context, locks, channel, thread, &spec);
         opening.await.map_err(told)?;
         // Recorded by the channel once `open` returns, which waits for it to draw the author in.
         if channel_loop.owned_in_tree(giver_id).await > max_open {

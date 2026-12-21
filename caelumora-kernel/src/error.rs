@@ -43,7 +43,7 @@ fn judged(e: &(dyn Error + 'static)) -> Option<String> {
             }
             // As a workspace's; what anything else failed with is judged further along the chain.
             SessionError::Store(e) => store_message(e),
-            SessionError::Failed(_) => None,
+            SessionError::Failed(_) | SessionError::Uncovered(_) => None,
             _ => Some(e.to_string()),
         }
     } else if let Some(e) = e.downcast_ref::<ScopeNotEmpty>() {
@@ -53,7 +53,7 @@ fn judged(e: &(dyn Error + 'static)) -> Option<String> {
         // As a workspace's; what a session of it reported is judged further along the chain.
         match e {
             ProjectError::Store(e) => store_message(e),
-            ProjectError::Session(_) => None,
+            ProjectError::Session(_) | ProjectError::Uncovered(_) => None,
             _ => Some(e.to_string()),
         }
     } else if let Some(e) = e.downcast_ref::<AgentError>() {
@@ -94,10 +94,12 @@ mod tests {
     use caelumora_domain::agent::Agent;
     use caelumora_domain::channel::{ChannelId, ThreadId};
     use caelumora_domain::content::ContentId;
+    use caelumora_domain::lock::Key;
     use caelumora_domain::scope::Scope;
     use caelumora_domain::session::SessionId;
     use caelumora_domain::store::StoreError;
     use caelumora_domain::store::Stored;
+    use caelumora_locks::Uncovered;
 
     /// An error of a type of another crate's, holding one of the kernel's.
     #[derive(Debug, thiserror::Error)]
@@ -289,5 +291,17 @@ mod tests {
         .context("deleting what lies in the scope");
         assert_eq!(refusal(&error), Some(&refused));
         assert!(!is_forbidden(&anyhow::Error::new(StoreError::Backend("x".to_string()))));
+    }
+
+    /// A step handed a proof that does not cover what it changes is shown to nobody, a session's
+    /// or a project's: it is a fault of the procedure, not of what the user asked.
+    #[test]
+    fn a_proof_that_does_not_cover_a_step_is_not_shown() {
+        let uncovered = || Uncovered { key: Key::Session(SessionId::new()) };
+
+        let session = anyhow::Error::new(SessionError::Uncovered(uncovered()));
+        assert_eq!(user_message(&session), None, "a session's");
+        let project = anyhow::Error::new(ProjectError::Uncovered(uncovered()));
+        assert_eq!(user_message(&project), None, "a project's");
     }
 }

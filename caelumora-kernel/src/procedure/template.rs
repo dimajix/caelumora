@@ -84,21 +84,22 @@ impl Procedure for Create {
         self,
         (): (),
         kernel: &Kernel,
+        locks: &Locks<'_>,
         log: &mut CompensationLog,
     ) -> Result<Arc<SessionLoop>, SessionError> {
         let Self { context, id, template_id, spec } = self;
         record_creation(log, &kernel.session_register().kernel()?, id);
-        make_from_template(log, kernel, &context, id, template_id, spec).await
+        make_from_template(log, kernel, &context, locks, id, template_id, spec).await
     }
 }
 
 /// Creates session `id` from the template `template_id` as `spec` asks, on behalf of `context`,
 /// whose user owns it and is the template's "user", and starts it.
 ///
-/// It is for a procedure that holds the session until it is complete and rolls its creation back if
-/// any of it fails. Creating the session is asked for before anything of others is, and before
-/// anything is found or made for it, so that who may not create it learns nothing of the agents,
-/// the workspace or anyone's clearance. In this order:
+/// It is for a procedure that holds the session until it is complete, as `locks` prove to its
+/// steps, and rolls its creation back if any of it fails. Creating the session is asked for before
+/// anything of others is, and before anything is found or made for it, so that who may not create
+/// it learns nothing of the agents, the workspace or anyone's clearance. In this order:
 ///
 /// 1. what `spec` names is checked, its name, language and time zone, and the template read;
 /// 2. `CreateSession` is asked;
@@ -128,6 +129,7 @@ async fn make_from_template(
     log: &mut CompensationLog,
     kernel: &Kernel,
     context: &SecurityContext,
+    locks: &Locks<'_>,
     id: SessionId,
     template_id: SessionTemplateId,
     spec: SessionSpec,
@@ -179,11 +181,13 @@ async fn make_from_template(
         });
     }
     if let Some((workspace, _)) = resolved {
-        session_loop.controller().set_workspace(context, Some(workspace)).await?;
-        session_loop.follow_workspace().await?;
+        let locked = locks.locked(Key::Session(id))?;
+        let in_session = SessionAt::Running(Arc::clone(&session_loop));
+        let attaching = in_session.set_workspace(&locked, context, Some(workspace)).await?;
+        log.keep("attaching the session's workspace", attaching);
     }
     let participants = (users, agents);
-    complete(log, kernel, context, &template, &session_loop, &spec, participants).await?;
+    complete(log, kernel, context, locks, &template, &session_loop, &spec, participants).await?;
     Ok(session_loop)
 }
 
@@ -221,23 +225,28 @@ fn wanted_workspace(
 /// # Errors
 /// What finding or making the agents reports, or taking them in, sharing the workspace or putting
 /// the session into the project.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "a part of a procedure: its log and its locks beside what it acts on"
+)]
 async fn complete(
     log: &mut CompensationLog,
     kernel: &Kernel,
     context: &SecurityContext,
+    locks: &Locks<'_>,
     template: &SessionTemplate,
     session: &Arc<SessionLoop>,
     spec: &SessionSpec,
     participants: TemplateParticipants,
 ) -> Result<(), SessionError> {
-    take_in_participants(log, kernel, context, template, session, participants).await?;
+    take_in_participants(log, kernel, context, locks, template, session, participants).await?;
     if let Some(WorkspaceChoice::Existing { id, share: Some(grant) }) = &spec.workspace {
         let controller = kernel.workspace_manager().controller(context, *id).await?;
         let group = Subject::Group(GroupId::of_session(session.id()));
         controller.share(context, group, *grant).await.map_err(Error::from)?;
     }
     if let Some(project) = spec.project {
-        move_to(log, kernel, session.controller(), context, Some(project)).await?;
+        move_to(log, kernel, session.controller(), context, locks, Some(project)).await?;
     }
     Ok(())
 }
@@ -303,6 +312,7 @@ async fn take_in_participants(
     log: &mut CompensationLog,
     kernel: &Kernel,
     context: &SecurityContext,
+    locks: &Locks<'_>,
     template: &SessionTemplate,
     session: &Arc<SessionLoop>,
     (users, agents): TemplateParticipants,
@@ -318,7 +328,8 @@ async fn take_in_participants(
         let document = session.session();
         let changing = ActionType::update(Session::KIND, &document.security_attributes);
         kernel.access_policy().require(context, changing, StoreError::PermissionDenied).await?;
-        take_in(log, kernel, &in_session, context, participant, Entry::Added, None).await?;
+        let added = Entry::Added;
+        take_in(log, kernel, &in_session, context, locks, participant, added, None).await?;
         founders.push((name, participant));
     }
     for (name, participant) in founders {
@@ -330,7 +341,7 @@ async fn take_in_participants(
             let channel = ChannelAt::Running(channel);
             let into = Some((&channel, HistoryAccess::None, line));
             let founding = Entry::Founding;
-            take_in(log, kernel, &in_session, context, participant, founding, into).await?;
+            take_in(log, kernel, &in_session, context, locks, participant, founding, into).await?;
         }
     }
     Ok(())
@@ -377,6 +388,8 @@ mod tests {
     use caelumora_domain::component::{ComponentConfig, ComponentDescriptor};
     use caelumora_domain::confidentiality::Classification;
     use caelumora_domain::config::{AppConfig, BackendConfig, WorkspacesConfig};
+    use caelumora_domain::event::EntityChange;
+    use caelumora_domain::project::ProjectId;
     use caelumora_domain::query::Query;
     use caelumora_domain::scope::Scope;
     use caelumora_domain::security::Grant;
@@ -1189,6 +1202,58 @@ mod tests {
         assert!(made.is_empty() && deleted.is_empty(), "taken back: {made:?}, {deleted:?}");
         let places: Vec<_> = fs::read_dir(files.path()).unwrap().collect();
         assert!(places.is_empty(), "with its place: {places:?}");
+    }
+
+    /// A session whose creation fails after its workspace was attached has the workspace set back
+    /// in the kernel's name before it goes, the attaching taken back as a step of its own.
+    #[tokio::test]
+    async fn a_workspace_attached_to_a_session_not_made_is_set_back_before_it_goes() {
+        let files = tempfile::tempdir().unwrap();
+        let dev = BackendConfig::new("local", json!({ "root": files.path() }));
+        let workspaces = WorkspacesConfig { storage: [("dev".to_string(), dev)].into() };
+        let config = AppConfig { workspaces, ..Default::default() };
+        let (kernel, _) = failing_kernel_configured(Session::KIND, config);
+        let stores = kernel.entity_stores().clone();
+        let (owner, template) = pairing(&kernel).await;
+        let mut template = SessionTemplate {
+            id: SessionTemplateId::new(),
+            name: ScopedName::new("with docs", Default::default()).unwrap(),
+            workspace: Some(WorkspaceTemplate {
+                name: Name::new("docs").unwrap(),
+                scope: ScopeTemplate::UserScope,
+                storage: "dev".to_string(),
+                classification: Classification::default(),
+                description: None,
+            }),
+            ..template
+        };
+        let system = SecurityContext::system();
+        stores.session_templates.create(&system, &mut template).await.unwrap();
+        let hers = SecurityContext::new(ActorId::User(owner));
+        let mut events = kernel.event_bus().subscribe_all();
+
+        // Put into a project that is not there, after its workspace was attached.
+        let spec = SessionSpec { project: Some(ProjectId::new()), ..SessionSpec::default() };
+        kernel
+            .create_session_from_template(&hers, template.id, spec)
+            .await
+            .expect_err("no such project");
+        let changes: Vec<_> = events
+            .drain()
+            .await
+            .iter()
+            .filter_map(|e| e.about::<Session>().map(|(_, change)| change.clone()))
+            .collect();
+        let set_back = changes
+            .iter()
+            .position(|change| {
+                *change == EntityChange::Updated(json!({ "WorkspaceChanged": null }))
+            })
+            .expect("the workspace set back");
+        let gone = changes.iter().position(|change| *change == EntityChange::Deleted);
+        assert!(gone.is_some_and(|gone| set_back < gone), "set back before it goes: {changes:?}");
+        let made = stores.workspaces.list(&system, &Query::all()).await.unwrap().items;
+        assert!(made.is_empty(), "the workspace made for it taken back: {made:?}");
     }
 
     /// A session whose creation fails, one of a template that is not there, leaves nothing behind

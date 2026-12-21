@@ -12,8 +12,9 @@ use caelumora_domain::channel::{Channel, ChannelId};
 use caelumora_domain::lock::Key;
 use caelumora_domain::session::{Session, SessionId};
 use caelumora_domain::store::{StoreError, StoreResultExt};
-use caelumora_entity::compensation::CompensationLog;
-use caelumora_locks::{Conflict, Locks};
+use caelumora_domain::workspace::WorkspaceId;
+use caelumora_entity::compensation::{as_one, Compensated, CompensationLog};
+use caelumora_locks::{Conflict, Locked, Locks};
 use caelumora_security::{AccessQuestions, SecurityContext, Verb, JOIN};
 use std::sync::Arc;
 
@@ -68,6 +69,7 @@ pub trait InSession: Send + Sync + 'static {
         plan: Self::Plan,
         kernel: &Kernel,
         session: SessionAt,
+        locks: &Locks<'_>,
         log: &mut CompensationLog,
     ) -> Result<Self::Output, SessionError>;
 }
@@ -92,6 +94,35 @@ impl SessionAt {
             SessionAt::Running(running) => running.controller(),
             SessionAt::Stopped(controller) => controller,
         }
+    }
+
+    /// Has it hold `workspace`, or with `None` none, on behalf of `context`, for a procedure that
+    /// `locked` proves holds it: stored (`SessionController::set_workspace`), and where it runs
+    /// here, held by its loop. Taken back as a whole: the workspace before stored again, in the
+    /// kernel's name, and then held by its loop. One its loop cannot hold is not stored either.
+    ///
+    /// # Errors
+    /// As `SessionController::set_workspace`; whatever reading the workspace reports.
+    pub async fn set_workspace(
+        &self,
+        locked: &Locked<'_>,
+        context: &SecurityContext,
+        workspace: Option<WorkspaceId>,
+    ) -> Result<Compensated<()>, SessionError> {
+        let SessionAt::Running(running) = self else {
+            return self.controller().set_workspace(locked, context, workspace).await;
+        };
+        as_one("holding a session's workspace", async |log: &mut CompensationLog| {
+            // Taken back last: once the workspace before is stored again, its loop holds it.
+            let following = Arc::clone(running);
+            log.record("holding a session's workspace", async move {
+                Ok(following.follow_workspace().await?)
+            });
+            let set = running.controller().set_workspace(locked, context, workspace).await?;
+            log.keep("storing a session's workspace", set);
+            Ok(running.follow_workspace().await?)
+        })
+        .await
     }
 
     /// Its channel `id` as `context` reaches it `by` reading or joining it: the running one, or -
@@ -257,9 +288,11 @@ macro_rules! procedure_in_session {
                 self,
                 plan: Self::Plan,
                 kernel: &$crate::kernel::Kernel,
+                locks: &caelumora_locks::Locks<'_>,
                 log: &mut caelumora_entity::compensation::CompensationLog,
             ) -> Result<Self::Output, $crate::session::SessionError> {
-                $crate::session::procedure::in_session::carry_out(self, plan, kernel, log).await
+                $crate::session::procedure::in_session::carry_out(self, plan, kernel, locks, log)
+                    .await
             }
         }
     )+};
@@ -294,12 +327,13 @@ pub(crate) async fn carry_out<P: InSession>(
     procedure: P,
     plan: Result<P::Plan, SessionError>,
     kernel: &Kernel,
+    locks: &Locks<'_>,
     log: &mut CompensationLog,
 ) -> Result<P::Output, SessionError> {
     let plan = plan?;
     let id = procedure.reach().session;
     let session = found(kernel, &SecurityContext::system(), id).await?;
-    InSession::carry_out(procedure, plan, kernel, session, log).await
+    InSession::carry_out(procedure, plan, kernel, session, locks, log).await
 }
 
 /// Whether `context` reaches session `id` as `by` asks, running or not.

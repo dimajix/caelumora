@@ -111,6 +111,7 @@ mod tests {
             self,
             _: (),
             _: &Kernel,
+            _: &Locks<'_>,
             _: &mut CompensationLog,
         ) -> Result<(), ProcedureError> {
             Ok(())

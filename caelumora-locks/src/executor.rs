@@ -189,6 +189,7 @@ mod tests {
             self,
             _: (),
             _: &(),
+            _: &Locks<'_>,
             log: &mut CompensationLog,
         ) -> anyhow::Result<&'static str> {
             self.log.lock().unwrap().push(format!("{} begins", self.name));
@@ -421,7 +422,13 @@ mod tests {
                 locks.exclusive(self.1)
             }
 
-            async fn carry_out(self, _: (), _: &(), _: &mut CompensationLog) -> anyhow::Result<()> {
+            async fn carry_out(
+                self,
+                _: (),
+                _: &(),
+                _: &Locks<'_>,
+                _: &mut CompensationLog,
+            ) -> anyhow::Result<()> {
                 let log = Arc::new(Mutex::new(Vec::new()));
                 let inner = Probe::new("inner", &log).exclusive(self.1);
                 self.0.run(Arc::default(), inner).await.map(drop)
@@ -547,6 +554,7 @@ mod tests {
                 self,
                 _: (),
                 _: &(),
+                _: &Locks<'_>,
                 log: &mut CompensationLog,
             ) -> anyhow::Result<()> {
                 log.record("the procedure's step", undoing(&self.0, "the procedure's undone"));

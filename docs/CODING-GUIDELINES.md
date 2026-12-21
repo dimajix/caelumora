@@ -320,7 +320,7 @@ A running object (`SessionLoop`, `ChannelLoop`, `ParticipantRuntime`) and the en
     plugin answers in the kernel's types
     ([PLUGINS.md](PLUGINS.md#errors-a-plugin-answers-the-kernel-in-the-kernels-types)). Named
     exceptions, whose only caller logs the error whole: `Plugin::register`, `Library::register`,
-    `SeedSection::seed`, `Actor::run`, `LibraryBuilder`, `Opens::open`.
+    `SeedSection::seed`, `Actor::run`, `LibraryBuilder`, `Opens::open`, `Compensation::undo`.
 
 ### Messages name what failed
 

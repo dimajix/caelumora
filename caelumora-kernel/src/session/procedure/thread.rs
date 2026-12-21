@@ -30,7 +30,7 @@ use caelumora_domain::history::Reader;
 use caelumora_domain::lock::Key;
 use caelumora_domain::session::SessionId;
 use caelumora_entity::compensation::CompensationLog;
-use caelumora_locks::{Conflict, Locks};
+use caelumora_locks::{Conflict, Locked, Locks};
 use caelumora_security::SecurityContext;
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -101,21 +101,23 @@ impl InSession for Open {
         (): (),
         kernel: &Kernel,
         session: SessionAt,
+        locks: &Locks<'_>,
         log: &mut CompensationLog,
     ) -> Result<ThreadId, SessionError> {
         let Self { context, channel, thread, spec, .. } = self;
         let reached = session.channel_for(kernel, &context, channel, Reaching::Reading).await?;
         require_opening_in(kernel, &reached, &context, &spec).await?;
         require_origin(kernel.history_store().as_ref(), channel, &context, spec.origin).await?;
-        open_in(log, kernel, &session, &reached, &context, thread, &spec).await?;
+        open_in(log, kernel, &session, &reached, &context, locks, thread, &spec).await?;
         Ok(thread)
     }
 }
 
 /// Opens thread `thread` of `channel` of `session` as `spec` says, on behalf of `context`, with its
 /// founders - whom `context` acts for, or agents of their own -, each once, for a procedure that
-/// holds the thread, the one it is opened at and its founders (`Open`), or a founder nobody knows
-/// yet, an agent just made (the sub-agents' start, issue 558). A thread that owns the agents it is
+/// holds the thread exclusively, the one it is opened at and its founders (`Open`), or a founder
+/// nobody knows yet, an agent just made (the sub-agents' start): `locks` give the proofs of what
+/// its steps change. A thread that owns the agents it is
 /// founded with (`ThreadSpec::owns_founders`, issue 598) is founded only with agents that take part
 /// in the session not yet - that they were made for it alone is its opener's to promise. A founder
 /// new to the channel takes part in the thread alone; one who takes part in the channel already
@@ -137,24 +139,30 @@ impl InSession for Open {
 /// circle is open (`ChannelLoop::draw_in_author`, `draw_in_author`, issue 602).
 ///
 /// # Errors
-/// `SessionError::ChannelNotFound` for a channel `context` may not read; `AlreadyParticipant` for
-/// an agent it is to own that takes part in the session already; as `require_opening`,
+/// `SessionError::Uncovered` if `locks` do not hold the thread exclusively; `ChannelNotFound` for a
+/// channel `context` may not read; `AlreadyParticipant` for an agent it is to own that takes part
+/// in the session already; as `require_opening`,
 /// `participant::require_thread_entry`, `participant::take_into_session`,
 /// `ChannelLoop::open_thread`, `participant::take_into_channel` and
 /// `participant::take_into_thread`; what reading or storing the state of a channel that does not
 /// run reports.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "a part of a procedure: its log and its locks beside what it acts on"
+)]
 pub async fn open(
     log: &mut CompensationLog,
     kernel: &Kernel,
     session: &SessionAt,
     context: &SecurityContext,
+    locks: &Locks<'_>,
     channel: ChannelId,
     thread: ThreadId,
     spec: &ThreadSpec,
 ) -> Result<(), SessionError> {
     let channel = session.channel_for(kernel, context, channel, Reaching::Reading).await?;
     require_opening_in(kernel, &channel, context, spec).await?;
-    open_in(log, kernel, session, &channel, context, thread, spec).await
+    open_in(log, kernel, session, &channel, context, locks, thread, spec).await
 }
 
 /// Whether `context` may open a thread as `spec` says in `channel`, reached already
@@ -180,16 +188,22 @@ async fn require_opening_in(
 ///
 /// # Errors
 /// As `open`, but for `require_opening`.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "a part of a procedure: its log and its locks beside what it acts on"
+)]
 async fn open_in(
     log: &mut CompensationLog,
     kernel: &Kernel,
     session: &SessionAt,
     channel: &ChannelAt,
     context: &SecurityContext,
+    locks: &Locks<'_>,
     thread: ThreadId,
     spec: &ThreadSpec,
 ) -> Result<(), SessionError> {
     let listed = channel.controller().load();
+    let opened = locks.locked(Key::Thread(listed.session_id, listed.id, thread))?;
     // What a thread owns, it lets go and deletes as it is closed (issue 598): no agent that takes
     // part in the session already.
     let in_session = session.controller().load();
@@ -221,12 +235,8 @@ async fn open_in(
     // stopped meanwhile refuses them as they are.
     match channel {
         ChannelAt::Running(running) => {
-            running.open_thread(context, thread, spec).await?.carried_out().await;
-            let (running, context) = (Arc::clone(running), context.clone());
-            log.record("opening a thread", async move {
-                running.close_thread(&context, thread).await?;
-                Ok(())
-            });
+            let opening = running.open_thread(&opened, context, thread, spec).await?;
+            log.keep("opening a thread", opening).carried_out().await;
         }
         ChannelAt::Stopped(_, state) => {
             let opening = spec.opening(context.caller_id);
@@ -245,7 +255,7 @@ async fn open_in(
     }
     let line = (channel, HistoryAccess::None, thread);
     for founder in asked {
-        take_into_channel(log, kernel, session, context, founder, founding, line).await?;
+        take_into_channel(log, kernel, session, context, locks, founder, founding, line).await?;
     }
     for founder in joining {
         take_into_thread(log, kernel, channel, context, founder, thread).await?;
@@ -381,8 +391,10 @@ impl InSession for Close {
         (): (),
         kernel: &Kernel,
         session: SessionAt,
+        locks: &Locks<'_>,
         _: &mut CompensationLog,
     ) -> Result<bool, SessionError> {
+        let locked = locks.locked(Key::Thread(self.session, self.channel, self.thread))?;
         let Self { context, channel, thread, .. } = self;
         let channel = session.channel_for(kernel, &context, channel, Reaching::Reading).await?;
         let owned = owned_by(channel.state(), thread).await;
@@ -399,7 +411,7 @@ impl InSession for Close {
         for agent in owned {
             kernel.agent_manager().delete(&context, agent).await.map_err(Error::from)?;
         }
-        close(kernel, &channel, &context, thread).await
+        close(kernel, &locked, &channel, &context, thread).await
     }
 }
 
@@ -446,22 +458,26 @@ async fn require_closing(
     Ok(asking.await?)
 }
 
-/// Closes `thread` of `channel` on behalf of `context`, asked again with nobody leaving: in a
-/// running channel by `run` (`ChannelLoop::close_thread`), in one that does not run recorded at
-/// once by its state (`ChannelStateController::close`, issue 659), taken over with the leaves its
-/// history missed recorded (`ChannelAt::stopped`). `false` if it is not open.
+/// Closes `thread` of `channel` on behalf of `context`, for a procedure that holds it, `locked` its
+/// proof, asked again with nobody leaving: in a running channel by `run`
+/// (`ChannelLoop::close_thread`), in one that does not run recorded at once by its state
+/// (`ChannelStateController::close`), taken over with the leaves its history missed recorded
+/// (`ChannelAt::stopped`). `false` if it is not open.
 ///
 /// # Errors
 /// As `require_closing` and `ChannelLoop::close_thread`; what storing a stopped channel's state
 /// reports.
 async fn close(
     kernel: &Kernel,
+    locked: &Locked<'_>,
     channel: &ChannelAt,
     context: &SecurityContext,
     thread: ThreadId,
 ) -> Result<bool, SessionError> {
     let (controller, state) = match channel {
-        ChannelAt::Running(running) => return Ok(running.close_thread(context, thread).await?),
+        ChannelAt::Running(running) => {
+            return Ok(running.close_thread(locked, context, thread).await?);
+        }
         ChannelAt::Stopped(controller, state) => (controller, state),
     };
     if !require_closing(kernel, channel, context, thread, &[]).await? {

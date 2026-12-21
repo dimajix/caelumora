@@ -309,7 +309,7 @@ thread at no message. The opening and the closing of a thread are announced in t
 in the channel's state (`ChannelState::threads`), the closed ones as closed, from which the channel
 builds the open ones again as it starts; every actor starts again in the threads its ranges of
 attendance hold open, in the line if each of them was closed - and one without such a range joins
-where it last took part (`ChannelLoop::start_member`, issue 659). Every founder new to the channel
+where it last took part (`ChannelLoop::start_listed`, issue 659). Every founder new to the channel
 is asked before the thread is there; one that cannot be taken in after all - whose actor cannot
 start - rolls the opening back: whoever was taken in is taken out again as if never taken in, the
 thread closed in the opener's name as a thread is closed, refused while anyone still takes part in
@@ -1102,7 +1102,7 @@ they go out of every channel of it as well:
     refused. The
     other way round, one listed whose join the history did not record - a store having failed in
     between - joins the line as the channel starts its actor, in the kernel's name
-    (`ChannelLoop::start_member`). Who takes part is held by the channel's state, loaded with it as
+    (`ChannelLoop::start_listed`). Who takes part is held by the channel's state, loaded with it as
     its history's fold - folded anew from the history where it is short or cannot be read -, so
     that a channel whose history cannot be read does not start.
     What an agent let go so had under way stays in its state, nothing being told then; taken in

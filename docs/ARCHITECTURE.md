@@ -18,7 +18,7 @@ the rules the graph keeps, is in [CRATES.md](CRATES.md).
 | `caelumora-entity` | The machinery every kind of entity is built on: its `Lifecycle` with what goes with a document, the writing of its document (`LiveDocument`, `StoredDocument`, `Writing`), the `LiveRegistry` and the shared controllers of a kind (`SharedControllers`). It knows no kind: what it needs of one it asks through a trait the kind's owner answers. The kernel and the plugins build their kinds on it; a library does not link it. |
 | `caelumora-microkernel` | Makes the services of a program of each other, by type and by reach, and opens them. It knows no subject and links no crate of the workspace. See [The microkernel](#the-microkernel). |
 | `caelumora-events` | The event bus: changes of entities, announced to whoever follows them and may read them. See [EVENTS.md](EVENTS.md). |
-| `caelumora-locks` | What keeps procedures apart: the trait `Procedure`, the `ProcedureExecutor`, which carries one out while it holds the objects it locks, and the leases of sessions against the other processes (`SessionLeases`, `SessionLocks`). It holds no subject: the objects it locks and the sessions it leases are named by the domain (`Key`, `SessionId`). See [Managers and controllers](#managers-and-controllers). |
+| `caelumora-locks` | What keeps procedures apart: the trait `Procedure`, the `ProcedureExecutor`, which carries one out while it holds the objects it locks, the proof of a key held that a step takes (`Locked`), and the leases of sessions against the other processes (`SessionLeases`, `SessionLocks`). It holds no subject: the objects it locks and the sessions it leases are named by the domain (`Key`, `SessionId`). See [Managers and controllers](#managers-and-controllers). |
 | `caelumora-kernel` | Where everything runs, [by subject](#the-kernels-modules): sessions with their channels, agents, users, groups, workspaces, projects, and beneath them components, content storages, secrets, and the binding of the procedures to the kernel. Its centre is the `Kernel`, built once by the `KernelBuilder`. |
 | `caelumora-api` | What a library is given and declares: `ActorRuntime`, `WorkRuntime`, the readers, the components, `LibraryBuilder`, the facets of the models, and the errors they answer in. It depends on the domain alone. |
 | `caelumora-agents` | What an agent does in a channel: both kinds of agent, the one owner of an agent's state in a channel, the turn, and the facets components serve. The essential library (`AgentsLibrary`); without it the program is a chat between users. |
@@ -242,9 +242,12 @@ other such changes. The conflict decides whether a change is one, not what it ch
     holds its objects until `run` answers.
 *   Holding its objects, it checks the state and the permissions no single object checks, before
     it asks anything of others. It carries the change out by the objects' building blocks, which
-    enforce what they do and know nothing of locking.
-*   It records how to undo each step (`CompensationLog`); the executor undoes them if a later step
-    fails.
+    enforce what they do. Those public on a type plugins and frontends hold take the proof of its
+    lock (`Locked`), had of a key held exclusively and covering what lies beneath it: a step
+    refuses what it does not cover (`Uncovered`), a fault of the procedure's locks. Those of a
+    narrower reach do not yet (issue [706](../issues/706-a-members-reach-is-its-types.md)).
+*   It records how to undo each step (`CompensationLog`), or keeps the one a step returns
+    (`Compensated`); the executor undoes them if a later step fails.
 *   A procedure within a session is an `InSession`, given the session running or stored
     (`SessionAt`). No procedure starts the session to change it but opening it. No procedure runs
     within another.

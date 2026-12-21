@@ -1287,6 +1287,7 @@ impl Procedure for Built {
         self,
         (): (),
         kernel: &Kernel,
+        locks: &Locks<'_>,
         log: &mut CompensationLog,
     ) -> Result<Arc<SessionLoop>, SessionError> {
         let Self { context, mut session, mut channels } = self;
@@ -1310,7 +1311,8 @@ impl Procedure for Built {
             let into = Some((&channel, HistoryAccess::None, line));
             for participant in participants {
                 let founder = participant.actor_id();
-                take_in(log, kernel, &in_session, &context, founder, Entry::Founding, into).await?;
+                let founding = Entry::Founding;
+                take_in(log, kernel, &in_session, &context, locks, founder, founding, into).await?;
             }
         }
         Ok(session_loop)

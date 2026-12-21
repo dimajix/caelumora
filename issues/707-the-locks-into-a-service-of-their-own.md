@@ -71,3 +71,13 @@ Decided by the maintainer on 2026-12-21, from the plan:
   `InSession` by a blanket implementation once it is another crate's trait (Rust's orphan rule):
   `procedure_in_session!` implements it for each procedure within a session instead, by two
   generic functions of `in_session`. Only the kernel binds the executor to itself (`lock::bind`).
+- **2026-12-21** — The second step implemented. `carry_out` is handed the procedure's locks;
+  `Locks::locked` gives the proof of a key held exclusively, also of one beneath it, as the key
+  above covers it. The steps require it covered: `ChannelLoop::cancel_actors`, `open_thread`,
+  `close_thread`, `start_member`, `SessionController::set_workspace` and `set_project`,
+  `SessionAt::set_workspace` (storing and following it, taken back as a whole) and
+  `project::controller::lift`. The parts of a procedure that hand a proof on take the locks
+  (`take_in`, `thread::open`, `move_to`, the workspace's `attach`). `Compensation` is a trait,
+  `CompensationLog` one, and `open_thread` and both workspace steps return `Compensated`.
+  `start_member` keeps its reach, as `ResolvedParticipant` is the crate's; the lifecycle of
+  projects takes no proof, as the cascade of every holder hands it out (`Cascaded::lifecycle`).

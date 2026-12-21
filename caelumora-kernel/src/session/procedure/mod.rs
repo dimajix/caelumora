@@ -205,6 +205,7 @@ impl InSession for Open {
         (): (),
         kernel: &Kernel,
         session: SessionAt,
+        _: &Locks<'_>,
         _: &mut CompensationLog,
     ) -> Result<Arc<SessionLoop>, SessionError> {
         started(kernel, session).await
@@ -304,6 +305,7 @@ impl InSession for Update {
         (): (),
         _: &Kernel,
         session: SessionAt,
+        _: &Locks<'_>,
         _: &mut CompensationLog,
     ) -> Result<(), SessionError> {
         let Self { context, change, .. } = self;
@@ -373,6 +375,7 @@ impl Procedure for Stop {
         self,
         there: bool,
         kernel: &Kernel,
+        _: &Locks<'_>,
         _: &mut CompensationLog,
     ) -> Result<bool, SessionError> {
         if !there {
@@ -431,6 +434,7 @@ impl Procedure for Delete {
         self,
         there: bool,
         kernel: &Kernel,
+        _: &Locks<'_>,
         log: &mut CompensationLog,
     ) -> Result<bool, SessionError> {
         if !there {
@@ -482,6 +486,7 @@ impl Procedure for Restore {
         self,
         there: bool,
         kernel: &Kernel,
+        _: &Locks<'_>,
         log: &mut CompensationLog,
     ) -> Result<Session, SessionError> {
         if !there {
@@ -680,6 +685,7 @@ impl Procedure for Purge {
         self,
         there: bool,
         kernel: &Kernel,
+        _: &Locks<'_>,
         _: &mut CompensationLog,
     ) -> Result<bool, SessionError> {
         if !there {
@@ -839,6 +845,7 @@ impl Procedure for ShutDown {
         self,
         ids: Vec<SessionId>,
         kernel: &Kernel,
+        _: &Locks<'_>,
         _: &mut CompensationLog,
     ) -> Result<(), SessionError> {
         let sessions = kernel.session_register();
@@ -1290,6 +1297,7 @@ mod tests {
                 self,
                 (): (),
                 kernel: &Kernel,
+                _: &Locks<'_>,
                 _: &mut CompensationLog,
             ) -> Result<()> {
                 self.go.acquire().await?.forget();
