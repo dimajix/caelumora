@@ -9,8 +9,8 @@
 //! Holding its objects, it checks the state it finds and the permissions of what no single object
 //! does, before it asks anything of others - the building blocks enforce what they do themselves -,
 //! and carries the change out or refuses it (`Procedure::carry_out`), recording how to undo each
-//! step (`Compensation`), which the executor undoes, the last first, if a later step fails. Nothing
-//! waits while it holds anything, so no order of locks is needed; a key at which a deferred
+//! step (`CompensationLog`), which the executor undoes, the last first, if a later step fails.
+//! Nothing waits while it holds anything, so no order of locks is needed; a key at which a deferred
 //! procedure waits admits nobody after it, so that a stop is not starved by a stream of small
 //! changes.
 //!
@@ -47,7 +47,7 @@ pub use locks::{Conflict, Locks};
 use async_trait::async_trait;
 use caelumora_domain::session::SessionId;
 use caelumora_domain::store::StoreError;
-use caelumora_entity::compensation::Compensation;
+use caelumora_entity::compensation::CompensationLog;
 
 /// A guarded structural change: one that has to hold objects a `Key` names against other such
 /// changes, carried out by the `ProcedureExecutor` in a task of its own.
@@ -80,7 +80,7 @@ pub trait Procedure: Send + Sync + 'static {
         self,
         plan: Self::Plan,
         context: &Self::Context,
-        log: &mut Compensation,
+        log: &mut CompensationLog,
     ) -> Result<Self::Output, Self::Error>;
 
     /// What it answers, refused as it enumerated - `refusal`, that another process holds a session

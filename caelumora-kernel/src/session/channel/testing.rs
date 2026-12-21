@@ -69,7 +69,7 @@ use caelumora_domain::user::testing::make_user;
 use caelumora_domain::user::UserId;
 use caelumora_domain::value::name::Name;
 use caelumora_domain::work::TurnId;
-use caelumora_entity::compensation::Compensation;
+use caelumora_entity::compensation::CompensationLog;
 use caelumora_locks::{Conflict, Locks, Procedure};
 use caelumora_security::{AccessPolicy, ActionType, Policies, SecurityContext};
 use caelumora_store::testing::record_users;
@@ -981,7 +981,7 @@ impl Procedure for Holding {
         locks.exclusive(self.key)
     }
 
-    async fn carry_out(self, (): (), _: &Kernel, _: &mut Compensation) -> Result<(), Error> {
+    async fn carry_out(self, (): (), _: &Kernel, _: &mut CompensationLog) -> Result<(), Error> {
         self.change.into_inner().unwrap_or_else(sync::PoisonError::into_inner).await
     }
 }

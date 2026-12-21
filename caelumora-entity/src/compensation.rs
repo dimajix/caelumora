@@ -1,4 +1,4 @@
-//! `Compensation`: the steps a change of several steps did, undone the last first if a later one
+//! `CompensationLog`: the steps a change of several steps did, undone the last first if a later one
 //! fails.
 //!
 //! A procedure's compensation is undone by the executor. A part's or a building block's is undone
@@ -14,11 +14,11 @@ use tracing::warn;
 
 /// The steps a change of several steps did, undone the last first if a later one fails.
 #[derive(Default)]
-pub struct Compensation {
+pub struct CompensationLog {
     steps: Vec<(&'static str, BoxFuture<'static, anyhow::Result<()>>)>,
 }
 
-impl Compensation {
+impl CompensationLog {
     /// Records how to undo the step just done.
     ///
     /// `undo` runs only if the step is undone, and answers whether it could be. `what` names the
@@ -53,9 +53,9 @@ impl Compensation {
 /// What `part` fails with, once what it did is undone.
 pub async fn all_or_nothing<T, E>(
     what: &str,
-    part: impl AsyncFnOnce(&mut Compensation) -> Result<T, E>,
+    part: impl AsyncFnOnce(&mut CompensationLog) -> Result<T, E>,
 ) -> Result<T, E> {
-    let mut log = Compensation::default();
+    let mut log = CompensationLog::default();
     let done = part(&mut log).await;
     if done.is_err() {
         log.undo(what).await;
@@ -89,7 +89,7 @@ mod tests {
     async fn a_part_that_is_done_is_kept() {
         let log = Log::default();
 
-        let done = all_or_nothing("a part done", async |part: &mut Compensation| {
+        let done = all_or_nothing("a part done", async |part: &mut CompensationLog| {
             part.record("its step", undoing(&log, "its step undone"));
             Ok::<_, anyhow::Error>("done")
         })
@@ -105,7 +105,7 @@ mod tests {
     async fn a_part_that_fails_is_undone_the_last_first() {
         let log = Log::default();
 
-        let failed = all_or_nothing("a part failing", async |part: &mut Compensation| {
+        let failed = all_or_nothing("a part failing", async |part: &mut CompensationLog| {
             part.record("the first step", undoing(&log, "the first undone"));
             part.record("the second step", async { Err(anyhow!("it cannot be undone")) });
             part.record("the third step", undoing(&log, "the third undone"));

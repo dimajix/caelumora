@@ -18,7 +18,7 @@ use caelumora_domain::scope::Scope;
 use caelumora_domain::store::StoreError;
 use caelumora_domain::value::name::{named, Name};
 use caelumora_domain::work::TurnId;
-use caelumora_entity::compensation::Compensation;
+use caelumora_entity::compensation::CompensationLog;
 use caelumora_kernel::agent::{AgentError, AgentManager, AgentSpec};
 use caelumora_kernel::error::{refusal, user_message};
 use caelumora_kernel::kernel::Kernel;
@@ -371,7 +371,7 @@ impl Procedure for Starting {
         self,
         (): (),
         kernel: &Kernel,
-        log: &mut Compensation,
+        log: &mut CompensationLog,
     ) -> SubAgentResult<SubAgent> {
         let Self { giver, personality, origin, brief, turn, thread } = self;
         let channel = giver.channel;

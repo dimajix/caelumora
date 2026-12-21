@@ -13,7 +13,7 @@
 use crate::{Procedure, ProcedureError, SessionLease, SessionLeases};
 use caelumora_domain::lock::Key;
 use caelumora_domain::session::SessionId;
-use caelumora_entity::compensation::{all_or_nothing, Compensation};
+use caelumora_entity::compensation::{all_or_nothing, CompensationLog};
 use std::any;
 use std::collections::hash_map::Entry as MapEntry;
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -380,7 +380,7 @@ pub(crate) async fn carry_out<P: Procedure>(
         }
     };
     locks.settle();
-    let carried_out = all_or_nothing(name, async |log: &mut Compensation| {
+    let carried_out = all_or_nothing(name, async |log: &mut CompensationLog| {
         procedure.carry_out(plan, context, log).await
     })
     .await;

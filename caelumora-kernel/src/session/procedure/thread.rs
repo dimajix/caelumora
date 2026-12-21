@@ -29,7 +29,7 @@ use caelumora_domain::channel::{ChannelId, ChannelState, HistoryAccess, ThreadId
 use caelumora_domain::history::Reader;
 use caelumora_domain::lock::Key;
 use caelumora_domain::session::SessionId;
-use caelumora_entity::compensation::Compensation;
+use caelumora_entity::compensation::CompensationLog;
 use caelumora_locks::{Conflict, Locks};
 use caelumora_security::SecurityContext;
 use std::collections::HashSet;
@@ -101,7 +101,7 @@ impl InSession for Open {
         (): (),
         kernel: &Kernel,
         session: SessionAt,
-        log: &mut Compensation,
+        log: &mut CompensationLog,
     ) -> Result<ThreadId, SessionError> {
         let Self { context, channel, thread, spec, .. } = self;
         let reached = session.channel_for(kernel, &context, channel, Reaching::Reading).await?;
@@ -144,7 +144,7 @@ impl InSession for Open {
 /// `participant::take_into_thread`; what reading or storing the state of a channel that does not
 /// run reports.
 pub async fn open(
-    log: &mut Compensation,
+    log: &mut CompensationLog,
     kernel: &Kernel,
     session: &SessionAt,
     context: &SecurityContext,
@@ -181,7 +181,7 @@ async fn require_opening_in(
 /// # Errors
 /// As `open`, but for `require_opening`.
 async fn open_in(
-    log: &mut Compensation,
+    log: &mut CompensationLog,
     kernel: &Kernel,
     session: &SessionAt,
     channel: &ChannelAt,
@@ -381,7 +381,7 @@ impl InSession for Close {
         (): (),
         kernel: &Kernel,
         session: SessionAt,
-        _: &mut Compensation,
+        _: &mut CompensationLog,
     ) -> Result<bool, SessionError> {
         let Self { context, channel, thread, .. } = self;
         let channel = session.channel_for(kernel, &context, channel, Reaching::Reading).await?;

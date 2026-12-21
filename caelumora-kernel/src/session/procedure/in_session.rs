@@ -12,7 +12,7 @@ use caelumora_domain::channel::{Channel, ChannelId};
 use caelumora_domain::lock::Key;
 use caelumora_domain::session::{Session, SessionId};
 use caelumora_domain::store::{StoreError, StoreResultExt};
-use caelumora_entity::compensation::Compensation;
+use caelumora_entity::compensation::CompensationLog;
 use caelumora_locks::{Conflict, Locks};
 use caelumora_security::{AccessQuestions, SecurityContext, Verb, JOIN};
 use std::sync::Arc;
@@ -68,7 +68,7 @@ pub trait InSession: Send + Sync + 'static {
         plan: Self::Plan,
         kernel: &Kernel,
         session: SessionAt,
-        log: &mut Compensation,
+        log: &mut CompensationLog,
     ) -> Result<Self::Output, SessionError>;
 }
 
@@ -257,7 +257,7 @@ macro_rules! procedure_in_session {
                 self,
                 plan: Self::Plan,
                 kernel: &$crate::kernel::Kernel,
-                log: &mut caelumora_entity::compensation::Compensation,
+                log: &mut caelumora_entity::compensation::CompensationLog,
             ) -> Result<Self::Output, $crate::session::SessionError> {
                 $crate::session::procedure::in_session::carry_out(self, plan, kernel, log).await
             }
@@ -294,7 +294,7 @@ pub(crate) async fn carry_out<P: InSession>(
     procedure: P,
     plan: Result<P::Plan, SessionError>,
     kernel: &Kernel,
-    log: &mut Compensation,
+    log: &mut CompensationLog,
 ) -> Result<P::Output, SessionError> {
     let plan = plan?;
     let id = procedure.reach().session;

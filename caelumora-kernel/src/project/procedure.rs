@@ -26,7 +26,7 @@ use caelumora_domain::removal::Removal;
 use caelumora_domain::scope::{Holding, Scope};
 use caelumora_domain::session::{Session, SessionField, SessionId};
 use caelumora_domain::store::{EntityKind, StoreResultExt, Stored};
-use caelumora_entity::compensation::{all_or_nothing, Compensation};
+use caelumora_entity::compensation::{all_or_nothing, CompensationLog};
 use caelumora_entity::lifecycle::Lifecycle;
 use caelumora_locks::{Conflict, Locks, Procedure, ProcedureError};
 use caelumora_security::SecurityContext;
@@ -87,7 +87,7 @@ impl Procedure for Delete {
         self,
         read: ProjectResult<()>,
         kernel: &Kernel,
-        log: &mut Compensation,
+        log: &mut CompensationLog,
     ) -> ProjectResult<bool> {
         read?;
         let Self { context, id } = self;
@@ -165,7 +165,7 @@ impl Procedure for Restore {
         self,
         read: ProjectResult<()>,
         kernel: &Kernel,
-        log: &mut Compensation,
+        log: &mut CompensationLog,
     ) -> ProjectResult<Project> {
         read?;
         let Self { context, id } = self;
@@ -238,7 +238,7 @@ impl Procedure for Purge {
         self,
         read: ProjectResult<()>,
         kernel: &Kernel,
-        _: &mut Compensation,
+        _: &mut CompensationLog,
     ) -> ProjectResult<bool> {
         read?;
         let Self { context, id } = self;
@@ -325,7 +325,7 @@ impl Procedure for Lift {
         self,
         read: ProjectResult<()>,
         kernel: &Kernel,
-        _: &mut Compensation,
+        _: &mut CompensationLog,
     ) -> ProjectResult<()> {
         let Self { context, id, name, scope } = self;
         read?;

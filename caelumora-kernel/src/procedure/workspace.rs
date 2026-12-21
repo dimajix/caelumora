@@ -15,7 +15,7 @@ use caelumora_domain::security::{Grant, Subject};
 use caelumora_domain::session::{Session, SessionId};
 use caelumora_domain::store::{StoreError, Stored};
 use caelumora_domain::workspace::{Workspace, WorkspaceId};
-use caelumora_entity::compensation::Compensation;
+use caelumora_entity::compensation::CompensationLog;
 use caelumora_locks::{Conflict, Locks, Procedure, ProcedureError};
 use caelumora_security::{ActionType, Enforcement, SecurityContext};
 use std::sync::Arc;
@@ -66,7 +66,7 @@ impl Procedure for AttachWorkspace {
         self,
         there: bool,
         kernel: &Kernel,
-        log: &mut Compensation,
+        log: &mut CompensationLog,
     ) -> Result<(), SessionError> {
         let Self { context, id, workspace, share } = self;
         attach(log, kernel, there, &context, id, Some(workspace), share).await
@@ -111,7 +111,7 @@ impl Procedure for DetachWorkspace {
         self,
         there: bool,
         kernel: &Kernel,
-        log: &mut Compensation,
+        log: &mut CompensationLog,
     ) -> Result<(), SessionError> {
         attach(log, kernel, there, &self.context, self.id, None, None).await
     }
@@ -145,7 +145,7 @@ impl Procedure for DetachWorkspace {
 /// - as `require_attachable`;
 /// - whatever sharing, storing or holding it reports.
 async fn attach(
-    log: &mut Compensation,
+    log: &mut CompensationLog,
     kernel: &Kernel,
     there: bool,
     context: &SecurityContext,

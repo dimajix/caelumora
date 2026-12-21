@@ -30,7 +30,7 @@ use caelumora_domain::channel::{Channel, ChannelId, HistoryAccess, Participant, 
 use caelumora_domain::lock::Key;
 use caelumora_domain::session::{Session, SessionId};
 use caelumora_domain::store::{StoreError, StoreResult, Stored};
-use caelumora_entity::compensation::{all_or_nothing, Compensation};
+use caelumora_entity::compensation::{all_or_nothing, CompensationLog};
 use caelumora_locks::{Conflict, Locks, Procedure};
 use caelumora_security::{ActionType, Enforcement, SecurityContext, JOIN, OPEN_THREAD};
 use futures::future;
@@ -126,7 +126,7 @@ impl InSession for TakeIn {
         (): (),
         kernel: &Kernel,
         session: SessionAt,
-        log: &mut Compensation,
+        log: &mut CompensationLog,
     ) -> Result<(), SessionError> {
         let Self { context, participant, coming_in, .. } = self;
         let access = kernel.access_policy();
@@ -283,7 +283,7 @@ impl InSession for LetGo {
         (): (),
         kernel: &Kernel,
         session: SessionAt,
-        _: &mut Compensation,
+        _: &mut CompensationLog,
     ) -> Result<(), SessionError> {
         let Self { context, participant, from, exit, .. } = self;
         match from {
@@ -366,7 +366,7 @@ impl InSession for TakeIntoThread {
         (): (),
         kernel: &Kernel,
         session: SessionAt,
-        log: &mut Compensation,
+        log: &mut CompensationLog,
     ) -> Result<(), SessionError> {
         let Self { context, channel, thread, participant, entry, .. } = self;
         let channel = session.channel_for(kernel, &context, channel, Reaching::Reading).await?;
@@ -446,7 +446,7 @@ impl InSession for LetGoFromThread {
         (): (),
         kernel: &Kernel,
         session: SessionAt,
-        _: &mut Compensation,
+        _: &mut CompensationLog,
     ) -> Result<(), SessionError> {
         let Self { context, channel, thread, participant, exit, .. } = self;
         let channel = session.channel_for(kernel, &context, channel, Reaching::Reading).await?;
@@ -514,7 +514,7 @@ impl Entry {
 /// # Errors
 /// As `take_into_session` and `take_into_channel`.
 pub(crate) async fn take_in(
-    log: &mut Compensation,
+    log: &mut CompensationLog,
     kernel: &Kernel,
     session: &SessionAt,
     context: &SecurityContext,
@@ -544,7 +544,7 @@ pub(crate) async fn take_in(
 /// `StoreError::PermissionDenied` for an agent that cannot run; `SessionError::CannotTakeIn` for
 /// an internal actor; what storing the session reports.
 pub(crate) async fn take_into_session(
-    log: &mut Compensation,
+    log: &mut CompensationLog,
     kernel: &Kernel,
     session: &SessionAt,
     context: &SecurityContext,
@@ -709,7 +709,7 @@ async fn require_entry(
 /// `StoreError` if whoever stores it may not change it; `ChannelError::Stopped` if the channel
 /// stopped before it started the actor.
 pub(crate) async fn take_into_channel(
-    log: &mut Compensation,
+    log: &mut CompensationLog,
     kernel: &Kernel,
     session: &SessionAt,
     context: &SecurityContext,
@@ -749,7 +749,7 @@ pub(crate) async fn take_into_channel(
     // Listed, and the channel as it was stored again by `step` if their actor cannot start, or
     // their join cannot be recorded - the one step of taking them in, all or nothing -; once it is
     // done, by `log`, before the actor leaves or the leave is recorded (issue 603).
-    let list = async |step: &mut Compensation| -> Result<Channel, SessionError> {
+    let list = async |step: &mut CompensationLog| -> Result<Channel, SessionError> {
         let before = controller.add_participant(&entry.storing(context), listed).await?;
         let undo = taking_back(controller, participant, before.clone());
         step.record("listing someone in a channel", async move { Ok(undo.await?) });
@@ -1158,7 +1158,7 @@ pub(crate) enum ThreadEntry {
 /// `ChannelError::Stopped` if the channel stopped before it announced the
 /// join; what reading or storing the history of a channel that does not run reports.
 pub(crate) async fn take_into_thread(
-    log: &mut Compensation,
+    log: &mut CompensationLog,
     kernel: &Kernel,
     channel: &ChannelAt,
     context: &SecurityContext,
@@ -1433,7 +1433,7 @@ impl Procedure for Follow {
         self,
         followed: Self::Plan,
         kernel: &Kernel,
-        _: &mut Compensation,
+        _: &mut CompensationLog,
     ) -> Result<(), SessionError> {
         let sessions = kernel.session_register();
         for (id, agents) in followed {

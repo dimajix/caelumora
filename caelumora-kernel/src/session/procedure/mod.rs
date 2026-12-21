@@ -42,7 +42,7 @@ use caelumora_domain::removal::Removal;
 use caelumora_domain::session::{Session, SessionId};
 use caelumora_domain::store::state::State;
 use caelumora_domain::store::{StoreError, StoreResult, StoreResultExt, Stored};
-use caelumora_entity::compensation::{all_or_nothing, Compensation};
+use caelumora_entity::compensation::{all_or_nothing, CompensationLog};
 use caelumora_entity::lifecycle::Lifecycle;
 use caelumora_locks::{Conflict, Locks, Procedure, ProcedureError};
 use caelumora_security::{ActionType, Enforcement, SecurityContext, STOP};
@@ -65,7 +65,7 @@ pub(crate) const SHUTDOWN_BOUND: Duration = Duration::from_secs(8);
 /// before it is made: a session not made yet is not there to delete or purge, and what storing it
 /// made of it is taken back by storing it already (`persist`). For every procedure that creates a
 /// session.
-pub(crate) fn record_creation(log: &mut Compensation, kernel: &Arc<Kernel>, id: SessionId) {
+pub(crate) fn record_creation(log: &mut CompensationLog, kernel: &Arc<Kernel>, id: SessionId) {
     let kernel = Arc::clone(kernel);
     log.record("creating the session", async move { roll_back_creation(&kernel, id).await });
 }
@@ -80,7 +80,7 @@ pub(crate) fn record_creation(log: &mut Compensation, kernel: &Arc<Kernel>, id: 
 async fn roll_back_creation(kernel: &Kernel, id: SessionId) -> Result<()> {
     let system = SecurityContext::system();
     let removal = Removal::now(system.caller_id);
-    all_or_nothing("deleting a session not made", async |log: &mut Compensation| {
+    all_or_nothing("deleting a session not made", async |log: &mut CompensationLog| {
         delete(log, kernel, &system, id, &removal).await
     })
     .await?;
@@ -205,7 +205,7 @@ impl InSession for Open {
         (): (),
         kernel: &Kernel,
         session: SessionAt,
-        _: &mut Compensation,
+        _: &mut CompensationLog,
     ) -> Result<Arc<SessionLoop>, SessionError> {
         started(kernel, session).await
     }
@@ -304,7 +304,7 @@ impl InSession for Update {
         (): (),
         _: &Kernel,
         session: SessionAt,
-        _: &mut Compensation,
+        _: &mut CompensationLog,
     ) -> Result<(), SessionError> {
         let Self { context, change, .. } = self;
         Ok(change(Arc::clone(session.controller()), context).await?)
@@ -373,7 +373,7 @@ impl Procedure for Stop {
         self,
         there: bool,
         kernel: &Kernel,
-        _: &mut Compensation,
+        _: &mut CompensationLog,
     ) -> Result<bool, SessionError> {
         if !there {
             return Err(SessionError::NotFound(self.id));
@@ -431,7 +431,7 @@ impl Procedure for Delete {
         self,
         there: bool,
         kernel: &Kernel,
-        log: &mut Compensation,
+        log: &mut CompensationLog,
     ) -> Result<bool, SessionError> {
         if !there {
             return Ok(false);
@@ -482,7 +482,7 @@ impl Procedure for Restore {
         self,
         there: bool,
         kernel: &Kernel,
-        log: &mut Compensation,
+        log: &mut CompensationLog,
     ) -> Result<Session, SessionError> {
         if !there {
             return Err(SessionError::NotFound(self.id));
@@ -528,7 +528,7 @@ impl Procedure for Restore {
 /// As `to_delete`; `SessionError::ScopeNotEmpty` if something of its scope or its own project's is
 /// left that `context` may not delete; whatever else the stores report.
 pub(crate) async fn delete(
-    log: &mut Compensation,
+    log: &mut CompensationLog,
     kernel: &Kernel,
     context: &SecurityContext,
     id: SessionId,
@@ -599,7 +599,7 @@ async fn to_delete(
 ///   before its parts come back;
 /// - whatever the store reports as its parts are restored.
 pub(crate) async fn restore(
-    log: &mut Compensation,
+    log: &mut CompensationLog,
     kernel: &Kernel,
     context: &SecurityContext,
     id: SessionId,
@@ -680,7 +680,7 @@ impl Procedure for Purge {
         self,
         there: bool,
         kernel: &Kernel,
-        _: &mut Compensation,
+        _: &mut CompensationLog,
     ) -> Result<bool, SessionError> {
         if !there {
             return Ok(false);
@@ -839,7 +839,7 @@ impl Procedure for ShutDown {
         self,
         ids: Vec<SessionId>,
         kernel: &Kernel,
-        _: &mut Compensation,
+        _: &mut CompensationLog,
     ) -> Result<(), SessionError> {
         let sessions = kernel.session_register();
         join_all(ids.into_iter().map(|id| sessions.stop_running(id, Ending::Stop))).await;
@@ -969,7 +969,7 @@ mod tests {
     use caelumora_domain::value::language::Language;
     use caelumora_domain::value::name::{Name, ScopedName};
     use caelumora_domain::value::time_zone::TimeZone;
-    use caelumora_entity::compensation::Compensation;
+    use caelumora_entity::compensation::CompensationLog;
     use caelumora_locks::{Conflict, Locks, Procedure, ProcedureError};
     use caelumora_security::SecurityContext;
     use caelumora_store::memory::MemoryStore;
@@ -1286,7 +1286,12 @@ mod tests {
                 locks.exclusive(Key::Session(self.session.id))
             }
 
-            async fn carry_out(self, (): (), kernel: &Kernel, _: &mut Compensation) -> Result<()> {
+            async fn carry_out(
+                self,
+                (): (),
+                kernel: &Kernel,
+                _: &mut CompensationLog,
+            ) -> Result<()> {
                 self.go.acquire().await?.forget();
                 kernel.session_register().start(self.session, self.channels).await?;
                 Ok(())

@@ -98,7 +98,7 @@ use caelumora_domain::user::{User, UserId, UserUpdateEvent};
 use caelumora_domain::value::name::{Name, ScopedName};
 use caelumora_domain::value::text::{Description, Introduction};
 use caelumora_domain::workspace::WorkspaceId;
-use caelumora_entity::compensation::Compensation;
+use caelumora_entity::compensation::CompensationLog;
 use caelumora_entity::lifecycle::Lifecycle;
 use caelumora_events::bus::EventBus;
 use caelumora_events::plugin::EventsPlugin;
@@ -1287,7 +1287,7 @@ impl Procedure for Built {
         self,
         (): (),
         kernel: &Kernel,
-        log: &mut Compensation,
+        log: &mut CompensationLog,
     ) -> Result<Arc<SessionLoop>, SessionError> {
         let Self { context, mut session, mut channels } = self;
         record_creation(log, &kernel.session_register().kernel()?, session.id);

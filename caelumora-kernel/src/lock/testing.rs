@@ -11,7 +11,7 @@ use super::KernelExecutor;
 use crate::kernel::Kernel;
 use async_trait::async_trait;
 use caelumora_domain::lock::Key;
-use caelumora_entity::compensation::Compensation;
+use caelumora_entity::compensation::CompensationLog;
 use caelumora_locks::{Conflict, Locks, Procedure};
 use std::sync::Arc;
 use tokio::sync::{oneshot, Semaphore};
@@ -88,7 +88,7 @@ impl Procedure for Holding {
         }
     }
 
-    async fn carry_out(self, (): (), _: &Kernel, _: &mut Compensation) -> anyhow::Result<()> {
+    async fn carry_out(self, (): (), _: &Kernel, _: &mut CompensationLog) -> anyhow::Result<()> {
         let _ = self.held.send(());
         self.release.acquire().await?.forget();
         Ok(())

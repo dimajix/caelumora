@@ -15,7 +15,7 @@ use caelumora_domain::project::{Project, ProjectId};
 use caelumora_domain::security::{Grant, Subject};
 use caelumora_domain::session::{Session, SessionId};
 use caelumora_domain::store::{StoreError, StoreResultExt, Stored};
-use caelumora_entity::compensation::Compensation;
+use caelumora_entity::compensation::CompensationLog;
 use caelumora_locks::{Conflict, Locks, Procedure, ProcedureError};
 use caelumora_security::{ActionType, Enforcement, SecurityContext};
 use std::sync::Arc;
@@ -70,7 +70,7 @@ impl Procedure for Move {
         self,
         there: bool,
         kernel: &Kernel,
-        log: &mut Compensation,
+        log: &mut CompensationLog,
     ) -> Result<(), SessionError> {
         if !there {
             return Err(SessionError::NotFound(self.id));
@@ -104,7 +104,7 @@ impl Procedure for Move {
 /// # Errors
 /// As `project_to_move_to`; whatever making, sharing or storing reports.
 pub(super) async fn move_to(
-    log: &mut Compensation,
+    log: &mut CompensationLog,
     kernel: &Kernel,
     session: &SessionController,
     context: &SecurityContext,

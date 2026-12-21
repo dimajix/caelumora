@@ -243,7 +243,7 @@ other such changes. The conflict decides whether a change is one, not what it ch
 *   Holding its objects, it checks the state and the permissions no single object checks, before
     it asks anything of others. It carries the change out by the objects' building blocks, which
     enforce what they do and know nothing of locking.
-*   It records how to undo each step (`Compensation`); the executor undoes them if a later step
+*   It records how to undo each step (`CompensationLog`); the executor undoes them if a later step
     fails.
 *   A procedure within a session is an `InSession`, given the session running or stored
     (`SessionAt`). No procedure starts the session to change it but opening it. No procedure runs

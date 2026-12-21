@@ -88,7 +88,7 @@ mod tests {
     use crate::kernel::Kernel;
     use crate::session::testing::test_kernel;
     use async_trait::async_trait;
-    use caelumora_entity::compensation::Compensation;
+    use caelumora_entity::compensation::CompensationLog;
     use caelumora_locks::{Conflict, Locks, Procedure, ProcedureError};
     use std::sync::Arc;
     use std::time::Duration;
@@ -111,7 +111,7 @@ mod tests {
             self,
             _: (),
             _: &Kernel,
-            _: &mut Compensation,
+            _: &mut CompensationLog,
         ) -> Result<(), ProcedureError> {
             Ok(())
         }

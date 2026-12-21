@@ -33,7 +33,7 @@ use caelumora_domain::value::language::Language;
 use caelumora_domain::value::name::Name;
 use caelumora_domain::value::time_zone::TimeZone;
 use caelumora_domain::workspace::{WorkspaceChoice, WorkspaceId};
-use caelumora_entity::compensation::Compensation;
+use caelumora_entity::compensation::CompensationLog;
 use caelumora_locks::{Conflict, Locks, Procedure};
 use caelumora_security::{ActionType, Enforcement, SecurityContext};
 use caelumora_store::EntityStores;
@@ -84,7 +84,7 @@ impl Procedure for Create {
         self,
         (): (),
         kernel: &Kernel,
-        log: &mut Compensation,
+        log: &mut CompensationLog,
     ) -> Result<Arc<SessionLoop>, SessionError> {
         let Self { context, id, template_id, spec } = self;
         record_creation(log, &kernel.session_register().kernel()?, id);
@@ -125,7 +125,7 @@ impl Procedure for Create {
 /// - what attaching an existing workspace, making one or sharing one reports;
 /// - as `establish` and `complete`.
 async fn make_from_template(
-    log: &mut Compensation,
+    log: &mut CompensationLog,
     kernel: &Kernel,
     context: &SecurityContext,
     id: SessionId,
@@ -222,7 +222,7 @@ fn wanted_workspace(
 /// What finding or making the agents reports, or taking them in, sharing the workspace or putting
 /// the session into the project.
 async fn complete(
-    log: &mut Compensation,
+    log: &mut CompensationLog,
     kernel: &Kernel,
     context: &SecurityContext,
     template: &SessionTemplate,
@@ -300,7 +300,7 @@ async fn resolve_participants(
 /// As `AgentManager::find_or_create`; `StoreError::PermissionDenied` if `context` may not change
 /// the session; as `participant::take_in`; who took part before stays.
 async fn take_in_participants(
-    log: &mut Compensation,
+    log: &mut CompensationLog,
     kernel: &Kernel,
     context: &SecurityContext,
     template: &SessionTemplate,

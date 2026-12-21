@@ -34,7 +34,7 @@ use caelumora_domain::store::{StoreError, StoreResultExt, Stored};
 use caelumora_domain::template::InternalActorTemplate;
 use caelumora_domain::value::language::Language;
 use caelumora_domain::value::name::Name;
-use caelumora_entity::compensation::Compensation;
+use caelumora_entity::compensation::CompensationLog;
 use caelumora_entity::lifecycle::Lifecycle;
 use caelumora_locks::{Conflict, Locks, Procedure};
 use caelumora_security::{ActionType, Enforcement, SecurityContext};
@@ -115,7 +115,7 @@ impl InSession for Create {
         (): (),
         kernel: &Kernel,
         session: SessionAt,
-        log: &mut Compensation,
+        log: &mut CompensationLog,
     ) -> Result<ChannelId, SessionError> {
         let Self { context, session: session_id, id, spec } = self;
         let sessions = kernel.session_manager();
@@ -308,7 +308,7 @@ impl InSession for Delete {
         (): (),
         kernel: &Kernel,
         session: SessionAt,
-        log: &mut Compensation,
+        log: &mut CompensationLog,
     ) -> Result<bool, SessionError> {
         let Self { context, session: session_id, channel: id } = self;
         let Some(channel) = session.listed_channel_for(kernel, &context, id).await? else {
@@ -420,7 +420,7 @@ impl InSession for Restore {
         read: Result<(), SessionError>,
         kernel: &Kernel,
         session: SessionAt,
-        log: &mut Compensation,
+        log: &mut CompensationLog,
     ) -> Result<(), SessionError> {
         read?;
         let Self { context, session: session_id, channel: id } = self;
@@ -555,7 +555,7 @@ impl Procedure for Start {
         self,
         any: bool,
         kernel: &Kernel,
-        _: &mut Compensation,
+        _: &mut CompensationLog,
     ) -> Result<(), SessionError> {
         let running = kernel.session_register().running(self.session);
         let (true, Some(running)) = (any, running) else { return Ok(()) };
@@ -631,7 +631,7 @@ impl InSession for Reclassify {
         (): (),
         kernel: &Kernel,
         session: SessionAt,
-        _: &mut Compensation,
+        _: &mut CompensationLog,
     ) -> Result<(), SessionError> {
         let Self { context, channel, classification, .. } = self;
         let channel = session.channel_for(kernel, &context, channel, Reaching::Reading).await?;

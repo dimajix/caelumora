@@ -119,7 +119,7 @@ mod tests {
     use caelumora_domain::channel::ChannelId;
     use caelumora_domain::lock::Key;
     use caelumora_domain::session::SessionId;
-    use caelumora_entity::compensation::{all_or_nothing, Compensation};
+    use caelumora_entity::compensation::{all_or_nothing, CompensationLog};
     use std::future::Future;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::{Arc, Mutex};
@@ -189,7 +189,7 @@ mod tests {
             self,
             _: (),
             _: &(),
-            log: &mut Compensation,
+            log: &mut CompensationLog,
         ) -> anyhow::Result<&'static str> {
             self.log.lock().unwrap().push(format!("{} begins", self.name));
             if let Some(release) = &self.release {
@@ -421,7 +421,7 @@ mod tests {
                 locks.exclusive(self.1)
             }
 
-            async fn carry_out(self, _: (), _: &(), _: &mut Compensation) -> anyhow::Result<()> {
+            async fn carry_out(self, _: (), _: &(), _: &mut CompensationLog) -> anyhow::Result<()> {
                 let log = Arc::new(Mutex::new(Vec::new()));
                 let inner = Probe::new("inner", &log).exclusive(self.1);
                 self.0.run(Arc::default(), inner).await.map(drop)
@@ -543,9 +543,14 @@ mod tests {
                 Ok(())
             }
 
-            async fn carry_out(self, _: (), _: &(), log: &mut Compensation) -> anyhow::Result<()> {
+            async fn carry_out(
+                self,
+                _: (),
+                _: &(),
+                log: &mut CompensationLog,
+            ) -> anyhow::Result<()> {
                 log.record("the procedure's step", undoing(&self.0, "the procedure's undone"));
-                all_or_nothing("a part done", async |part: &mut Compensation| {
+                all_or_nothing("a part done", async |part: &mut CompensationLog| {
                     part.record("the part's step", undoing(&self.0, "the part done undone"));
                     Ok::<_, anyhow::Error>(())
                 })
