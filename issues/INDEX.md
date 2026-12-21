@@ -742,6 +742,7 @@ issues are kept is described in [README.md](README.md); those open or in progres
 | [706](706-a-members-reach-is-its-types.md) | open | 1,359 methods and fields in 267 files carry a reach of their own (`pub(crate)`, `pub(super)`), so that a type can open a method to a single caller elsewhere without it being part of its interface, and 75 methods are opened so. |
 | [707](707-the-locks-into-a-service-of-their-own.md) | done | The lock table, the executor of procedures and the leases of sessions lie in the kernel, which every later move of epic 692 needs to carry its procedures out, and the steps of the procedures are kept from plugins and frontends by their reach alone, not by the lock they need. |
 | [708](708-the-channel-loop-is-still-one-type-of-some-150-methods.md) | open | `ChannelLoop` has 147 methods in production code over nine files after [689](689-the-channel-loop-holds-its-actors-tasks-and-table-itself.md) cut out the tasks of its actors and the table of its participants, six times what the rule on large types looks at, and the steps a procedure takes on it with the proof of its lock each have a private twin without one. |
+| [709](709-the-views-of-channels-and-participants-lie-apart-from-their-subject.md) | open | The views of channels and participants lie in `session::view` with the sessions', not in `session::channel` beside the channel they show, as the plan of issue 695 had them; whether they stay one module of the views or follow their subject is undecided. |
 
 ## Integrations
 
