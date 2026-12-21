@@ -71,3 +71,6 @@ microkernel checks hold for the kernel's own subjects.
   backends out of the kernel, comes right after the locks and before the secrets: the vaults of the
   secrets are backends too.
 - **2026-12-21** — The locks moved into `caelumora-locks` (707, its first step): the second move.
+- **2026-12-21** — [707](707-the-locks-into-a-service-of-their-own.md) done and merged: the locks
+  are the service `locks`, a procedure's steps take the proof of its lock, and a subject's error
+  names what its caller may learn. The stores' step comes next.

@@ -1,6 +1,6 @@
 # 707 — The locks into a service of their own
 
-**Status:** open
+**Status:** done
 **Type:** refactoring
 **Priority:** medium
 **Area:** Code structure
@@ -103,3 +103,8 @@ Decided by the maintainer on 2026-12-21, from the plan:
   `cfg(any(test, …))` too, up to its end, no longer the rest of its file: `ChannelLoop` counts
   150, not 100. Its size is issue
   [708](708-the-channel-loop-is-still-one-type-of-some-150-methods.md).
+- **2026-12-21** — Accepted by the maintainer and merged into `main`; done. Of *Done when*, two
+  steps take no proof of the lock, as the maintainer accepted: `start_member` stays crate-private,
+  and the projects' lifecycle takes none (issue
+  [706](706-a-members-reach-is-its-types.md)). The proof is no boundary against plugins yet; that
+  boundary comes with the service `locks` alone making the executor.
