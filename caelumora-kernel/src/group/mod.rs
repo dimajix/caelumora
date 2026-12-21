@@ -349,8 +349,11 @@ mod tests {
         groups: &Arc<dyn EntityStore<Group>>,
     ) -> SessionController {
         let named = Arc::new(GroupManager::permitting(stores, Arc::new(())));
-        let sessions = Lifecycle::permitting(&stores.sessions, Arc::new(()));
-        SessionController::new(sessions.live(session, named), participant_groups(groups))
+        let participants = participant_groups(groups);
+        let sessions =
+            Lifecycle::permitting(&stores.sessions, Arc::new(()))
+                .with_part(Arc::<ParticipantGroups>::clone(&participants));
+        SessionController::new(sessions.live(session, named), participants)
     }
 
     /// The groups of participants kept in `groups`.
@@ -445,9 +448,12 @@ mod tests {
         stores.channels.create(&system, &mut channel).await.unwrap();
         let policies = Policies::permitting_all();
         let named = Arc::new(GroupManager::permitting(&stores, Arc::new(())));
-        let document =
-            Lifecycle::permitting(&stores.channels, Arc::new(())).live(channel.clone(), named);
-        let controller = ChannelController::new(document, policies, participant_groups(&groups));
+        let participants = participant_groups(&groups);
+        let channels =
+            Lifecycle::permitting(&stores.channels, Arc::new(()))
+                .with_part(Arc::<ParticipantGroups>::clone(&participants));
+        let document = channels.live(channel.clone(), named);
+        let controller = ChannelController::new(document, policies, participants);
         let bob = ActorId::User(UserId::new());
         controller.add_participant(&system, Participant::of(bob).unwrap()).await.unwrap();
         let listed_before = controller.add_participant(&system, Participant::of(bob).unwrap());

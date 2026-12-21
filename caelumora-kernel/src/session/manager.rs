@@ -30,7 +30,8 @@ pub(crate) struct SessionManager {
     channel_lifecycle: Arc<Lifecycle<Channel>>,
     /// The finder of the sessions' own projects, a dependent part of the lifecycle of sessions.
     own_projects: Arc<OwnProject>,
-    /// The groups of the participants, which follow the documents of sessions and channels.
+    /// The groups of the participants, a part of the lifecycles of sessions and channels, which the
+    /// controllers take a participant out of first.
     participants: Arc<ParticipantGroups>,
     /// The groups the access lists of the documents name.
     groups: Arc<dyn NamedGroups>,
@@ -49,9 +50,9 @@ impl SessionManager {
     /// The manager of the sessions and channels `session_lifecycle` and `channel_lifecycle` keep,
     /// and of the sessions' own projects `own_projects` finds.
     ///
-    /// The groups of their participants follow them by the dependent part `participants`. `groups`
-    /// tells of the groups the access lists name. What changes is announced as the lifecycles
-    /// announce, and asked of `policies`.
+    /// The groups of their participants follow them as a part of the lifecycles; the controllers
+    /// take a participant out of `participants` first. `groups` tells of the groups the access
+    /// lists name. What changes is announced as the lifecycles announce, and asked of `policies`.
     pub fn new(
         session_lifecycle: Arc<Lifecycle<Session>>,
         channel_lifecycle: Arc<Lifecycle<Channel>>,
@@ -113,6 +114,16 @@ impl SessionManager {
             ChannelController::new(document, self.policies.clone(), participants)
         };
         ChannelController::shared_in(&self.channels, channel.clone(), made).await
+    }
+}
+
+/// What tests do with the sessions past the kernel: build the controllers of a session outside it.
+#[cfg(any(test, feature = "test-support"))]
+impl SessionManager {
+    /// The groups of the participants, the part of the lifecycles of sessions and channels that
+    /// follows their documents.
+    pub fn participants(&self) -> &Arc<ParticipantGroups> {
+        &self.participants
     }
 }
 

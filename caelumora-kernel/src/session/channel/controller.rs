@@ -40,16 +40,16 @@ pub struct ChannelController {
 }
 
 impl ChannelController {
-    /// The writer of the live `channel`, followed by the groups of its participants, asking
-    /// `policies` what the store does not.
+    /// The writer of the live `channel`, made by the lifecycle of channels, whose part
+    /// `participants` is, asking `policies` what the store does not.
     ///
-    /// It has `participants` follow the document itself, as `SessionController::new` does.
+    /// It takes a participant out of `participants` before the document, as
+    /// `SessionController::new` does.
     pub fn new(
         channel: LiveDocument<Channel>,
         policies: Policies,
         participants: Arc<ParticipantGroups>,
     ) -> Self {
-        let channel = channel.following(vec![Arc::<ParticipantGroups>::clone(&participants)]);
         Self { channel, policies, participants }
     }
 

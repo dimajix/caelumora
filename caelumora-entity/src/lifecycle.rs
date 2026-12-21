@@ -11,8 +11,9 @@
 //! A part is made and restored before the document, asked ahead whether the caller may, deleted at
 //! once after the document's mark, and purged after the document's dependents. Each step that fails
 //! takes back what was done of it (`all_or_nothing`). A part that keeps in step with its document
-//! follows every change of it as well, by the document it is handed to (`DependentPart::follow`,
-//! `StoredDocument`), such as the group of the participants of a session.
+//! follows every change of it as well, by the documents the lifecycle makes
+//! (`DependentPart::follow`, `Lifecycle::live`), such as the group of the participants of a
+//! session.
 //!
 //! The guard of the holder asks before anything is written (`require_creatable`) and once it is
 //! written (`keep_made`, as a document is made and as it is restored). A holder is marked deleted
@@ -69,7 +70,7 @@ pub struct Lifecycle<T: Stored> {
 /// participants of a session. It is made and restored before the document, so that whoever reads
 /// the document by its group hears it made or restored. It is deleted at once after the document's
 /// mark, and purged after the document's dependents. One that keeps in step with its document
-/// follows every change of it, by the document's `Writing` (`follow`).
+/// follows every change of it, by the `Writing` of a document its lifecycle made (`follow`).
 #[async_trait]
 pub trait DependentPart<T: Stored>: Send + Sync + fmt::Debug {
     /// Makes the part of `document`, before it is stored.
@@ -102,9 +103,9 @@ pub trait DependentPart<T: Stored>: Send + Sync + fmt::Debug {
     /// Keeps the part of `document` in step with a change of it, once the change is stored and
     /// before it is announced.
     ///
-    /// `had` is the document as the change began. The document it is handed to has it follow every
-    /// change (`StoredDocument::following`). It does nothing where the change did not touch what it
-    /// follows, and nothing by default.
+    /// `had` is the document as the change began. Every document its lifecycle makes has it follow
+    /// every change (`Lifecycle::live`, `stored`). It does nothing where the change did not touch
+    /// what it follows, and nothing by default.
     ///
     /// # Errors
     /// Whatever the store reports; the change is stored by then.
@@ -149,7 +150,7 @@ impl<T: Stored> Lifecycle<T> {
     }
 
     /// The same lifecycle, making, deleting, restoring and purging `part` with each document, after
-    /// the parts it has.
+    /// the parts it has; every document it makes (`live`, `stored`) has `part` follow each change.
     #[must_use]
     pub fn with_part(mut self, part: Arc<dyn DependentPart<T>>) -> Self {
         self.parts.push(part);
@@ -184,27 +185,30 @@ impl<T: Stored> Lifecycle<T> {
     }
 
     /// `document`, live: written to the kind's store, a change asked of the lifecycle's policy
-    /// ahead of the store and announced through its events. `groups` tells of the groups its access
-    /// lists name.
+    /// ahead of the store, followed by its parts and announced through its events. `groups` tells
+    /// of the groups its access lists name.
     pub fn live(&self, document: T, groups: Arc<dyn NamedGroups>) -> LiveDocument<T>
     where
         T: SecuredMut,
     {
         let store = Arc::clone(&self.store);
         let policy = Arc::clone(&self.policy);
-        LiveDocument::new(document, store, groups, policy, Arc::clone(&self.events))
+        let document = LiveDocument::new(document, store, groups, policy, Arc::clone(&self.events));
+        document.following(self.parts.clone())
     }
 
     /// `document` as stored: written to the kind's store, each change begun from it as stored,
-    /// asked of the lifecycle's policy ahead of the store and announced through its events.
-    /// `groups` tells of the groups its access lists name.
+    /// asked of the lifecycle's policy ahead of the store, followed by its parts and announced
+    /// through its events. `groups` tells of the groups its access lists name.
     pub fn stored(&self, document: &T, groups: Arc<dyn NamedGroups>) -> StoredDocument<T>
     where
         T: SecuredMut,
     {
         let store = Arc::clone(&self.store);
         let policy = Arc::clone(&self.policy);
-        StoredDocument::new(document, store, groups, policy, Arc::clone(&self.events))
+        let document =
+            StoredDocument::new(document, store, groups, policy, Arc::clone(&self.events));
+        document.following(self.parts.clone())
     }
 
     /// Requires that `ctx` may make `document`: `Create…` of its kind with its attributes, then the

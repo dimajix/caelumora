@@ -34,12 +34,12 @@ pub struct SessionController {
 }
 
 impl SessionController {
-    /// The writer of the live `session`, followed by the groups of its participants.
+    /// The writer of the live `session`, made by the lifecycle of sessions, whose part
+    /// `participants` is.
     ///
-    /// It has `participants` follow the document itself, since it takes a participant out of those
-    /// same groups before the document.
+    /// It takes a participant out of `participants` before the document
+    /// (`ParticipantGroups::removing`).
     pub fn new(session: LiveDocument<Session>, participants: Arc<ParticipantGroups>) -> Self {
-        let session = session.following(vec![Arc::<ParticipantGroups>::clone(&participants)]);
         Self { session, participants }
     }
 
@@ -424,7 +424,9 @@ mod tests {
         let groups = Arc::new(GroupManager::permitting(stores, Arc::clone(&events)));
         let lifecycle = Lifecycle::permitting(&stores.groups, Arc::clone(&events));
         let participants = Arc::new(ParticipantGroups::new(&Arc::new(lifecycle)));
-        let sessions = Lifecycle::permitting(&stores.sessions, events);
+        let sessions =
+            Lifecycle::permitting(&stores.sessions, events)
+                .with_part(Arc::<ParticipantGroups>::clone(&participants));
         SessionController::new(sessions.live(session, groups), participants)
     }
 

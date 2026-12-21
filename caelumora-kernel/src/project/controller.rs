@@ -1,7 +1,6 @@
 //! `ProjectController`: the one writer of a live project in this instance (issue 467).
 
 use super::{ProjectError, ProjectResult};
-use crate::group::ParticipantGroups;
 use async_trait::async_trait;
 use caelumora_domain::lock::Key;
 use caelumora_domain::project::{Project, ProjectId, ProjectUpdateEvent};
@@ -193,28 +192,25 @@ impl SharedController for ProjectController {
     }
 }
 
-/// What the projects' controllers are made of: their lifecycle, whose documents they are, the
-/// groups their access lists name, the users their members are, and the groups of their
-/// participants, which follow them.
+/// What the projects' controllers are made of: their lifecycle, whose documents they are and
+/// whose part the groups of their participants are, the groups their access lists name, and the
+/// users their members are.
 pub(super) struct ProjectLoader {
     projects: Arc<Lifecycle<Project>>,
     groups: Arc<dyn NamedGroups>,
     users: Arc<dyn NamedUsers>,
-    participants: Arc<ParticipantGroups>,
 }
 
 impl ProjectLoader {
     /// The loader of the projects of `projects`, whose live documents it makes.
     ///
-    /// `groups` tells of the groups their lists name, `users` of the users their members are, and
-    /// `participants` are the groups of their participants, which follow them.
+    /// `groups` tells of the groups their lists name, `users` of the users their members are.
     pub fn new(
         projects: Arc<Lifecycle<Project>>,
         groups: Arc<dyn NamedGroups>,
         users: Arc<dyn NamedUsers>,
-        participants: Arc<ParticipantGroups>,
     ) -> Self {
-        Self { projects, groups, users, participants }
+        Self { projects, groups, users }
     }
 }
 
@@ -222,10 +218,7 @@ impl ProjectLoader {
 impl ControllerLoader<ProjectController> for ProjectLoader {
     async fn load(&self, id: ProjectId) -> StoreResult<ProjectController> {
         let project = self.projects.store().get(&SecurityContext::system(), id).await?;
-        let document = self
-            .projects
-            .live(project, Arc::clone(&self.groups))
-            .following(vec![Arc::<ParticipantGroups>::clone(&self.participants)]);
+        let document = self.projects.live(project, Arc::clone(&self.groups));
         Ok(ProjectController::new(document, Arc::clone(&self.users)))
     }
 }

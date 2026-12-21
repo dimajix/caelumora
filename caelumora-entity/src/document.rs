@@ -83,7 +83,7 @@ impl<T: Stored + SecuredMut> StoredDocument<T> {
 
     /// The document, followed by `parts` at every change, once it is stored and before it is
     /// announced (`DependentPart::follow`).
-    fn following(mut self, parts: Vec<Arc<dyn DependentPart<T>>>) -> Self {
+    pub fn following(mut self, parts: Vec<Arc<dyn DependentPart<T>>>) -> Self {
         self.parts = parts;
         self
     }
@@ -754,6 +754,7 @@ async fn prune_gone_groups<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::lifecycle::Lifecycle;
     use crate::testing::Announced;
     use caelumora_domain::actor::ActorId;
     use caelumora_domain::agent::{Agent, PersonalityId};
@@ -892,10 +893,10 @@ mod tests {
         assert_eq!(changes, [EntityChange::AccessChanged], "once, as the lists' change");
     }
 
-    /// The parts a document is built following follow each change of it, once it is stored and
-    /// before it is announced, given the document as it was and as it is.
+    /// The parts of a lifecycle follow each change of a document it made, live or as stored, once
+    /// the change is stored and before it is announced, given the document as it was and as it is.
     #[tokio::test]
-    async fn a_documents_parts_follow_each_change_before_it_is_announced() {
+    async fn a_lifecycles_parts_follow_each_change_before_it_is_announced() {
         let policies = Policies::permitting_all();
         let stores = EntityStores::open(&Persistence::in_memory(), &policies).unwrap();
         let system = SecurityContext::system();
@@ -904,19 +905,17 @@ mod tests {
         let log = Arc::new(Logged::default());
         let part: Arc<dyn DependentPart<Agent>> = Arc::<Logged>::clone(&log);
         let publisher: Arc<dyn EventPublisher> = Arc::<Logged>::clone(&log);
-        let document = LiveDocument::new(
-            agent,
-            Arc::clone(&stores.agents),
-            known(&[]),
-            Arc::clone(policies.access_policy()),
-            publisher,
-        )
-        .following(vec![part]);
+        let agents = Lifecycle::permitting(&stores.agents, publisher).with_part(part);
 
-        document.write(&system).await.rename("helper").await.unwrap();
+        let live = agents.live(agent, known(&[]));
+        live.write(&system).await.rename("helper").await.unwrap();
+        let stored = agents.stored(&live.load(), known(&[]));
+        stored.write(&system).await.unwrap().rename("aide").await.unwrap();
 
         let logged = log.0.lock().unwrap().clone();
-        assert_eq!(logged, ["followed assistant to helper", "announced"], "followed, then told");
+        let told =
+            ["followed assistant to helper", "announced", "followed helper to aide", "announced"];
+        assert_eq!(logged, told, "followed, then told, each time");
     }
 
     /// Records, in order, what it followed as a part and what was announced.

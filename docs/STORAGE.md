@@ -965,9 +965,9 @@ controllers of documents.
     whether they may be changed before whether each exists, and told to who left besides, as the
     kind's own change. What follows every change of a document once it is stored and before it is
     announced, such as the group of the participants of a session, a channel or a project, is a
-    dependent part of its lifecycle, made once by the `GroupManager`
-    (`GroupManager::participant_groups`). The document is built following it
-    (`StoredDocument::following`, `DependentPart::follow`), whichever setter makes the change.
+    dependent part of its lifecycle, made once of the lifecycle of groups (`ParticipantGroups`).
+    The lifecycle makes the document following it (`Lifecycle::live`, `DependentPart::follow`),
+    whichever setter makes the change.
     One a session's or a channel's controller removes, the group lets go first, and puts back where
     the removal fails (`ParticipantGroups::removing`, issue 679).
     What a controller does besides - an event of its own, the

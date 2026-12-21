@@ -728,7 +728,6 @@ impl KernelBuilder {
     fn project_manager(&self, projects: Arc<Lifecycle<Project>>) -> ProjectManager {
         ProjectManager::new(
             projects,
-            Arc::clone(&self.participant_groups),
             Arc::<UserManager>::clone(&self.user_manager),
             Arc::<GroupManager>::clone(&self.groups),
             Arc::clone(&self.event_bus),

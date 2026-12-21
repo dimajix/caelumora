@@ -7,7 +7,6 @@
 
 use super::controller::ProjectLoader;
 use super::{ProjectController, ProjectError, ProjectResult, ProjectSpec};
-use crate::group::ParticipantGroups;
 use caelumora_domain::project::{Project, ProjectId};
 use caelumora_domain::scope::Scope;
 use caelumora_domain::store::{StoreError, StoreResult, StoreResultExt};
@@ -45,20 +44,19 @@ impl fmt::Debug for ProjectManager {
 impl ProjectManager {
     /// The manager of the projects `projects` keeps.
     ///
-    /// The groups of their members follow them by the dependent part `participants`. `users` tells
+    /// The groups of their members follow them as a dependent part of `projects`. `users` tells
     /// of the users their members are, and `groups` of the groups the access lists name. What
     /// changes is announced as `projects` announces, and the controllers follow `events`; each is
     /// handed out as `policies` let read its project.
     pub fn new(
         projects: Arc<Lifecycle<Project>>,
-        participants: Arc<ParticipantGroups>,
         users: Arc<dyn NamedUsers>,
         groups: Arc<dyn NamedGroups>,
         events: Arc<EventBus>,
         policies: &Policies,
     ) -> Self {
         let subscriptions = events.subscriptions();
-        let loader = ProjectLoader::new(Arc::clone(&projects), groups, users, participants);
+        let loader = ProjectLoader::new(Arc::clone(&projects), groups, users);
         Self { projects, controllers: SharedControllers::new(loader, policies, subscriptions) }
     }
 
