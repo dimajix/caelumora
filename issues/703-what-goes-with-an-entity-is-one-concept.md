@@ -89,3 +89,8 @@ The ten names are the family of the table, ARCHITECTURE.md says it in one paragr
     `ScopedKind` is `HeldKind` and `LiesIn` is `Holding`, with their methods, modules and the
     documents. `KeepsBehind`, `Within`,
     `ScopedEntities` and `Cascaded` stay until step 2.
+*   2026-12-22: the maintainer decided that `ScopeHolders` is a trait of the entity machinery with
+    the one question of a scope's own holder, which the kernel answers by an exhaustive `match`
+    over `Scope`, one `StoredHolders` a kind, so that no scope with a holder is left without its
+    kind. `HolderKind` and `Holder::holder_id` go: the list of kinds was open, but `Scope` is
+    closed, so it only let a kind be left out.
