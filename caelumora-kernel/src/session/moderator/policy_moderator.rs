@@ -28,8 +28,8 @@ use crate::session::channel::Admitted;
 use crate::session::moderator::{Moderator, Notice, ResponderPolicy, Routing, Undecided};
 use async_trait::async_trait;
 use caelumora_api::actor::Actor;
-use caelumora_api::component::{ComponentError, ComponentImpl, ComponentResult, Params};
 use caelumora_api::component::{ComponentFacets, ComponentKind};
+use caelumora_api::component::{ComponentImpl, FactoryError, FactoryResult, Params};
 use caelumora_api::error::RegisteredTwice;
 use caelumora_domain::actor::{
     ActorDescription, ActorEvent, ActorId, ActorState, Envelope, RequestReason,
@@ -114,10 +114,10 @@ fn default_context_messages() -> usize {
 
 impl Params for PolicyModeratorParams {
     /// # Errors
-    /// `InvalidConfig` if `max_span_depth` is negative.
-    fn check(&self) -> ComponentResult<()> {
+    /// `InvalidParams` if `max_span_depth` is negative.
+    fn check(&self) -> FactoryResult<()> {
         if self.max_span_depth < 0 {
-            return Err(ComponentError::InvalidConfig(
+            return Err(FactoryError::InvalidParams(
                 "parameter 'max_span_depth' must be a number of at least 0".to_string(),
             ));
         }

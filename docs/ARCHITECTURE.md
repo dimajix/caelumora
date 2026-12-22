@@ -12,6 +12,7 @@ the rules the graph keeps, is in [CRATES.md](CRATES.md).
 
 | Crate | What it holds |
 |---|---|
+| `caelumora-factory` | What makes a backend or a component of its configuration, generic in what it makes: `Params`, `TypeMap`, `BackendConfig`, `FactoryError`, `RegisteredTwice`. It knows no subject and links no crate of the workspace. |
 | `caelumora-domain` | Entities, values with their rules, messages and events, queries, classifications and the flow rule, `AppConfig`. It decides nothing in anyone's name and runs nothing. |
 | `caelumora-security` | Who may do what and what may flow where: `SecurityContext`, `ActionType`, the policies (`AccessPolicy`, `ConfidentialityPolicy`, `PrivacyPolicy`, `Policies`) and the `SecretManager`. See [SECURITY.md](SECURITY.md). |
 | `caelumora-store` | The stores behind one checked interface (`EntityStore`, the state, history and transcript stores), opened from a backend; the store in memory and the suite every backend runs. See [STORAGE.md](STORAGE.md). |
@@ -20,7 +21,7 @@ the rules the graph keeps, is in [CRATES.md](CRATES.md).
 | `caelumora-events` | The event bus: changes of entities, announced to whoever follows them and may read them. See [EVENTS.md](EVENTS.md). |
 | `caelumora-locks` | What keeps procedures apart: the trait `Procedure`, the `ProcedureExecutor`, which carries one out while it holds the objects it locks, the proof of a key held that a step takes (`Locked`), and the leases of sessions against the other processes (`SessionLeases`, `SessionLocks`). It holds no subject: the objects it locks and the sessions it leases are named by the domain (`Key`, `SessionId`). See [Managers and controllers](#managers-and-controllers). |
 | `caelumora-kernel` | Where everything runs, [by subject](#the-kernels-modules): sessions with their channels, agents, users, groups, workspaces, projects, and beneath them components, content storages, secrets, and the binding of the procedures to the kernel. Its centre is the `Kernel`, built once by the `KernelBuilder`. |
-| `caelumora-api` | What a library is given and declares: `ActorRuntime`, `WorkRuntime`, the readers, the components, `LibraryBuilder`, the facets of the models, and the errors they answer in. It depends on the domain alone. |
+| `caelumora-api` | What a library is given and declares: `ActorRuntime`, `WorkRuntime`, the readers, the components, `LibraryBuilder`, the facets of the models, and the errors they answer in. It depends on the domain and the factory alone. |
 | `caelumora-agents` | What an agent does in a channel: both kinds of agent, the one owner of an agent's state in a channel, the turn, and the facets components serve. The essential library (`AgentsLibrary`); without it the program is a chat between users. |
 | `caelumora-rest-api` | The wire of the REST API, so that a client reads it without the server. |
 | `caelumora-rest-server` | The REST API and the event streams, with authentication. It maps the kernel's answers and decides nothing. See [REST-SERVER.md](REST-SERVER.md). |

@@ -58,11 +58,7 @@ struct WebSearchParams {
     description: Option<String>,
 }
 
-impl Params for WebSearchParams {
-    fn endpoints(&self) -> Vec<&RemoteEndpoint> {
-        vec![&self.endpoint]
-    }
-}
+impl Params for WebSearchParams {}
 
 /// A page a search found: its title, its URL and what the provider gives of its content.
 #[derive(Debug, PartialEq, Eq, Serialize)]
@@ -118,7 +114,7 @@ pub(super) fn register(registry: &mut LibraryComponents<'_>) -> Result<(), Regis
     registry.register_async(
         writing_for_the_model(
             ComponentKind::new(WEB_SEARCH_KIND)
-                .params::<WebSearchParams>()
+                .reaches(|params: &WebSearchParams| vec![&params.endpoint])
                 .provides::<dyn ToolProvider>(),
         ),
         |descriptor, context| async move {

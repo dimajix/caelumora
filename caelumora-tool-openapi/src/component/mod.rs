@@ -11,7 +11,8 @@ use caelumora_agents::prompt::{texts_of, writing_for_the_model};
 use caelumora_agents::tool::{ApprovalMode, DiscoveredTools, KeepWholeAbove, ToolProvider};
 use caelumora_api::cache::ExpiringCache;
 use caelumora_api::component::{
-    ComponentError, ComponentFacets, ComponentKind, ComponentResult, LibraryComponents, Params,
+    ComponentError, ComponentFacets, ComponentKind, ComponentResult, FactoryError, FactoryResult,
+    LibraryComponents, Params,
 };
 use caelumora_api::error::describe_request_error;
 use caelumora_api::error::RegisteredTwice;
@@ -98,8 +99,8 @@ enum DocumentSource<'a> {
 }
 
 impl Params for OpenApiServerParams {
-    fn check(&self) -> ComponentResult<()> {
-        let invalid = |why: &str| Err(ComponentError::InvalidConfig(why.to_string()));
+    fn check(&self) -> FactoryResult<()> {
+        let invalid = |why: &str| Err(FactoryError::InvalidParams(why.to_string()));
         if self.spec_path.is_some() && self.spec_file.is_some() {
             return invalid("spec_path and spec_file exclude each other");
         }
@@ -110,10 +111,6 @@ impl Params for OpenApiServerParams {
             return invalid("operations must name at least one operation");
         }
         Ok(())
-    }
-
-    fn endpoints(&self) -> Vec<&RemoteEndpoint> {
-        vec![&self.endpoint]
     }
 }
 
@@ -209,7 +206,7 @@ pub(crate) fn register(registry: &mut LibraryComponents<'_>) -> Result<(), Regis
     registry.register_async(
         writing_for_the_model(
             ComponentKind::new(OPENAPI_SERVER_KIND)
-                .params::<OpenApiServerParams>()
+                .reaches(|params: &OpenApiServerParams| vec![&params.endpoint])
                 .provides::<dyn ToolProvider>(),
         ),
         |descriptor, context| async move {
@@ -231,7 +228,7 @@ mod tests {
     use serde_json::{json, Value};
 
     /// `params` read, or why not.
-    fn read(params: Value) -> ComponentResult<OpenApiServerParams> {
+    fn read(params: Value) -> FactoryResult<OpenApiServerParams> {
         OpenApiServerParams::read(&params)
     }
 

@@ -410,7 +410,9 @@ mod tests {
     use super::*;
     use crate::component::testing::*;
     use async_trait::async_trait;
-    use caelumora_api::component::{ComponentFacets, ComponentKind, Params, Services};
+    use caelumora_api::component::{
+        ComponentFacets, ComponentKind, FactoryError, FactoryResult, Params, Services,
+    };
     use caelumora_domain::actor::ActorId;
     use caelumora_domain::component::testing::{make_bundle, make_components};
     use caelumora_domain::component::{ComponentBundleId, ComponentFailPolicy};
@@ -818,9 +820,9 @@ mod tests {
             limit: u32,
         }
         impl Params for BoundedParams {
-            fn check(&self) -> ComponentResult<()> {
+            fn check(&self) -> FactoryResult<()> {
                 if self.limit == 0 {
-                    return Err(ComponentError::InvalidConfig(
+                    return Err(FactoryError::InvalidParams(
                         "parameter 'limit' must be at least 1".to_string(),
                     ));
                 }
@@ -1167,17 +1169,13 @@ mod tests {
     }
 
     /// What a kind that reaches a remote side is configured with: where it reaches it, under a
-    /// name of its own - the parameters say which they name (`Params::endpoints`).
+    /// name of its own - its kind says which they name (`ComponentKind::reaches`).
     #[derive(Deserialize)]
     struct Reaching {
         server: RemoteEndpoint,
     }
 
-    impl Params for Reaching {
-        fn endpoints(&self) -> Vec<&RemoteEndpoint> {
-            vec![&self.server]
-        }
-    }
+    impl Params for Reaching {}
 
     /// Issue 310: whoever writes a configuration, and the owner it is built for, may use the
     /// credential of each component that reaches a remote side and send it there - asked before
@@ -1190,7 +1188,9 @@ mod tests {
         let counted = Arc::clone(&built);
         registry
             .register(
-                ComponentKind::new("reaching").params::<Reaching>().provides::<dyn Marker>(),
+                ComponentKind::new("reaching")
+                    .reaches(|params: &Reaching| vec![&params.server])
+                    .provides::<dyn Marker>(),
                 move |_, _| {
                     counted.fetch_add(1, Ordering::SeqCst);
                     let mut facets = ComponentFacets::empty();

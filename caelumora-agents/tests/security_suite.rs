@@ -3528,8 +3528,8 @@ struct RemoteAtWork {
 }
 
 /// What a `remote_at_work` is configured with: the secret it reads as its credential, unless given
-/// `test/TOKEN`, of the vault granted to everyone. Its parameters name no remote side
-/// (`Params::endpoints`), so that its credential is asked as it is read alone.
+/// `test/TOKEN`, of the vault granted to everyone. Its kind declares no remote side
+/// (`ComponentKind::reaches`), so that its credential is asked as it is read alone.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RemoteAtWorkParams {
@@ -3554,11 +3554,7 @@ struct RemoteReachingParams {
     endpoint: RemoteEndpoint,
 }
 
-impl Params for RemoteReachingParams {
-    fn endpoints(&self) -> Vec<&RemoteEndpoint> {
-        vec![&self.endpoint]
-    }
-}
+impl Params for RemoteReachingParams {}
 
 /// Where a `remote_at_work` is reached.
 const REMOTE_AT_WORK: &str = "https://remote.example/a2a";
@@ -3673,7 +3669,7 @@ async fn with_remote(
         )?;
         registry.register(
             ComponentKind::new("remote_reaching")
-                .params::<RemoteReachingParams>()
+                .reaches(|params: &RemoteReachingParams| vec![&params.endpoint])
                 .provides::<dyn ExternalAgent>()
                 .provides::<dyn ModelProfileProvider>(),
             move |descriptor, _| {

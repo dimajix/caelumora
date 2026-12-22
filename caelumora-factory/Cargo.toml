@@ -1,0 +1,17 @@
+[package]
+name = "caelumora-factory"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+# What makes a backend or a component of its configuration, generic in what it makes: the
+# parameters read, the services found by their type, what making fails with. It depends on no
+# crate of Caelumora.
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+serde_path_to_error.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true

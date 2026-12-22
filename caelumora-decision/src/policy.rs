@@ -25,8 +25,8 @@
 
 use crate::NAMESPACE;
 use async_trait::async_trait;
-use caelumora_api::component::{ComponentError, ComponentResult, Params};
 use caelumora_api::component::{ComponentFacets, ComponentKind};
+use caelumora_api::component::{FactoryError, FactoryResult, Params};
 use caelumora_api::decision::{Answer, DecisionModelClient, Question, MAX_OPTIONS, MAX_QUESTIONS};
 use caelumora_api::error::RegisteredTwice;
 use caelumora_api::model::ModelError;
@@ -99,17 +99,17 @@ impl DecisionPolicyParams {
 
 impl Params for DecisionPolicyParams {
     /// # Errors
-    /// `ComponentError::InvalidConfig` if the threshold is no probability or nobody may be asked
+    /// `FactoryError::InvalidParams` if the threshold is no probability or nobody may be asked
     /// to respond.
-    fn check(&self) -> ComponentResult<()> {
+    fn check(&self) -> FactoryResult<()> {
         if !(0.0..=1.0).contains(&self.threshold) {
-            return Err(ComponentError::InvalidConfig(format!(
+            return Err(FactoryError::InvalidParams(format!(
                 "threshold {} is no probability",
                 self.threshold
             )));
         }
         if self.max_responders == 0 {
-            return Err(ComponentError::InvalidConfig(
+            return Err(FactoryError::InvalidParams(
                 "max_responders must be at least 1".to_string(),
             ));
         }

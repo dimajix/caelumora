@@ -449,12 +449,12 @@ dependencies = [
  "async-trait",
  "bytes",
  "caelumora-domain",
+ "caelumora-factory",
  "chrono",
  "futures",
  "reqwest",
  "serde",
  "serde_json",
- "serde_path_to_error",
  "thiserror",
  "tokio",
  "tracing",
@@ -584,6 +584,7 @@ dependencies = [
  "async-trait",
  "bitflags",
  "bytes",
+ "caelumora-factory",
  "chrono",
  "chrono-tz",
  "derive_more",
@@ -626,6 +627,16 @@ dependencies = [
  "caelumora-security",
  "tokio",
  "tracing",
+]
+
+[[package]]
+name = "caelumora-factory"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "serde_path_to_error",
+ "thiserror",
 ]
 
 [[package]]

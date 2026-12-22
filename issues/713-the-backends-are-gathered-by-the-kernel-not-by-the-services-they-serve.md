@@ -68,3 +68,12 @@ The steps and the interfaces are in the plan, `work/2026-12-22-stores.md`.
 - **2026-12-22** — Opened as the stores' step of
   [696](696-the-subjects-into-crates-of-their-own.md), with what the maintainer decided on the way
   the backends reach their services, the crate of the generic machinery and its name.
+- **2026-12-22** — Decided with the maintainer as the work began: `BackendConfig` lies in
+  `caelumora-factory`, which the domain links and re-exports it from; a plugin of the kernel
+  declares through the service `kernel` what it uses and needs (`Plugin::wired`) and is handed the
+  kernel's wiring as it registers, until the components move with step 7 of epic 692. Then, on
+  step 2: `Params` says what a valid value is, the component kind what it means, so the remote
+  sides a component's parameters name leave `Params` for the kind (`ComponentKind::reaches`),
+  and `Params` links nothing of the domain.
+- **2026-12-22** — Step 1 done: the microkernel gathers an extension point for its holder
+  (`ServiceDecl::needs`, `Wiring::all`, `NotTheHolder`, `Unneeded`).

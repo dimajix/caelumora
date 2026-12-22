@@ -67,7 +67,7 @@ by hand or with another tool.
 | What a library of the agent side may link | `scripts/library-deps.sh` |
 | No issue number in a comment a change adds | `scripts/comment-issues.sh` |
 | No method or field a change adds with a reach of its own | `scripts/member-visibility.sh` |
-| The public API of `caelumora-api` as its snapshot says (`public-api.txt`) | `scripts/public-api.sh` |
+| The public API of `caelumora-api` and `caelumora-factory` as their snapshots say | `scripts/public-api.sh` |
 | The rulebook within its budget | `scripts/rules-size.sh` |
 | Clippy silent, with the lints of `[workspace.lints]` and `clippy.toml` | `cargo clippy --workspace --all-targets` |
 
@@ -188,9 +188,10 @@ A type is the unit of its interface, as a class is:
 *   **Configured, then used:** a value is configured by its maker, in its constructor or by a
     consuming `with_…`, before it is handed out, and is not changed in place once handed out. A new
     value made of it (`SecurityContext::with_roles`) is no change: the one handed out stays as made.
-*   **What the agent side is given** (`caelumora-api`) is kept in a snapshot of its public API: a
-    change of it is a change of the grants, made with `scripts/public-api.sh --update` and
-    reviewed as such. The script needs a nightly toolchain and `cargo-public-api`.
+*   **What the agent side is given** (`caelumora-api`, and `caelumora-factory`, whose items it
+    re-exports) is kept in a snapshot of its public API: a change of it is a change of the grants,
+    made with `scripts/public-api.sh --update` and reviewed as such. The script needs a nightly
+    toolchain and `cargo-public-api`.
 
 ### A module's manager
 

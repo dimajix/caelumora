@@ -9,7 +9,7 @@
 use crate::client::{ComfyUiClient, ComfyUiError};
 use crate::workflow::Workflow;
 use async_trait::async_trait;
-use caelumora_api::component::{ComponentError, ComponentResult, Params};
+use caelumora_api::component::{ComponentError, FactoryError, FactoryResult, Params};
 use caelumora_api::error::RegisteredTwice;
 use caelumora_api::image::{Image, ImageRequest};
 use caelumora_api::model::{ModelError, ModelResult};
@@ -33,10 +33,10 @@ struct ComfyUiModelConfig {
 
 impl Params for ComfyUiModelConfig {
     /// # Errors
-    /// `InvalidConfig` for an endpoint with authentication.
-    fn check(&self) -> ComponentResult<()> {
+    /// `InvalidParams` for an endpoint with authentication.
+    fn check(&self) -> FactoryResult<()> {
         if self.endpoint.auth.is_some() {
-            return Err(ComponentError::InvalidConfig(
+            return Err(FactoryError::InvalidParams(
                 "'endpoint.auth' is not supported: ComfyUI is reached without authentication"
                     .to_string(),
             ));
@@ -124,7 +124,7 @@ mod tests {
     use axum::response::{IntoResponse, Response};
     use axum::routing::{get, post};
     use axum::{Json, Router};
-    use caelumora_api::component::Services;
+    use caelumora_api::component::{ComponentResult, Services};
     use caelumora_domain::config::BackendConfig;
     use serde_json::{json, Value};
     use std::collections::HashMap;

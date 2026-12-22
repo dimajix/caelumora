@@ -8,7 +8,7 @@ use crate::terminal::{OpenFiles, OpenPlace, OpenProcesses};
 use crate::wire::PathRequest;
 use async_trait::async_trait;
 use caelumora_api::component::service_of;
-use caelumora_api::component::{ComponentError, ComponentResult, Params};
+use caelumora_api::component::{ComponentError, FactoryError, FactoryResult, Params};
 use caelumora_api::error::RegisteredTwice;
 use caelumora_api::workspace::files::{WorkspaceFiles, WorkspacePath};
 use caelumora_api::workspace::shell::Shell;
@@ -51,15 +51,15 @@ struct SharedStorageConfig {
 
 impl Params for SharedStorageConfig {
     /// # Errors
-    /// `InvalidConfig` if `mount` is not absolute or does not stay where it says, or if
+    /// `InvalidParams` if `mount` is not absolute or does not stay where it says, or if
     /// `max_run_secs` is no time a process may run, or `max_file_bytes` no size a file may have.
-    fn check(&self) -> ComponentResult<()> {
+    fn check(&self) -> FactoryResult<()> {
         let mount = &self.mount;
         if !mount.starts_with('/')
             || mount.contains('\0')
             || mount.split('/').any(|part| part == "..")
         {
-            return Err(ComponentError::InvalidConfig(format!(
+            return Err(FactoryError::InvalidParams(format!(
                 "the mount '{mount}' is not an absolute path that stays where it says"
             )));
         }

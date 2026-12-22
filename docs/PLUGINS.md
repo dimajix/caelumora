@@ -280,7 +280,8 @@ plugin or a library depends on:
 
 *   **To register it:** `LibraryComponents::register` or `register_async` for a library's kind
     (`ComponentRegistry::register` for a plugin's), `ComponentKind` with the parameters it takes
-    (`params`, a struct that implements `Params`), the facets it `provides`, those of others it
+    (`params`, a struct that implements `Params`, or `reaches` where it names a remote side), the
+    facets it `provides`, those of others it
     `needs`, the services it `uses` and the extensions it `reads` and `writes` by,
     `ComponentFacets`, and `Params::read` to read its `params`. A kind that declares no
     parameters takes none: every one it is given is refused
@@ -329,8 +330,9 @@ plugin or a library depends on:
     `Situation` (`secrets`), or handed to an `ExternalAgent` with every call (issue 516). A
     credential is read for the URL of the request it goes with, which its vault's origins have to
     hold (issue 310) - where that is not the endpoint's, as an A2A agent's card may name another,
-    for that URL -; and its parameters name the endpoint they reach (`Params::endpoints`), so that
-    the credential is asked where its configuration is written and built.
+    for that URL -; and its kind declares the endpoint its parameters name
+    (`ComponentKind::reaches`), so that the credential is asked where its configuration is
+    written and built.
 *   **The domain's types** of what it handles: `OperationDescription`, `RemoteEndpoint`,
     `Classification`, ...
 

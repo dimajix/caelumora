@@ -16,8 +16,8 @@ mod tool;
 use crate::NAMESPACE;
 use caelumora_agents::prompt::{texts_of, writing_for_the_model, PromptPosition, PromptProvider};
 use caelumora_agents::tool::{ApprovalMode, ToolProvider};
-use caelumora_api::component::{ComponentError, ComponentResult, Params};
 use caelumora_api::component::{ComponentFacets, ComponentKind, LibraryComponents};
+use caelumora_api::component::{FactoryError, FactoryResult, Params};
 use caelumora_api::error::RegisteredTwice;
 use caelumora_api::operation::tool_text;
 use caelumora_api::workspace::files::WorkspacePath;
@@ -83,10 +83,10 @@ impl WorkspaceParams {
 
 impl Params for WorkspaceParams {
     /// # Errors
-    /// `InvalidConfig` for an instruction file that is not one at a workspace's root.
-    fn check(&self) -> ComponentResult<()> {
+    /// `InvalidParams` for an instruction file that is not one at a workspace's root.
+    fn check(&self) -> FactoryResult<()> {
         match self.instruction_files.iter().find(|name| at_root(name).is_none()) {
-            Some(name) => Err(ComponentError::InvalidConfig(format!(
+            Some(name) => Err(FactoryError::InvalidParams(format!(
                 "instruction file '{name}' is not the name of a file at the workspace's root"
             ))),
             None => Ok(()),
@@ -203,7 +203,7 @@ mod tests {
         for invalid in ["", "docs/AGENTS.md", "../AGENTS.md", "/AGENTS.md"] {
             let params = json!({ "instruction_files": [invalid] });
             assert!(
-                matches!(WorkspaceParams::read(&params), Err(ComponentError::InvalidConfig(_))),
+                matches!(WorkspaceParams::read(&params), Err(FactoryError::InvalidParams(_))),
                 "{invalid:?}"
             );
         }

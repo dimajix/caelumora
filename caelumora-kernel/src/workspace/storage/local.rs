@@ -13,7 +13,7 @@ use super::{
 use crate::backend::Backends;
 use crate::content::local_file::{write_whole, WriteFailure};
 use async_trait::async_trait;
-use caelumora_api::component::{ComponentError, ComponentResult, Params};
+use caelumora_api::component::{ComponentError, FactoryResult, Params};
 use caelumora_api::content::ByteStream;
 use caelumora_api::error::RegisteredTwice;
 use caelumora_api::workspace::files::{
@@ -60,9 +60,9 @@ struct LocalStorageConfig {
 
 impl Params for LocalStorageConfig {
     /// # Errors
-    /// `InvalidConfig` if `max_run_secs` is no time a process may run, or `max_file_bytes` no size
+    /// `InvalidParams` if `max_run_secs` is no time a process may run, or `max_file_bytes` no size
     /// a file may have.
-    fn check(&self) -> ComponentResult<()> {
+    fn check(&self) -> FactoryResult<()> {
         check_max_run_secs(self.max_run_secs)?;
         check_max_file_bytes(self.max_file_bytes)
     }
@@ -99,7 +99,7 @@ struct DirectoryStorageConfig {
 impl Params for DirectoryStorageConfig {
     /// # Errors
     /// As `LocalStorageConfig::check`.
-    fn check(&self) -> ComponentResult<()> {
+    fn check(&self) -> FactoryResult<()> {
         check_max_run_secs(self.max_run_secs)?;
         check_max_file_bytes(self.max_file_bytes)
     }

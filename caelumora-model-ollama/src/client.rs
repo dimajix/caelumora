@@ -42,7 +42,7 @@ use async_trait::async_trait;
 use base64::engine::general_purpose::STANDARD as BASE64;
 use base64::Engine;
 use bytes::Buf;
-use caelumora_api::component::{ComponentError, ComponentResult, Params};
+use caelumora_api::component::{FactoryError, FactoryResult, Params};
 use caelumora_api::error::RegisteredTwice;
 use caelumora_api::error::{describe_chain, describe_request_error};
 use caelumora_api::model::{unlabelled_message, ModelError, ModelResult};
@@ -694,18 +694,18 @@ struct OllamaModelConfig {
 
 impl Params for OllamaModelConfig {
     /// # Errors
-    /// `InvalidConfig` if a parameter is not supported: `endpoint.auth`, or a `context_size` of 0.
-    fn check(&self) -> ComponentResult<()> {
+    /// `InvalidParams` if a parameter is not supported: `endpoint.auth`, or a `context_size` of 0.
+    fn check(&self) -> FactoryResult<()> {
         // A secret is resolved for whoever acts, and a model is asked
         // without knowing who that is.
         if self.endpoint.auth.is_some() {
-            return Err(ComponentError::InvalidConfig(
+            return Err(FactoryError::InvalidParams(
                 "'endpoint.auth' is not supported: Ollama is reached without authentication"
                     .to_string(),
             ));
         }
         if self.context_size == Some(0) {
-            return Err(ComponentError::InvalidConfig(
+            return Err(FactoryError::InvalidParams(
                 "'context_size' must be at least 1".to_string(),
             ));
         }

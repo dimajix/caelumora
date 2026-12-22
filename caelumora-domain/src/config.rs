@@ -2,6 +2,8 @@
 //! its sections, YAML as the program reads it (`parse_yaml`), and the fields of what was written
 //! that the value read from it does not keep (`unread_fields`).
 
+pub use caelumora_factory::BackendConfig;
+
 use crate::approval::ApprovalRule;
 use crate::command::default_commands;
 use crate::component::ComponentConfig;
@@ -13,7 +15,7 @@ use crate::value::origin::Origin;
 use crate::value::secret_ref::SecretRef;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
-use serde_json::{Map, Value};
+use serde_json::Value;
 use serde_saphyr::Options;
 use std::collections::BTreeMap;
 use std::fs;
@@ -53,29 +55,6 @@ impl Default for PersistenceConfig {
             entity_store: BackendConfig::new("memory", Value::Null),
             state_store: BackendConfig::new("memory", Value::Null),
         }
-    }
-}
-
-/// A backend of a service (issue 324): its `type`, by which the kernel finds the factory registered
-/// for it - the kernel's or a plugin's -, and its parameters, written beside the type and read by
-/// that factory. A type no factory is registered for, or parameters it cannot read, are refused
-/// when the kernel is built.
-#[derive(Debug, Serialize, Deserialize, Clone, PartialEq)]
-pub struct BackendConfig {
-    #[serde(rename = "type")]
-    pub kind: String,
-    #[serde(flatten)]
-    pub params: Map<String, Value>,
-}
-
-impl BackendConfig {
-    /// The backend of the type `kind` with `params`, an object or nothing.
-    pub fn new(kind: &str, params: Value) -> Self {
-        let params = match params {
-            Value::Object(params) => params,
-            _ => Map::new(),
-        };
-        Self { kind: kind.to_string(), params }
     }
 }
 

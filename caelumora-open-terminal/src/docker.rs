@@ -30,7 +30,7 @@ use bollard::query_parameters::{
     RemoveVolumeOptions, StopContainerOptions,
 };
 use bollard::Docker;
-use caelumora_api::component::{ComponentError, ComponentResult, Params};
+use caelumora_api::component::{ComponentError, FactoryError, FactoryResult, Params};
 use caelumora_api::error::RegisteredTwice;
 use caelumora_api::workspace::files::WorkspaceFiles;
 use caelumora_api::workspace::shell::Shell;
@@ -106,11 +106,11 @@ fn default_idle_stop_secs() -> u64 {
 
 impl Params for DockerStorageConfig {
     /// # Errors
-    /// `ComponentError::InvalidConfig` naming what does not fit: no image is named, the network
+    /// `FactoryError::InvalidParams` naming what does not fit: no image is named, the network
     /// gives a container no address of its own, a container may not stay unused a while, or a
     /// process may not run at all, or no file may be put into it.
-    fn check(&self) -> ComponentResult<()> {
-        let invalid = |why: String| Err(ComponentError::InvalidConfig(why));
+    fn check(&self) -> FactoryResult<()> {
+        let invalid = |why: String| Err(FactoryError::InvalidParams(why));
         if self.image.trim().is_empty() {
             return invalid("an image is needed".to_string());
         }

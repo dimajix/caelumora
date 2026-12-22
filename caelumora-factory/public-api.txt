@@ -1,0 +1,56 @@
+pub mod caelumora_factory
+pub mod caelumora_factory::type_map
+pub struct caelumora_factory::type_map::ErasedArc
+impl caelumora_factory::type_map::ErasedArc
+pub fn caelumora_factory::type_map::ErasedArc::get<T: ?core::marker::Sized + core::marker::Send + core::marker::Sync + 'static>(&self) -> core::option::Option<&alloc::rcs::arc::Arc<T>>
+pub fn caelumora_factory::type_map::ErasedArc::key(&self) -> caelumora_factory::type_map::TypeKey
+pub fn caelumora_factory::type_map::ErasedArc::of<T: ?core::marker::Sized + core::marker::Send + core::marker::Sync + 'static>(alloc::rcs::arc::Arc<T>) -> Self
+impl core::fmt::Debug for caelumora_factory::type_map::ErasedArc
+pub fn caelumora_factory::type_map::ErasedArc::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+pub struct caelumora_factory::type_map::TypeKey
+pub caelumora_factory::type_map::TypeKey::id: core::any::TypeId
+impl caelumora_factory::type_map::TypeKey
+pub fn caelumora_factory::type_map::TypeKey::name(&self) -> alloc::string::String
+pub const fn caelumora_factory::type_map::TypeKey::of<T: ?core::marker::Sized + 'static>() -> Self
+impl core::borrow::Borrow<core::any::TypeId> for caelumora_factory::type_map::TypeKey
+pub fn caelumora_factory::type_map::TypeKey::borrow(&self) -> &core::any::TypeId
+impl core::cmp::Eq for caelumora_factory::type_map::TypeKey
+impl core::cmp::PartialEq for caelumora_factory::type_map::TypeKey
+pub fn caelumora_factory::type_map::TypeKey::eq(&self, &Self) -> bool
+impl core::fmt::Debug for caelumora_factory::type_map::TypeKey
+pub fn caelumora_factory::type_map::TypeKey::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::hash::Hash for caelumora_factory::type_map::TypeKey
+pub fn caelumora_factory::type_map::TypeKey::hash<H: core::hash::Hasher>(&self, &mut H)
+pub struct caelumora_factory::type_map::TypeMap
+impl caelumora_factory::type_map::TypeMap
+pub fn caelumora_factory::type_map::TypeMap::empty() -> Self
+pub fn caelumora_factory::type_map::TypeMap::get<T: ?core::marker::Sized + core::marker::Send + core::marker::Sync + 'static>(&self) -> core::option::Option<&alloc::rcs::arc::Arc<T>>
+pub fn caelumora_factory::type_map::TypeMap::insert<T: ?core::marker::Sized + core::marker::Send + core::marker::Sync + 'static>(&mut self, alloc::rcs::arc::Arc<T>)
+pub fn caelumora_factory::type_map::TypeMap::insert_erased(&mut self, caelumora_factory::type_map::ErasedArc)
+pub fn caelumora_factory::type_map::TypeMap::names(&self) -> alloc::vec::Vec<alloc::string::String>
+pub fn caelumora_factory::type_map::TypeMap::only(&self, &[caelumora_factory::type_map::TypeKey]) -> Self
+pub fn caelumora_factory::type_map::TypeMap::with<T: ?core::marker::Sized + core::marker::Send + core::marker::Sync + 'static>(self, alloc::rcs::arc::Arc<T>) -> Self
+pub enum caelumora_factory::FactoryError
+pub caelumora_factory::FactoryError::InvalidParams(alloc::string::String)
+pub caelumora_factory::FactoryError::NoService(alloc::string::String)
+pub struct caelumora_factory::BackendConfig
+pub caelumora_factory::BackendConfig::kind: alloc::string::String
+pub caelumora_factory::BackendConfig::params: serde_json::map::Map<alloc::string::String, serde_json::value::Value>
+impl caelumora_factory::BackendConfig
+pub fn caelumora_factory::BackendConfig::new(&str, serde_json::value::Value) -> Self
+pub struct caelumora_factory::NoParams
+impl caelumora_factory::Params for caelumora_factory::NoParams
+pub fn caelumora_factory::NoParams::check(&self) -> caelumora_factory::FactoryResult<()>
+pub fn caelumora_factory::NoParams::read(&serde_json::value::Value) -> caelumora_factory::FactoryResult<Self>
+pub struct caelumora_factory::RegisteredTwice
+impl caelumora_factory::RegisteredTwice
+pub fn caelumora_factory::RegisteredTwice::new(alloc::string::String, impl core::fmt::Display, impl core::fmt::Display) -> Self
+pub struct caelumora_factory::StorageGone(pub alloc::string::String)
+pub trait caelumora_factory::Params: serde_core::de::DeserializeOwned
+pub fn caelumora_factory::Params::check(&self) -> caelumora_factory::FactoryResult<()>
+pub fn caelumora_factory::Params::read(&serde_json::value::Value) -> caelumora_factory::FactoryResult<Self>
+impl caelumora_factory::Params for caelumora_factory::NoParams
+pub fn caelumora_factory::NoParams::check(&self) -> caelumora_factory::FactoryResult<()>
+pub fn caelumora_factory::NoParams::read(&serde_json::value::Value) -> caelumora_factory::FactoryResult<Self>
+pub fn caelumora_factory::service_of<T: ?core::marker::Sized + core::marker::Send + core::marker::Sync + 'static>(&caelumora_factory::type_map::TypeMap) -> caelumora_factory::FactoryResult<&alloc::rcs::arc::Arc<T>>
+pub type caelumora_factory::FactoryResult<T> = core::result::Result<T, caelumora_factory::FactoryError>

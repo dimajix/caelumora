@@ -34,7 +34,7 @@ pub use processes::{Process, ProcessKey, Processes};
 
 use crate::backend::{Backends, NamedBackends};
 use async_trait::async_trait;
-use caelumora_api::component::{ComponentError, ComponentResult};
+use caelumora_api::component::{FactoryError, FactoryResult};
 use caelumora_api::error::RegisteredTwice;
 use caelumora_api::workspace::files::WorkspaceFiles;
 use caelumora_api::workspace::shell::Shell;
@@ -113,12 +113,10 @@ pub fn default_max_file_bytes() -> u64 {
 /// Checks `bytes`, a storage's `max_file_bytes`, for the `Params::check` of its parameters.
 ///
 /// # Errors
-/// `ComponentError::InvalidConfig` for none at all.
-pub fn check_max_file_bytes(bytes: u64) -> ComponentResult<()> {
+/// `FactoryError::InvalidParams` for none at all.
+pub fn check_max_file_bytes(bytes: u64) -> FactoryResult<()> {
     if bytes == 0 {
-        return Err(ComponentError::InvalidConfig(
-            "max_file_bytes must be more than 0".to_string(),
-        ));
+        return Err(FactoryError::InvalidParams("max_file_bytes must be more than 0".to_string()));
     }
     Ok(())
 }
@@ -133,10 +131,10 @@ pub fn default_max_run_secs() -> u64 {
 /// (issue 254) -, for the `Params::check` of its parameters.
 ///
 /// # Errors
-/// `ComponentError::InvalidConfig` for none at all.
-pub fn check_max_run_secs(secs: u64) -> ComponentResult<()> {
+/// `FactoryError::InvalidParams` for none at all.
+pub fn check_max_run_secs(secs: u64) -> FactoryResult<()> {
     if secs == 0 {
-        return Err(ComponentError::InvalidConfig("max_run_secs must be more than 0".to_string()));
+        return Err(FactoryError::InvalidParams("max_run_secs must be more than 0".to_string()));
     }
     Ok(())
 }
