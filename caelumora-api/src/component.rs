@@ -74,16 +74,6 @@ pub enum ComponentError {
         #[source]
         cause: Box<ComponentError>,
     },
-    /// A backend of a service could not be made (issue 324): `backend`
-    /// names it - "the storage of workspaces 'main'" -, `kind` is its
-    /// type, as `Build` names a component.
-    #[error("{backend} ({kind}) cannot be made: {cause}")]
-    Backend {
-        backend: String,
-        kind: String,
-        #[source]
-        cause: Box<ComponentError>,
-    },
 }
 
 impl ComponentError {

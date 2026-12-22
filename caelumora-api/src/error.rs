@@ -145,9 +145,7 @@ pub fn component_message(error: &ComponentError) -> Option<String> {
     match error {
         ComponentError::Bundle { cause, .. } => store_message(cause).map(|_| error.to_string()),
         ComponentError::Secret(SecretError::Backend(_)) => None,
-        ComponentError::Build { cause, .. } | ComponentError::Backend { cause, .. } => {
-            component_message(cause).map(|_| error.to_string())
-        }
+        ComponentError::Build { cause, .. } => component_message(cause).map(|_| error.to_string()),
         _ => Some(error.to_string()),
     }
 }

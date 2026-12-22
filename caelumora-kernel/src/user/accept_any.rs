@@ -4,7 +4,7 @@
 use crate::backend::Backends;
 use crate::user::{AuthError, AuthResult, Credential, UserBackend};
 use async_trait::async_trait;
-use caelumora_api::component::{service_of, ComponentError, Params};
+use caelumora_api::component::{service_of, FactoryError, Params};
 use caelumora_api::error::RegisteredTwice;
 use caelumora_domain::role::{RoleError, RoleId, Roles};
 use caelumora_domain::scope::Scope;
@@ -96,7 +96,7 @@ pub(super) fn register_backend(backends: &mut Backends) -> Result<(), Registered
             let roles = service_of::<dyn ConfidentialityPolicy>(services)?.roles();
             let backend = config
                 .backend(Arc::clone(users), roles)
-                .map_err(|e| ComponentError::InvalidConfig(e.to_string()))?;
+                .map_err(|e| FactoryError::InvalidParams(e.to_string()))?;
             tracing::warn!(
                 "User backend 'accept_any' is enabled: ANY username and password will be \
                  accepted. Development only - never expose this server to a network."

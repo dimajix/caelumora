@@ -32,7 +32,7 @@ mod processes;
 
 pub use processes::{Process, ProcessKey, Processes};
 
-use crate::backend::{Backends, NamedBackends};
+use crate::backend::Backends;
 use async_trait::async_trait;
 use caelumora_api::component::{FactoryError, FactoryResult};
 use caelumora_api::error::RegisteredTwice;
@@ -44,6 +44,7 @@ use caelumora_domain::config::DEFAULT_MAX_FILE_BYTES;
 use caelumora_domain::store::{StoreError, StoreResult};
 use caelumora_domain::workspace::{Workspace, WorkspaceId};
 use caelumora_entity::dependent::Dependent;
+use caelumora_factory::NamedBackends;
 use std::fmt::Debug;
 use std::sync::Arc;
 
@@ -148,15 +149,29 @@ pub(crate) fn register_backends(backends: &mut Backends) -> Result<(), Registere
     local::register_backends(backends)
 }
 
+/// The places of the workspaces, in the storages of workspaces by their names. A type of its own
+/// so that the kernel may implement `Dependent` for them: the storages by their names are the
+/// factory's, and a workspace is the domain's.
+pub(crate) struct WorkspacePlaces {
+    storages: Arc<NamedBackends<dyn WorkspaceStorage>>,
+}
+
+impl WorkspacePlaces {
+    /// The places in `storages`.
+    pub fn new(storages: Arc<NamedBackends<dyn WorkspaceStorage>>) -> Self {
+        Self { storages }
+    }
+}
+
 /// The place of a workspace goes with it: removed by the storage it lies in, as the workspace is
 /// purged or discarded.
 #[async_trait]
-impl Dependent<Workspace> for NamedBackends<dyn WorkspaceStorage> {
+impl Dependent<Workspace> for WorkspacePlaces {
     /// # Errors
     /// As `StoreError::Backend`, a storage no longer configured or one that cannot remove it.
     async fn purge(&self, workspace: &Workspace) -> StoreResult<()> {
         let removed = async {
-            self.kept_in(&workspace.storage)?.remove(workspace.id).await?;
+            self.storages.kept_in(&workspace.storage)?.remove(workspace.id).await?;
             Ok::<_, WorkspaceError>(())
         };
         removed.await.map_err(|e| {

@@ -6,7 +6,7 @@ use super::directories::WorkDirectories;
 use super::extension::Extensions;
 use super::Kernel;
 use crate::agent::{AgentController, AgentManager};
-use crate::backend::{Backends, NamedBackends};
+use crate::backend::Backends;
 use crate::component::{ComponentBuilder, ComponentRegistry};
 use crate::content::ContentStorage;
 use crate::dependent::{KeepsBehind, SessionChannels, States};
@@ -28,12 +28,12 @@ use crate::session::view::SessionView;
 use crate::session::{SessionManager, SessionRegister};
 use crate::user::{UserBackend, UserManager};
 use crate::workspace::reaper::ProcessReaper;
-use crate::workspace::storage::WorkspaceStorage;
+use crate::workspace::storage::{WorkspacePlaces, WorkspaceStorage};
 use crate::workspace::{UsableWorkspace, WorkspaceController, WorkspaceManager, WorkspaceUse};
 use anyhow::{bail, Context, Result};
 use caelumora_api::actor::{AgentFactory, Threads};
 use caelumora_api::component::Face;
-use caelumora_api::component::{ComponentResult, Services};
+use caelumora_api::component::Services;
 use caelumora_api::directories::StoreDirectoriesReader;
 use caelumora_api::error::RegisteredTwice;
 use caelumora_api::library::Library;
@@ -61,6 +61,7 @@ use caelumora_entity::lifecycle::Lifecycle;
 use caelumora_entity::registry::LiveRegistry;
 use caelumora_entity::scoped::{HeldKind, ScopeHolders, ScopedEntities};
 use caelumora_events::bus::EventBus;
+use caelumora_factory::{BackendError, NamedBackends};
 use caelumora_locks::{ProcedureExecutor, SessionLeases};
 use caelumora_security::confidentiality::ConfidentialityPolicy;
 use caelumora_security::secret::SecretManager;
@@ -242,7 +243,7 @@ impl KernelBuilder {
     /// model of its own, through `components`. Their configurations are built with the bundles in
     /// the builder's stores (`ComponentBuilder`). `backends` makes the storages and the user
     /// backends `config` names, what tells the directories beside the entity store it names, where
-    /// its type has it (`make_beside`), and what the services of the plugins are served by
+    /// its type has it (`knows`), and what the services of the plugins are served by
     /// (`make_named`): `Backends::with_plugins` of the plugins registered afterwards.
     ///
     /// # Errors
@@ -274,13 +275,19 @@ impl KernelBuilder {
             .with(Arc::clone(&confidentiality))
             .with(Arc::clone(&secret_manager))
             .with(Arc::clone(&entity_stores.users));
-        // What goes with the entity store, of its configuration, where its type has it (issue 657).
-        let directories = backends.make_beside::<dyn StoreDirectories>(
-            "store directories",
-            "entity_store",
-            &config.persistence.entity_store,
-            &backend_services,
-        )?;
+        // What goes with the entity store, of its configuration, where its type has it.
+        let entity_store = &config.persistence.entity_store;
+        let directories = backends
+            .knows::<dyn StoreDirectories>(&entity_store.kind)
+            .then(|| {
+                backends.make_one::<dyn StoreDirectories>(
+                    "store directories",
+                    "entity_store",
+                    entity_store,
+                    &backend_services,
+                )
+            })
+            .transpose()?;
         let storages = Arc::new(backends.make_named::<dyn WorkspaceStorage>(
             "storage of workspaces",
             &config.workspaces.storage,
@@ -311,7 +318,7 @@ impl KernelBuilder {
         let users = Arc::<UserManager>::clone(&user_manager);
         let groups = Arc::new(GroupManager::new(group_lifecycle, users));
         let places: Arc<dyn Dependent<Workspace>> =
-            Arc::<NamedBackends<dyn WorkspaceStorage>>::clone(&storages);
+            Arc::new(WorkspacePlaces::new(Arc::clone(&storages)));
         let workspace_controllers = Arc::new(LiveRegistry::default());
         let live: Arc<dyn Dependent<Workspace>> =
             Arc::<LiveRegistry<WorkspaceId, WorkspaceController>>::clone(&workspace_controllers);
@@ -538,12 +545,12 @@ impl KernelBuilder {
     /// (issue 520). `what` names one of them in messages.
     ///
     /// # Errors
-    /// `ComponentError::Backend` naming the first that cannot be made.
+    /// `BackendError` naming the first that cannot be made.
     pub fn make_named<T: ?Sized + 'static>(
         &self,
         what: &str,
         configs: &BTreeMap<String, BackendConfig>,
-    ) -> ComponentResult<NamedBackends<T>> {
+    ) -> Result<NamedBackends<T>, BackendError> {
         self.backends.make_named(what, configs, &self.backend_services)
     }
 

@@ -13,6 +13,7 @@ caelumora-events.workspace = true
 caelumora-locks.workspace = true
 caelumora-microkernel.workspace = true
 caelumora-api.workspace = true
+caelumora-factory.workspace = true
 anyhow.workspace = true
 thiserror.workspace = true
 uuid = { workspace = true, features = ["v4", "serde"] }

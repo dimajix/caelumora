@@ -2,7 +2,7 @@
 
 use crate::JsonStoreConfig;
 use anyhow::Result;
-use caelumora_api::component::ComponentError;
+use caelumora_api::component::FactoryError;
 use caelumora_api::component::Params;
 use caelumora_api::error::RegisteredTwice;
 use caelumora_kernel::backend::Backends;
@@ -27,7 +27,7 @@ impl Plugin for JsonStorePlugin {
             "json",
             |_, config: JsonStoreConfig, _| {
                 let store =
-                    config.store().map_err(|e| ComponentError::InvalidConfig(e.to_string()))?;
+                    config.store().map_err(|e| FactoryError::InvalidParams(e.to_string()))?;
                 Ok(Arc::new(store))
             },
         )

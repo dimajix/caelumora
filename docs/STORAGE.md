@@ -91,7 +91,7 @@ by `Policies::permitting_all()` -, while the kernel it runs checks by its own.
 What goes with the stores without being one - what holds their sessions against other processes
 (`SessionLocks`, of `caelumora-locks`), where they keep what lies in a scope on the host
 (`StoreDirectories`) - is a backend of its own, made beside the entity store, of the type and the
-parameters `persistence.entity_store` names, where that type has one (`Backends::make_beside`,
+parameters `persistence.entity_store` names, where that type has one (`Backends::knows`,
 issue 657): the leases' by the service `locks`, the directories by `KernelBuilder::new` - `home`
 has both, the others neither. So a kernel of stores of its own gets them too, and a test that
 shares its stores with another process names the backends of its plugin there (`SharedStore`).

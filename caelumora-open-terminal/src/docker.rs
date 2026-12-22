@@ -30,7 +30,7 @@ use bollard::query_parameters::{
     RemoveVolumeOptions, StopContainerOptions,
 };
 use bollard::Docker;
-use caelumora_api::component::{ComponentError, FactoryError, FactoryResult, Params};
+use caelumora_api::component::{FactoryError, FactoryResult, Params};
 use caelumora_api::error::RegisteredTwice;
 use caelumora_api::workspace::files::WorkspaceFiles;
 use caelumora_api::workspace::shell::Shell;
@@ -146,7 +146,7 @@ pub(crate) fn register_backend(backends: &mut Backends) -> Result<(), Registered
                 config.max_file_bytes,
                 config.destination,
             )
-            .map_err(|e| ComponentError::InvalidConfig(e.to_string()))?;
+            .map_err(|e| FactoryError::InvalidParams(e.to_string()))?;
             Ok(Arc::new(storage))
         },
     )

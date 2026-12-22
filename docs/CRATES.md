@@ -88,7 +88,7 @@ flowchart TD
     agents -. "test-support" .-> kernel
     agents -. "test-support" .-> store
     api & entity & kernel & locks & logging & rest_api & rest_server & security & store --> domain
-    api & domain --> factory
+    api & domain & kernel --> factory
     entity & kernel & rest_server & store_home & store_json & store_postgres --> store
     kernel & locks & subagents --> entity
     kernel & rest_server --> events
@@ -128,7 +128,8 @@ The graph is not only what has grown, but holds rules of the design:
     factory, `caelumora-rest-api` on the domain alone: the API is what the agent side is given of
     the kernel, the wire of the REST API is read without the server. The domain and the API
     re-export what of the factory they offer (`BackendConfig`, `type_map`, `Params`,
-    `FactoryError`, `RegisteredTwice`), so that a library and a plugin name it by them.
+    `FactoryError`, `RegisteredTwice`), and the kernel what its plugins name of it
+    (`NamedBackends`), so that a library and a plugin name it by them.
 *   A library links the API, the domain and other libraries, never the kernel, `caelumora-security`
     or `caelumora-store` (issues 516, 517): it reaches the kernel through the API alone, and nothing
     that decides is there for it to name. `scripts/library-deps.sh` checks it, from the pre-commit

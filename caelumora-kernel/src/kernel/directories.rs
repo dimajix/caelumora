@@ -1,6 +1,6 @@
 //! How the kernel tells an agent's work where the stores keep its session and its channel on the
 //! host (issue 577): an extension of the kernel's, the reader `StoreDirectoriesReader`, found as it
-//! is bound from the `StoreDirectories` made beside the entity store (`Backends::make_beside`).
+//! is bound from the `StoreDirectories` made beside the entity store, where its type has them.
 
 use crate::session::view::SessionView;
 use caelumora_api::directories::StoreDirectoriesReader;

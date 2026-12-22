@@ -8,7 +8,7 @@ use crate::terminal::{OpenFiles, OpenPlace, OpenProcesses};
 use crate::wire::PathRequest;
 use async_trait::async_trait;
 use caelumora_api::component::service_of;
-use caelumora_api::component::{ComponentError, FactoryError, FactoryResult, Params};
+use caelumora_api::component::{FactoryError, FactoryResult, Params};
 use caelumora_api::error::RegisteredTwice;
 use caelumora_api::workspace::files::{WorkspaceFiles, WorkspacePath};
 use caelumora_api::workspace::shell::Shell;
@@ -86,7 +86,7 @@ pub(crate) fn register_backend(backends: &mut Backends) -> Result<(), Registered
                 config.destination.clone(),
                 secrets,
             )
-            .map_err(|e| ComponentError::InvalidConfig(e.to_string()))?;
+            .map_err(|e| FactoryError::InvalidParams(e.to_string()))?;
             Ok(Arc::new(storage))
         },
     )

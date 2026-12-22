@@ -6,7 +6,8 @@ use std::fmt;
 /// Why a backend or a component could not be made of its configuration.
 #[derive(Debug, thiserror::Error)]
 pub enum FactoryError {
-    /// The parameters are not what its type takes (`Params::read`).
+    /// The parameters are not what its type takes (`Params::read`), or name what cannot be had,
+    /// such as a file that is not there.
     #[error("invalid configuration: {0}")]
     InvalidParams(String),
     /// A service it asks for is not among those it is made with (`service_of`).

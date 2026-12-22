@@ -81,10 +81,6 @@ pub use caelumora_api::component::NoParams
 pub use caelumora_api::component::Params
 pub use caelumora_api::component::service_of
 pub enum caelumora_api::component::ComponentError
-pub caelumora_api::component::ComponentError::Backend
-pub caelumora_api::component::ComponentError::Backend::backend: alloc::string::String
-pub caelumora_api::component::ComponentError::Backend::cause: alloc::boxed::Box<caelumora_api::component::ComponentError>
-pub caelumora_api::component::ComponentError::Backend::kind: alloc::string::String
 pub caelumora_api::component::ComponentError::Build
 pub caelumora_api::component::ComponentError::Build::cause: alloc::boxed::Box<caelumora_api::component::ComponentError>
 pub caelumora_api::component::ComponentError::Build::component: alloc::string::String

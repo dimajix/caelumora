@@ -9,7 +9,7 @@
 use crate::client::{ComfyUiClient, ComfyUiError};
 use crate::workflow::Workflow;
 use async_trait::async_trait;
-use caelumora_api::component::{ComponentError, FactoryError, FactoryResult, Params};
+use caelumora_api::component::{FactoryError, FactoryResult, Params};
 use caelumora_api::error::RegisteredTwice;
 use caelumora_api::image::{Image, ImageRequest};
 use caelumora_api::model::{ModelError, ModelResult};
@@ -105,7 +105,7 @@ pub(crate) fn register_backend(backends: &mut Backends) -> Result<(), Registered
         COMFYUI_BACKEND,
         |name, params, _| {
             let workflow = Workflow::read(&params.workflow)
-                .map_err(|e| ComponentError::InvalidConfig(format!("'workflow': {e}")))?;
+                .map_err(|e| FactoryError::InvalidParams(format!("'workflow': {e}")))?;
             Ok(Arc::new(ComfyUiModel {
                 name: name.to_string(),
                 workflow,
@@ -124,7 +124,7 @@ mod tests {
     use axum::response::{IntoResponse, Response};
     use axum::routing::{get, post};
     use axum::{Json, Router};
-    use caelumora_api::component::{ComponentResult, Services};
+    use caelumora_api::component::Services;
     use caelumora_domain::config::BackendConfig;
     use serde_json::{json, Value};
     use std::collections::HashMap;
@@ -256,7 +256,7 @@ mod tests {
 
     /// The model `z_image_turbo` of the backend `comfyui` configured with `params`, the workflow
     /// of the example configuration unless they name another.
-    fn model_with(mut params: Value) -> ComponentResult<Arc<dyn ImageModelBackend>> {
+    fn model_with(mut params: Value) -> anyhow::Result<Arc<dyn ImageModelBackend>> {
         if params.get("workflow").is_none() {
             let example = FilePath::new(env!("CARGO_MANIFEST_DIR"))
                 .join("../examples/comfyui/workflows/z_image_turbo");
@@ -265,7 +265,7 @@ mod tests {
         let mut backends = Backends::new();
         register_backend(&mut backends).unwrap();
         let config = BackendConfig::new(COMFYUI_BACKEND, params);
-        backends.make_one("image model", "z_image_turbo", &config, &Services::empty())
+        Ok(backends.make_one("image model", "z_image_turbo", &config, &Services::empty())?)
     }
 
     /// The model of the example's workflow on the ComfyUI at `url`, waiting `timeout_secs`.

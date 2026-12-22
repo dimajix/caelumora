@@ -77,3 +77,5 @@ The steps and the interfaces are in the plan, `work/2026-12-22-stores.md`.
   and `Params` links nothing of the domain.
 - **2026-12-22** — Step 1 done: the microkernel gathers an extension point for its holder
   (`ServiceDecl::needs`, `Wiring::all`, `NotTheHolder`, `Unneeded`).
+- **2026-12-22** — Step 2 done: `caelumora-factory`. Decided on step 3: the backends answer a
+  `BackendError` of their own, which names the backend, and `ComponentError::Backend` goes.

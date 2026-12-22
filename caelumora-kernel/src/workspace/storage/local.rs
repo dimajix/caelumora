@@ -13,7 +13,7 @@ use super::{
 use crate::backend::Backends;
 use crate::content::local_file::{write_whole, WriteFailure};
 use async_trait::async_trait;
-use caelumora_api::component::{ComponentError, FactoryResult, Params};
+use caelumora_api::component::{FactoryError, FactoryResult, Params};
 use caelumora_api::content::ByteStream;
 use caelumora_api::error::RegisteredTwice;
 use caelumora_api::workspace::files::{
@@ -126,10 +126,10 @@ pub(super) fn register_backends(backends: &mut Backends) -> Result<(), Registere
         "directory",
         |_, config: DirectoryStorageConfig, _| {
             let dir = std_fs::canonicalize(&config.dir).map_err(|e| {
-                ComponentError::InvalidConfig(format!("dir cannot be reached: {}", e.kind()))
+                FactoryError::InvalidParams(format!("dir cannot be reached: {}", e.kind()))
             })?;
             if !dir.is_dir() {
-                return Err(ComponentError::InvalidConfig("dir is no directory".to_string()));
+                return Err(FactoryError::InvalidParams("dir is no directory".to_string()));
             }
             let storage = LocalStorage::new(
                 config.root,

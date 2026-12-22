@@ -12,7 +12,7 @@ the rules the graph keeps, is in [CRATES.md](CRATES.md).
 
 | Crate | What it holds |
 |---|---|
-| `caelumora-factory` | What makes a backend or a component of its configuration, generic in what it makes: `Params`, `TypeMap`, `BackendConfig`, `FactoryError`, `RegisteredTwice`. It knows no subject and links no crate of the workspace. |
+| `caelumora-factory` | What makes a backend or a component of its configuration, generic in what it makes: `Params`, `TypeMap`, `BackendConfig`, `Backends`, `NamedBackends`, `FactoryError`, `BackendError`, `RegisteredTwice`. It knows no subject and links no crate of the workspace. |
 | `caelumora-domain` | Entities, values with their rules, messages and events, queries, classifications and the flow rule, `AppConfig`. It decides nothing in anyone's name and runs nothing. |
 | `caelumora-security` | Who may do what and what may flow where: `SecurityContext`, `ActionType`, the policies (`AccessPolicy`, `ConfidentialityPolicy`, `PrivacyPolicy`, `Policies`) and the `SecretManager`. See [SECURITY.md](SECURITY.md). |
 | `caelumora-store` | The stores behind one checked interface (`EntityStore`, the state, history and transcript stores), opened from a backend; the store in memory and the suite every backend runs. See [STORAGE.md](STORAGE.md). |

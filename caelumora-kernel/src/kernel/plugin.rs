@@ -3,12 +3,14 @@
 use super::{Kernel, KernelBuilder};
 use crate::backend::Backends;
 use crate::plugin::Plugin;
+use crate::secret;
 use anyhow::{Context, Result};
 use async_trait::async_trait;
-use caelumora_api::component::{ComponentResult, Services};
+use caelumora_api::component::Services;
 use caelumora_api::library::Library;
 use caelumora_domain::config::{AppConfig, BackendConfig};
 use caelumora_events::bus::EventBus;
+use caelumora_factory::BackendError;
 use caelumora_locks::{ProcedureExecutor, SessionLeases, SessionLocks};
 use caelumora_microkernel::{
     Circle, Opens, PluginBuilder, Provided, Reach, Role, ServiceDecl, WiringError,
@@ -135,19 +137,23 @@ fn locks(composition: &Arc<Composition>, backends: &Arc<Backends>) -> ServiceDec
 /// It is asked for no service.
 ///
 /// # Errors
-/// As `Backends::make_beside`.
+/// `BackendError` if its type has it and it cannot be made.
 pub(crate) fn session_leases(
     backends: &Backends,
     config: &AppConfig,
-) -> ComponentResult<SessionLeases> {
+) -> Result<SessionLeases, BackendError> {
     let entity_store = &config.persistence.entity_store;
-    let services = Services::empty();
-    let locks = backends.make_beside::<dyn SessionLocks>(
-        "session locks",
-        "entity_store",
-        entity_store,
-        &services,
-    )?;
+    let locks = backends
+        .knows::<dyn SessionLocks>(&entity_store.kind)
+        .then(|| {
+            backends.make_one::<dyn SessionLocks>(
+                "session locks",
+                "entity_store",
+                entity_store,
+                &Services::empty(),
+            )
+        })
+        .transpose()?;
     Ok(SessionLeases::new(locks))
 }
 
@@ -239,7 +245,7 @@ impl Composition {
     /// # Errors
     /// If a vault cannot be made, or the vaults cannot be used together.
     fn secrets(&self, backends: &Backends, policies: &Policies) -> Result<SecretManager> {
-        let vaults = backends.make_vaults(&self.config.secrets, &offered(policies))?;
+        let vaults = secret::vaults(backends, &self.config.secrets, &offered(policies))?;
         SecretManager::new(vaults, Arc::clone(policies.access_policy()))
             .context("Cannot make the vaults of secrets")
     }

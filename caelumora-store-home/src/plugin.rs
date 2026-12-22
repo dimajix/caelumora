@@ -4,7 +4,7 @@
 
 use crate::{HomeContent, HomeContentConfig, HomeLocks, HomeStore, HomeStoreConfig, HOME};
 use anyhow::Result;
-use caelumora_api::component::{ComponentError, Params};
+use caelumora_api::component::{FactoryError, Params};
 use caelumora_api::error::RegisteredTwice;
 use caelumora_kernel::backend::Backends;
 use caelumora_kernel::content::ContentStorage;
@@ -33,13 +33,13 @@ impl Plugin for HomeStorePlugin {
             HOME,
             |_, config: HomeStoreConfig, _| {
                 let store = HomeStore::new(&config)
-                    .map_err(|e| ComponentError::InvalidConfig(e.to_string()))?;
+                    .map_err(|e| FactoryError::InvalidParams(e.to_string()))?;
                 Ok(Arc::new(store))
             },
         )?;
         backends.register::<dyn SessionLocks, _, _>(HOME, |_, config: HomeStoreConfig, _| {
-            let locks = HomeLocks::new(&config)
-                .map_err(|e| ComponentError::InvalidConfig(e.to_string()))?;
+            let locks =
+                HomeLocks::new(&config).map_err(|e| FactoryError::InvalidParams(e.to_string()))?;
             Ok(Arc::new(locks))
         })?;
         backends
@@ -123,24 +123,17 @@ mod tests {
             json!({ "data_dir": dir.path(), "config_dir": dir.path().join("config") }),
         );
         let services = Services::empty();
-        let beside = |config: &BackendConfig| {
-            let locks = backends
-                .make_beside::<dyn SessionLocks>("session locks", "entity_store", config, &services)
-                .unwrap();
-            let directories = backends
-                .make_beside::<dyn StoreDirectories>(
-                    "directories",
-                    "entity_store",
-                    config,
-                    &services,
-                )
-                .unwrap();
-            (locks, directories)
-        };
-        let (locks, directories) = beside(&home);
-        assert!(locks.is_some(), "what holds its sessions");
-        assert_eq!(directories.expect("what tells its directories").data_dir(), dir.path());
-        let (locks, directories) = beside(&BackendConfig::new("memory", json!({})));
-        assert!(locks.is_none() && directories.is_none(), "nothing beside another store");
+        backends
+            .make_one::<dyn SessionLocks>("session locks", "entity_store", &home, &services)
+            .expect("what holds its sessions");
+        let directories = backends
+            .make_one::<dyn StoreDirectories>("directories", "entity_store", &home, &services)
+            .expect("what tells its directories");
+        assert_eq!(directories.data_dir(), dir.path());
+        assert!(
+            !backends.knows::<dyn SessionLocks>("memory")
+                && !backends.knows::<dyn StoreDirectories>("memory"),
+            "nothing beside another store"
+        );
     }
 }

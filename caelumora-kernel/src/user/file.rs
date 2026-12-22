@@ -6,7 +6,7 @@ use crate::user::{AuthError, AuthResult, Credential, UserBackend};
 use argon2::password_hash::Error as HashError;
 use argon2::{Algorithm, Argon2, PasswordHash, PasswordVerifier};
 use async_trait::async_trait;
-use caelumora_api::component::{service_of, ComponentError, Params};
+use caelumora_api::component::{service_of, FactoryError, Params};
 use caelumora_api::error::RegisteredTwice;
 use caelumora_domain::config::parse_yaml;
 use caelumora_domain::role::Roles;
@@ -81,7 +81,7 @@ pub(super) fn register_backend(backends: &mut Backends) -> Result<(), Registered
     backends.register::<dyn UserBackend, _, _>("file", |_, config: FileUserConfig, services| {
         let roles = service_of::<dyn ConfidentialityPolicy>(services)?.roles();
         let backend =
-            config.backend(roles).map_err(|e| ComponentError::InvalidConfig(e.to_string()))?;
+            config.backend(roles).map_err(|e| FactoryError::InvalidParams(e.to_string()))?;
         Ok(Arc::new(backend))
     })
 }

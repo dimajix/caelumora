@@ -53,10 +53,13 @@ naming the backend: `the storage of workspaces 'files' (local)`, or for a chain 
 
 How backends are made:
 
-*   A factory is registered for a service and a type in `Backends`: the kernel's own
-    (`Backends::built_in`), a plugin's by `Plugin::backends`, asked before anything is made. A
-    type is registered once per service; nothing registered is replaced. A new backend is a crate
-    linked into the program, no edit of the kernel.
+*   A factory is registered for a type in the backends of the service it serves
+    (`caelumora_factory::Backends`), which the kernel's `Backends` holds for each service: the
+    kernel's own (`Backends::built_in`), a plugin's by `Plugin::backends`, asked before anything is
+    made. A type is registered once per service;
+    nothing registered is replaced. A new backend is a crate linked into the program, no edit of
+    the kernel. A factory fails with `FactoryError`, which the backends answer as a
+    `BackendError` naming the backend.
 *   The backends are made once, as the services of the kernel are made (`KernelPlugin`), in this
     order: what holds the sessions against the other processes, which needs nothing; the vaults of
     secrets, which need only the policies; the stores, which may ask for a secret; the storages

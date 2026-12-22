@@ -668,6 +668,7 @@ dependencies = [
  "caelumora-domain",
  "caelumora-entity",
  "caelumora-events",
+ "caelumora-factory",
  "caelumora-kernel",
  "caelumora-locks",
  "caelumora-microkernel",
