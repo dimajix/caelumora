@@ -56,6 +56,15 @@ microkernel checks hold for the kernel's own subjects.
   provider of each, so that the process chooses its policies once without a pair to hold them.
   `Policies` bundles them only within a service, as the parameter of the parts the kernel makes
   (and `Persistence`, which offers `policies()` alone), and goes once those parts are cut.
+- The texts ([715](715-the-texts-into-a-service-of-their-own.md)) have no crate of their domain:
+  the catalogue stays in the domain, which it is built on and which renders it. Their service,
+  `caelumora-prompts`, is made before the kernel, which uses it, so the texts of the kernel's
+  plugins and libraries reach it only once those are plugins of the microkernel: it comes after
+  the step that makes them so, each offering its texts as an extension point.
+- The seed waits likewise: a plugin's section (`SeedSection`, the skills') is registered as the
+  plugin registers with the kernel, after a service of the seed would be made. The subjects that
+  are cut clearly go first, the users next; the seed and the texts are taken up once the cuts
+  around them show how they fit.
 - Each step names the behaviour it changes, if any - the scope's deletion made whole by the
   holder's procedure is one (design, section 7).
 
@@ -109,3 +118,10 @@ microkernel checks hold for the kernel's own subjects.
 - **2026-12-22** — The secrets' step is done
   ([714](714-the-secrets-into-a-service-of-their-own.md)): the secrets are the service `secrets`
   of `caelumora-secrets`, and `caelumora-security` holds the policies alone.
+- **2026-12-22** — The maintainer decided, with the plan of
+  [715](715-the-texts-into-a-service-of-their-own.md), that the texts' service waits for the
+  plugins and libraries to be plugins of the microkernel: *Considerations* says how.
+- **2026-12-22** — The maintainer decided that the catalogue of the texts stays in the domain, and
+  no `caelumora-prompts-domain` comes: *Considerations* says so.
+- **2026-12-22** — The maintainer decided that the subjects that are cut clearly go first, the
+  seed waiting as the texts do: *Considerations* says why.
