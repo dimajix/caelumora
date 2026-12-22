@@ -977,6 +977,8 @@ version = "0.1.0"
 dependencies = [
  "async-trait",
  "caelumora-domain",
+ "caelumora-factory",
+ "caelumora-microkernel",
  "caelumora-security",
  "chrono",
  "serde",

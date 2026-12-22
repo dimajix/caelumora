@@ -1347,13 +1347,14 @@ mod tests {
         users: &[&User],
         readers: &[&User],
     ) -> (Arc<ChannelLoop>, ActorId) {
-        let store = Persistence::in_memory();
-        let stores = EntityStores::open(&store, &Policies::permitting_all()).unwrap();
+        let readers = readers.iter().map(|reader| ActorId::User(reader.id)).collect();
+        let policies = Policies::by_default_rules(Arc::new(ReadingContexts(readers)));
+        let store = Persistence::in_memory(policies);
+        let stores = EntityStores::open(&store).unwrap();
         let participants = record_users(&stores, users).await;
         let owner = ActorId::User(users[0].id);
         let agent = stored_agent(&stores, "helper", make_personality("helper"), owner).await;
-        let readers = readers.iter().map(|reader| ActorId::User(reader.id)).collect();
-        let channel = channel_of(store, participants, Arc::new(ReadingContexts(readers))).await;
+        let channel = channel_of(store, participants).await;
         (channel, ActorId::Agent(agent.id))
     }
 
@@ -1651,14 +1652,14 @@ mod tests {
         use caelumora_security::Policies;
         use caelumora_store::testing::{record_users, stored_agent};
         use caelumora_store::{EntityStores, Persistence};
-        let store = Persistence::in_memory();
-        let stores = EntityStores::open(&store, &Policies::permitting_all()).unwrap();
+        let store = Persistence::in_memory(Policies::permitting_all());
+        let stores = EntityStores::open(&store).unwrap();
         let alice = make_user("alice");
         let mut participants = record_users(&stores, &[&alice]).await;
         let her = ActorId::User(alice.id);
         let agent = stored_agent(&stores, "helper", make_personality("plain"), her).await.id;
         participants.push(Participant::Agent(agent));
-        let channel = channel_of(store, participants, Arc::new(AllowAllPolicy::new())).await;
+        let channel = channel_of(store, participants).await;
         let origin = ThreadOrigin { thread: ThreadId::line(channel.id), message: MessageId::new() };
         let system = SecurityContext::system();
         let elsewhere = channel
@@ -1761,14 +1762,15 @@ mod tests {
         use caelumora_security::{OwnershipPolicy, Policies};
         use caelumora_store::testing::{record_users, stored_agent};
         use caelumora_store::{EntityStores, Persistence};
-        let store = Persistence::in_memory();
-        let stores = EntityStores::open(&store, &Policies::permitting_all()).unwrap();
+        let store =
+            Persistence::in_memory(Policies::by_default_rules(Arc::new(OwnershipPolicy::new())));
+        let stores = EntityStores::open(&store).unwrap();
         let alice = make_user("alice");
         let mut participants = record_users(&stores, &[&alice]).await;
         let her = ActorId::User(alice.id);
         let agent = stored_agent(&stores, "helper", make_personality("plain"), her).await.id;
         participants.push(Participant::Agent(agent));
-        let channel = channel_of(store, participants, Arc::new(OwnershipPolicy::new())).await;
+        let channel = channel_of(store, participants).await;
         let its = ActorId::Agent(agent);
         // What an agent once told the channel of a command it carried out in its turn (issue 645):
         // nobody sends it any more, so it is only read back from the history - by every reader of

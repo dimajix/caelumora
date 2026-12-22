@@ -138,8 +138,8 @@ mod tests {
         let files = brought::<dyn PersistenceBackend>()
             .make_one("entity store", "entity_store", &home, &Services::empty())
             .unwrap();
-        let stores = Persistence::over(files).expect("its states, too");
-        stores.entity_store::<User>(&Policies::permitting_all()).expect("its kinds are opened");
+        let stores = Persistence::over(files, Policies::permitting_all()).expect("its states, too");
+        stores.entity_store::<User>().expect("its kinds are opened");
         assert!(dir.path().join("locks").is_dir(), "below its data directory");
 
         let misspelt = BackendConfig::new("home", json!({ "data": dir.path() }));

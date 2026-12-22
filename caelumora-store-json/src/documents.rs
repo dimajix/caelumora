@@ -524,8 +524,10 @@ mod tests {
     }
 
     fn stores(backend: &Arc<NestedStore>) -> EntityStores {
-        let persistence = Persistence::over(Arc::<NestedStore>::clone(backend)).unwrap();
-        EntityStores::open(&persistence, &Policies::permitting_all()).unwrap()
+        let persistence =
+            Persistence::over(Arc::<NestedStore>::clone(backend), Policies::permitting_all())
+                .unwrap();
+        EntityStores::open(&persistence).unwrap()
     }
 
     #[tokio::test]

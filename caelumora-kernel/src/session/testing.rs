@@ -47,6 +47,7 @@ use caelumora_microkernel::{
     Circle, PluginBuilder, Provided, Reach, Role, ServiceDecl, WiringError,
 };
 use caelumora_security::confidentiality::{ConfidentialityPolicy, ConfidentialityRules};
+use caelumora_security::Policies;
 use caelumora_security::SecurityContext;
 use caelumora_security::{AccessPolicy, Admission, OwnershipPolicy};
 use caelumora_store::directories::StoreDirectories;
@@ -77,19 +78,28 @@ pub fn owned_kernel(rules: ConfidentialityRules) -> Arc<Kernel> {
 /// As `owned_kernel`, with `confidentiality` as the confidentiality policy: a test's own, for what
 /// the kernel decides by it (issue 516).
 pub fn owned_kernel_under(confidentiality: Arc<dyn ConfidentialityPolicy>) -> Arc<Kernel> {
-    owned(TestKernel { confidentiality, ..Default::default() })
+    let memory = Arc::new(MemoryStore::new());
+    let (store, memberships) =
+        owned_stores(Arc::<MemoryStore>::clone(&memory), memory, confidentiality);
+    TestKernel { store, memberships, ..Default::default() }.build()
 }
 
-/// `kernel` built under the ownership policy, which learns who belongs to a group from its store,
-/// as `owned_kernel` builds it: for a test that names more of its kernel - the plugins and the
-/// libraries it runs with (issue 518).
-pub fn owned(kernel: TestKernel) -> Arc<Kernel> {
+/// The stores of the entities in `entities` and of the states in `states` under the ownership
+/// policy, with `confidentiality` beside it, and the memberships the policy learns who belongs to
+/// a group from, which the kernel of the stores binds (`TestKernel::memberships`): for a kernel
+/// that checks as `owned_kernel`'s does, which a test names more of - the plugins and the
+/// libraries it runs with, what it writes before.
+pub fn owned_stores(
+    entities: Arc<dyn PersistenceBackend>,
+    states: Arc<dyn PersistenceBackend>,
+    confidentiality: Arc<dyn ConfidentialityPolicy>,
+) -> (Persistence, Arc<StoreMemberships>) {
     let memberships = Arc::new(StoreMemberships::new());
     let access_policy: Arc<dyn AccessPolicy> =
         Arc::new(OwnershipPolicy::with_memberships(Arc::<StoreMemberships>::clone(&memberships)));
-    let kernel = TestKernel { access_policy, ..kernel }.build();
-    memberships.bind(&kernel.entity_stores().groups);
-    kernel
+    let policies = Policies::new(access_policy, confidentiality);
+    let store = Persistence::new(entities, states, policies).expect("its states are kept");
+    (store, memberships)
 }
 
 /// A kernel under no policy: everything is allowed (`TestKernel`).
@@ -209,7 +219,9 @@ pub fn failing_kernel_configured(
     let passing = Arc::new(AtomicUsize::new(usize::MAX));
     let entities =
         Arc::new(FailingBackend { inner: MemoryStore::new(), kind, passing: Arc::clone(&passing) });
-    let store = Persistence::new(entities, Arc::new(MemoryStore::new())).unwrap();
+    let store =
+        Persistence::new(entities, Arc::new(MemoryStore::new()), Policies::permitting_all())
+            .unwrap();
     (TestKernel { store, config, ..Default::default() }.build(), passing)
 }
 

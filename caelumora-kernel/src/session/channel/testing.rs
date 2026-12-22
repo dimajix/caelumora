@@ -72,7 +72,7 @@ use caelumora_domain::work::TurnId;
 use caelumora_entity::compensation::CompensationLog;
 use caelumora_locks::testing::TestLocks;
 use caelumora_locks::{Conflict, Locks, Procedure};
-use caelumora_security::{AccessPolicy, ActionType, Policies, SecurityContext};
+use caelumora_security::{AccessPolicy, ActionType, SecurityContext};
 use caelumora_store::testing::record_users;
 use caelumora_store::testing::stored_agent;
 use caelumora_store::{EntityStores, Persistence};
@@ -209,7 +209,7 @@ pub async fn alice_and_an_agent(
     name: &str,
     personality: Personality,
 ) -> (SecurityContext, AgentId, UserId) {
-    let stores = EntityStores::open(store, &Policies::permitting_all()).unwrap();
+    let stores = EntityStores::open(store).unwrap();
     let alice = make_user("alice");
     record_users(&stores, &[&alice]).await;
     let context = SecurityContext::new(ActorId::User(alice.id));

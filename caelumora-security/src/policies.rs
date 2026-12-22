@@ -5,9 +5,9 @@ use crate::{AccessPolicy, AllowAllPolicy, Memberships, OwnershipPolicy};
 use caelumora_domain::config::{AppConfig, SecurityConfig};
 use std::sync::Arc;
 
-/// The `AccessPolicy` and the `ConfidentialityPolicy` of the process (issue 449): what the kernel
-/// is given, opens its stores by and hands to whatever asks both - the event bus, the loops, the
-/// views, the managers and controllers that check.
+/// The `AccessPolicy` and the `ConfidentialityPolicy` of the process: what the stores are made with
+/// and check by, and what the kernel takes from them and hands to whatever asks both - the event
+/// bus, the loops, the views, the managers and controllers that check.
 #[derive(Debug, Clone)]
 pub struct Policies {
     access_policy: Arc<dyn AccessPolicy>,

@@ -20,10 +20,11 @@ beneath the kernel, as the kernel builds its own (`caelumora-entity`): its `Life
 `StoredDocument` its controllers write. A plugin of the kernel implements
 `caelumora_kernel::plugin::Plugin` - a name for messages, `wired` and `register` - and the program
 lists it: `caelumora-app` in `rest_plugins()` if it serves routes, otherwise in `plugins()`, and
-builds the kernel with both; `caelumora-tui` in its own `plugins()`. A program gives the
-configuration, its plugins and its libraries to the `KernelPlugin`, a plugin of the microkernel
-([ARCHITECTURE.md](ARCHITECTURE.md#the-microkernel)), which builds the kernel in two steps and
-registers the libraries after (see [What a library is](#what-a-library-is)):
+builds the kernel with both; `caelumora-tui` in its own `plugins()`. A program gives the stores'
+section to the `StorePlugin` and the configuration, its plugins and its libraries to the
+`KernelPlugin`, both plugins of the microkernel
+([ARCHITECTURE.md](ARCHITECTURE.md#the-microkernel)); the `KernelPlugin` builds the kernel in two
+steps and registers the libraries after (see [What a library is](#what-a-library-is)):
 
 1.  Each plugin adds what it needs of the wiring to the service `kernel` (`wired`), before anything
     is made: a plugin whose service is served by backends needs their factories, as

@@ -239,7 +239,7 @@ mod tests {
             introduction: introduction.map(|text| Introduction::new(text).unwrap()),
             ..make_personality(&format!("plain {id}"))
         };
-        EntityStores::open(store, &Policies::permitting_all())
+        EntityStores::open(store)
             .unwrap()
             .personalities
             .create(&SecurityContext::system(), &mut personality)
@@ -254,7 +254,7 @@ mod tests {
             personality.id,
             ActorId::User(UserId::new()),
         );
-        EntityStores::open(store, &Policies::permitting_all())
+        EntityStores::open(store)
             .unwrap()
             .agents
             .create(&SecurityContext::system(), &mut agent)
@@ -265,7 +265,7 @@ mod tests {
 
     #[tokio::test]
     async fn the_participants_of_the_channel_are_read_with_their_introductions() {
-        let store = Persistence::in_memory();
+        let store = Persistence::in_memory(Policies::permitting_all());
         let kernel = TestKernel {
             store: store.clone(),
             libraries: vec![Arc::new(AgentsLibrary)],

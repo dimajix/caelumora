@@ -519,7 +519,7 @@ mod tests {
     #[tokio::test]
     async fn what_reads_what_it_writes_writes_again_when_it_was_changed_meanwhile() {
         let (stores, refusals) = ContendedStore::stores(Group::KIND);
-        let groups = EntityStores::open(&stores, &Policies::permitting_all()).unwrap().groups;
+        let groups = EntityStores::open(&stores).unwrap().groups;
         let system = SecurityContext::system();
         let alice = UserId::new();
         let mut team = Group::team(

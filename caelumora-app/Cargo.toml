@@ -28,6 +28,7 @@ caelumora-tool-mcp.workspace = true
 caelumora-tool-openapi.workspace = true
 caelumora-a2a.workspace = true
 caelumora-open-terminal.workspace = true
+caelumora-store.workspace = true
 caelumora-store-json.workspace = true
 caelumora-store-postgres.workspace = true
 caelumora-tool-workspace.workspace = true
@@ -53,7 +54,7 @@ mime_guess = { workspace = true, optional = true }
 
 [dev-dependencies]
 caelumora-security = { workspace = true, features = ["test-support"] }
-caelumora-store.workspace = true
+caelumora-store = { workspace = true, features = ["test-support"] }
 caelumora-agents = { workspace = true, features = ["test-support"] }
 caelumora-kernel = { workspace = true, features = ["test-support"] }
 tower.workspace = true

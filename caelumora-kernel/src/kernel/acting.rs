@@ -98,7 +98,7 @@ mod tests {
     #[tokio::test]
     async fn an_owner_builds_with_the_roles_of_now() {
         let policies = Policies::permitting_all();
-        let stores = EntityStores::open(&Persistence::in_memory(), &policies).unwrap();
+        let stores = EntityStores::open(&Persistence::in_memory(policies.clone())).unwrap();
         let events = Arc::new(EventBus::new(&policies));
         let users = UserManager::in_stores(&stores, &events, &policies);
         let staff = RoleId::new();

@@ -193,14 +193,15 @@ mod tests {
     use caelumora_domain::work::Work;
     use caelumora_kernel::kernel::{AgentRuntime, Kernel, ParticipantRuntime};
     use caelumora_kernel::session::testing::{
-        detached_participant_in, owned, participant_runtime_in, spec,
+        detached_participant_in, owned_stores, participant_runtime_in, spec,
     };
     use caelumora_kernel::session::{ChannelSpec, SessionLoop};
     use caelumora_kernel::testing::TestKernel;
     use caelumora_security::confidentiality::{ConfidentialityPolicy, ConfidentialityRules};
-    use caelumora_security::{Policies, SecurityContext};
+    use caelumora_security::SecurityContext;
+    use caelumora_store::memory::MemoryStore;
     use caelumora_store::testing::{record_users, stored_agent};
-    use caelumora_store::{EntityStore, EntityStores, Persistence};
+    use caelumora_store::{EntityStore, EntityStores};
     use serde_json::Value;
     use std::collections::HashMap;
     use std::ops::Deref;
@@ -299,15 +300,18 @@ mod tests {
         /// As `under`, with `confidentiality` as the confidentiality policy: what a turn's
         /// runtime decides what is recalled by (issue 516).
         fn policed(confidentiality: Arc<dyn ConfidentialityPolicy>) -> Self {
-            let store = Persistence::in_memory();
-            let memories = store.entity_store::<AgentMemory>(&Policies::permitting_all()).unwrap();
-            let kernel = owned(TestKernel {
+            let memory = Arc::new(MemoryStore::new());
+            let (store, memberships) =
+                owned_stores(Arc::<MemoryStore>::clone(&memory), memory, confidentiality);
+            let memories = store.entity_store::<AgentMemory>().unwrap();
+            let kernel = TestKernel {
                 store,
-                confidentiality,
+                memberships,
                 plugins: vec![Arc::new(MemoryPlugin)],
                 libraries: vec![Arc::new(AgentsLibrary), Arc::new(MemoryLibrary)],
                 ..Default::default()
-            });
+            }
+            .build();
             let stores = kernel.entity_stores().clone();
             Self { kernel, stores, memories, loops: HashMap::new(), made: 0 }
         }

@@ -18,6 +18,7 @@ use caelumora_domain::scope::Scope;
 use caelumora_domain::store::{EntityKind, Revision, StoreError, StoreResult};
 use caelumora_domain::user::User;
 use caelumora_domain::value::name::ScopedName;
+use caelumora_security::Policies;
 use caelumora_security::{Admission, SecurityContext};
 use serde_json::Value;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -37,13 +38,15 @@ pub struct ContendedStore {
 }
 
 impl ContendedStore {
-    /// The stores over such a backend of `kind`, and the count of the refusals to come - none until
-    /// a test sets it; a test reads it back to see that they were given.
+    /// The stores over such a backend of `kind`, permitting everything by the default rules, and
+    /// the count of the refusals to come - none until a test sets it; a test reads it back to see
+    /// that they were given.
     pub fn stores(kind: EntityKind) -> (Persistence, Arc<AtomicUsize>) {
         let refusals = Arc::new(AtomicUsize::new(0));
         let backend =
             Self { inner: Arc::new(MemoryStore::new()), kind, refusals: Arc::clone(&refusals) };
-        let stores = Persistence::over(Arc::new(backend)).expect("stores in memory");
+        let stores = Persistence::over(Arc::new(backend), Policies::permitting_all());
+        let stores = stores.expect("stores in memory");
         (stores, refusals)
     }
 }

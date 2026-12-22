@@ -431,11 +431,12 @@ is a [finding](../AGENTS.md#findings), and no visibility is widened for it.
     Store fixtures are `caelumora_store::testing`'s, policies `caelumora_security::testing`'s.
 *   **A kernel** is built with `testing::TestKernel`, naming only what differs:
     `TestKernel { libraries: vec![Arc::new(AgentsLibrary)], ..Default::default() }.build()`
-    (`try_build()` for one that must fail). Only `TestKernel` and `KernelPlugin` call
-    `KernelBuilder::new`. A test of the configuration goes through the microkernel, as the programs
-    do (`testing::kernel_of`); one of a program's kernel through the program's `kernel_of`. Most
-    tests share
-    `session::testing::test_kernel()` and `owned_kernel(rules)`.
+    (`try_build()` for one that must fail). It checks by the policies of its stores (`store`):
+    what a test writes before it runs what it tests, it writes through them as the system. Only
+    `TestKernel` and `KernelPlugin` call `KernelBuilder::new`. A test of the configuration goes
+    through the microkernel, as the programs do (`testing::kernel_of`); one of a program's kernel
+    through the program's `kernel_of`. Most tests share `session::testing::test_kernel()` and
+    `owned_kernel(rules)`.
 *   **A session** is made as the kernel makes it: running by `Kernel::create_session`
     (`session::testing::create`), stored by `session::testing::persist`. `bare_session` is for
     the tests of the stores and of what the domain derives from a session's fields, and for a test

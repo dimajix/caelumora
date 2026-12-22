@@ -128,7 +128,7 @@ fn kernel(store: &Persistence) -> Arc<Kernel> {
 
 /// The tool provider of the one MCP tool component, `test-echo`, configured with `params`.
 async fn provider(params: Value) -> Arc<dyn ToolProvider> {
-    let kernel = kernel(&Persistence::in_memory());
+    let kernel = kernel(&Persistence::in_memory(Policies::permitting_all()));
     built(&kernel, descriptor("test-echo", MCP_SERVER_KIND, params)).await.unwrap()
 }
 
@@ -235,10 +235,10 @@ async fn shared_component_via_ref_reuses_config_but_builds_independently_per_con
     let (addr, _server) = start_test_server().await;
     let url = format!("http://{}/mcp", addr);
 
-    let store = Persistence::in_memory();
+    let store = Persistence::in_memory(Policies::permitting_all());
 
     // A bundle is an entity like any other, so it is put into the store directly.
-    EntityStores::open(&store, &Policies::permitting_all())
+    EntityStores::open(&store)
         .unwrap()
         .component_bundles
         .create(

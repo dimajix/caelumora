@@ -88,3 +88,12 @@ The steps and the interfaces are in the plan, `work/2026-12-22-stores.md`.
   plugins of the platform a test names (`platform`). A plugin of the kernel reaches the backends of
   its service through `KernelBuilder::make_named` alone, which gathers those it declared in
   `wired`; it is not handed the kernel's wiring.
+- **2026-12-22** — Step 5 done: `caelumora-store` registers the service `stores` by a plugin of its
+  own (`StorePlugin`), and `Persistence` is made with the policies, by which it checks every store
+  it opens; the kernel checks by the policies of its stores. Decided on the way: a test writes what
+  it needs before it runs what it tests through the stores the kernel checks by, in the name of the
+  system, not through stores of the same backends opened by other policies; `TestKernel` has the
+  policies in its `store` and binds the `memberships` they read, as a program's kernel does. Next,
+  each a step of its own: `MicrokernelBuilder::with_platform` takes the plugins of the platform,
+  `Reach::SERVICES` and `ServiceDecl::given`/`offers` take the place of what each plugin spells
+  out, and `KernelBuilder::new` takes its services from the wiring.

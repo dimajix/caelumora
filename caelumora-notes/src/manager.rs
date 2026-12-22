@@ -151,9 +151,9 @@ mod tests {
     #[tokio::test]
     async fn the_writer_of_notes_goes_with_its_channel_though_nothing_was_noted() {
         let policies = Policies::permitting_all();
-        let persistence = Persistence::in_memory();
-        let stores = EntityStores::open(&persistence, &policies).unwrap();
-        let notes = persistence.entity_store::<AgentNotes>(&policies).unwrap();
+        let persistence = Persistence::in_memory(Policies::permitting_all());
+        let stores = EntityStores::open(&persistence).unwrap();
+        let notes = persistence.entity_store::<AgentNotes>().unwrap();
         let events = Arc::new(EventBus::new(&policies));
         let lifecycle = Lifecycle::permitting(&notes, Arc::<EventBus>::clone(&events));
         let manager = NotesManager::new(lifecycle, &stores.agents, events);

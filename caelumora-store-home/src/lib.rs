@@ -260,12 +260,12 @@ mod tests {
         Arc::new(HomeStore::new(&config(dir)).unwrap())
     }
 
-    fn persistence(store: &Arc<HomeStore>) -> Persistence {
-        Persistence::over(Arc::<HomeStore>::clone(store)).unwrap()
+    fn persistence(store: &Arc<HomeStore>, policies: Policies) -> Persistence {
+        Persistence::over(Arc::<HomeStore>::clone(store), policies).unwrap()
     }
 
     fn opened(store: &Arc<HomeStore>) -> EntityStores {
-        EntityStores::open(&persistence(store), &Policies::permitting_all()).unwrap()
+        EntityStores::open(&persistence(store, Policies::permitting_all())).unwrap()
     }
 
     /// The stores below `dir`, which permit everything.
@@ -286,11 +286,11 @@ mod tests {
     async fn lists_what_check_decides() {
         let dir = tempdir().unwrap();
         let (memberships, access_policy) = suite::admitting_policy();
-        let store = persistence(&store(dir.path()));
         let policies = Policies::by_default_rules(Arc::clone(&access_policy));
-        let folders = store.entity_store::<suite::Folder>(&policies).unwrap();
+        let store = persistence(&store(dir.path()), policies);
+        let folders = store.entity_store::<suite::Folder>().unwrap();
         suite::lists_admit_what_check_decides(
-            &EntityStores::open(&store, &policies).unwrap(),
+            &EntityStores::open(&store).unwrap(),
             folders.as_ref(),
             &memberships,
             access_policy.as_ref(),
@@ -301,19 +301,18 @@ mod tests {
     #[tokio::test]
     async fn answers_queries() {
         let dir = tempdir().unwrap();
-        let store = persistence(&store(dir.path()));
-        suite::queries_behave(&EntityStores::open(&store, &Policies::permitting_all()).unwrap())
-            .await;
-        suite::queries_reach_parts(
-            store.entity_store::<suite::Folder>(&Policies::permitting_all()).unwrap().as_ref(),
-        )
-        .await;
+        let store = persistence(&store(dir.path()), Policies::permitting_all());
+        suite::queries_behave(&EntityStores::open(&store).unwrap()).await;
+        suite::queries_reach_parts(store.entity_store::<suite::Folder>().unwrap().as_ref()).await;
     }
 
     #[tokio::test]
     async fn keeps_the_states() {
         let dir = tempdir().unwrap();
-        suite::states_behave(persistence(&store(dir.path())).state_store()).await;
+        suite::states_behave(
+            persistence(&store(dir.path()), Policies::permitting_all()).state_store(),
+        )
+        .await;
     }
 
     #[tokio::test]
@@ -339,10 +338,10 @@ mod tests {
         suite::names_are_unique(&stores(tempdir().unwrap().path())).await;
         let dir = tempdir().unwrap();
         suite::names_are_unique_beyond_what_is_read(
-            &EntityStores::open(
-                &persistence(&store(dir.path())),
-                &Policies::by_default_rules(Arc::new(OwnershipPolicy::new())),
-            )
+            &EntityStores::open(&persistence(
+                &store(dir.path()),
+                Policies::by_default_rules(Arc::new(OwnershipPolicy::new())),
+            ))
             .unwrap(),
         )
         .await;

@@ -1499,11 +1499,11 @@ mod tests {
     use caelumora_domain::user::testing::make_user;
     use caelumora_domain::user::{User, UserId};
     use caelumora_events::bus::SubscriptionTopic;
+    use caelumora_security::confidentiality::ConfidentialityRules;
     use caelumora_security::SecurityContext;
     use caelumora_store::memory::MemoryStore;
     use caelumora_store::testing::record_users;
     use caelumora_store::testing::stored_agent;
-    use caelumora_store::Persistence;
     use serde_json::json;
     use std::collections::BTreeSet;
     use std::sync::Arc;
@@ -2201,8 +2201,10 @@ mod tests {
     async fn one_whose_join_cannot_be_recorded_is_taken_back_out_of_a_channel_that_does_not_run() {
         let states = FailingStates::over(&Arc::new(MemoryStore::new()));
         let entities = Arc::new(MemoryStore::new());
-        let store = Persistence::new(entities, Arc::<FailingStates>::clone(&states)).unwrap();
-        let kernel = owned(TestKernel { store, ..Default::default() });
+        let rules = Arc::new(ConfidentialityRules::default());
+        let (store, memberships) =
+            owned_stores(entities, Arc::<FailingStates>::clone(&states), rules);
+        let kernel = TestKernel { store, memberships, ..Default::default() }.build();
         let stores = kernel.entity_stores();
         let (alice, bob) = (make_user("alice"), make_user("bob"));
         let mut session = make_session("hers", alice.id);

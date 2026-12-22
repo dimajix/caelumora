@@ -115,11 +115,12 @@ use caelumora_microkernel::{
 use caelumora_security::confidentiality::{ConfidentialityPolicy, ConfidentialityRules};
 use caelumora_security::secret::SecretManager;
 use caelumora_security::{
-    AccessPolicy, ActionType, Admission, AllowAllPolicy, Enforcement, OwnershipPolicy, Policies,
-    SecurityContext, Verb,
+    AccessPolicy, ActionType, Admission, Enforcement, OwnershipPolicy, Policies, SecurityContext,
+    Verb,
 };
 use caelumora_store::memberships::StoreMemberships;
 use caelumora_store::memory::MemoryStore;
+use caelumora_store::plugin::StorePlugin;
 use caelumora_store::testing::record_users;
 use caelumora_store::{EntityStore, EntityStores, Persistence};
 use futures::stream;
@@ -382,15 +383,16 @@ pub type Registering =
 /// microkernel, and nothing of it is opened. Its secrets are always the vaults `test`, granted to
 /// everyone, `withheld`, the system's alone, and `bound`, whose secrets go to
 /// `https://bound.example` alone, none of which has a key (`SecretManager::of_test_vaults`), under
-/// its access policy.
+/// the access policy of its stores. Its stores and its secrets are given, so that a plugin of the
+/// platform that brings backends of them goes unused: a test of such a backend builds the kernel by
+/// `kernel_of`.
 pub struct TestKernel {
-    /// What the entities and the states are kept in: new, empty stores in memory, which the kernel
-    /// opens by the two policies below.
+    /// What the entities and the states are kept in, and the policies the kernel checks by: new,
+    /// empty stores in memory, permitting everything by the default rules.
     pub store: Persistence,
-    /// Allows everything.
-    pub access_policy: Arc<dyn AccessPolicy>,
-    /// The default rules.
-    pub confidentiality: Arc<dyn ConfidentialityPolicy>,
+    /// What the policies learn who belongs to a group from, which the kernel binds to its store of
+    /// groups as a program's does; new.
+    pub memberships: Arc<StoreMemberships>,
     /// The default configuration.
     pub config: AppConfig,
     /// Registers the component kinds of the test beside the built-in ones, before the plugins
@@ -409,9 +411,8 @@ pub struct TestKernel {
 impl Default for TestKernel {
     fn default() -> Self {
         Self {
-            store: Persistence::in_memory(),
-            access_policy: Arc::new(AllowAllPolicy::new()),
-            confidentiality: Arc::new(ConfidentialityRules::default()),
+            store: Persistence::in_memory(Policies::permitting_all()),
+            memberships: Arc::new(StoreMemberships::new()),
             config: AppConfig::default(),
             components: Box::new(|_| Ok(())),
             plugins: Vec::new(),
@@ -432,7 +433,8 @@ impl TestKernel {
     /// # Errors
     /// As `MicrokernelBuilder::build`, `KernelBuilder::new`, `plugin`, `library` and `build`.
     pub fn try_build(self) -> Result<Arc<Kernel>> {
-        let platform = self.platform.clone();
+        let mut platform = self.platform.clone();
+        platform.push(Arc::new(StorePlugin::over(self.store.clone())));
         let parts = Parts { kernel: Mutex::new(Some(self)), built: Arc::new(Mutex::new(None)) };
         let microkernel = microkernel_with(&platform);
         drop(microkernel.platform(&parts).build()?);
@@ -459,9 +461,8 @@ impl caelumora_microkernel::Plugin for Parts {
 
     fn register(&self, builder: &mut PluginBuilder<'_>) -> Result<(), WiringError> {
         let test = self.kernel.lock().unwrap().take().expect("the test's parts register once");
-        let policies = Policies::new(Arc::clone(&test.access_policy), test.confidentiality);
-        let secrets = Arc::new(SecretManager::of_test_vaults(test.access_policy));
-        let store = test.store;
+        let policies = test.store.policies().clone();
+        let secrets = Arc::new(SecretManager::of_test_vaults(Arc::clone(policies.access_policy())));
         builder.service(
             ServiceDecl::new("policies", move |_| {
                 Ok(Provided::new().with(Arc::new(policies.clone())))
@@ -472,18 +473,16 @@ impl caelumora_microkernel::Plugin for Parts {
             ServiceDecl::new("secrets", move |_| Ok(Provided::new().with(Arc::clone(&secrets))))
                 .provides::<SecretManager>(SERVICES),
         )?;
-        builder.service(
-            ServiceDecl::new("stores", move |_| Ok(Provided::new().with(Arc::new(store.clone()))))
-                .provides::<Persistence>(SERVICES),
-        )?;
         builder.service(locks(&test.config))?;
         let (config, plugins, libraries) = (test.config, test.plugins, test.libraries);
+        let memberships = test.memberships;
         let components = Mutex::new(Some(test.components));
         let built = Arc::clone(&self.built);
         builder.service(kernel_service(&plugins.clone(), move |wiring| {
             let components = components.lock().unwrap().take();
             let components = components.expect("the service kernel is made once");
             let kernel = kernel_builder(wiring, &config).and_then(|mut builder| {
+                memberships.bind(&builder.entity_stores().groups);
                 builder.registering_as(Origin::Test, |builder| components(builder.components()))?;
                 for plugin in &plugins {
                     builder.plugin(plugin.as_ref())?;
@@ -512,9 +511,10 @@ pub async fn kernel_of(
     plugins: Vec<Arc<dyn Plugin>>,
     platform: Vec<Arc<dyn caelumora_microkernel::Plugin>>,
 ) -> Result<Arc<Kernel>> {
+    let stores = StorePlugin::new(config.persistence.clone());
     let plugin = KernelPlugin::new(config, plugins, Vec::new());
     let microkernel = microkernel_with(&platform);
-    let wired = microkernel.platform(&plugin).build()?;
+    let wired = microkernel.platform(&stores).platform(&plugin).build()?;
     let test = FrontendDecl::new("test", |wiring| wiring.get::<Kernel>());
     Ok(wired.open().await?.frontend(test.uses::<Kernel>())?)
 }
@@ -604,8 +604,7 @@ impl World {
         configure: impl FnOnce(&mut AppConfig),
     ) -> Self {
         let rules = staff_rules();
-        // The policy learns who takes part where from the store it guards
-        // (issue 23), bound once the store is made.
+        // The policy learns who takes part where from the store it guards, bound by the kernel.
         let memberships = Arc::new(StoreMemberships::new());
         let recorder = Arc::new(Recorder {
             access_policy: OwnershipPolicy::with_memberships(Arc::<StoreMemberships>::clone(
@@ -615,11 +614,13 @@ impl World {
             asked: Mutex::new(Vec::new()),
             names: Mutex::new(HashMap::new()),
         });
-        let access_policy: Arc<dyn AccessPolicy> = Arc::<Recorder>::clone(&recorder);
+        let policies =
+            Policies::new(Arc::<Recorder>::clone(&recorder), Arc::<Recorder>::clone(&recorder));
         // Shared with another process, as far as its sessions go (issue 554): the entities and the
         // states in stores of their own, as a program may keep them.
         let store =
-            Persistence::new(Arc::new(MemoryStore::new()), Arc::new(MemoryStore::new())).unwrap();
+            Persistence::new(Arc::new(MemoryStore::new()), Arc::new(MemoryStore::new()), policies);
+        let store = store.unwrap();
         let shared = SharedStore::default();
         let files = tempfile::tempdir().unwrap();
         let shell = BackendConfig::new(
@@ -649,8 +650,7 @@ impl World {
         configure(&mut config);
         let kernel = TestKernel {
             store: store.clone(),
-            access_policy,
-            confidentiality: Arc::<Recorder>::clone(&recorder),
+            memberships,
             config,
             components: Box::new(register),
             plugins,
@@ -658,7 +658,6 @@ impl World {
             libraries,
         }
         .build();
-        memberships.bind(&kernel.entity_stores().groups);
         let followed = SessionFollower::spawn(&kernel);
         let mut world = Self {
             access_policy: recorder,
@@ -687,7 +686,7 @@ impl World {
 
     /// The store of the kind `T` - a plugin's -, checked as the kernel checks it.
     pub fn entity_store<T: Stored>(&self) -> Arc<dyn EntityStore<T>> {
-        self.store.entity_store(self.kernel.policies()).unwrap()
+        self.store.entity_store().unwrap()
     }
 
     pub fn system() -> SecurityContext {

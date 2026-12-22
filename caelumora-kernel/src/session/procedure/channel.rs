@@ -752,8 +752,10 @@ mod tests {
     use caelumora_domain::user::testing::make_user;
     use caelumora_domain::user::UserId;
     use caelumora_security::confidentiality::ConfidentialityRules;
+    use caelumora_security::Policies;
     use caelumora_security::{AccessPolicy, ActionType, SecurityContext, Verb};
     use caelumora_store::testing::{record_users, stored_agent};
+    use caelumora_store::Persistence;
     use std::collections::BTreeSet;
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
     use std::sync::Arc;
@@ -923,7 +925,8 @@ mod tests {
     async fn taken_back_leaves_no_state(running: bool) {
         let refusing = Arc::new(RefusingAJoin::default());
         let access_policy: Arc<dyn AccessPolicy> = Arc::<RefusingAJoin>::clone(&refusing);
-        let kernel = TestKernel { access_policy, ..Default::default() }.build();
+        let store = Persistence::in_memory(Policies::by_default_rules(access_policy));
+        let kernel = TestKernel { store, ..Default::default() }.build();
         let alice = make_user("alice");
         let hers = ActorId::User(alice.id);
         let ctx = SecurityContext::new(hers);

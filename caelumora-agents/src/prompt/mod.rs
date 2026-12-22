@@ -335,7 +335,7 @@ mod tests {
     use caelumora_kernel::kernel::Kernel;
     use caelumora_kernel::session::testing::detached_participant_in;
     use caelumora_kernel::testing::TestKernel;
-    use caelumora_security::SecurityContext;
+    use caelumora_security::{Policies, SecurityContext};
     use caelumora_store::Persistence;
     use chrono::Utc;
     use futures::stream;
@@ -429,7 +429,7 @@ mod tests {
             Ok(())
         };
         TestKernel {
-            store: Persistence::in_memory(),
+            store: Persistence::in_memory(Policies::permitting_all()),
             config,
             components: Box::new(components),
             libraries: vec![Arc::new(AgentsLibrary)],

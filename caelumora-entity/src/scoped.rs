@@ -527,7 +527,7 @@ mod tests {
     #[tokio::test]
     async fn a_scope_is_entered_only_while_its_holder_is_there() {
         let stores =
-            EntityStores::open(&Persistence::in_memory(), &Policies::permitting_all()).unwrap();
+            EntityStores::open(&Persistence::in_memory(Policies::permitting_all())).unwrap();
         let holders = holders_in(&stores);
         let system = SecurityContext::system();
         let mut session = bare_session(SessionId::new());
@@ -564,7 +564,7 @@ mod tests {
     #[tokio::test]
     async fn a_holder_is_asked_by_its_kind_and_a_channels_session_in_the_kernels_name() {
         let policies = Policies::by_default_rules(Arc::new(OwnershipPolicy::new()));
-        let stores = EntityStores::open(&Persistence::in_memory(), &policies).unwrap();
+        let stores = EntityStores::open(&Persistence::in_memory(policies.clone())).unwrap();
         let holders = holders_in(&stores);
         let system = SecurityContext::system();
         let (alice, bob) = (ActorId::User(UserId::new()), ActorId::User(UserId::new()));
@@ -605,7 +605,7 @@ mod tests {
     #[tokio::test]
     async fn what_is_put_into_a_scope_whose_holder_went_is_taken_back() {
         let stores =
-            EntityStores::open(&Persistence::in_memory(), &Policies::permitting_all()).unwrap();
+            EntityStores::open(&Persistence::in_memory(Policies::permitting_all())).unwrap();
         let holders = holders_in(&stores);
         let bundles = guarded(&stores, Arc::new(()), &holders);
         let system = SecurityContext::system();
@@ -645,7 +645,7 @@ mod tests {
     #[tokio::test]
     async fn what_is_taken_back_is_announced_as_the_counterpart_of_what_was() {
         let stores =
-            EntityStores::open(&Persistence::in_memory(), &Policies::permitting_all()).unwrap();
+            EntityStores::open(&Persistence::in_memory(Policies::permitting_all())).unwrap();
         let holders = holders_in(&stores);
         let announced = Arc::new(Announced::default());
         let bundles = guarded(&stores, Arc::<Announced>::clone(&announced), &holders);

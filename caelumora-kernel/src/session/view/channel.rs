@@ -2027,9 +2027,10 @@ mod tests {
     #[tokio::test]
     async fn a_participant_s_answer_under_way_is_in_the_snapshot_of_its_channel() {
         use caelumora_domain::actor::{ActorEvent, ActorId};
+        use caelumora_security::Policies;
         use std::collections::BTreeMap;
 
-        let store = Persistence::in_memory();
+        let store = Persistence::in_memory(Policies::permitting_all());
         let kernel = TestKernel {
             store: store.clone(),
             libraries: vec![Arc::new(ScriptedAgents(Script::Hangs))],

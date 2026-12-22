@@ -37,7 +37,7 @@ pub fn no_secrets() -> Arc<SecretManager> {
 /// The builder a test builds the components of `registry` with, without a kernel: no bundle
 /// stored, no secret known.
 pub fn builder_of(registry: ComponentRegistry) -> Arc<ComponentBuilder> {
-    let bundles = EntityStores::open(&Persistence::in_memory(), &Policies::permitting_all())
+    let bundles = EntityStores::open(&Persistence::in_memory(Policies::permitting_all()))
         .unwrap()
         .component_bundles;
     builder_with(registry, bundles)

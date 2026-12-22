@@ -433,8 +433,8 @@ mod tests {
     #[tokio::test]
     async fn a_renamed_session_is_stored_first() {
         let mut session = session();
-        let store = Persistence::in_memory();
-        let stores = EntityStores::open(&store, &Policies::permitting_all()).unwrap();
+        let store = Persistence::in_memory(Policies::permitting_all());
+        let stores = EntityStores::open(&store).unwrap();
         let ctx = SecurityContext::default();
         stores.sessions.create(&ctx, &mut session).await.unwrap();
         let controller = controller(session.clone(), Arc::new(()), &stores);
@@ -450,9 +450,9 @@ mod tests {
     #[tokio::test]
     async fn a_change_is_made_again_when_the_session_was_written_meanwhile() {
         let mut session = session();
-        let store = Persistence::in_memory();
+        let store = Persistence::in_memory(Policies::permitting_all());
         let ctx = SecurityContext::default();
-        let stores = EntityStores::open(&store, &Policies::permitting_all()).unwrap();
+        let stores = EntityStores::open(&store).unwrap();
         stores.sessions.create(&ctx, &mut session).await.unwrap();
         let controller = controller(session.clone(), Arc::new(()), &stores);
         let mut renamed = session.clone();
@@ -474,8 +474,8 @@ mod tests {
     async fn every_change_moves_updated_at() {
         let long_ago = Utc::now() - Duration::days(1);
         let mut session = Session { updated_at: long_ago, ..session() };
-        let store = Persistence::in_memory();
-        let stores = EntityStores::open(&store, &Policies::permitting_all()).unwrap();
+        let store = Persistence::in_memory(Policies::permitting_all());
+        let stores = EntityStores::open(&store).unwrap();
         let ctx = SecurityContext::default();
         stores.sessions.create(&ctx, &mut session).await.unwrap();
         let controller = controller(session.clone(), Arc::new(()), &stores);
@@ -494,8 +494,8 @@ mod tests {
     #[tokio::test]
     async fn one_taken_in_again_is_not_announced_again() {
         let mut session = session();
-        let store = Persistence::in_memory();
-        let stores = EntityStores::open(&store, &Policies::permitting_all()).unwrap();
+        let store = Persistence::in_memory(Policies::permitting_all());
+        let stores = EntityStores::open(&store).unwrap();
         let ctx = SecurityContext::default();
         stores.sessions.create(&ctx, &mut session).await.unwrap();
         let announced = Arc::new(Announced::default());
@@ -526,8 +526,8 @@ mod tests {
     #[tokio::test]
     async fn a_purpose_is_checked_as_it_is_applied() {
         let mut session = session();
-        let store = Persistence::in_memory();
-        let stores = EntityStores::open(&store, &Policies::permitting_all()).unwrap();
+        let store = Persistence::in_memory(Policies::permitting_all());
+        let stores = EntityStores::open(&store).unwrap();
         let ctx = SecurityContext::default();
         stores.sessions.create(&ctx, &mut session).await.unwrap();
         let announced = Arc::new(Announced::default());

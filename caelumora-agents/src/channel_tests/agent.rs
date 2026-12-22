@@ -42,7 +42,7 @@ use caelumora_kernel::session::procedure::participant::{
 use caelumora_kernel::session::testing::{create, spec};
 use caelumora_kernel::session::SessionLoop;
 use caelumora_kernel::testing::approval_put;
-use caelumora_security::AllowAllPolicy;
+use caelumora_security::{AllowAllPolicy, Policies};
 use futures::stream;
 use futures::stream::BoxStream;
 use serde_json::Value;
@@ -662,10 +662,10 @@ impl InASession {
     async fn new(model: Arc<dyn TestModel>, components: ComponentConfig) -> Self {
         use caelumora_domain::template::InternalActorTemplate;
         use caelumora_kernel::session::ChannelSpec;
-        let store = Persistence::in_memory();
+        let store = Persistence::in_memory(Policies::permitting_all());
         let personality = Personality { components, ..make_personality("plain") };
         let (context, agent, alice) = alice_and_an_agent(&store, "helper", personality).await;
-        let kernel = agent_kernel(store, Arc::new(AllowAllPolicy::new()), model);
+        let kernel = agent_kernel(store, model);
         let mut session = make_session("away", alice);
         session.participants = vec![Participant::User(alice), Participant::Agent(agent)];
         let session = create(&kernel, &context, session).await.unwrap();
@@ -3263,11 +3263,11 @@ async fn approving(strategy: ApprovalStrategy, with_bob: bool) -> Approving {
     use caelumora_kernel::session::ChannelSpec;
     use caelumora_store::testing::record_users;
     let (call, components) = a_call_needing_approval();
-    let store = Persistence::in_memory();
+    let store = Persistence::in_memory(Policies::permitting_all());
     let personality = Personality { components, ..make_personality("plain") };
     let (context, agent, alice) = alice_and_an_agent(&store, "helper", personality).await;
     let model = Arc::new(Scripted::new([call]));
-    let kernel = agent_kernel(store, Arc::new(AllowAllPolicy::new()), model);
+    let kernel = agent_kernel(store, model);
     let bob = make_user("bob");
     let mut session = make_session("approving", alice);
     session.participants = record_users(kernel.entity_stores(), &[&bob]).await;

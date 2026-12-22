@@ -18,6 +18,7 @@ use caelumora_domain::operation::OperationDescription;
 use caelumora_kernel::component::testing::{built, descriptor};
 use caelumora_kernel::kernel::Kernel;
 use caelumora_kernel::testing::{asked_for, TestKernel, World};
+use caelumora_security::Policies;
 use caelumora_store::Persistence;
 use caelumora_tool_openapi::component::OPENAPI_SERVER_KIND;
 use caelumora_tool_openapi::library::OpenApiToolLibrary;
@@ -105,7 +106,7 @@ fn kernel(store: &Persistence) -> Arc<Kernel> {
 
 /// The tool provider of the one component, `tracker`, configured with `params`.
 async fn provider(params: Value) -> Arc<dyn ToolProvider> {
-    let kernel = kernel(&Persistence::in_memory());
+    let kernel = kernel(&Persistence::in_memory(Policies::permitting_all()));
     built(&kernel, descriptor("tracker", OPENAPI_SERVER_KIND, params)).await.unwrap()
 }
 

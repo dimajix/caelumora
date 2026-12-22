@@ -436,7 +436,7 @@ mod tests {
     async fn store_with(
         bundles: &[(&str, &[(&str, &str)])],
     ) -> Arc<dyn EntityStore<ComponentBundle>> {
-        let store = EntityStores::open(&Persistence::in_memory(), &Policies::permitting_all())
+        let store = EntityStores::open(&Persistence::in_memory(Policies::permitting_all()))
             .unwrap()
             .component_bundles;
         for (name, nodes) in bundles {
@@ -568,7 +568,7 @@ mod tests {
     #[tokio::test]
     async fn a_ref_to_nothing_stored_is_refused_as_unavailable() {
         let builder = named_builder(
-            EntityStores::open(&Persistence::in_memory(), &Policies::permitting_all())
+            EntityStores::open(&Persistence::in_memory(Policies::permitting_all()))
                 .unwrap()
                 .component_bundles,
         );
@@ -705,7 +705,7 @@ mod tests {
     /// one unless it names another (issue 455), and by nothing else.
     #[tokio::test]
     async fn a_ref_names_a_bundle_in_exactly_its_scope() {
-        let store = EntityStores::open(&Persistence::in_memory(), &Policies::permitting_all())
+        let store = EntityStores::open(&Persistence::in_memory(Policies::permitting_all()))
             .unwrap()
             .component_bundles;
         let user_id = UserId::new();
@@ -746,7 +746,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_bundle_cannot_include_a_ref() {
-        let store = EntityStores::open(&Persistence::in_memory(), &Policies::permitting_all())
+        let store = EntityStores::open(&Persistence::in_memory(Policies::permitting_all()))
             .unwrap()
             .component_bundles;
         let nested = ComponentConfig {
@@ -774,7 +774,7 @@ mod tests {
     /// configuration that names it is written; also one of a component a `ref` brings.
     #[tokio::test]
     async fn a_parameter_a_kind_does_not_take_is_refused_before_anything_is_built() {
-        let store = EntityStores::open(&Persistence::in_memory(), &Policies::permitting_all())
+        let store = EntityStores::open(&Persistence::in_memory(Policies::permitting_all()))
             .unwrap()
             .component_bundles;
         let shared = ComponentConfig {
@@ -1116,7 +1116,7 @@ mod tests {
     /// the configuration's; within a bundle as where it is written.
     #[tokio::test]
     async fn a_component_builds_on_the_containers_own_default_and_within_a_ref_as_well() {
-        let store = EntityStores::open(&Persistence::in_memory(), &Policies::permitting_all())
+        let store = EntityStores::open(&Persistence::in_memory(Policies::permitting_all()))
             .unwrap()
             .component_bundles;
         let mut shared = bundle(

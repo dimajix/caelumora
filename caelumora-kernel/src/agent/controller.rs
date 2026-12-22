@@ -179,8 +179,8 @@ mod tests {
             personality.id,
             ActorId::User(UserId::new()),
         );
-        let store = Persistence::in_memory();
-        let stores = EntityStores::open(&store, &Policies::permitting_all()).unwrap();
+        let store = Persistence::in_memory(Policies::permitting_all());
+        let stores = EntityStores::open(&store).unwrap();
         let ctx = SecurityContext::default();
         stores.agents.create(&ctx, &mut agent).await.unwrap();
         let controller = AgentController::permitting(agent.clone(), None, &stores);
@@ -199,8 +199,8 @@ mod tests {
         use caelumora_domain::user::User;
         let (staff, hr) = (RoleId::new(), RoleId::new());
         let mut alice = User { roles: vec![staff], ..make_user("alice") };
-        let store = Persistence::in_memory();
-        let stores = EntityStores::open(&store, &Policies::permitting_all()).unwrap();
+        let store = Persistence::in_memory(Policies::permitting_all());
+        let stores = EntityStores::open(&store).unwrap();
         let system = SecurityContext::system();
         stores.users.create(&system, &mut alice).await.unwrap();
         let users = UserManager::permitting(Vec::new(), &stores, Arc::new(()));

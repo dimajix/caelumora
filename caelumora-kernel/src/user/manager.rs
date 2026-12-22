@@ -270,7 +270,7 @@ mod tests {
     /// A manager of `backends`, keeping records in a store of its own.
     fn chain(backends: Vec<Arc<dyn UserBackend>>) -> UserManager {
         let stores =
-            EntityStores::open(&Persistence::in_memory(), &Policies::permitting_all()).unwrap();
+            EntityStores::open(&Persistence::in_memory(Policies::permitting_all())).unwrap();
         UserManager::permitting(backends, &stores, Arc::new(()))
     }
 
@@ -338,7 +338,7 @@ mod tests {
     #[tokio::test]
     async fn a_record_is_changed_once_more_when_it_was_written_meanwhile() {
         let (stores, refusals) = ContendedStore::stores(User::KIND);
-        let stores = EntityStores::open(&stores, &Policies::permitting_all()).unwrap();
+        let stores = EntityStores::open(&stores).unwrap();
         let announced = Arc::new(Announced::default());
         let alice = make_user("alice");
         let manager = UserManager::permitting(
@@ -365,7 +365,7 @@ mod tests {
     #[tokio::test]
     async fn a_record_made_meanwhile_is_read_again() {
         let (stores, refusals) = ContendedStore::stores(User::KIND);
-        let stores = EntityStores::open(&stores, &Policies::permitting_all()).unwrap();
+        let stores = EntityStores::open(&stores).unwrap();
         let announced = Arc::new(Announced::default());
         let alice = make_user("alice");
         let manager = UserManager::permitting(
@@ -386,7 +386,7 @@ mod tests {
     #[tokio::test]
     async fn a_user_whose_record_was_deleted_is_shut_out() {
         let stores =
-            EntityStores::open(&Persistence::in_memory(), &Policies::permitting_all()).unwrap();
+            EntityStores::open(&Persistence::in_memory(Policies::permitting_all())).unwrap();
         let users = &stores.users;
         let announced = Arc::new(Announced::default());
         let alice = make_user("alice");
@@ -510,7 +510,7 @@ mod tests {
     #[tokio::test]
     async fn the_manager_keeps_and_announces_the_records_the_backends_answer() {
         let stores =
-            EntityStores::open(&Persistence::in_memory(), &Policies::permitting_all()).unwrap();
+            EntityStores::open(&Persistence::in_memory(Policies::permitting_all())).unwrap();
         let announced = Arc::new(Announced::default());
         // A manager whose one backend knows `user` with the password "a".
         let answering = |user: &User| {
@@ -576,7 +576,7 @@ mod tests {
     #[tokio::test]
     async fn a_user_exists_while_their_record_is_there() {
         let stores =
-            EntityStores::open(&Persistence::in_memory(), &Policies::permitting_all()).unwrap();
+            EntityStores::open(&Persistence::in_memory(Policies::permitting_all())).unwrap();
         let manager = UserManager::permitting(Vec::new(), &stores, Arc::new(()));
         let system = SecurityContext::system();
         let (mut there, mut deleted) = (make_user("there"), make_user("deleted"));
@@ -602,7 +602,7 @@ mod tests {
     #[tokio::test]
     async fn a_users_controller_is_handed_out_to_the_user_alone() {
         let policies = Policies::by_default_rules(Arc::new(OwnershipPolicy::new()));
-        let stores = EntityStores::open(&Persistence::in_memory(), &policies).unwrap();
+        let stores = EntityStores::open(&Persistence::in_memory(policies.clone())).unwrap();
         let manager =
             UserManager::in_stores(&stores, &Arc::new(EventBus::new(&policies)), &policies);
         let user = recorded_in(&stores).await;
@@ -621,7 +621,7 @@ mod tests {
     #[tokio::test]
     async fn a_users_controller_follows_their_profile_and_their_record() {
         let policies = Policies::permitting_all();
-        let stores = EntityStores::open(&Persistence::in_memory(), &policies).unwrap();
+        let stores = EntityStores::open(&Persistence::in_memory(policies.clone())).unwrap();
         let bus = Arc::new(EventBus::new(&policies));
         let manager = UserManager::in_stores(&stores, &bus, &policies);
         let mut user = recorded_in(&stores).await;

@@ -499,13 +499,16 @@ mod tests {
         use crate::session::channel::testing::Policy;
         use crate::testing::TestKernel;
         use caelumora_domain::confidentiality::{Compartment, Confidentiality};
+        use caelumora_security::Policies;
+        use caelumora_store::Persistence;
         let refusing = Policy(|action| {
             !matches!(
                 action,
                 ActionType::Entity { verb: Verb::Custom(verb), .. } if *verb == RECLASSIFY
             )
         });
-        let kernel = TestKernel { access_policy: Arc::new(refusing), ..Default::default() }.build();
+        let store = Persistence::in_memory(Policies::by_default_rules(Arc::new(refusing)));
+        let kernel = TestKernel { store, ..Default::default() }.build();
         let (session, ctx, _) = running_session_of_a_user(&kernel).await;
         let main = Arc::clone(&session.channels()[0]);
         main.controller().set_name(&ctx, "lobby").await.expect("changed as the store allows");

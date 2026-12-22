@@ -272,10 +272,10 @@ mod tests {
         owner: ActorId,
         policies: &Policies,
     ) -> (Arc<dyn EntityStore<AgentNotes>>, Arc<dyn EntityStore<Agent>>, AgentId) {
-        let persistence = Persistence::in_memory();
-        let stores = EntityStores::open(&persistence, policies).unwrap();
+        let persistence = Persistence::in_memory(policies.clone());
+        let stores = EntityStores::open(&persistence).unwrap();
         let agent = stored_agent(&stores, "helper", make_personality("plain"), owner).await;
-        let notes = persistence.entity_store::<AgentNotes>(policies).unwrap();
+        let notes = persistence.entity_store::<AgentNotes>().unwrap();
         (notes, stores.agents, agent.id)
     }
 

@@ -303,13 +303,13 @@ async fn a_handle_names_among_the_agents_that_carry_the_operation_out() {
         ..make_personality(name)
     };
     let running = |others_mark: bool| async move {
-        let store = Persistence::in_memory();
+        let store = Persistence::in_memory(Policies::permitting_all());
         let (context, dr_who, alice) =
             alice_and_an_agent(&store, "Dr. Who", marking("one", true)).await;
-        let stores = EntityStores::open(&store, &Policies::permitting_all()).unwrap();
+        let stores = EntityStores::open(&store).unwrap();
         let other = marking("other", others_mark);
         let dr_dash_who = stored_agent(&stores, "Dr-Who", other, context.initiator_id).await.id;
-        let kernel = agent_kernel(store, Arc::new(AllowAllPolicy::new()), Arc::new(NeverAnswers));
+        let kernel = agent_kernel(store, Arc::new(NeverAnswers));
         let channel = channel_of_alice_and(kernel, alice, &[dr_who, dr_dash_who]).await;
         let running = tokio::spawn({
             let channel = Arc::clone(&channel);

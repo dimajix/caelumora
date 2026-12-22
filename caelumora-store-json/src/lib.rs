@@ -188,9 +188,9 @@ mod tests {
         JsonFileStore::new(dir, DEFAULT_JOURNAL_FLOOR).unwrap()
     }
 
-    /// The stores of the files under `dir`.
-    fn files(dir: &Path) -> Persistence {
-        Persistence::over(Arc::new(store(dir))).unwrap()
+    /// The stores of the files under `dir`, checked by `policies`.
+    fn files(dir: &Path, policies: Policies) -> Persistence {
+        Persistence::over(Arc::new(store(dir)), policies).unwrap()
     }
 
     /// A new session of `name`, of the system, with nothing in it.
@@ -201,7 +201,7 @@ mod tests {
     /// The store of the kind `T` in the files under `dir`, which permits
     /// everything.
     fn of_kind<T: Stored>(dir: &Path) -> Arc<dyn EntityStore<T>> {
-        files(dir).entity_store(&Policies::permitting_all()).unwrap()
+        files(dir, Policies::permitting_all()).entity_store().unwrap()
     }
 
     /// Where the document `id` of the kind `T` lies in the files under
@@ -214,7 +214,7 @@ mod tests {
     async fn behaves_as_an_entity_store() {
         let dir = tempdir().unwrap();
         suite::entity_store_behaves(
-            &EntityStores::open(&files(dir.path()), &Policies::permitting_all()).unwrap(),
+            &EntityStores::open(&files(dir.path(), Policies::permitting_all())).unwrap(),
         )
         .await;
     }
@@ -223,11 +223,11 @@ mod tests {
     async fn lists_what_check_decides() {
         let dir = tempdir().unwrap();
         let (memberships, access_policy) = suite::admitting_policy();
-        let store = files(dir.path());
         let policies = Policies::by_default_rules(Arc::clone(&access_policy));
-        let folders = store.entity_store::<suite::Folder>(&policies).unwrap();
+        let store = files(dir.path(), policies);
+        let folders = store.entity_store::<suite::Folder>().unwrap();
         suite::lists_admit_what_check_decides(
-            &EntityStores::open(&store, &policies).unwrap(),
+            &EntityStores::open(&store).unwrap(),
             folders.as_ref(),
             &memberships,
             access_policy.as_ref(),
@@ -238,13 +238,9 @@ mod tests {
     #[tokio::test]
     async fn answers_queries() {
         let dir = tempdir().unwrap();
-        let store = files(dir.path());
-        suite::queries_behave(&EntityStores::open(&store, &Policies::permitting_all()).unwrap())
-            .await;
-        suite::queries_reach_parts(
-            store.entity_store::<suite::Folder>(&Policies::permitting_all()).unwrap().as_ref(),
-        )
-        .await;
+        let store = files(dir.path(), Policies::permitting_all());
+        suite::queries_behave(&EntityStores::open(&store).unwrap()).await;
+        suite::queries_reach_parts(store.entity_store::<suite::Folder>().unwrap().as_ref()).await;
     }
 
     /// What it hands out is the store of its states, below its root, which behaves as every
@@ -252,7 +248,7 @@ mod tests {
     #[tokio::test]
     async fn hands_out_the_store_of_its_states_below_its_root() {
         let dir = tempdir().unwrap();
-        let states = files(dir.path()).state_store();
+        let states = files(dir.path(), Policies::permitting_all()).state_store();
         suite::states_behave(Arc::clone(&states)).await;
         let channel = ChannelId::new();
         states.put(channel, &mut ChannelState::new(channel)).await.unwrap();
@@ -289,7 +285,7 @@ mod tests {
     async fn keeps_what_is_deleted_marked() {
         let dir = tempdir().unwrap();
         suite::deleting_marks(
-            &EntityStores::open(&files(dir.path()), &Policies::permitting_all()).unwrap(),
+            &EntityStores::open(&files(dir.path(), Policies::permitting_all())).unwrap(),
         )
         .await;
     }
@@ -298,7 +294,7 @@ mod tests {
     async fn judges_writes_on_their_revision() {
         let dir = tempdir().unwrap();
         suite::writes_are_judged_on_their_revision(
-            &EntityStores::open(&files(dir.path()), &Policies::permitting_all()).unwrap(),
+            &EntityStores::open(&files(dir.path(), Policies::permitting_all())).unwrap(),
         )
         .await;
         suite::storage_judges_writes_on_their_revision(&store(dir.path())).await;
@@ -308,7 +304,7 @@ mod tests {
     async fn begins_purges() {
         let dir = tempdir().unwrap();
         suite::purges_are_begun(
-            &EntityStores::open(&files(dir.path()), &Policies::permitting_all()).unwrap(),
+            &EntityStores::open(&files(dir.path(), Policies::permitting_all())).unwrap(),
         )
         .await;
     }
@@ -317,15 +313,15 @@ mod tests {
     async fn keeps_names_unique() {
         let dir = tempdir().unwrap();
         suite::names_are_unique(
-            &EntityStores::open(&files(dir.path()), &Policies::permitting_all()).unwrap(),
+            &EntityStores::open(&files(dir.path(), Policies::permitting_all())).unwrap(),
         )
         .await;
         let dir = tempdir().unwrap();
         suite::names_are_unique_beyond_what_is_read(
-            &EntityStores::open(
-                &files(dir.path()),
-                &Policies::by_default_rules(Arc::new(OwnershipPolicy::new())),
-            )
+            &EntityStores::open(&files(
+                dir.path(),
+                Policies::by_default_rules(Arc::new(OwnershipPolicy::new())),
+            ))
             .unwrap(),
         )
         .await;

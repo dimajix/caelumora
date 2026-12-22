@@ -56,6 +56,7 @@ use caelumora_kernel::session::command::help::HelpCommand;
 use caelumora_kernel::session::command::CommandExecutor;
 use caelumora_kernel::testing::{shown, TestKernel};
 use caelumora_security::AllowAllPolicy;
+use caelumora_security::Policies;
 use caelumora_security::{AccessPolicy, ActionType, SecurityContext};
 use caelumora_store::Persistence;
 use futures::stream;
@@ -211,21 +212,17 @@ async fn agent_channel_hearing(
     model: Arc<dyn TestModel>,
     components: ComponentConfig,
 ) -> (Arc<ChannelLoop>, SecurityContext, AgentId, UserId) {
-    let store = Persistence::in_memory();
+    let store = Persistence::in_memory(Policies::by_default_rules(access_policy));
     let personality =
         Personality { hears_during_turn: hears, components, ..make_personality("plain") };
     let (context, agent, alice) = alice_and_an_agent(&store, "helper", personality).await;
-    let kernel = agent_kernel(store, access_policy, model);
+    let kernel = agent_kernel(store, model);
     (channel_of_alice_and(kernel, alice, &[agent]).await, context, agent, alice)
 }
 
-/// A kernel keeping everything in `store`, under `access_policy`, whose agents talk to `model` and
-/// may have the components of these tests.
-pub(super) fn agent_kernel(
-    store: Persistence,
-    access_policy: Arc<dyn AccessPolicy>,
-    model: Arc<dyn TestModel>,
-) -> Arc<Kernel> {
+/// A kernel keeping everything in `store`, under its policies, whose agents talk to `model` and may
+/// have the components of these tests.
+pub(super) fn agent_kernel(store: Persistence, model: Arc<dyn TestModel>) -> Arc<Kernel> {
     // The model is a component (issue 130): the stand-in is registered as
     // a kind of its own and made every agent's default.
     let components = move |registry: &mut ComponentRegistry| -> Result<(), RegisteredTwice> {
@@ -259,7 +256,6 @@ pub(super) fn agent_kernel(
     let config = AppConfig { component_defaults: defaults, ..Default::default() };
     TestKernel {
         store,
-        access_policy,
         config,
         components: Box::new(components),
         libraries: vec![Arc::new(AgentsLibrary), Arc::new(FunctionsLibrary)],

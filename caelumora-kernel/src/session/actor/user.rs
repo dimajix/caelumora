@@ -1587,7 +1587,9 @@ mod tests {
     async fn a_message_names_what_it_declines_only_where_its_writer_may_answer() {
         use crate::session::channel::testing::Policy;
         use crate::testing::TestKernel;
+        use caelumora_security::Policies;
         use caelumora_security::{ActionType, ANSWER};
+        use caelumora_store::Persistence;
         let refuse_answering = Policy(|action| {
             !matches!(
                 action,
@@ -1597,8 +1599,13 @@ mod tests {
         for (kernel, named) in [
             (test_kernel(), true),
             (
-                TestKernel { access_policy: Arc::new(refuse_answering), ..Default::default() }
-                    .build(),
+                TestKernel {
+                    store: Persistence::in_memory(Policies::by_default_rules(Arc::new(
+                        refuse_answering,
+                    ))),
+                    ..Default::default()
+                }
+                .build(),
                 false,
             ),
         ] {

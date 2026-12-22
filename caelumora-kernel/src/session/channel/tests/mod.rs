@@ -47,23 +47,19 @@ pub(super) async fn channel_with(
     users: &[&User],
     access_policy: Arc<dyn AccessPolicy>,
 ) -> Arc<ChannelLoop> {
-    let store = Persistence::in_memory();
-    let participants =
-        record_users(&EntityStores::open(&store, &Policies::permitting_all()).unwrap(), users)
-            .await;
-    channel_of(store, participants, access_policy).await
+    let store = Persistence::in_memory(Policies::by_default_rules(access_policy));
+    let participants = record_users(&EntityStores::open(&store).unwrap(), users).await;
+    channel_of(store, participants).await
 }
 
-/// A channel of `participants`, whose actors are read from `store`.
+/// A channel of `participants`, whose actors are read from `store`, under its policies.
 pub(super) async fn channel_of(
     store: Persistence,
     participants: Vec<Participant>,
-    access_policy: Arc<dyn AccessPolicy>,
 ) -> Arc<ChannelLoop> {
     channel_built(
         store,
         participants,
-        access_policy,
         |_| Ok(()),
         moderation_components(None, Some("broadcast_policy")),
     )
@@ -75,13 +71,10 @@ pub(super) async fn channel_of(
 async fn channel_built(
     store: Persistence,
     participants: Vec<Participant>,
-    access_policy: Arc<dyn AccessPolicy>,
     register: impl FnOnce(&mut ComponentRegistry) -> Result<(), RegisteredTwice> + Send + 'static,
     components: ComponentConfig,
 ) -> Arc<ChannelLoop> {
-    let kernel =
-        TestKernel { store, access_policy, components: Box::new(register), ..Default::default() }
-            .build();
+    let kernel = TestKernel { store, components: Box::new(register), ..Default::default() }.build();
     let channel = Channel { components, participants, ..make_channel(SessionId::new(), "main") };
     let executor = builtin_commands(&kernel);
     // Its participants' joins recorded, as if they had founded it (issue 420).
@@ -97,8 +90,8 @@ async fn channel_built(
 #[tokio::test]
 async fn a_participant_that_no_longer_exists_is_left_out() {
     let mut alice = make_user("alice");
-    let store = Persistence::in_memory();
-    EntityStores::open(&store, &Policies::permitting_all())
+    let store = Persistence::in_memory(Policies::permitting_all());
+    EntityStores::open(&store)
         .unwrap()
         .users
         .create(&SecurityContext::system(), &mut alice)
@@ -113,7 +106,6 @@ async fn a_participant_that_no_longer_exists_is_left_out() {
             Participant::User(gone_user),
             Participant::Agent(gone_agent),
         ],
-        Arc::new(AllowAllPolicy::new()),
     )
     .await;
 
@@ -177,10 +169,8 @@ pub(super) async fn channel_moderated_by(
     moderator: Arc<dyn Moderator>,
 ) -> Arc<ChannelLoop> {
     use caelumora_api::component::{ComponentFacets, ComponentKind};
-    let store = Persistence::in_memory();
-    let participants =
-        record_users(&EntityStores::open(&store, &Policies::permitting_all()).unwrap(), users)
-            .await;
+    let store = Persistence::in_memory(Policies::permitting_all());
+    let participants = record_users(&EntityStores::open(&store).unwrap(), users).await;
     let register = move |registry: &mut ComponentRegistry| -> Result<(), RegisteredTwice> {
         registry.register(
             ComponentKind::new("test_moderator").provides::<dyn Moderator>(),
@@ -193,7 +183,7 @@ pub(super) async fn channel_moderated_by(
         Ok(())
     };
     let components = moderation_components(Some("test_moderator"), None);
-    channel_built(store, participants, Arc::new(AllowAllPolicy::new()), register, components).await
+    channel_built(store, participants, register, components).await
 }
 
 /// The threads an actor taken in by hand (`ChannelLoop::adopt`) takes part in: `thread` alone.
@@ -264,7 +254,7 @@ pub(super) async fn stuck_in_a_turn() -> Stuck {
 pub(super) async fn scripted_channel(
     script: Script,
 ) -> (Arc<ChannelLoop>, SecurityContext, AgentId, UserId) {
-    let store = Persistence::in_memory();
+    let store = Persistence::in_memory(Policies::permitting_all());
     let (context, agent, alice) =
         alice_and_an_agent(&store, "helper", make_personality("plain")).await;
     let kernel = TestKernel {

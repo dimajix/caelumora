@@ -9,10 +9,9 @@ use crate::user::UserBackend;
 use crate::workspace::storage::WorkspaceStorage;
 use anyhow::{Context, Result};
 use async_trait::async_trait;
-use caelumora_api::component::{NoParams, Services};
-use caelumora_api::error::RegisteredTwice;
+use caelumora_api::component::Services;
 use caelumora_api::library::Library;
-use caelumora_domain::config::{AppConfig, BackendConfig};
+use caelumora_domain::config::AppConfig;
 use caelumora_events::bus::EventBus;
 use caelumora_factory::{BackendError, BackendFactories, Backends};
 use caelumora_locks::{ProcedureExecutor, SessionLeases, SessionLocks};
@@ -23,8 +22,7 @@ use caelumora_security::secret::{SecretBackend, SecretManager};
 use caelumora_security::Policies;
 use caelumora_store::directories::StoreDirectories;
 use caelumora_store::memberships::StoreMemberships;
-use caelumora_store::memory::MemoryStore;
-use caelumora_store::{Persistence, PersistenceBackend};
+use caelumora_store::Persistence;
 use std::error::Error;
 use std::fmt;
 use std::path::PathBuf;
@@ -40,10 +38,10 @@ const SERVICES: Reach = Reach::of(Circle::Platform, &[Role::Service]);
 /// | `policies` | `Policies` | |
 /// | `locks` | `ProcedureExecutor`, `SessionLeases` | |
 /// | `secrets` | `SecretManager` | |
-/// | `stores` | `Persistence` | the backends of the stores |
 /// | `kernel` | `Kernel` | the seed |
 ///
-/// The kernel uses the `EventBus` beside them, which the plugin of the bus provides.
+/// The kernel uses the stores (`Persistence`) and the `EventBus` beside them, which the plugins of
+/// the stores and of the bus provide; it checks by the policies its stores check by.
 pub struct KernelPlugin {
     composition: Arc<Composition>,
 }
@@ -53,8 +51,8 @@ struct Composition {
     config: AppConfig,
     plugins: Vec<Arc<dyn Plugin>>,
     libraries: Vec<Arc<dyn Library>>,
-    /// The stores and the policies, where they are not made as `config` describes them.
-    given: Option<(Persistence, Policies)>,
+    /// The policies, where they are not made as `config` describes them.
+    given: Option<Policies>,
 }
 
 impl KernelPlugin {
@@ -68,19 +66,18 @@ impl KernelPlugin {
     }
 }
 
-/// What tests give a kernel past its configuration: the stores and the policies.
+/// What tests give a kernel past its configuration: the policies.
 #[cfg(any(test, feature = "test-support"))]
 impl KernelPlugin {
-    /// The plugin of a kernel over the stores `persistence` and the policies `policies`, the rest
-    /// as `new`.
+    /// The plugin of a kernel whose service `policies` hands `policies` to the event bus and the
+    /// secrets, the rest as `new`; the kernel checks by the policies of its stores.
     pub fn over(
         config: AppConfig,
         plugins: Vec<Arc<dyn Plugin>>,
         libraries: Vec<Arc<dyn Library>>,
-        persistence: Persistence,
         policies: Policies,
     ) -> Self {
-        let given = Some((persistence, policies));
+        let given = Some(policies);
         Self { composition: Arc::new(Composition { config, plugins, libraries, given }) }
     }
 }
@@ -107,7 +104,6 @@ impl caelumora_microkernel::Plugin for KernelPlugin {
         builder.service(policies(&self.composition, &memberships))?;
         builder.service(locks(&self.composition.config))?;
         builder.service(secrets(&self.composition))?;
-        builder.service(stores(&self.composition))?;
         builder.service(kernel(&self.composition, &memberships))
     }
 }
@@ -171,33 +167,6 @@ fn secrets(composition: &Arc<Composition>) -> ServiceDecl {
     .provides::<SecretManager>(SERVICES)
 }
 
-/// The service `stores`, over the kernel's backends of the stores or the plugins', which it opens.
-fn stores(composition: &Arc<Composition>) -> ServiceDecl {
-    let composition = Arc::clone(composition);
-    ServiceDecl::new("stores", move |wiring| {
-        let backends = gathered(wiring, in_memory)?;
-        let (policies, secrets) = (wiring.get::<Policies>()?, wiring.get::<SecretManager>()?);
-        let stores = composition.stores(&backends, &policies, secrets);
-        let stores = stores.map_err(|e| wiring.failed(e))?;
-        Ok(Provided::new().with(Arc::new(stores.clone())).opens(Arc::new(Backing(stores))))
-    })
-    .uses::<Policies>()
-    .uses::<SecretManager>()
-    .needs::<dyn BackendFactories<dyn PersistenceBackend>>()
-    .provides::<Persistence>(SERVICES)
-}
-
-/// Registers the kernel's backend of the stores, `memory`, with `backends`.
-///
-/// # Errors
-/// `RegisteredTwice` if it is registered already.
-fn in_memory(
-    origin: &str,
-    backends: &mut Backends<dyn PersistenceBackend>,
-) -> Result<(), RegisteredTwice> {
-    backends.register(origin, "memory", |_, _: NoParams, _| Ok(Arc::new(MemoryStore::new())))
-}
-
 /// The service `kernel`, which binds `memberships` to its store of groups and loads its seed as it
 /// opens.
 fn kernel(composition: &Arc<Composition>, memberships: &Arc<StoreMemberships>) -> ServiceDecl {
@@ -225,7 +194,6 @@ pub(crate) fn kernel_service(
     let kernel = ServiceDecl::new("kernel", factory)
         .uses::<Persistence>()
         .uses::<SecretManager>()
-        .uses::<Policies>()
         .uses::<EventBus>()
         .uses::<ProcedureExecutor>()
         .uses::<SessionLeases>()
@@ -248,7 +216,6 @@ pub(crate) fn kernel_builder<'w>(
     KernelBuilder::new(
         wiring.get::<Persistence>()?.as_ref().clone(),
         wiring.get::<SecretManager>()?,
-        wiring.get::<Policies>()?.as_ref().clone(),
         wiring.get::<EventBus>()?,
         wiring.get::<ProcedureExecutor>()?,
         wiring.get::<SessionLeases>()?,
@@ -262,7 +229,7 @@ impl Composition {
     /// `memberships`.
     fn policies(&self, memberships: &Arc<StoreMemberships>) -> Policies {
         match &self.given {
-            Some((_, policies)) => policies.clone(),
+            Some(policies) => policies.clone(),
             None => Policies::configured(&self.config, Arc::<StoreMemberships>::clone(memberships)),
         }
     }
@@ -279,29 +246,6 @@ impl Composition {
         let vaults = secret::vaults(backends, &self.config.secrets, &offered(policies))?;
         SecretManager::new(vaults, Arc::clone(policies.access_policy()))
             .context("Cannot make the vaults of secrets")
-    }
-
-    /// The stores given, or those over the backends configured, which may ask for `secrets`.
-    ///
-    /// # Errors
-    /// If a backend cannot be made, or that of the states keeps none.
-    fn stores(
-        &self,
-        backends: &Backends<dyn PersistenceBackend>,
-        policies: &Policies,
-        secrets: Arc<SecretManager>,
-    ) -> Result<Persistence> {
-        if let Some((persistence, _)) = &self.given {
-            return Ok(persistence.clone());
-        }
-        let services = offered(policies).with(secrets);
-        let backend = |what: &str, name: &str, config: &BackendConfig| {
-            backends.make_one(what, name, config, &services)
-        };
-        let config = &self.config.persistence;
-        let states = backend("state store", "state_store", &config.state_store)?;
-        let entities = backend("entity store", "entity_store", &config.entity_store)?;
-        Persistence::new(entities, states).context("Cannot make the state store")
     }
 
     /// The kernel `builder` builds once the plugins, then the libraries, have registered.
@@ -326,16 +270,6 @@ fn offered(policies: &Policies) -> Services {
         .with(Arc::clone(policies.confidentiality()))
 }
 
-/// Opens the backends of the stores, which by then know every kind.
-struct Backing(Persistence);
-
-#[async_trait]
-impl Opens for Backing {
-    async fn open(&self) -> Result<(), Box<dyn Error + Send + Sync>> {
-        Ok(self.0.open().await?)
-    }
-}
-
 /// Loads the seed `files` into the stores of `kernel`.
 struct Seeding {
     kernel: Arc<Kernel>,
@@ -358,7 +292,7 @@ mod tests {
     use crate::testing::{kernel_of, BackendPlugin};
     use crate::workspace::storage::WorkspaceStorage;
     use caelumora_api::component::NoParams;
-    use caelumora_api::component::{service_of, Params, Services};
+    use caelumora_api::component::{service_of, Params};
     use caelumora_domain::config::BackendConfig;
     use caelumora_domain::lock::Key;
     use caelumora_domain::query::Query;
@@ -366,14 +300,14 @@ mod tests {
     use caelumora_domain::session::SessionId;
     use caelumora_domain::store::StoreError;
     use caelumora_domain::store::{EntityKind, StoreResult};
-    use caelumora_domain::user::User;
     use caelumora_domain::value::secret_ref::SecretRef;
     use caelumora_events::plugin::EventsPlugin;
     use caelumora_microkernel::{FrontendDecl, MicrokernelBuilder};
     use caelumora_security::SecurityContext;
     use caelumora_store::documents::{DocumentOf, DocumentStorage};
     use caelumora_store::memory::MemoryStore;
-    use caelumora_store::StateStore;
+    use caelumora_store::plugin::StorePlugin;
+    use caelumora_store::{PersistenceBackend, StateStore};
     use serde::Deserialize;
     use serde_json::json;
     use serde_json::Value;
@@ -455,7 +389,9 @@ mod tests {
         let yaml = format!("persistence:\n{stores}seed:\n- \"{}\"\n", seed.display());
         let log = Arc::new(Log::default());
         let notes: Arc<dyn Plugin> = Arc::new(Notes(Arc::clone(&log)));
-        let plugin = KernelPlugin::new(AppConfig::from_yaml(&yaml).unwrap(), vec![notes], vec![]);
+        let config = AppConfig::from_yaml(&yaml).unwrap();
+        let stores = StorePlugin::new(config.persistence.clone());
+        let plugin = KernelPlugin::new(config, vec![notes], vec![]);
         let noted = Arc::clone(&log);
         let noting =
             BackendPlugin::<dyn PersistenceBackend>::new("noting", move |origin, backends| {
@@ -466,7 +402,8 @@ mod tests {
                 })
             });
 
-        let microkernel = MicrokernelBuilder::new().platform(&EventsPlugin).platform(&noting);
+        let microkernel =
+            MicrokernelBuilder::new().platform(&EventsPlugin).platform(&noting).platform(&stores);
         let wired = microkernel.platform(&plugin).build().unwrap();
         let made = log.noted();
         assert!(made.iter().all(|what| what.starts_with("kind ")), "nothing opened: {made:?}");
@@ -505,9 +442,11 @@ mod tests {
         let shared = Arc::new(SharedStore::default());
         let mut config = AppConfig::default();
         SharedStore::configure(&mut config);
-        let (persistence, policies) = (Persistence::in_memory(), Policies::permitting_all());
-        let plugin = KernelPlugin::over(config, Vec::new(), Vec::new(), persistence, policies);
-        let microkernel = MicrokernelBuilder::new().platform(&EventsPlugin);
+        let stores = Persistence::in_memory(Policies::permitting_all());
+        let policies = stores.policies().clone();
+        let stores = StorePlugin::over(stores);
+        let plugin = KernelPlugin::over(config, Vec::new(), Vec::new(), policies);
+        let microkernel = MicrokernelBuilder::new().platform(&EventsPlugin).platform(&stores);
         let wired = microkernel.platform(shared.as_ref()).platform(&plugin).build().unwrap();
         let frontend = FrontendDecl::new("test", |wiring| wiring.get::<Kernel>());
         let microkernel = wired.open().await.unwrap();
@@ -654,36 +593,8 @@ mod tests {
             kernel_of(alone, Vec::new(), ledger()).await.map(drop).expect_err("it keeps no states");
         assert!(
             format!("{refused:#}")
-                .contains("Cannot make the state store: backend: the ledger keeps no states"),
+                .contains("the service stores failed: backend: the ledger keeps no states"),
             "{refused:#}"
-        );
-    }
-
-    /// The stores keep their data in memory unless a plugin brings another backend; a store that
-    /// cannot be made is refused naming it.
-    #[test]
-    fn the_stores_keep_their_data_in_memory() {
-        let mut backends = Backends::new();
-        in_memory("the kernel", &mut backends).unwrap();
-        let make = |name, key, params| {
-            let config = BackendConfig::new(name, params);
-            backends.make_one("entity store", key, &config, &Services::empty())
-        };
-        let kept = make("memory", "entity_store", json!(null)).unwrap();
-        let stores = Persistence::over(kept).expect("its states, too");
-        stores.entity_store::<User>(&Policies::permitting_all()).expect("any kind is kept");
-
-        let refused = make("memory", "entity_store", json!({ "path": "x" }));
-        let refused = refused.map(drop).unwrap_err().to_string();
-        assert!(
-            refused.contains("the entity store (memory)") && refused.contains("path"),
-            "{refused}"
-        );
-        let refused = make("json", "entity_store", json!({ "path": "x" }));
-        let refused = refused.map(drop).unwrap_err().to_string();
-        assert!(
-            refused.contains("the entity store (json)") && refused.contains("known are: memory"),
-            "without its plugin: {refused}"
         );
     }
 

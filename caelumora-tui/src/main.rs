@@ -58,6 +58,7 @@ use caelumora_security::SecurityContext;
 use caelumora_skills::library::SkillsLibrary;
 use caelumora_skills::plugin::SkillsPlugin;
 use caelumora_skills::skill::Skill;
+use caelumora_store::plugin::StorePlugin;
 use caelumora_store_home::plugin::HomeStorePlugin;
 use caelumora_store_home::{HomeStore, HomeStoreConfig, HOME};
 use caelumora_store_json::plugin::JsonStorePlugin;
@@ -245,6 +246,7 @@ fn libraries(log: LogTarget) -> Vec<Arc<dyn Library>> {
 /// # Errors
 /// As `MicrokernelBuilder::build` and `WiredMicrokernel::open`.
 async fn kernel_of(config: &AppConfig, log: LogTarget) -> Result<Arc<Kernel>> {
+    let stores = StorePlugin::new(config.persistence.clone());
     let plugin = KernelPlugin::new(config.clone(), plugins(), libraries(log));
     let platform = platform();
     let microkernel = platform
@@ -252,7 +254,7 @@ async fn kernel_of(config: &AppConfig, log: LogTarget) -> Result<Arc<Kernel>> {
         .fold(MicrokernelBuilder::new().platform(&EventsPlugin), |microkernel, plugin| {
             microkernel.platform(plugin.as_ref())
         });
-    let wired = microkernel.platform(&plugin).build()?;
+    let wired = microkernel.platform(&stores).platform(&plugin).build()?;
     let terminal = FrontendDecl::new("terminal", |wiring| wiring.get::<Kernel>());
     Ok(wired.open().await?.frontend(terminal.uses::<Kernel>())?)
 }

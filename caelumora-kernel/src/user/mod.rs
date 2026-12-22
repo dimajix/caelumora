@@ -142,7 +142,7 @@ mod tests {
     /// the confidentiality policy that knows the role `hr`.
     fn made_with() -> (EntityStores, Services, RoleId) {
         let stores =
-            EntityStores::open(&Persistence::in_memory(), &Policies::permitting_all()).unwrap();
+            EntityStores::open(&Persistence::in_memory(Policies::permitting_all())).unwrap();
         let hr = RoleId::new();
         let roles = Roles::new([(hr, "hr".to_string(), vec![])]).unwrap();
         let confidentiality: Arc<dyn ConfidentialityPolicy> =

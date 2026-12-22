@@ -592,9 +592,11 @@ mod tests {
     use caelumora_kernel::session::SessionController;
     use caelumora_kernel::testing::{participant_runtime_in, TestKernel, World};
     use caelumora_security::confidentiality::{ConfidentialityPolicy, ConfidentialityRules};
+    use caelumora_security::Policies;
     use caelumora_security::{
         AccessPolicy, ActionType, AllowAllPolicy, OwnershipPolicy, SecurityContext,
     };
+    use caelumora_store::Persistence;
     use serde::{Deserialize, Serialize};
     use serde_json::json;
     use serde_json::Value;
@@ -776,13 +778,14 @@ mod tests {
         }
     }
 
+    /// Refuses everyone but the system, which may do everything.
     #[derive(Debug)]
     struct DenyAllPolicy;
 
     #[async_trait]
     impl AccessPolicy for DenyAllPolicy {
-        async fn check(&self, _context: &SecurityContext, _action: ActionType<'_>) -> bool {
-            false
+        async fn check(&self, context: &SecurityContext, _action: ActionType<'_>) -> bool {
+            context.is_system()
         }
     }
 
@@ -875,19 +878,17 @@ mod tests {
             places.approver.map(|strategy| InternalActor::Approver(Approver::new(strategy)));
         channel.internal_actors = approver.into_iter().collect();
         let kernel = TestKernel {
-            access_policy,
-            confidentiality,
+            store: Persistence::in_memory(Policies::new(access_policy, confidentiality)),
             config,
             libraries: vec![Arc::new(AgentsLibrary)],
             ..Default::default()
         }
         .build();
         // Stored too, so that a test can change its rules through its controller: the document
-        // alone, of a session that does not run - the channel runs outside one. A policy that
-        // refuses everything refuses storing it as well; its tests change no rule.
+        // alone, of a session that does not run - the channel runs outside one.
         let mut stored = session.clone();
         let sessions = &kernel.entity_stores().sessions;
-        let _ = sessions.create(&SecurityContext::system(), &mut stored).await;
+        sessions.create(&SecurityContext::system(), &mut stored).await.unwrap();
         let participant = detached_participant_in(kernel, stored, channel, actor);
         let session = participant.session_controller_of();
         let runtime = agent_runtime(participant);

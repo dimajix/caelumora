@@ -226,13 +226,13 @@ impl fmt::Debug for KernelBuilder<'_> {
 
 impl<'w> KernelBuilder<'w> {
     /// The builder of the kernel everything in a process shares, with the kernel's services and
-    /// managers made. `policies` are those the whole process was configured with: the access policy
-    /// decides tool calls and what may be done to a channel, the confidentiality policy what may
-    /// flow where. `persistence` keeps the entities of every kind, the kernel's and the plugins',
-    /// and the states; the builder opens its stores by `policies`, so that they check by nothing
-    /// else. `event_bus`, made of the same policies, carries what is announced. `procedures`
-    /// carries out the procedures, leasing the sessions they lock by `leases`, which the sessions
-    /// that run here share.
+    /// managers made. `persistence` keeps the entities of every kind, the kernel's and the
+    /// plugins', and the states, and holds the policies the whole process was configured with,
+    /// which the kernel checks by, so that its stores and it check by nothing else: the access
+    /// policy decides tool calls and what may be done to a channel, the confidentiality policy what
+    /// may flow where. `event_bus`, made of the same policies, carries what is announced.
+    /// `procedures` carries out the procedures, leasing the sessions they lock by `leases`, which
+    /// the sessions that run here share.
     ///
     /// Of `config`, the kernel takes what it runs by itself, so that a binary cannot drop a
     /// configured part for a default: the global user commands (`commands`), the components that
@@ -253,23 +253,19 @@ impl<'w> KernelBuilder<'w> {
     /// a user backend, or what tells the directories cannot be made; if a plugin of the platform
     /// brings a type of backend registered already.
     #[expect(clippy::too_many_lines, reason = "to be split, longer since rustfmt (issue 490)")]
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "what the kernel is wired, until its subjects leave it"
-    )]
     pub fn new(
         persistence: Persistence,
         secret_manager: Arc<SecretManager>,
-        policies: Policies,
         event_bus: Arc<EventBus>,
         procedures: Arc<ProcedureExecutor>,
         leases: Arc<SessionLeases>,
         config: &AppConfig,
         wiring: &'w Wiring<'w>,
     ) -> Result<Self> {
+        let policies = persistence.policies().clone();
         let access_policy = Arc::clone(policies.access_policy());
         let confidentiality = Arc::clone(policies.confidentiality());
-        let entity_stores = EntityStores::open(&persistence, &policies)?;
+        let entity_stores = EntityStores::open(&persistence)?;
         let scope_holders = scope_holders(&entity_stores);
         // What a backend may ask for: the policies, the secrets and, for a user backend, the
         // records of the users.
@@ -502,13 +498,13 @@ impl<'w> KernelBuilder<'w> {
     }
 
     /// The store of the entities of `T`, a plugin's kind: over the one
-    /// storage of the kind, checked by the builder's policies.
+    /// storage of the kind, checked by the policies of the stores.
     ///
     /// # Errors
     /// `StoreError::Conflict` if another kind has its name; if it cannot be
     /// opened.
     pub fn entity_store<T: Stored>(&self) -> StoreResult<Arc<dyn EntityStore<T>>> {
-        self.persistence.entity_store(&self.policies)
+        self.persistence.entity_store()
     }
 
     /// The stores of the kernel's kinds.
@@ -1641,7 +1637,7 @@ mod tests {
             }
         }
 
-        let store = Persistence::in_memory();
+        let store = Persistence::in_memory(Policies::permitting_all());
         let channel = ChannelId::new();
         let recorder = Arc::new(Recorder {
             state_store: store.state_store(),

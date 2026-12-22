@@ -409,8 +409,8 @@ mod tests {
     use caelumora_domain::workspace::Workspace;
     use caelumora_events::bus::EventBus;
     use caelumora_security::{AccessPolicy, ActionType, Policies, Verb};
-    use caelumora_store::memory::MemoryStore;
     use caelumora_store::testing::record_users;
+    use caelumora_store::EntityStore;
     use caelumora_store::Persistence;
     use serde_json::json;
     use std::fs;
@@ -443,7 +443,7 @@ mod tests {
 
     async fn store_with_personality(store: Persistence) -> (Persistence, Personality) {
         let mut personality = make_personality("plain");
-        EntityStores::open(&store, &Policies::permitting_all())
+        EntityStores::open(&store)
             .unwrap()
             .personalities
             .create(&SecurityContext::system(), &mut personality)
@@ -452,20 +452,19 @@ mod tests {
         (store, personality)
     }
 
-    /// The participants of `template` as `make_from_template` finds them
-    /// in `store`, checked by `policies`, or makes them there: its users and approvers, then - once
-    /// the session is stored, owned by `owner` - its agents (`AgentManager::find_or_create`).
+    /// The participants of `template` as `make_from_template` finds them in `store`, checked by its
+    /// policies, or makes them there: its users and approvers, then - once the session is stored,
+    /// owned by `owner` - its agents (`AgentManager::find_or_create`).
     async fn resolve(
         store: &Persistence,
-        policies: &Policies,
         context: &SecurityContext,
         template: &SessionTemplate,
         session_id: SessionId,
         owner: UserId,
     ) -> Result<Vec<(String, Participant)>> {
-        let events = Arc::new(EventBus::new(policies));
-        let stores = EntityStores::open(store, policies).unwrap();
-        let agents = AgentManager::in_stores(&stores, &events, policies);
+        let events = Arc::new(EventBus::new(store.policies()));
+        let stores = EntityStores::open(store).unwrap();
+        let agents = AgentManager::in_stores(&stores, &events, store.policies());
         let (mut participants, named) =
             resolve_participants(&stores, context, template, session_id, ActorId::User(owner))
                 .await?;
@@ -494,16 +493,16 @@ mod tests {
 
     #[tokio::test]
     async fn an_agent_is_created_only_when_the_lookup_finds_none() {
-        let policies = Policies::permitting_all();
         let owner = UserId::new();
-        let (store, personality) = store_with_personality(Persistence::in_memory()).await;
+        let (store, personality) =
+            store_with_personality(Persistence::in_memory(Policies::permitting_all())).await;
         let template = template(vec![helper(&personality)]);
 
         // None there yet: one is made, owned by the creator, and found the next time.
-        let first = resolve(&store, &policies, &as_user(owner), &template, SessionId::new(), owner)
+        let first = resolve(&store, &as_user(owner), &template, SessionId::new(), owner)
             .await
             .expect("created");
-        let again = resolve(&store, &policies, &as_user(owner), &template, SessionId::new(), owner)
+        let again = resolve(&store, &as_user(owner), &template, SessionId::new(), owner)
             .await
             .expect("found");
         let (Participant::Agent(first), Participant::Agent(again)) = (&first[0].1, &again[0].1)
@@ -511,7 +510,7 @@ mod tests {
             panic!("agents")
         };
         assert_eq!(first, again, "the same agent, not a second one");
-        let agent = EntityStores::open(&store, &policies)
+        let agent = EntityStores::open(&store)
             .unwrap()
             .agents
             .get(&SecurityContext::system(), *first)
@@ -522,10 +521,9 @@ mod tests {
 
         // A lookup that fails is an error, not a reason to make another.
         let policies = Policies::by_default_rules(Arc::new(NoAgentLookup));
-        let (store, personality) = store_with_personality(Persistence::in_memory()).await;
+        let (store, personality) = store_with_personality(Persistence::in_memory(policies)).await;
         let refused = resolve(
             &store,
-            &policies,
             &as_user(owner),
             &self::template(vec![helper(&personality)]),
             SessionId::new(),
@@ -544,11 +542,11 @@ mod tests {
 
     #[tokio::test]
     async fn a_personality_is_found_by_its_name_in_exactly_the_scope_named() {
-        let policies = Policies::permitting_all();
         let owner = UserId::new();
         let system = SecurityContext::system();
-        let (store, global) = store_with_personality(Persistence::in_memory()).await;
-        let stores = EntityStores::open(&store, &policies).unwrap();
+        let (store, global) =
+            store_with_personality(Persistence::in_memory(Policies::permitting_all())).await;
+        let stores = EntityStores::open(&store).unwrap();
         let mut own = Personality {
             id: PersonalityId::new(),
             name: ScopedName::new("plain", Scope::UserScope { user_id: owner }).unwrap(),
@@ -567,7 +565,7 @@ mod tests {
         for expected in [&global, &own] {
             let session = SessionId::new();
             let template = naming(expected.name.clone());
-            let made = resolve(&store, &policies, &context, &template, session, owner)
+            let made = resolve(&store, &context, &template, session, owner)
                 .await
                 .expect("the one of that name in the scope named");
             let Participant::Agent(made) = made[0].1 else { panic!("an agent") };
@@ -577,10 +575,9 @@ mod tests {
 
         let elsewhere =
             ScopedName::new("plain", Scope::UserScope { user_id: UserId::new() }).unwrap();
-        let refused =
-            resolve(&store, &policies, &context, &naming(elsewhere), SessionId::new(), owner)
-                .await
-                .expect_err("none of that name lies in that scope");
+        let refused = resolve(&store, &context, &naming(elsewhere), SessionId::new(), owner)
+            .await
+            .expect_err("none of that name lies in that scope");
         assert!(
             matches!(
                 refused.downcast_ref::<StoreError>(),
@@ -591,12 +588,11 @@ mod tests {
     }
 
     #[tokio::test]
-    #[expect(clippy::too_many_lines, reason = "to be split, longer since rustfmt (issue 490)")]
     async fn an_agent_is_reused_only_in_the_scope_asked_for_and_of_its_personality() {
-        let policies = Policies::permitting_all();
         let owner = UserId::new();
-        let (store, plain) = store_with_personality(Persistence::in_memory()).await;
-        let stores = EntityStores::open(&store, &policies).unwrap();
+        let (store, plain) =
+            store_with_personality(Persistence::in_memory(Policies::permitting_all())).await;
+        let stores = EntityStores::open(&store).unwrap();
         let system = SecurityContext::system();
         let mut other = Personality {
             id: PersonalityId::new(),
@@ -624,7 +620,6 @@ mod tests {
 
         let reused = resolve(
             &store,
-            &policies,
             &as_user(owner),
             &in_scope(ScopeTemplate::UserScope),
             SessionId::new(),
@@ -638,7 +633,6 @@ mod tests {
         let shadowing = made(
             resolve(
                 &store,
-                &policies,
                 &as_user(owner),
                 &in_scope(ScopeTemplate::SessionScope),
                 session_id,
@@ -656,7 +650,6 @@ mod tests {
         let global = made(
             resolve(
                 &store,
-                &policies,
                 &as_user(owner),
                 &in_scope(ScopeTemplate::GlobalScope),
                 SessionId::new(),
@@ -668,7 +661,6 @@ mod tests {
         let again = made(
             resolve(
                 &store,
-                &policies,
                 &as_user(owner),
                 &in_scope(ScopeTemplate::GlobalScope),
                 SessionId::new(),
@@ -685,16 +677,10 @@ mod tests {
             scope: ScopeTemplate::GlobalScope,
             personality: other.name.clone(),
         };
-        let refused = resolve(
-            &store,
-            &policies,
-            &as_user(owner),
-            &template(vec![taken]),
-            SessionId::new(),
-            owner,
-        )
-        .await
-        .expect_err("the global one is of another personality");
+        let refused =
+            resolve(&store, &as_user(owner), &template(vec![taken]), SessionId::new(), owner)
+                .await
+                .expect_err("the global one is of another personality");
         assert!(
             matches!(
                 refused.downcast_ref::<AgentError>(),
@@ -714,8 +700,8 @@ mod tests {
     /// (issue 250).
     #[derive(Debug, Default)]
     struct MadeMeanwhile {
-        /// What the stores keep, written to past the policy, which is this.
-        store: OnceLock<Arc<MemoryStore>>,
+        /// The store of the agents the policy checks, written to as the system.
+        agents: OnceLock<Arc<dyn EntityStore<Agent>>>,
         personality: OnceLock<Personality>,
         made: AtomicBool,
     }
@@ -728,7 +714,7 @@ mod tests {
             if matches!(action, ActionType::Entity { kind, verb, .. } if creating(kind, verb))
                 && !self.made.swap(true, Ordering::SeqCst)
             {
-                let (Some(store), Some(personality)) = (self.store.get(), self.personality.get())
+                let (Some(agents), Some(personality)) = (self.agents.get(), self.personality.get())
                 else {
                     return true;
                 };
@@ -737,13 +723,7 @@ mod tests {
                     personality.id,
                     ActorId::User(UserId::new()),
                 );
-                let store = Persistence::over(Arc::<MemoryStore>::clone(store)).unwrap();
-                EntityStores::open(&store, &Policies::permitting_all())
-                    .unwrap()
-                    .agents
-                    .create(&SecurityContext::system(), &mut other)
-                    .await
-                    .unwrap();
+                agents.create(&SecurityContext::system(), &mut other).await.unwrap();
             }
             true
         }
@@ -753,17 +733,15 @@ mod tests {
     async fn an_agent_made_meanwhile_is_looked_up_again() {
         let owner = UserId::new();
         let manager = Arc::new(MadeMeanwhile::default());
-        let memory = Arc::new(MemoryStore::new());
-        manager.store.set(Arc::clone(&memory)).unwrap();
         let policies = Policies::by_default_rules(Arc::<MadeMeanwhile>::clone(&manager));
-        let (store, personality) = store_with_personality(Persistence::over(memory).unwrap()).await;
-        let stores = EntityStores::open(&store, &Policies::permitting_all()).unwrap();
+        let (store, personality) = store_with_personality(Persistence::in_memory(policies)).await;
+        let stores = EntityStores::open(&store).unwrap();
+        manager.agents.set(Arc::clone(&stores.agents)).unwrap();
         let system = SecurityContext::system();
         manager.personality.set(personality.clone()).unwrap();
 
         let participants = resolve(
             &store,
-            &policies,
             &as_user(owner),
             &template(vec![helper(&personality)]),
             SessionId::new(),
@@ -789,9 +767,11 @@ mod tests {
     async fn an_agent_the_caller_may_not_read_keeps_its_name() {
         use caelumora_security::OwnershipPolicy;
         let (owner, other) = (UserId::new(), UserId::new());
-        let policies = Policies::by_default_rules(Arc::new(OwnershipPolicy::new()));
-        let (store, personality) = store_with_personality(Persistence::in_memory()).await;
-        let stores = EntityStores::open(&store, &Policies::permitting_all()).unwrap();
+        let (store, personality) = store_with_personality(Persistence::in_memory(
+            Policies::by_default_rules(Arc::new(OwnershipPolicy::new())),
+        ))
+        .await;
+        let stores = EntityStores::open(&store).unwrap();
         let system = SecurityContext::system();
         stores
             .agents
@@ -808,7 +788,6 @@ mod tests {
 
         let refused = resolve(
             &store,
-            &policies,
             &as_user(owner),
             &template(vec![helper(&personality)]),
             SessionId::new(),
@@ -832,10 +811,10 @@ mod tests {
 
     #[tokio::test]
     async fn a_personality_of_a_session_makes_agents_only_within_it() {
-        let policies = Policies::permitting_all();
         let owner = UserId::new();
-        let (store, plain) = store_with_personality(Persistence::in_memory()).await;
-        let stores = EntityStores::open(&store, &policies).unwrap();
+        let (store, plain) =
+            store_with_personality(Persistence::in_memory(Policies::permitting_all())).await;
+        let stores = EntityStores::open(&store).unwrap();
         let system = SecurityContext::system();
         let session_id = SessionId::new();
         let mut sessions = Personality {
@@ -852,31 +831,18 @@ mod tests {
             }])
         };
 
-        resolve(
-            &store,
-            &policies,
-            &as_user(owner),
-            &in_scope(ScopeTemplate::SessionScope),
-            session_id,
-            owner,
-        )
-        .await
-        .expect("an agent of its session");
+        resolve(&store, &as_user(owner), &in_scope(ScopeTemplate::SessionScope), session_id, owner)
+            .await
+            .expect("an agent of its session");
         for (scope, session) in [
             (ScopeTemplate::SessionScope, SessionId::new()),
             (ScopeTemplate::UserScope, session_id),
             (ScopeTemplate::GlobalScope, session_id),
         ] {
-            let refused = resolve(
-                &store,
-                &policies,
-                &as_user(owner),
-                &in_scope(scope.clone()),
-                session,
-                owner,
-            )
-            .await
-            .expect_err("not one outside it");
+            let refused =
+                resolve(&store, &as_user(owner), &in_scope(scope.clone()), session, owner)
+                    .await
+                    .expect_err("not one outside it");
             assert!(
                 matches!(
                     refused.downcast_ref::<AgentError>(),
@@ -894,15 +860,13 @@ mod tests {
 
     #[tokio::test]
     async fn the_owner_must_exist() {
-        let policies = Policies::permitting_all();
         let owner = UserId::new();
-        let store = Persistence::in_memory();
+        let store = Persistence::in_memory(Policies::permitting_all());
         let template = template(vec![ParticipantTemplate::User { name: "user".to_string() }]);
 
-        let missing =
-            resolve(&store, &policies, &as_user(owner), &template, SessionId::new(), owner)
-                .await
-                .expect_err("no such user");
+        let missing = resolve(&store, &as_user(owner), &template, SessionId::new(), owner)
+            .await
+            .expect_err("no such user");
         assert!(
             matches!(
                 missing.downcast_ref::<StoreError>(),
@@ -911,23 +875,21 @@ mod tests {
             "{missing}"
         );
 
-        EntityStores::open(&store, &policies)
+        EntityStores::open(&store)
             .unwrap()
             .users
             .create(&SecurityContext::system(), &mut User { id: owner, ..make_user("alice") })
             .await
             .unwrap();
         let participants =
-            resolve(&store, &policies, &as_user(owner), &template, SessionId::new(), owner)
-                .await
-                .unwrap();
+            resolve(&store, &as_user(owner), &template, SessionId::new(), owner).await.unwrap();
         assert!(matches!(
             participants[0],
             (ref name, Participant::User(id)) if name == "user" && id == owner
         ));
 
         let unbound = self::template(vec![ParticipantTemplate::User { name: "guest".to_string() }]);
-        let error = resolve(&store, &policies, &as_user(owner), &unbound, SessionId::new(), owner)
+        let error = resolve(&store, &as_user(owner), &unbound, SessionId::new(), owner)
             .await
             .expect_err("nobody fills it");
         assert!(

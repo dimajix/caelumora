@@ -301,8 +301,8 @@ mod tests {
     #[tokio::test]
     async fn a_seed_names_roles_which_are_stored_by_their_ids() {
         let seed: Seed = parse_yaml("personalities:\n- id: ff9a5e56-e5ea-43f9-9114-2098a6f417a9\n  name: limited\n  roles: [staff]\n").unwrap();
-        let store = Persistence::in_memory();
-        let stores = EntityStores::open(&store, &Policies::permitting_all()).unwrap();
+        let store = Persistence::in_memory(Policies::permitting_all());
+        let stores = EntityStores::open(&store).unwrap();
         let policy = policy();
         seed.apply(&stores, policy.as_ref(), &BTreeMap::new()).await.unwrap();
         let stored = stores
@@ -339,8 +339,8 @@ mod tests {
     #[tokio::test]
     async fn a_plugins_section_is_seeded_by_it_and_one_nobody_claims_is_refused_before_anything_is_stored(
     ) {
-        let store = Persistence::in_memory();
-        let stores = EntityStores::open(&store, &Policies::permitting_all()).unwrap();
+        let store = Persistence::in_memory(Policies::permitting_all());
+        let stores = EntityStores::open(&store).unwrap();
         let policy = policy();
         let given = Arc::new(Given::default());
         let sections: BTreeMap<String, Arc<dyn SeedSection>> =

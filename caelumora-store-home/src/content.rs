@@ -165,8 +165,12 @@ mod tests {
             definitions: BTreeMap::new(),
             within: BTreeMap::new(),
         };
-        let store = Persistence::over(Arc::new(HomeStore::new(&config).unwrap())).unwrap();
-        EntityStores::open(&store, &Policies::permitting_all()).unwrap()
+        let store = Persistence::over(
+            Arc::new(HomeStore::new(&config).unwrap()),
+            Policies::permitting_all(),
+        )
+        .unwrap();
+        EntityStores::open(&store).unwrap()
     }
 
     fn bytes(content: &'static [u8]) -> ByteStream {

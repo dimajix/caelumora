@@ -199,7 +199,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_plugin_brings_its_kind_its_manager_its_component_and_its_sections() {
-        let store = Persistence::in_memory();
+        let store = Persistence::in_memory(Policies::permitting_all());
         let config = AppConfig::from_yaml("plugins:\n  notes:\n    greeting: hello\n").unwrap();
         let kernel = TestKernel {
             store: store.clone(),
@@ -230,7 +230,7 @@ mod tests {
         fs::write(&seed, "notes:\n- id: 3f9a5e56-e5ea-43f9-9114-2098a6f417a9\n  text: remember\n")
             .unwrap();
         kernel.seed(&[seed]).await.unwrap();
-        let notes = store.entity_store::<Note>(&Policies::permitting_all()).unwrap();
+        let notes = store.entity_store::<Note>().unwrap();
         let note = notes
             .get(
                 &SecurityContext::system(),

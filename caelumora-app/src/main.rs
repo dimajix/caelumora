@@ -43,6 +43,7 @@ use caelumora_rest_server::routes;
 use caelumora_rest_server::state::AppState;
 use caelumora_skills::library::SkillsLibrary;
 use caelumora_skills::plugin::SkillsPlugin;
+use caelumora_store::plugin::StorePlugin;
 use caelumora_store_json::plugin::JsonStorePlugin;
 use caelumora_store_postgres::plugin::PostgresStorePlugin;
 use caelumora_subagents::plugin::SubAgentsPlugin;
@@ -77,19 +78,19 @@ struct Args {
     config: Option<PathBuf>,
 }
 
-/// The kernel of the program, as `plugin` makes it of the services it is wired with: built, its
-/// stores opened and its seed loaded.
+/// The kernel of the program, as `plugin` makes it of the services it is wired with, over the
+/// stores of `stores`: built, its stores opened and its seed loaded.
 ///
 /// # Errors
 /// As `MicrokernelBuilder::build` and `WiredMicrokernel::open`.
-async fn kernel_of(plugin: &KernelPlugin) -> Result<Arc<Kernel>> {
+async fn kernel_of(stores: &StorePlugin, plugin: &KernelPlugin) -> Result<Arc<Kernel>> {
     let platform = platform();
     let microkernel = platform
         .iter()
         .fold(MicrokernelBuilder::new().platform(&EventsPlugin), |microkernel, plugin| {
             microkernel.platform(plugin.as_ref())
         });
-    let wired = microkernel.platform(plugin).build()?;
+    let wired = microkernel.platform(stores).platform(plugin).build()?;
     let server = FrontendDecl::new("rest server", |wiring| wiring.get::<Kernel>());
     Ok(wired.open().await?.frontend(server.uses::<Kernel>())?)
 }
@@ -107,8 +108,9 @@ async fn main() -> Result<()> {
     init(&config.logging, LogTarget::Stderr, "info,tower_http=debug,axum::rejection=trace")?;
 
     let rest_plugins = rest_plugins();
+    let stores = StorePlugin::new(config.persistence.clone());
     let plugin = KernelPlugin::new(config.clone(), plugins(&rest_plugins), libraries());
-    let kernel = kernel_of(&plugin).await?;
+    let kernel = kernel_of(&stores, &plugin).await?;
     // Whether the agents of the running sessions exist, and the delegations let go in them,
     // followed as long as the server runs.
     let _followed = SessionFollower::spawn(&kernel);
@@ -354,7 +356,7 @@ mod tests {
     /// the texts, which they are given (issue 57), the workflows its image models run (issues
     /// 512, 525) - read from where the program runs, the root of the sources -, and its vaults of
     /// secrets, which the seed's components name (issue 310).
-    async fn kernel(store: &Persistence) -> Arc<Kernel> {
+    async fn kernel() -> (Arc<Kernel>, Persistence) {
         let config = AppConfig::load(example("config.yaml")).unwrap();
         let root = root();
         let prompts =
@@ -368,30 +370,28 @@ mod tests {
         }
         let models = [(MODEL.to_string(), models)].into();
         let AppConfig { compartments, roles, component_defaults, secrets, .. } = config;
-        kernel_over(
-            store,
-            &AppConfig {
-                compartments,
-                roles,
-                component_defaults,
-                prompts,
-                plugins: models,
-                secrets,
-                ..AppConfig::default()
-            },
-        )
+        kernel_over(&AppConfig {
+            compartments,
+            roles,
+            component_defaults,
+            prompts,
+            plugins: models,
+            secrets,
+            ..AppConfig::default()
+        })
         .await
     }
 
-    /// The kernel of the program, with its plugins and its libraries, over `store`, as `config`
-    /// configures it, allowing every action.
-    async fn kernel_over(store: &Persistence, config: &AppConfig) -> Arc<Kernel> {
+    /// The kernel of the program, with its plugins and its libraries, as `config` configures it,
+    /// allowing every action, and its stores in memory.
+    async fn kernel_over(config: &AppConfig) -> (Arc<Kernel>, Persistence) {
         let config = with_local_model(config.clone());
         let confidentiality = Arc::new(ConfidentialityRules::configured(&config));
         let policies = Policies::new(Arc::new(AllowAllPolicy::new()), confidentiality);
+        let store = Persistence::in_memory(policies.clone());
         let (plugins, libraries) = (plugins(&rest_plugins()), libraries());
-        let plugin = KernelPlugin::over(config, plugins, libraries, store.clone(), policies);
-        kernel_of(&plugin).await.unwrap()
+        let plugin = KernelPlugin::over(config, plugins, libraries, policies);
+        (kernel_of(&StorePlugin::over(store.clone()), &plugin).await.unwrap(), store)
     }
 
     /// Every component kind of the program refuses a parameter it does not
@@ -399,7 +399,7 @@ mod tests {
     /// parameters lacks `deny_unknown_fields` would ignore it without a word.
     #[tokio::test]
     async fn every_component_kind_refuses_a_parameter_it_does_not_take() {
-        let kernel = kernel(&Persistence::in_memory()).await;
+        let (kernel, _) = kernel().await;
         let builder = kernel.component_builder();
         for kind in builder.registry().registered_kinds() {
             let config = ComponentConfig {
@@ -426,7 +426,7 @@ mod tests {
     /// serves (issue 532).
     #[tokio::test]
     async fn no_component_kind_is_named_after_a_facet() {
-        let kernel = kernel(&Persistence::in_memory()).await;
+        let (kernel, _) = kernel().await;
         let facets = ["_tool", "_prompt_provider", "_context_provider", "_command"];
         for kind in kernel.component_builder().registry().registered_kinds() {
             assert!(
@@ -445,15 +445,14 @@ mod tests {
             serde_json::from_value(config.plugins[MODEL][LANGUAGE].clone()).unwrap();
         let backends: Vec<&str> = models.values().map(|model| model.kind.as_str()).collect();
         assert_eq!(backends, [OLLAMA_BACKEND]);
-        kernel_over(&Persistence::in_memory(), &config).await;
+        kernel_over(&config).await;
     }
 
     #[tokio::test]
     async fn the_example_seed_is_complete_and_seeding_twice_changes_nothing() {
         let seed = example_seed();
         assert!(!seed.personalities.is_empty() && !seed.session_templates.is_empty());
-        let store = Persistence::in_memory();
-        let kernel = kernel(&store).await;
+        let (kernel, store) = kernel().await;
         let stores = kernel.entity_stores();
         let system = SecurityContext::system();
 
@@ -501,7 +500,7 @@ mod tests {
             changed.description
         );
         let skills = store
-            .entity_store::<Skill>(&Policies::permitting_all())
+            .entity_store::<Skill>()
             .unwrap()
             .list(&system, &Query::all())
             .await
@@ -546,10 +545,9 @@ mod tests {
     #[tokio::test]
     async fn a_seeded_document_that_was_deleted_stays_so_and_seeding_again_succeeds() {
         let seed = example_seed();
-        let store = Persistence::in_memory();
-        let kernel = kernel(&store).await;
+        let (kernel, store) = kernel().await;
         let stores = kernel.entity_stores();
-        let skills = store.entity_store::<Skill>(&Policies::permitting_all()).unwrap();
+        let skills = store.entity_store::<Skill>().unwrap();
         let system = SecurityContext::system();
         kernel.seed(&seed_paths()).await.unwrap();
         let bundle = seed.component_bundles[0].id;
@@ -609,8 +607,7 @@ mod tests {
     #[tokio::test]
     async fn every_personality_of_the_example_seed_can_be_built() {
         let seed = example_seed();
-        let store = Persistence::in_memory();
-        let kernel = kernel(&store).await;
+        let (kernel, _store) = kernel().await;
         kernel.seed(&seed_paths()).await.unwrap();
         // The services a kernel gives them (issue 296).
         let context = BuildContext::new(SecurityContext::system(), kernel.services().clone());
@@ -636,8 +633,7 @@ mod tests {
     #[tokio::test]
     async fn every_channel_of_the_example_seed_can_be_built() {
         let seed = example_seed();
-        let store = Persistence::in_memory();
-        let kernel = kernel(&store).await;
+        let (kernel, _store) = kernel().await;
         kernel.seed(&seed_paths()).await.unwrap();
         let context = BuildContext::new(SecurityContext::system(), kernel.services().clone());
         for (template, channel) in seed
@@ -663,7 +659,7 @@ mod tests {
     /// nobody answers at the endpoint.
     #[tokio::test]
     async fn the_tools_of_an_mcp_server_are_a_component_of_the_program() {
-        let kernel = kernel(&Persistence::in_memory()).await;
+        let (kernel, _) = kernel().await;
         let context = BuildContext::new(SecurityContext::system(), kernel.services().clone());
         let config = ComponentConfig {
             component_nodes: vec![ComponentDescriptor {
@@ -693,8 +689,8 @@ mod tests {
                 Arc::new(ConfidentialityRules::configured(&config)),
             );
             let (plugins, libraries) = (plugins(&rest_plugins()), libraries());
-            let store = Persistence::in_memory();
-            kernel_of(&KernelPlugin::over(config, plugins, libraries, store, policies)).await
+            let stores = StorePlugin::over(Persistence::in_memory(policies.clone()));
+            kernel_of(&stores, &KernelPlugin::over(config, plugins, libraries, policies)).await
         };
         let example = AppConfig::load(example("config.yaml")).unwrap();
         let kernel = kernel_with(example.workspaces).await.expect("every type is known");

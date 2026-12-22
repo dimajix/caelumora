@@ -65,11 +65,11 @@ and only the running `Microkernel` builds a **frontend**, which declares what it
 does.
 
 The services of today are the policies, the event bus (`EventsPlugin`), the locks, the secrets, the
-stores, which open their backends, the kernel, which loads its seed as it opens (`KernelPlugin`),
-and those of the plugins that bring backends of them, which provide their factories to the service
-they serve (`BackendFactories`). The kernel reaches the frontends alone. Its plugins and libraries
-register with the `KernelBuilder`. Which crate leaves the kernel as a service of its own, and when,
-is epic [692](../issues/692-epic-a-service-architecture.md).
+stores, which open their backends (`StorePlugin`), the kernel, which loads its seed as it opens
+(`KernelPlugin`), and those of the plugins that bring backends of them, which provide their
+factories to the service they serve (`BackendFactories`). The kernel reaches the frontends alone.
+Its plugins and libraries register with the `KernelBuilder`. Which crate leaves the kernel as a
+service of its own, and when, is epic [692](../issues/692-epic-a-service-architecture.md).
 
 ## Plugins
 
@@ -88,9 +88,9 @@ work a reader and a writer. Which program links which plugin, and which crate is
 Some services are served by one of a choice of **backends**, named in the configuration by their
 `type`: the stores, the storages of workspaces and of content, the vaults of secrets, the user
 sources, and a plugin's own services such as the models. A backend is made by the factory registered
-for its type, the kernel's or one a plugin of the microkernel brings to the service it serves, once,
-as that service is made. A backend serves the whole process and lives in no container, which is why
-it is no component. Details: [CONFIGURATION.md](CONFIGURATION.md#backends),
+for its type, the service's own or one a plugin of the microkernel brings to the service it serves,
+once, as that service is made. A backend serves the whole process and lives in no container, which
+is why it is no component. Details: [CONFIGURATION.md](CONFIGURATION.md#backends),
 [STORAGE.md](STORAGE.md#the-entity-store).
 
 ## The domain

@@ -55,7 +55,7 @@ use caelumora_kernel::session::channel::ChannelLoop;
 use caelumora_kernel::session::view::{EntityView, Viewer};
 use caelumora_kernel::session::SessionLoop;
 use caelumora_kernel::testing::{approval_put, asked_for, call_answered, TestKernel, World, STAFF};
-use caelumora_security::{Policies, SecurityContext};
+use caelumora_security::SecurityContext;
 use caelumora_skills::component::{
     CREATE_SKILL_TOOL_NAME, LIST_SKILLS_TOOL_NAME, LOAD_SKILL_TOOL_NAME, SKILLS_KIND,
     SKILL_SHORT_FORM, UPDATE_SKILL_TOOL_NAME,
@@ -1220,14 +1220,7 @@ async fn a_skill_is_changed_once_more_when_it_was_written_meanwhile() {
     controller.set_name(&system, "release-notes").await.expect("changed once more");
     assert_eq!(refusals.load(Ordering::SeqCst), 0, "refused once");
     assert_eq!(
-        store
-            .entity_store::<Skill>(&Policies::permitting_all())
-            .unwrap()
-            .get(&system, skill.id)
-            .await
-            .unwrap()
-            .name
-            .name,
+        store.entity_store::<Skill>().unwrap().get(&system, skill.id).await.unwrap().name.name,
         "release-notes"
     );
     let renamed = heard.drain().await.into_iter().find_map(|event| match event.about::<Skill>() {

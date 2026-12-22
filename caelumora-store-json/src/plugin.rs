@@ -72,10 +72,8 @@ mod tests {
         let json = BackendConfig::new("json", json!({ "path": dir.path(), "journal_floor": 1024 }));
         let files =
             backends.make_one("entity store", "entity_store", &json, &Services::empty()).unwrap();
-        let stores = Persistence::over(files).expect("its states, too");
-        stores
-            .entity_store::<User>(&Policies::permitting_all())
-            .expect("its kinds are opened in its files");
+        let stores = Persistence::over(files, Policies::permitting_all()).expect("its states, too");
+        stores.entity_store::<User>().expect("its kinds are opened in its files");
         assert!(dir.path().join("entities/user").is_dir(), "below its path");
 
         let misspelt = BackendConfig::new("json", json!({ "pth": dir.path() }));

@@ -649,7 +649,7 @@ mod tests {
     #[tokio::test]
     async fn dependents_follow_a_deletion_and_a_restoring_before_it_is_announced() {
         let stores =
-            EntityStores::open(&Persistence::in_memory(), &Policies::permitting_all()).unwrap();
+            EntityStores::open(&Persistence::in_memory(Policies::permitting_all())).unwrap();
         let announced = Arc::new(Announced::default());
         let following = Arc::new(Following {
             store: Arc::clone(&stores.component_bundles),
@@ -683,7 +683,7 @@ mod tests {
         name: &str,
     ) -> (Lifecycle<ComponentBundle>, ComponentBundle) {
         let stores =
-            EntityStores::open(&Persistence::in_memory(), &Policies::permitting_all()).unwrap();
+            EntityStores::open(&Persistence::in_memory(Policies::permitting_all())).unwrap();
         let dependent: Arc<dyn Dependent<ComponentBundle>> = Arc::<Recorder>::clone(recorder);
         let lifecycle = Lifecycle::permitting(&stores.component_bundles, Arc::new(()))
             .with_dependents(vec![dependent]);
@@ -806,7 +806,7 @@ mod tests {
     /// part and its dependent.
     fn lifecycle(policy: Arc<dyn AccessPolicy>) -> (Lifecycle<ComponentBundle>, Arc<Told>) {
         let stores =
-            EntityStores::open(&Persistence::in_memory(), &Policies::permitting_all()).unwrap();
+            EntityStores::open(&Persistence::in_memory(Policies::permitting_all())).unwrap();
         let store = Arc::clone(&stores.component_bundles);
         let told =
             Arc::new(Told { store, told: Mutex::new(Vec::new()), failing: AtomicBool::new(false) });

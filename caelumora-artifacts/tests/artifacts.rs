@@ -414,7 +414,8 @@ async fn kept_in(store: Persistence) -> Kept {
 
 #[tokio::test]
 async fn a_storage_of_content_takes_nothing_above_its_destination() {
-    let Kept { files, manager, alice, name } = kept_in(Persistence::in_memory()).await;
+    let Kept { files, manager, alice, name } =
+        kept_in(Persistence::in_memory(Policies::permitting_all())).await;
     let internal = Classification::general(Confidentiality::Internal);
     let refused = manager
         .publish(
@@ -1749,7 +1750,7 @@ async fn a_first_version_whose_document_is_refused_leaves_no_content() {
 /// is restored by nobody and finished by the next purge.
 #[tokio::test]
 async fn a_purge_that_fails_between_is_restored_by_nobody_and_finished_by_the_next() {
-    let persistence = Persistence::in_memory();
+    let persistence = Persistence::in_memory(Policies::permitting_all());
     let Kept { files: _files, manager, alice, name } = kept_in(persistence.clone()).await;
     let (artifact, _) = manager
         .publish(
@@ -1778,7 +1779,7 @@ async fn a_purge_that_fails_between_is_restored_by_nobody_and_finished_by_the_ne
     // Its dependent answers in the store's type.
     let gone = matches!(failed, Err(ArtifactError::Store(StoreError::Backend(_))));
     assert!(gone, "{failed:?}");
-    let artifacts = persistence.entity_store::<Artifact>(&Policies::permitting_all()).unwrap();
+    let artifacts = persistence.entity_store::<Artifact>().unwrap();
     let left = artifacts.get_deleted(&system, artifact.id).await.expect("still deleted");
     assert!(left.entity.record().purging(), "its purge begun");
     let refused = manager.restore(&system, artifact.id).await;

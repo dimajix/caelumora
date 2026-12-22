@@ -203,7 +203,7 @@ mod tests {
     }
 
     fn stores() -> EntityStores {
-        EntityStores::open(&Persistence::in_memory(), &Policies::permitting_all()).unwrap()
+        EntityStores::open(&Persistence::in_memory(Policies::permitting_all())).unwrap()
     }
 
     #[tokio::test]

@@ -35,6 +35,7 @@ use caelumora_kernel::session::channel::ChannelLoop;
 use caelumora_kernel::session::procedure::participant::{LetGo, TakeIn};
 use caelumora_kernel::session::testing::*;
 use caelumora_kernel::testing::TestKernel;
+use caelumora_security::Policies;
 use caelumora_security::SecurityContext;
 use caelumora_store::testing::record_users;
 use caelumora_store::testing::stored_agent;
@@ -83,12 +84,13 @@ async fn external_channel(
     components: ComponentConfig,
     stored: impl FnOnce(AgentId, ChannelId) -> Option<AgentChannelState>,
 ) -> Result<(Arc<ChannelLoop>, SecurityContext, AgentId, UserId)> {
-    let store = Persistence::in_memory();
+    // In whose name the remote agent is called, its policy sees (`called_as`).
+    let access_policy: Arc<dyn AccessPolicy> = Arc::<CallsRead>::clone(&remote.read);
+    let store = Persistence::in_memory(Policies::by_default_rules(access_policy));
     let personality =
         Personality { kind: PersonalityKind::External, components, ..make_personality("remote") };
     let (context, agent_id, alice) = alice_and_an_agent(&store, "hermes", personality).await;
 
-    let read = Arc::clone(&remote.read);
     let components = move |registry: &mut ComponentRegistry| -> Result<(), RegisteredTwice> {
         register_remote(registry, "test_remote", remote)?;
         register_no_secrets(registry)?;
@@ -97,11 +99,8 @@ async fn external_channel(
         register_marking(registry)?;
         Ok(())
     };
-    // In whose name the remote agent is called, its policy sees (`called_as`).
-    let access_policy: Arc<dyn AccessPolicy> = Arc::<CallsRead>::clone(&read);
     let kernel = TestKernel {
         store,
-        access_policy,
         components: Box::new(components),
         libraries: vec![Arc::new(AgentsLibrary)],
         ..Default::default()
@@ -2464,7 +2463,7 @@ async fn an_external_agent_is_told_who_is_in_its_channel_and_who_joined_or_left_
         answer("Hi, bob."),
         answer("Back."),
     ]));
-    let store = Persistence::in_memory();
+    let store = Persistence::in_memory(Policies::permitting_all());
     let components = {
         let remote = Arc::clone(&remote);
         move |registry: &mut ComponentRegistry| register_remote(registry, "test_remote", remote)
