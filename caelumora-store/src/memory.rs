@@ -458,13 +458,13 @@ mod tests {
 
     /// The stores of a memory store, permitting everything.
     fn permitting() -> EntityStores {
-        EntityStores::open(&Persistence::in_memory(), &Policies::permitting_all()).unwrap()
+        EntityStores::open(&Persistence::in_memory(Policies::permitting_all())).unwrap()
     }
 
     /// The stores of a memory store, as the owners' policy checks them.
     fn owners() -> EntityStores {
         let policies = Policies::by_default_rules(Arc::new(OwnershipPolicy::new()));
-        EntityStores::open(&Persistence::in_memory(), &policies).unwrap()
+        EntityStores::open(&Persistence::in_memory(policies.clone())).unwrap()
     }
 
     #[tokio::test]
@@ -529,11 +529,10 @@ mod tests {
     #[tokio::test]
     async fn lists_what_check_decides() {
         let (memberships, access_policy) = suite::admitting_policy();
-        let store = Persistence::in_memory();
-        let policies = Policies::by_default_rules(Arc::clone(&access_policy));
-        let folders = store.entity_store::<suite::Folder>(&policies).unwrap();
+        let store = Persistence::in_memory(Policies::by_default_rules(Arc::clone(&access_policy)));
+        let folders = store.entity_store::<suite::Folder>().unwrap();
         suite::lists_admit_what_check_decides(
-            &EntityStores::open(&store, &policies).unwrap(),
+            &EntityStores::open(&store).unwrap(),
             folders.as_ref(),
             &memberships,
             access_policy.as_ref(),
@@ -543,13 +542,9 @@ mod tests {
 
     #[tokio::test]
     async fn answers_queries() {
-        let store = Persistence::in_memory();
-        suite::queries_behave(&EntityStores::open(&store, &Policies::permitting_all()).unwrap())
-            .await;
-        suite::queries_reach_parts(
-            store.entity_store::<suite::Folder>(&Policies::permitting_all()).unwrap().as_ref(),
-        )
-        .await;
+        let store = Persistence::in_memory(Policies::permitting_all());
+        suite::queries_behave(&EntityStores::open(&store).unwrap()).await;
+        suite::queries_reach_parts(store.entity_store::<suite::Folder>().unwrap().as_ref()).await;
     }
 
     /// A limit counts what the caller may read (issue 293): the policy is

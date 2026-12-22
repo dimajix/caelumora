@@ -616,7 +616,7 @@ mod tests {
     #[tokio::test]
     async fn the_store_refuses_a_version_that_names_an_agent() {
         let policies = Policies::by_default_rules(Arc::new(OwnershipPolicy::new()));
-        let store = Persistence::in_memory().entity_store::<Artifact>(&policies).unwrap();
+        let store = Persistence::in_memory(policies.clone()).entity_store::<Artifact>().unwrap();
         let mut made =
             artifact(Scope::ProjectScope { project_id: ProjectId::new() }, UserId::new());
         let agents = Subject::Actor(ActorId::Agent(AgentId::new()));

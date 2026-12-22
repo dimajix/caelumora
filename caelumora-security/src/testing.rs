@@ -12,10 +12,10 @@ use async_trait::async_trait;
 use caelumora_domain::secret::SecretResult;
 use std::sync::Arc;
 
-/// The policies the tests open stores and kernels by, past their own API.
+/// The policies the tests make stores and kernels with, past their own API.
 impl Policies {
     /// The policies that permit everything (`AllowAllPolicy`) by the default rules - for what a
-    /// test writes before it runs what it tests, and for what a test runs that checks nothing.
+    /// test runs that checks nothing.
     pub fn permitting_all() -> Self {
         Self::by_default_rules(Arc::new(AllowAllPolicy::new()))
     }

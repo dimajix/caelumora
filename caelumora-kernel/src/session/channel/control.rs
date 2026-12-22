@@ -262,14 +262,15 @@ mod tests {
     use std::time::Duration;
     use tokio::time;
 
-    /// Refuses everything, to see that a refusal reaches the caller.
+    /// Refuses everyone but the system, which may do everything, to see that a refusal reaches the
+    /// caller.
     #[derive(Debug)]
     struct DenyAll;
 
     #[async_trait::async_trait]
     impl AccessPolicy for DenyAll {
-        async fn check(&self, _context: &SecurityContext, _action: ActionType<'_>) -> bool {
-            false
+        async fn check(&self, context: &SecurityContext, _action: ActionType<'_>) -> bool {
+            context.is_system()
         }
     }
 

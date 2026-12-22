@@ -16,7 +16,7 @@ use async_trait::async_trait;
 use caelumora_api::cache::ExpiringCache;
 use caelumora_api::command::CommandError;
 use caelumora_api::component::{
-    ComponentError, ComponentFacets, ComponentKind, ComponentResult, LibraryComponents, Params,
+    ComponentFacets, ComponentKind, FactoryError, FactoryResult, LibraryComponents, Params,
 };
 use caelumora_api::error::RegisteredTwice;
 use caelumora_api::operation::{tool_text, Operation};
@@ -47,11 +47,11 @@ struct SessionOperationsParams {
 
 impl Params for SessionOperationsParams {
     /// # Errors
-    /// `InvalidConfig` if it names no operation, or one by an empty name.
-    fn check(&self) -> ComponentResult<()> {
+    /// `InvalidParams` if it names no operation, or one by an empty name.
+    fn check(&self) -> FactoryResult<()> {
         if self.operations.is_empty() || self.operations.iter().any(|name| name.trim().is_empty()) {
             let wanted = "operations: the name of an operation of the session, at least one";
-            return Err(ComponentError::InvalidConfig(wanted.to_string()));
+            return Err(FactoryError::InvalidParams(wanted.to_string()));
         }
         Ok(())
     }

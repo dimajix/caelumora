@@ -10,19 +10,21 @@ use std::sync::Arc;
 
 /// The composition of a program: its plugins, each with the circle and role the program gives it.
 #[derive(Default)]
-pub struct MicrokernelBuilder<'m> {
-    plugins: Vec<(&'m dyn Plugin, Client)>,
+pub struct MicrokernelBuilder {
+    plugins: Vec<(Arc<dyn Plugin>, Client)>,
 }
 
-impl<'m> MicrokernelBuilder<'m> {
+impl MicrokernelBuilder {
     /// A composition of no plugin yet.
     pub fn new() -> Self {
         Self::default()
     }
 
-    /// Lists a plugin of the platform: what it registers is a `Service` of the platform.
-    pub fn platform(mut self, plugin: &'m dyn Plugin) -> Self {
-        self.plugins.push((plugin, Client::SERVICE));
+    /// Lists `plugins` as plugins of the platform, after those listed before, in their order: what
+    /// each registers is a `Service` of the platform.
+    #[must_use]
+    pub fn with_platform(mut self, plugins: impl IntoIterator<Item = Arc<dyn Plugin>>) -> Self {
+        self.plugins.extend(plugins.into_iter().map(|plugin| (plugin, Client::SERVICE)));
         self
     }
 
@@ -34,22 +36,25 @@ impl<'m> MicrokernelBuilder<'m> {
     /// What a plugin registers is refused, or a service cannot be made:
     ///
     /// - what a plugin's `register` answers;
-    /// - `RegisteredTwice` for a service or an interface registered twice;
+    /// - `RegisteredTwice` for a service registered twice, or an interface two services provide
+    ///   that no service needs;
+    /// - `NotTheHolder` for an extension point a second service needs or a service uses;
     /// - `Missing` or `Unreachable` for an interface used that no service provides, or whose reach
     ///   does not admit the service;
-    /// - `Cycle` for services that use each other;
+    /// - `Unreachable` for a provider of an extension point whose reach does not admit its holder;
+    /// - `Cycle` for services each made of the other, such as a provider that uses its holder;
     /// - `NotProvided` for an interface declared and not made, or what the factory answers.
     pub fn build(self) -> Result<WiredMicrokernel, WiringError> {
         let mut services = Vec::new();
         for (plugin, client) in self.plugins {
-            register(plugin, client, &mut services)?;
+            register(plugin.as_ref(), client, &mut services)?;
         }
         let providers = Providers::of(&services)?;
         let mut made = Made::default();
         let mut openings = Vec::new();
         for index in providers.order(&services)? {
             let service = &services[index];
-            for opening in made.make(service)? {
+            for opening in made.make(index, service)? {
                 openings.push((service.name.clone(), opening));
             }
         }
@@ -87,15 +92,15 @@ impl Microkernel {
     /// Builds a frontend of the interfaces it declared it uses.
     ///
     /// # Errors
-    /// `Missing` or `Unreachable` for one of them, before the factory runs; what the factory
-    /// answers.
+    /// `NotTheHolder`, `Missing` or `Unreachable` for one of them, before the factory runs; what
+    /// the factory answers.
     pub fn frontend<F>(&self, decl: FrontendDecl<F>) -> Result<F, WiringError> {
         let FrontendDecl { name, uses, factory } = decl;
         let name = format!("the frontend {name}");
         for interface in &uses {
             self.providers.admit(*interface, &name, Client::FRONTEND)?;
         }
-        factory(&self.made.wiring(&name, &uses))
+        factory(&self.made.wiring(&name, &uses, &[]))
     }
 }
 

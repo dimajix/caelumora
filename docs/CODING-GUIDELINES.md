@@ -67,7 +67,7 @@ by hand or with another tool.
 | What a library of the agent side may link | `scripts/library-deps.sh` |
 | No issue number in a comment a change adds | `scripts/comment-issues.sh` |
 | No method or field a change adds with a reach of its own | `scripts/member-visibility.sh` |
-| The public API of `caelumora-api` as its snapshot says (`public-api.txt`) | `scripts/public-api.sh` |
+| The public API of `caelumora-api` and `caelumora-factory` as their snapshots say | `scripts/public-api.sh` |
 | The rulebook within its budget | `scripts/rules-size.sh` |
 | Clippy silent, with the lints of `[workspace.lints]` and `clippy.toml` | `cargo clippy --workspace --all-targets` |
 
@@ -188,9 +188,10 @@ A type is the unit of its interface, as a class is:
 *   **Configured, then used:** a value is configured by its maker, in its constructor or by a
     consuming `with_…`, before it is handed out, and is not changed in place once handed out. A new
     value made of it (`SecurityContext::with_roles`) is no change: the one handed out stays as made.
-*   **What the agent side is given** (`caelumora-api`) is kept in a snapshot of its public API: a
-    change of it is a change of the grants, made with `scripts/public-api.sh --update` and
-    reviewed as such. The script needs a nightly toolchain and `cargo-public-api`.
+*   **What the agent side is given** (`caelumora-api`, and `caelumora-factory`, whose items it
+    re-exports) is kept in a snapshot of its public API: a change of it is a change of the grants,
+    made with `scripts/public-api.sh --update` and reviewed as such. The script needs a nightly
+    toolchain and `cargo-public-api`.
 
 ### A module's manager
 
@@ -302,9 +303,8 @@ A running object (`SessionLoop`, `ChannelLoop`, `ParticipantRuntime`) and the en
     undo holds what the undo touches, but an undo that is itself such an action holds the kernel
     (`session::procedure::record_creation`).
 *   A type or function that asks both policies takes and holds `Policies` (`may_reach`,
-    `channel_reading`); who hands them out lends `policies()` beside `access_policy()` and
-    `confidentiality()`. A kernel component takes each policy from its
-    `ComponentContext`; a library's component holds none.
+    `channel_reading`). A kernel component takes each policy from its `ComponentContext`; a
+    library's component holds none.
 *   No service is held or passed beside the object that holds it: the function becomes its method
     (a controller asks its kind's own verbs of its document, `StoredDocument::require`).
 *   Accessors lend (`&Arc<dyn …>`, `&dyn …`); a keeper clones with `Arc::clone`.
@@ -429,12 +429,13 @@ is a [finding](../AGENTS.md#findings), and no visibility is widened for it.
     (`actor::testing::context_in`, or `EventContext::new`), never `EventContext::default()`.
     Store fixtures are `caelumora_store::testing`'s, policies `caelumora_security::testing`'s.
 *   **A kernel** is built with `testing::TestKernel`, naming only what differs:
-    `TestKernel { libraries: vec![&AgentsLibrary], ..Default::default() }.build()`
-    (`try_build()` for one that must fail). Only `TestKernel` and `KernelPlugin` call
-    `KernelBuilder::new`. A test of the configuration goes through the microkernel, as the programs
-    do (`testing::kernel_of`); one of a program's kernel through the program's `kernel_of`. Most
-    tests share
-    `session::testing::test_kernel()` and `owned_kernel(rules)`.
+    `TestKernel { libraries: vec![Arc::new(AgentsLibrary)], ..Default::default() }.build()`
+    (`try_build()` for one that must fail). It checks by the policies of its stores (`store`):
+    what a test writes before it runs what it tests, it writes through them as the system. Only
+    `TestKernel` and `KernelPlugin` call `KernelBuilder::new`. A test of the configuration goes
+    through the microkernel, as the programs do (`testing::kernel_of`); one of a program's kernel
+    through the program's `kernel_of`. Most tests share `session::testing::test_kernel()` and
+    `owned_kernel(rules)`.
 *   **A session** is made as the kernel makes it: running by `Kernel::create_session`
     (`session::testing::create`), stored by `session::testing::persist`. `bare_session` is for
     the tests of the stores and of what the domain derives from a session's fields, and for a test

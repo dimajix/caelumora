@@ -111,9 +111,11 @@ mod tests {
     /// A component without an image model is not built, nor one with a parameter it does not take.
     #[tokio::test]
     async fn a_component_without_an_image_model_or_with_a_parameter_it_does_not_take_is_refused() {
-        let kernel =
-            TestKernel { libraries: vec![&AgentsLibrary, &ImageToolLibrary], ..Default::default() }
-                .build();
+        let kernel = TestKernel {
+            libraries: vec![Arc::new(AgentsLibrary), Arc::new(ImageToolLibrary)],
+            ..Default::default()
+        }
+        .build();
         let images = descriptor("images", IMAGE_GENERATION_KIND, json!({}));
         let refused = built::<dyn ToolProvider>(&kernel, images).await.unwrap_err();
         assert!(refused.to_string().contains("no image model"), "{refused}");

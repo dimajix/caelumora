@@ -8,7 +8,7 @@ use crate::terminal::{OpenFiles, OpenPlace, OpenProcesses};
 use crate::wire::PathRequest;
 use async_trait::async_trait;
 use caelumora_api::component::service_of;
-use caelumora_api::component::{ComponentError, ComponentResult, Params};
+use caelumora_api::component::{FactoryError, FactoryResult, Params};
 use caelumora_api::error::RegisteredTwice;
 use caelumora_api::workspace::files::{WorkspaceFiles, WorkspacePath};
 use caelumora_api::workspace::shell::Shell;
@@ -16,7 +16,7 @@ use caelumora_api::workspace::{StorageError, StorageResult};
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::remote::RemoteEndpoint;
 use caelumora_domain::workspace::WorkspaceId;
-use caelumora_kernel::backend::Backends;
+use caelumora_factory::Backends;
 use caelumora_kernel::workspace::storage::{
     check_max_file_bytes, check_max_run_secs, default_max_file_bytes, default_max_run_secs,
     ProcessKey, WorkspaceStorage,
@@ -51,15 +51,15 @@ struct SharedStorageConfig {
 
 impl Params for SharedStorageConfig {
     /// # Errors
-    /// `InvalidConfig` if `mount` is not absolute or does not stay where it says, or if
+    /// `InvalidParams` if `mount` is not absolute or does not stay where it says, or if
     /// `max_run_secs` is no time a process may run, or `max_file_bytes` no size a file may have.
-    fn check(&self) -> ComponentResult<()> {
+    fn check(&self) -> FactoryResult<()> {
         let mount = &self.mount;
         if !mount.starts_with('/')
             || mount.contains('\0')
             || mount.split('/').any(|part| part == "..")
         {
-            return Err(ComponentError::InvalidConfig(format!(
+            return Err(FactoryError::InvalidParams(format!(
                 "the mount '{mount}' is not an absolute path that stays where it says"
             )));
         }
@@ -73,23 +73,23 @@ impl Params for SharedStorageConfig {
 ///
 /// # Errors
 /// `RegisteredTwice` if what it registers is registered already.
-pub(crate) fn register_backend(backends: &mut Backends) -> Result<(), RegisteredTwice> {
-    backends.register::<dyn WorkspaceStorage, _, _>(
-        "open_terminal_shared",
-        |_, config: SharedStorageConfig, services| {
-            let secrets = Arc::clone(service_of::<SecretManager>(services)?);
-            let storage = SharedStorage::new(
-                config.endpoint.clone(),
-                &config.mount,
-                Duration::from_secs(config.max_run_secs),
-                config.max_file_bytes,
-                config.destination.clone(),
-                secrets,
-            )
-            .map_err(|e| ComponentError::InvalidConfig(e.to_string()))?;
-            Ok(Arc::new(storage))
-        },
-    )
+pub(crate) fn register_backend(
+    origin: &str,
+    backends: &mut Backends<dyn WorkspaceStorage>,
+) -> Result<(), RegisteredTwice> {
+    backends.register(origin, "open_terminal_shared", |_, config: SharedStorageConfig, services| {
+        let secrets = Arc::clone(service_of::<SecretManager>(services)?);
+        let storage = SharedStorage::new(
+            config.endpoint.clone(),
+            &config.mount,
+            Duration::from_secs(config.max_run_secs),
+            config.max_file_bytes,
+            config.destination.clone(),
+            secrets,
+        )
+        .map_err(|e| FactoryError::InvalidParams(e.to_string()))?;
+        Ok(Arc::new(storage))
+    })
 }
 
 #[derive(Debug)]

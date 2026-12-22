@@ -6,7 +6,7 @@
 use super::*;
 use crate::connection::{quoted, sql};
 use crate::filter::Condition;
-use crate::plugin::PostgresStorePlugin;
+use crate::plugin::{PostgresStorePlugin, PostgresStores};
 use caelumora_api::component::Services;
 use caelumora_domain::actor::testing::context_in;
 use caelumora_domain::actor::{ActorEvent, ActorId, ActorState, EventContext};
@@ -38,7 +38,7 @@ use caelumora_domain::user::UserId;
 use caelumora_domain::value::name::{Name, NameMatch, ScopedName};
 use caelumora_domain::value::secret_ref::SecretRef;
 use caelumora_domain::work::Work;
-use caelumora_kernel::backend::Backends;
+use caelumora_factory::{BackendFactories, Backends};
 use caelumora_kernel::secret::env::EnvSecretBackend;
 use caelumora_kernel::testing::kernel_of;
 use caelumora_security::secret::SecretManager;
@@ -90,9 +90,10 @@ impl Database {
 
     /// The stores of the entities in the schema, of a backend of their own - the states in
     /// memory -, with the kernel's kinds opened and the backends opened after them, as at start.
-    async fn stores(&self) -> Persistence {
-        let stores = Persistence::new(self.backend(), Arc::new(MemoryStore::new())).unwrap();
-        EntityStores::open(&stores, &Policies::permitting_all()).unwrap();
+    async fn stores(&self, policies: Policies) -> Persistence {
+        let stores =
+            Persistence::new(self.backend(), Arc::new(MemoryStore::new()), policies).unwrap();
+        EntityStores::open(&stores).unwrap();
         stores.open().await.expect("opened against the test database");
         stores
     }
@@ -111,7 +112,7 @@ impl Database {
 async fn behaves_as_an_entity_store() {
     let Some(database) = Database::new() else { return };
     suite::entity_store_behaves(
-        &EntityStores::open(&database.stores().await, &Policies::permitting_all()).unwrap(),
+        &EntityStores::open(&database.stores(Policies::permitting_all()).await).unwrap(),
     )
     .await;
     database.drop().await;
@@ -122,12 +123,9 @@ async fn behaves_as_an_entity_store() {
 #[tokio::test]
 async fn answers_queries() {
     let Some(database) = Database::new() else { return };
-    let stores = database.stores().await;
-    suite::queries_behave(&EntityStores::open(&stores, &Policies::permitting_all()).unwrap()).await;
-    suite::queries_reach_parts(
-        stores.entity_store::<suite::Folder>(&Policies::permitting_all()).unwrap().as_ref(),
-    )
-    .await;
+    let stores = database.stores(Policies::permitting_all()).await;
+    suite::queries_behave(&EntityStores::open(&stores).unwrap()).await;
+    suite::queries_reach_parts(stores.entity_store::<suite::Folder>().unwrap().as_ref()).await;
     database.drop().await;
 }
 
@@ -135,11 +133,11 @@ async fn answers_queries() {
 async fn lists_what_check_decides() {
     let Some(database) = Database::new() else { return };
     let (memberships, access_policy) = suite::admitting_policy();
-    let stores = database.stores().await;
     let policies = Policies::by_default_rules(Arc::clone(&access_policy));
-    let folders = stores.entity_store::<suite::Folder>(&policies).unwrap();
+    let stores = database.stores(policies).await;
+    let folders = stores.entity_store::<suite::Folder>().unwrap();
     suite::lists_admit_what_check_decides(
-        &EntityStores::open(&stores, &policies).unwrap(),
+        &EntityStores::open(&stores).unwrap(),
         folders.as_ref(),
         &memberships,
         access_policy.as_ref(),
@@ -152,7 +150,7 @@ async fn lists_what_check_decides() {
 async fn keeps_what_is_deleted_marked() {
     let Some(database) = Database::new() else { return };
     suite::deleting_marks(
-        &EntityStores::open(&database.stores().await, &Policies::permitting_all()).unwrap(),
+        &EntityStores::open(&database.stores(Policies::permitting_all()).await).unwrap(),
     )
     .await;
     database.drop().await;
@@ -162,7 +160,7 @@ async fn keeps_what_is_deleted_marked() {
 async fn judges_writes_on_their_revision() {
     let Some(database) = Database::new() else { return };
     suite::writes_are_judged_on_their_revision(
-        &EntityStores::open(&database.stores().await, &Policies::permitting_all()).unwrap(),
+        &EntityStores::open(&database.stores(Policies::permitting_all()).await).unwrap(),
     )
     .await;
     suite::storage_judges_writes_on_their_revision(database.backend().as_ref()).await;
@@ -173,7 +171,7 @@ async fn judges_writes_on_their_revision() {
 async fn begins_purges() {
     let Some(database) = Database::new() else { return };
     suite::purges_are_begun(
-        &EntityStores::open(&database.stores().await, &Policies::permitting_all()).unwrap(),
+        &EntityStores::open(&database.stores(Policies::permitting_all()).await).unwrap(),
     )
     .await;
     database.drop().await;
@@ -183,7 +181,7 @@ async fn begins_purges() {
 async fn keeps_names_unique() {
     let Some(database) = Database::new() else { return };
     suite::names_are_unique(
-        &EntityStores::open(&database.stores().await, &Policies::permitting_all()).unwrap(),
+        &EntityStores::open(&database.stores(Policies::permitting_all()).await).unwrap(),
     )
     .await;
     database.drop().await;
@@ -194,8 +192,7 @@ async fn keeps_names_unique_beyond_what_is_read() {
     let Some(database) = Database::new() else { return };
     suite::names_are_unique_beyond_what_is_read(
         &EntityStores::open(
-            &database.stores().await,
-            &Policies::by_default_rules(Arc::new(OwnershipPolicy::new())),
+            &database.stores(Policies::by_default_rules(Arc::new(OwnershipPolicy::new()))).await,
         )
         .unwrap(),
     )
@@ -208,9 +205,9 @@ async fn keeps_names_unique_beyond_what_is_read() {
 #[tokio::test]
 async fn backends_of_one_schema_keep_one_store() {
     let Some(database) = Database::new() else { return };
-    let here = database.stores().await;
-    let there = database.stores().await;
-    let there_stores = EntityStores::open(&there, &Policies::permitting_all()).unwrap();
+    let here = database.stores(Policies::permitting_all()).await;
+    let there = database.stores(Policies::permitting_all()).await;
+    let there_stores = EntityStores::open(&there).unwrap();
     let owner = UserId::new();
     let team = |name: &str| {
         Group::team(
@@ -220,12 +217,7 @@ async fn backends_of_one_schema_keep_one_store() {
     };
     let system = SecurityContext::system();
     let mut ours = team("Ours");
-    EntityStores::open(&here, &Policies::permitting_all())
-        .unwrap()
-        .groups
-        .create(&system, &mut ours)
-        .await
-        .unwrap();
+    EntityStores::open(&here).unwrap().groups.create(&system, &mut ours).await.unwrap();
     assert!(there_stores.groups.get(&system, ours.id).await.is_ok(), "read by the other");
     let taken = there_stores.groups.create(&system, &mut team("ours")).await;
     assert!(
@@ -240,14 +232,19 @@ async fn backends_of_one_schema_keep_one_store() {
 #[tokio::test]
 async fn a_table_of_another_form_is_refused() {
     let Some(database) = Database::new() else { return };
-    database.stores().await;
+    database.stores(Policies::permitting_all()).await;
     let pool = database.connection.pool().await.unwrap();
     sqlx::query("UPDATE kinds SET schema_version = 99 WHERE name = 'group'")
         .execute(pool)
         .await
         .unwrap();
-    let stores = Persistence::new(database.backend(), Arc::new(MemoryStore::new())).unwrap();
-    EntityStores::open(&stores, &Policies::permitting_all()).unwrap();
+    let stores = Persistence::new(
+        database.backend(),
+        Arc::new(MemoryStore::new()),
+        Policies::permitting_all(),
+    )
+    .unwrap();
+    EntityStores::open(&stores).unwrap();
     let refused = stores.open().await.expect_err("of another form");
     assert!(refused.to_string().contains("the kind group has the form 99"), "{refused}");
     database.drop().await;
@@ -266,20 +263,19 @@ async fn a_secret_that_names_nothing_fails_the_start() {
 /// store, and keeps the entities and the states.
 #[test]
 fn the_backend_is_made_from_its_parameters() {
-    let backends = Backends::with_plugins(&[&PostgresStorePlugin]).unwrap();
+    let mut backends = Backends::<dyn PersistenceBackend>::new();
+    PostgresStores::default().register("the plugin store_postgres", &mut backends).unwrap();
     let services = Services::empty().with(secrets());
     let postgres = BackendConfig::new(
         "postgres",
         json!({ "url_secret": url_secret(), "schema": "caelumora", "max_connections": 2 }),
     );
-    let made = backends
-        .make_one::<dyn PersistenceBackend>("entity store", "entity_store", &postgres, &services)
-        .unwrap();
-    Persistence::over(made).expect("keeps the states too");
+    let made = backends.make_one("entity store", "entity_store", &postgres, &services).unwrap();
+    Persistence::over(made, Policies::permitting_all()).expect("keeps the states too");
 
     let misspelt = BackendConfig::new("postgres", json!({ "url": "postgres://somewhere" }));
     let refused = backends
-        .make_one::<dyn PersistenceBackend>("entity store", "entity_store", &misspelt, &services)
+        .make_one("entity store", "entity_store", &misspelt, &services)
         .map(|_| ())
         .unwrap_err()
         .to_string();
@@ -345,7 +341,9 @@ async fn what_an_agent_waiting_for_an_approval_stored_survives_a_restart() {
         secrets(),
     ))));
     restarted.open().await.expect("opened again");
-    let stores = Persistence::over(Arc::<PostgresStore>::clone(&restarted)).unwrap();
+    let stores =
+        Persistence::over(Arc::<PostgresStore>::clone(&restarted), Policies::permitting_all())
+            .unwrap();
     let states = stores.state_store();
     let histories = stores.history_store();
     let loaded = states.get::<AgentChannelState>((agent, channel)).await.unwrap().unwrap();
@@ -845,7 +843,7 @@ async fn a_kernel_keeps_its_entities_and_its_states_in_postgres() {
         database.connection.schema(), database.connection.schema(),
     );
     let config = AppConfig::from_yaml(&yaml).unwrap();
-    let kernel = kernel_of(config, vec![Arc::new(PostgresStorePlugin)])
+    let kernel = kernel_of(config, Vec::new(), vec![Arc::new(PostgresStorePlugin)])
         .await
         .expect("opened against the test database");
     let pool = database.connection.pool().await.unwrap();

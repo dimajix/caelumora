@@ -1506,7 +1506,7 @@ mod tests {
         use crate::session::channel::ThreadSpec;
         use caelumora_domain::channel::Circle;
         let answering = ScriptedAgents(Script::Answers("ok".to_string()));
-        let world = World::with(&[], &[&answering], |_| Ok(())).await;
+        let world = World::with(Vec::new(), vec![Arc::new(answering)], |_| Ok(())).await;
         let alice = World::as_user(world.alice);
         let personality = world.personality("helper", Some(world.alice), &[]).await;
         let helper = ActorId::Agent(world.agent("helper", world.alice, &personality).await);
@@ -2027,12 +2027,13 @@ mod tests {
     #[tokio::test]
     async fn a_participant_s_answer_under_way_is_in_the_snapshot_of_its_channel() {
         use caelumora_domain::actor::{ActorEvent, ActorId};
+        use caelumora_security::Policies;
         use std::collections::BTreeMap;
 
-        let store = Persistence::in_memory();
+        let store = Persistence::in_memory(Policies::permitting_all());
         let kernel = TestKernel {
             store: store.clone(),
-            libraries: vec![&ScriptedAgents(Script::Hangs)],
+            libraries: vec![Arc::new(ScriptedAgents(Script::Hangs))],
             ..Default::default()
         }
         .build();

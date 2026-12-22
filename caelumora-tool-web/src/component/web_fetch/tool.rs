@@ -405,8 +405,8 @@ mod tests {
     async fn the_original_is_left_out_where_it_would_not_be_kept_with_the_text() {
         let port = server().await;
         let world = World::configured(
-            &[],
-            &[&AgentsLibrary],
+            Vec::new(),
+            vec![Arc::new(AgentsLibrary)],
             |_| Ok(()),
             |config| {
                 config.attachments.max_per_message = 1;
@@ -431,26 +431,31 @@ mod tests {
             calling("read_attachment", read),
             saying("read"),
         ];
-        let world = World::with(&[], &[&AgentsLibrary, &AttachmentToolLibrary], |registry| {
-            register_scripted(registry, ONCE_MODEL_KIND, answers)?;
-            registry.register(
-                ComponentKind::new("fetching").provides::<dyn ToolProvider>(),
-                |_, _| {
-                    let mut facets = ComponentFacets::empty();
-                    let params = WebFetchParams {
-                        requires_approval: ApprovalMode::never(),
-                        description: None,
-                        keep_whole_above_bytes: Some(
-                            KeepWholeAbove::try_from(MAX_PAGE_BYTES).unwrap(),
-                        ),
-                    };
-                    let fetching = tools(params, Client::reaching_the_host(), prompts()).unwrap();
-                    facets.insert::<dyn ToolProvider>(Arc::new(fetching));
-                    Ok(facets)
-                },
-            )?;
-            Ok(())
-        })
+        let world = World::with(
+            Vec::new(),
+            vec![Arc::new(AgentsLibrary), Arc::new(AttachmentToolLibrary)],
+            |registry| {
+                register_scripted(registry, ONCE_MODEL_KIND, answers)?;
+                registry.register(
+                    ComponentKind::new("fetching").provides::<dyn ToolProvider>(),
+                    |_, _| {
+                        let mut facets = ComponentFacets::empty();
+                        let params = WebFetchParams {
+                            requires_approval: ApprovalMode::never(),
+                            description: None,
+                            keep_whole_above_bytes: Some(
+                                KeepWholeAbove::try_from(MAX_PAGE_BYTES).unwrap(),
+                            ),
+                        };
+                        let fetching =
+                            tools(params, Client::reaching_the_host(), prompts()).unwrap();
+                        facets.insert::<dyn ToolProvider>(Arc::new(fetching));
+                        Ok(facets)
+                    },
+                )?;
+                Ok(())
+            },
+        )
         .await;
         let mut working = Personality {
             components: make_components(&[

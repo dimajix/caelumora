@@ -106,7 +106,7 @@ mod tests {
     #[tokio::test]
     async fn a_team_is_changed_once_more_when_it_was_written_meanwhile() {
         let (stores, refusals) = ContendedStore::stores(Group::KIND);
-        let stores = EntityStores::open(&stores, &Policies::permitting_all()).unwrap();
+        let stores = EntityStores::open(&stores).unwrap();
         let events = Arc::new(EventBus::new(&Policies::permitting_all()));
         let mut heard = events.subscribe_all();
         let alice = UserId::new();
@@ -132,7 +132,7 @@ mod tests {
     #[tokio::test]
     async fn who_leaves_a_team_learns_so() {
         let policies = Policies::by_default_rules(Arc::new(OwnershipPolicy::new()));
-        let stores = EntityStores::open(&Persistence::in_memory(), &policies).unwrap();
+        let stores = EntityStores::open(&Persistence::in_memory(policies.clone())).unwrap();
         let system = SecurityContext::system();
         let mut users = Vec::new();
         for name in ["alice", "bob", "carol"] {

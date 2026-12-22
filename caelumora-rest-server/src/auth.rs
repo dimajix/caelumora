@@ -504,7 +504,7 @@ mod tests {
     /// Auth asking `backends`, the users recorded in `store` (issue 306).
     fn auth(store: Persistence, backends: Vec<Arc<dyn UserBackend>>) -> Arc<Auth> {
         let policies = Policies::permitting_all();
-        let stores = EntityStores::open(&store, &policies).unwrap();
+        let stores = EntityStores::open(&store).unwrap();
         let events = Arc::new(EventBus::new(&policies));
         let (users, profiles) = (stores.users, stores.user_profiles);
         let users = Arc::new(UserManager::new(backends, users, profiles, events, &policies));
@@ -513,9 +513,8 @@ mod tests {
 
     /// Auth that accepts anybody, finding and recording users in one store.
     fn accepting_any() -> Arc<Auth> {
-        let store = Persistence::in_memory();
-        let users =
-            Arc::clone(&EntityStores::open(&store, &Policies::permitting_all()).unwrap().users);
+        let store = Persistence::in_memory(Policies::permitting_all());
+        let users = Arc::clone(&EntityStores::open(&store).unwrap().users);
         auth(store, vec![Arc::new(AcceptAnyUserBackend::new(users))])
     }
 
@@ -719,7 +718,7 @@ mod tests {
 
     #[tokio::test]
     async fn login_fails_without_backends() {
-        let app = router(auth(Persistence::in_memory(), vec![]));
+        let app = router(auth(Persistence::in_memory(Policies::permitting_all()), vec![]));
         let response = app
             .oneshot(post_json("/auth/login", r#"{"username":"alice","password":"x"}"#))
             .await

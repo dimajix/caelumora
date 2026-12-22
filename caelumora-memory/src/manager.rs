@@ -102,10 +102,10 @@ pub(crate) mod testing {
         owner: ActorId,
         policies: &Policies,
     ) -> (Arc<dyn EntityStore<AgentMemory>>, Arc<dyn EntityStore<Agent>>, AgentId) {
-        let persistence = Persistence::in_memory();
-        let stores = EntityStores::open(&persistence, policies).unwrap();
+        let persistence = Persistence::in_memory(policies.clone());
+        let stores = EntityStores::open(&persistence).unwrap();
         let agent = stored_agent(&stores, "helper", make_personality("plain"), owner).await;
-        let memories = persistence.entity_store::<AgentMemory>(policies).unwrap();
+        let memories = persistence.entity_store::<AgentMemory>().unwrap();
         (memories, stores.agents, agent.id)
     }
 

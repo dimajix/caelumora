@@ -328,7 +328,7 @@ mod tests {
     /// A manager of agents in memory, permitting all, with its stores and the bus it follows.
     fn manager() -> (EntityStores, Arc<EventBus>, AgentManager) {
         let policies = Policies::permitting_all();
-        let stores = EntityStores::open(&Persistence::in_memory(), &policies).unwrap();
+        let stores = EntityStores::open(&Persistence::in_memory(policies.clone())).unwrap();
         let bus = Arc::new(EventBus::new(&policies));
         let manager = AgentManager::in_stores(&stores, &bus, &policies);
         (stores, bus, manager)
@@ -345,7 +345,7 @@ mod tests {
     #[tokio::test]
     async fn a_controller_is_handed_out_to_whom_may_read_its_agent() {
         let policies = Policies::by_default_rules(Arc::new(OwnershipPolicy::new()));
-        let stores = EntityStores::open(&Persistence::in_memory(), &policies).unwrap();
+        let stores = EntityStores::open(&Persistence::in_memory(policies.clone())).unwrap();
         let bus = Arc::new(EventBus::new(&policies));
         let manager = AgentManager::in_stores(&stores, &bus, &policies);
         let agent = agent_in(&stores).await;

@@ -32,9 +32,8 @@ mod processes;
 
 pub use processes::{Process, ProcessKey, Processes};
 
-use crate::backend::{Backends, NamedBackends};
 use async_trait::async_trait;
-use caelumora_api::component::{ComponentError, ComponentResult};
+use caelumora_api::component::{FactoryError, FactoryResult};
 use caelumora_api::error::RegisteredTwice;
 use caelumora_api::workspace::files::WorkspaceFiles;
 use caelumora_api::workspace::shell::Shell;
@@ -44,6 +43,8 @@ use caelumora_domain::config::DEFAULT_MAX_FILE_BYTES;
 use caelumora_domain::store::{StoreError, StoreResult};
 use caelumora_domain::workspace::{Workspace, WorkspaceId};
 use caelumora_entity::dependent::Dependent;
+use caelumora_factory::Backends;
+use caelumora_factory::NamedBackends;
 use std::fmt::Debug;
 use std::sync::Arc;
 
@@ -113,12 +114,10 @@ pub fn default_max_file_bytes() -> u64 {
 /// Checks `bytes`, a storage's `max_file_bytes`, for the `Params::check` of its parameters.
 ///
 /// # Errors
-/// `ComponentError::InvalidConfig` for none at all.
-pub fn check_max_file_bytes(bytes: u64) -> ComponentResult<()> {
+/// `FactoryError::InvalidParams` for none at all.
+pub fn check_max_file_bytes(bytes: u64) -> FactoryResult<()> {
     if bytes == 0 {
-        return Err(ComponentError::InvalidConfig(
-            "max_file_bytes must be more than 0".to_string(),
-        ));
+        return Err(FactoryError::InvalidParams("max_file_bytes must be more than 0".to_string()));
     }
     Ok(())
 }
@@ -133,10 +132,10 @@ pub fn default_max_run_secs() -> u64 {
 /// (issue 254) -, for the `Params::check` of its parameters.
 ///
 /// # Errors
-/// `ComponentError::InvalidConfig` for none at all.
-pub fn check_max_run_secs(secs: u64) -> ComponentResult<()> {
+/// `FactoryError::InvalidParams` for none at all.
+pub fn check_max_run_secs(secs: u64) -> FactoryResult<()> {
     if secs == 0 {
-        return Err(ComponentError::InvalidConfig("max_run_secs must be more than 0".to_string()));
+        return Err(FactoryError::InvalidParams("max_run_secs must be more than 0".to_string()));
     }
     Ok(())
 }
@@ -146,19 +145,36 @@ pub fn check_max_run_secs(secs: u64) -> ComponentResult<()> {
 ///
 /// # Errors
 /// `RegisteredTwice` if what it registers is registered already.
-pub(crate) fn register_backends(backends: &mut Backends) -> Result<(), RegisteredTwice> {
-    local::register_backends(backends)
+pub(crate) fn register_backends(
+    origin: &str,
+    backends: &mut Backends<dyn WorkspaceStorage>,
+) -> Result<(), RegisteredTwice> {
+    local::register_backends(origin, backends)
+}
+
+/// The places of the workspaces, in the storages of workspaces by their names. A type of its own
+/// so that the kernel may implement `Dependent` for them: the storages by their names are the
+/// factory's, and a workspace is the domain's.
+pub(crate) struct WorkspacePlaces {
+    storages: Arc<NamedBackends<dyn WorkspaceStorage>>,
+}
+
+impl WorkspacePlaces {
+    /// The places in `storages`.
+    pub fn new(storages: Arc<NamedBackends<dyn WorkspaceStorage>>) -> Self {
+        Self { storages }
+    }
 }
 
 /// The place of a workspace goes with it: removed by the storage it lies in, as the workspace is
 /// purged or discarded.
 #[async_trait]
-impl Dependent<Workspace> for NamedBackends<dyn WorkspaceStorage> {
+impl Dependent<Workspace> for WorkspacePlaces {
     /// # Errors
     /// As `StoreError::Backend`, a storage no longer configured or one that cannot remove it.
     async fn purge(&self, workspace: &Workspace) -> StoreResult<()> {
         let removed = async {
-            self.kept_in(&workspace.storage)?.remove(workspace.id).await?;
+            self.storages.kept_in(&workspace.storage)?.remove(workspace.id).await?;
             Ok::<_, WorkspaceError>(())
         };
         removed.await.map_err(|e| {

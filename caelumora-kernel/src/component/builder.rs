@@ -410,7 +410,9 @@ mod tests {
     use super::*;
     use crate::component::testing::*;
     use async_trait::async_trait;
-    use caelumora_api::component::{ComponentFacets, ComponentKind, Params, Services};
+    use caelumora_api::component::{
+        ComponentFacets, ComponentKind, FactoryError, FactoryResult, Params, Services,
+    };
     use caelumora_domain::actor::ActorId;
     use caelumora_domain::component::testing::{make_bundle, make_components};
     use caelumora_domain::component::{ComponentBundleId, ComponentFailPolicy};
@@ -434,7 +436,7 @@ mod tests {
     async fn store_with(
         bundles: &[(&str, &[(&str, &str)])],
     ) -> Arc<dyn EntityStore<ComponentBundle>> {
-        let store = EntityStores::open(&Persistence::in_memory(), &Policies::permitting_all())
+        let store = EntityStores::open(&Persistence::in_memory(Policies::permitting_all()))
             .unwrap()
             .component_bundles;
         for (name, nodes) in bundles {
@@ -566,7 +568,7 @@ mod tests {
     #[tokio::test]
     async fn a_ref_to_nothing_stored_is_refused_as_unavailable() {
         let builder = named_builder(
-            EntityStores::open(&Persistence::in_memory(), &Policies::permitting_all())
+            EntityStores::open(&Persistence::in_memory(Policies::permitting_all()))
                 .unwrap()
                 .component_bundles,
         );
@@ -703,7 +705,7 @@ mod tests {
     /// one unless it names another (issue 455), and by nothing else.
     #[tokio::test]
     async fn a_ref_names_a_bundle_in_exactly_its_scope() {
-        let store = EntityStores::open(&Persistence::in_memory(), &Policies::permitting_all())
+        let store = EntityStores::open(&Persistence::in_memory(Policies::permitting_all()))
             .unwrap()
             .component_bundles;
         let user_id = UserId::new();
@@ -744,7 +746,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_bundle_cannot_include_a_ref() {
-        let store = EntityStores::open(&Persistence::in_memory(), &Policies::permitting_all())
+        let store = EntityStores::open(&Persistence::in_memory(Policies::permitting_all()))
             .unwrap()
             .component_bundles;
         let nested = ComponentConfig {
@@ -772,7 +774,7 @@ mod tests {
     /// configuration that names it is written; also one of a component a `ref` brings.
     #[tokio::test]
     async fn a_parameter_a_kind_does_not_take_is_refused_before_anything_is_built() {
-        let store = EntityStores::open(&Persistence::in_memory(), &Policies::permitting_all())
+        let store = EntityStores::open(&Persistence::in_memory(Policies::permitting_all()))
             .unwrap()
             .component_bundles;
         let shared = ComponentConfig {
@@ -818,9 +820,9 @@ mod tests {
             limit: u32,
         }
         impl Params for BoundedParams {
-            fn check(&self) -> ComponentResult<()> {
+            fn check(&self) -> FactoryResult<()> {
                 if self.limit == 0 {
-                    return Err(ComponentError::InvalidConfig(
+                    return Err(FactoryError::InvalidParams(
                         "parameter 'limit' must be at least 1".to_string(),
                     ));
                 }
@@ -1114,7 +1116,7 @@ mod tests {
     /// the configuration's; within a bundle as where it is written.
     #[tokio::test]
     async fn a_component_builds_on_the_containers_own_default_and_within_a_ref_as_well() {
-        let store = EntityStores::open(&Persistence::in_memory(), &Policies::permitting_all())
+        let store = EntityStores::open(&Persistence::in_memory(Policies::permitting_all()))
             .unwrap()
             .component_bundles;
         let mut shared = bundle(
@@ -1167,17 +1169,13 @@ mod tests {
     }
 
     /// What a kind that reaches a remote side is configured with: where it reaches it, under a
-    /// name of its own - the parameters say which they name (`Params::endpoints`).
+    /// name of its own - its kind says which they name (`ComponentKind::reaches`).
     #[derive(Deserialize)]
     struct Reaching {
         server: RemoteEndpoint,
     }
 
-    impl Params for Reaching {
-        fn endpoints(&self) -> Vec<&RemoteEndpoint> {
-            vec![&self.server]
-        }
-    }
+    impl Params for Reaching {}
 
     /// Issue 310: whoever writes a configuration, and the owner it is built for, may use the
     /// credential of each component that reaches a remote side and send it there - asked before
@@ -1190,7 +1188,9 @@ mod tests {
         let counted = Arc::clone(&built);
         registry
             .register(
-                ComponentKind::new("reaching").params::<Reaching>().provides::<dyn Marker>(),
+                ComponentKind::new("reaching")
+                    .reaches(|params: &Reaching| vec![&params.server])
+                    .provides::<dyn Marker>(),
                 move |_, _| {
                     counted.fetch_add(1, Ordering::SeqCst);
                     let mut facets = ComponentFacets::empty();

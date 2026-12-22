@@ -519,8 +519,9 @@ mod tests {
         users: usize,
         agent: impl FnOnce(&[UserId]) -> SecurityAttributes,
     ) -> Approving {
-        let store = Persistence::in_memory();
-        let stores = EntityStores::open(&store, &Policies::permitting_all()).unwrap();
+        let store =
+            Persistence::in_memory(Policies::by_default_rules(Arc::new(OwnershipPolicy::new())));
+        let stores = EntityStores::open(&store).unwrap();
         let system = SecurityContext::system();
         let users: Vec<User> = (0..users).map(|n| make_user(&format!("user{n}"))).collect();
         let participants = record_users(&stores, &users.iter().collect::<Vec<_>>()).await;
@@ -536,12 +537,7 @@ mod tests {
         stored.security_attributes = attributes;
         stores.agents.create(&system, &mut stored).await.unwrap();
 
-        let kernel = TestKernel {
-            store: store.clone(),
-            access_policy: Arc::new(OwnershipPolicy::new()),
-            ..Default::default()
-        }
-        .build();
+        let kernel = TestKernel { store: store.clone(), ..Default::default() }.build();
         let approver = Approver::new(strategy);
         let mut channel = Channel {
             participants,

@@ -1,12 +1,12 @@
-//! How decision models reached through `/v1/systemone` are joined to the kernel (issue 551): as
-//! backends of the decision models of the plugin `caelumora-model` alone.
+//! How decision models reached through `/v1/systemone` are joined to a program: as a plugin of the
+//! microkernel that brings backends of the decision models of the plugin `caelumora-model` alone.
 
 use crate::model;
-use anyhow::Result;
 use caelumora_api::error::RegisteredTwice;
-use caelumora_kernel::backend::Backends;
-use caelumora_kernel::kernel::KernelBuilder;
-use caelumora_kernel::plugin::Plugin;
+use caelumora_factory::{BackendFactories, Backends};
+use caelumora_microkernel::{Plugin, PluginBuilder, Reach, ServiceDecl, WiringError};
+use caelumora_model::DecisionModelBackend;
+use std::sync::Arc;
 
 /// The backend `systemone`, as a plugin.
 #[derive(Debug, Default)]
@@ -17,11 +17,22 @@ impl Plugin for SystemOneModelPlugin {
         "model_systemone"
     }
 
-    fn backends(&self, backends: &mut Backends) -> Result<(), RegisteredTwice> {
-        model::register_backend(backends)
+    /// Registers the service `model_systemone`, which brings the backend.
+    fn register(&self, builder: &mut PluginBuilder<'_>) -> Result<(), WiringError> {
+        let brought = Arc::new(SystemOneModelPlugin);
+        builder.service(
+            ServiceDecl::given(self.name())
+                .offers::<dyn BackendFactories<dyn DecisionModelBackend>>(brought, Reach::SERVICES),
+        )
     }
+}
 
-    fn register(&self, _kernel: &mut KernelBuilder) -> Result<()> {
-        Ok(())
+impl BackendFactories<dyn DecisionModelBackend> for SystemOneModelPlugin {
+    fn register(
+        &self,
+        origin: &str,
+        backends: &mut Backends<dyn DecisionModelBackend>,
+    ) -> Result<(), RegisteredTwice> {
+        model::register_backend(origin, backends)
     }
 }

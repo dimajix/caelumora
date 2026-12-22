@@ -78,9 +78,8 @@ mod tests {
             ..Group::team(ScopedName::new("project", Default::default()).unwrap(), alice)
         };
         assert!(memberships.group(team.id).await.is_none(), "none before a store is bound");
-        let store = EntityStores::open(&Persistence::in_memory(), &Policies::permitting_all())
-            .unwrap()
-            .groups;
+        let store =
+            EntityStores::open(&Persistence::in_memory(Policies::permitting_all())).unwrap().groups;
         memberships.bind(&store);
         store.create(&SecurityContext::system(), &mut team).await.unwrap();
         let kept = memberships.group(team.id).await.expect("the group");

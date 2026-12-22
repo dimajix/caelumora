@@ -92,7 +92,12 @@ use tower::ServiceExt;
 
 /// The world with artifacts.
 async fn world() -> World {
-    World::with(&[&ArtifactsPlugin], &[&AgentsLibrary, &ArtifactsLibrary], |_| Ok(())).await
+    World::with(
+        vec![Arc::new(ArtifactsPlugin)],
+        vec![Arc::new(AgentsLibrary), Arc::new(ArtifactsLibrary)],
+        |_| Ok(()),
+    )
+    .await
 }
 
 /// The one owner of artifacts of `world`.
@@ -310,8 +315,8 @@ async fn the_tool_is_offered_where_the_channel_uses_a_workspace() {
 #[tokio::test]
 async fn the_tool_is_not_offered_without_a_storage_of_content() {
     let world = World::configured(
-        &[&ArtifactsPlugin],
-        &[&AgentsLibrary, &ArtifactsLibrary],
+        vec![Arc::new(ArtifactsPlugin)],
+        vec![Arc::new(AgentsLibrary), Arc::new(ArtifactsLibrary)],
         |_| Ok(()),
         |config| {
             config.content = Default::default();
@@ -390,8 +395,8 @@ async fn kept_in(store: Persistence) -> Kept {
     let kernel = TestKernel {
         store,
         config,
-        plugins: vec![&ArtifactsPlugin],
-        libraries: vec![&AgentsLibrary, &ArtifactsLibrary],
+        plugins: vec![Arc::new(ArtifactsPlugin)],
+        libraries: vec![Arc::new(AgentsLibrary), Arc::new(ArtifactsLibrary)],
         ..Default::default()
     }
     .build();
@@ -409,7 +414,8 @@ async fn kept_in(store: Persistence) -> Kept {
 
 #[tokio::test]
 async fn a_storage_of_content_takes_nothing_above_its_destination() {
-    let Kept { files, manager, alice, name } = kept_in(Persistence::in_memory()).await;
+    let Kept { files, manager, alice, name } =
+        kept_in(Persistence::in_memory(Policies::permitting_all())).await;
     let internal = Classification::general(Confidentiality::Internal);
     let refused = manager
         .publish(
@@ -465,8 +471,8 @@ async fn new_artifacts_go_to_the_storage_the_section_names_or_the_one_there_is()
         };
         TestKernel {
             config,
-            plugins: vec![&ArtifactsPlugin],
-            libraries: vec![&AgentsLibrary, &ArtifactsLibrary],
+            plugins: vec![Arc::new(ArtifactsPlugin)],
+            libraries: vec![Arc::new(AgentsLibrary), Arc::new(ArtifactsLibrary)],
             ..Default::default()
         }
         .try_build()
@@ -622,13 +628,19 @@ async fn get(api: &Router, cookie: &str, uri: &str) -> (StatusCode, Vec<u8>) {
 /// content, and the artifacts of a channel.
 #[tokio::test]
 async fn the_routes_serve_artifacts_as_the_web_ui_knows_them() {
-    let libraries: [&dyn Library; 2] = [&AgentsLibrary, &ArtifactsLibrary];
+    let libraries: Vec<Arc<dyn Library>> =
+        vec![Arc::new(AgentsLibrary), Arc::new(ArtifactsLibrary)];
     let anybody_on_the_staff = |config: &mut AppConfig| {
         let params = json!({ "default_roles": ["staff"] });
         config.users.backends = vec![BackendConfig::new("accept_any", params)];
     };
-    let world =
-        World::configured(&[&ArtifactsPlugin], &libraries, |_| Ok(()), anybody_on_the_staff).await;
+    let world = World::configured(
+        vec![Arc::new(ArtifactsPlugin)],
+        libraries,
+        |_| Ok(()),
+        anybody_on_the_staff,
+    )
+    .await;
     let api = api_of(&world);
     let anonymous =
         api.clone().oneshot(Request::get("/artifacts").body(Body::empty()).unwrap()).await.unwrap();
@@ -1650,11 +1662,12 @@ async fn a_change_drops_a_gone_group_from_the_versions_too() {
 #[tokio::test]
 async fn an_agents_artifact_is_published_for_its_owner() {
     let call = calling(PUBLISH_ARTIFACT, json!({ "path": "notes/a.md" }));
-    let world =
-        World::with(&[&ArtifactsPlugin], &[&AgentsLibrary, &ArtifactsLibrary], |registry| {
-            register_scripted(registry, ONCE_MODEL_KIND, vec![call])
-        })
-        .await;
+    let world = World::with(
+        vec![Arc::new(ArtifactsPlugin)],
+        vec![Arc::new(AgentsLibrary), Arc::new(ArtifactsLibrary)],
+        |registry| register_scripted(registry, ONCE_MODEL_KIND, vec![call]),
+    )
+    .await;
     let kept = |files: &Path, _: &Path| {
         fs::read_dir(files.join("content").join("artifacts"))
             .is_ok_and(|mut entries| entries.next().is_some())
@@ -1737,7 +1750,7 @@ async fn a_first_version_whose_document_is_refused_leaves_no_content() {
 /// is restored by nobody and finished by the next purge.
 #[tokio::test]
 async fn a_purge_that_fails_between_is_restored_by_nobody_and_finished_by_the_next() {
-    let persistence = Persistence::in_memory();
+    let persistence = Persistence::in_memory(Policies::permitting_all());
     let Kept { files: _files, manager, alice, name } = kept_in(persistence.clone()).await;
     let (artifact, _) = manager
         .publish(
@@ -1754,8 +1767,8 @@ async fn a_purge_that_fails_between_is_restored_by_nobody_and_finished_by_the_ne
     // Another instance, which keeps content nowhere: its content cannot be removed there.
     let elsewhere = TestKernel {
         store: persistence.clone(),
-        plugins: vec![&ArtifactsPlugin],
-        libraries: vec![&AgentsLibrary, &ArtifactsLibrary],
+        plugins: vec![Arc::new(ArtifactsPlugin)],
+        libraries: vec![Arc::new(AgentsLibrary), Arc::new(ArtifactsLibrary)],
         ..Default::default()
     }
     .build();
@@ -1766,7 +1779,7 @@ async fn a_purge_that_fails_between_is_restored_by_nobody_and_finished_by_the_ne
     // Its dependent answers in the store's type.
     let gone = matches!(failed, Err(ArtifactError::Store(StoreError::Backend(_))));
     assert!(gone, "{failed:?}");
-    let artifacts = persistence.entity_store::<Artifact>(&Policies::permitting_all()).unwrap();
+    let artifacts = persistence.entity_store::<Artifact>().unwrap();
     let left = artifacts.get_deleted(&system, artifact.id).await.expect("still deleted");
     assert!(left.entity.record().purging(), "its purge begun");
     let refused = manager.restore(&system, artifact.id).await;
@@ -1778,11 +1791,12 @@ async fn a_purge_that_fails_between_is_restored_by_nobody_and_finished_by_the_ne
 /// keeps the kernel from being built, as no plugin binds the publisher.
 #[test]
 fn the_library_needs_the_plugin() {
-    let built = |plugins: Vec<&dyn Plugin>| {
-        TestKernel { plugins, libraries: vec![&ArtifactsLibrary], ..Default::default() }.try_build()
+    let built = |plugins: Vec<Arc<dyn Plugin>>| {
+        TestKernel { plugins, libraries: vec![Arc::new(ArtifactsLibrary)], ..Default::default() }
+            .try_build()
     };
     let alone = built(Vec::new()).expect_err("no plugin binds the publisher");
     let message = format!("{alone:#}");
     assert!(message.contains("ArtifactPublisher, which no plugin binds"), "{message}");
-    built(vec![&ArtifactsPlugin]).expect("both");
+    built(vec![Arc::new(ArtifactsPlugin)]).expect("both");
 }

@@ -1,8 +1,8 @@
 //! The kernel: what everything in a process shares, built once, and the runtimes it gives a channel
 //! and an actor.
 //!
-//! - The `Kernel` holds the process-wide services and managers: the policies, the stores and the
-//!   event bus it is given, and the controllers and component kinds the `KernelBuilder`
+//! - The `Kernel` holds the process-wide services and managers: the stores it is given and their
+//!   policies, the event bus, and the controllers and component kinds the `KernelBuilder`
 //!   (`builder`) makes once, of the configuration and what the plugins register.
 //! - A `ChannelRuntime` (`channel`) is what a channel is built with: the
 //!   services it reads once, by name, the user commands and controller of
@@ -16,7 +16,7 @@
 //!   (`extension`, issue 516); where the stores keep the work's session and channel on the host is
 //!   one of the kernel's (`directories`, issue 577).
 //! - The `KernelPlugin` (`plugin`) joins the kernel to a program as services of the microkernel:
-//!   the policies, the secrets, the stores and the kernel itself.
+//!   the policies, the locks, the secrets and the kernel itself.
 //! - In whose name an actor acts or a graph of components is built is an `Acting` (`acting`, issues
 //!   516, 520): what the kernel builds the context of each call from.
 
@@ -37,9 +37,9 @@ pub use actor::ParticipantRuntime;
 pub use agent::AgentRuntime;
 pub use builder::KernelBuilder;
 pub(crate) use channel::ChannelRuntime;
-#[cfg(any(test, feature = "test-support"))]
-pub(crate) use plugin::session_leases;
 pub use plugin::KernelPlugin;
+#[cfg(any(test, feature = "test-support"))]
+pub(crate) use plugin::{kernel_service, locks, POLICIES, SECRETS};
 
 use crate::agent::AgentManager;
 use crate::component::BuildContext;

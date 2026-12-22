@@ -841,7 +841,7 @@ mod tests {
     #[tokio::test]
     async fn a_change_drops_the_entries_naming_a_group_that_is_gone() {
         let policies = Policies::permitting_all();
-        let stores = EntityStores::open(&Persistence::in_memory(), &policies).unwrap();
+        let stores = EntityStores::open(&Persistence::in_memory(policies.clone())).unwrap();
         let system = SecurityContext::system();
         let (team, untold) = (GroupId::new(), GroupId::new());
         let mut agent = assistant();
@@ -878,7 +878,7 @@ mod tests {
     #[tokio::test]
     async fn sharing_announces_a_changed_access_list_and_nothing_where_nothing_changes() {
         let policies = Policies::permitting_all();
-        let stores = EntityStores::open(&Persistence::in_memory(), &policies).unwrap();
+        let stores = EntityStores::open(&Persistence::in_memory(policies.clone())).unwrap();
         let system = SecurityContext::system();
         let mut agent = assistant();
         stores.agents.create(&system, &mut agent).await.unwrap();
@@ -911,7 +911,7 @@ mod tests {
     #[tokio::test]
     async fn an_access_change_is_stored_and_announced_once() {
         let policies = Policies::permitting_all();
-        let stores = EntityStores::open(&Persistence::in_memory(), &policies).unwrap();
+        let stores = EntityStores::open(&Persistence::in_memory(policies.clone())).unwrap();
         let system = SecurityContext::system();
         let mut agent = assistant();
         let reader =
@@ -950,7 +950,7 @@ mod tests {
     #[tokio::test]
     async fn a_lifecycles_parts_follow_each_change_before_it_is_announced() {
         let policies = Policies::permitting_all();
-        let stores = EntityStores::open(&Persistence::in_memory(), &policies).unwrap();
+        let stores = EntityStores::open(&Persistence::in_memory(policies.clone())).unwrap();
         let system = SecurityContext::system();
         let mut agent = assistant();
         stores.agents.create(&system, &mut agent).await.unwrap();
@@ -1016,7 +1016,7 @@ mod tests {
     #[tokio::test]
     async fn renaming_announces_the_new_name_and_nothing_for_a_name_that_is_none() {
         let policies = Policies::permitting_all();
-        let stores = EntityStores::open(&Persistence::in_memory(), &policies).unwrap();
+        let stores = EntityStores::open(&Persistence::in_memory(policies.clone())).unwrap();
         let system = SecurityContext::system();
         let mut agent = assistant();
         stores.agents.create(&system, &mut agent).await.unwrap();
@@ -1047,7 +1047,7 @@ mod tests {
     #[tokio::test]
     async fn describing_announces_the_description_and_nothing_for_one_that_does_not_fit() {
         let policies = Policies::permitting_all();
-        let stores = EntityStores::open(&Persistence::in_memory(), &policies).unwrap();
+        let stores = EntityStores::open(&Persistence::in_memory(policies.clone())).unwrap();
         let system = SecurityContext::system();
         let mut project = Project::own_of(SessionId::new(), ActorId::User(UserId::new()));
         stores.projects.create(&system, &mut project).await.unwrap();
@@ -1087,7 +1087,7 @@ mod tests {
     async fn taking_over_what_is_stored_waits_for_a_change_under_way() {
         let mut agent = assistant();
         let policies = Policies::permitting_all();
-        let stores = EntityStores::open(&Persistence::in_memory(), &policies).unwrap();
+        let stores = EntityStores::open(&Persistence::in_memory(policies.clone())).unwrap();
         stores.agents.create(&SecurityContext::system(), &mut agent).await.unwrap();
         let document = LiveDocument::new(
             agent,
@@ -1116,7 +1116,7 @@ mod tests {
     async fn taking_over_what_is_stored_finds_it_deleted_and_restored() {
         let mut agent = assistant();
         let policies = Policies::permitting_all();
-        let stores = EntityStores::open(&Persistence::in_memory(), &policies).unwrap();
+        let stores = EntityStores::open(&Persistence::in_memory(policies.clone())).unwrap();
         let system = SecurityContext::system();
         stores.agents.create(&system, &mut agent).await.unwrap();
         let id = agent.id;
@@ -1146,7 +1146,7 @@ mod tests {
     #[tokio::test]
     async fn a_stored_document_is_changed_as_stored_and_announced() {
         let policies = Policies::permitting_all();
-        let stores = EntityStores::open(&Persistence::in_memory(), &policies).unwrap();
+        let stores = EntityStores::open(&Persistence::in_memory(policies.clone())).unwrap();
         let system = SecurityContext::system();
         let mut agent = assistant();
         let gone = Subject::Group(GroupId::new());
@@ -1188,7 +1188,7 @@ mod tests {
     #[tokio::test]
     async fn who_does_not_reach_a_stored_document_changes_nothing_of_it() {
         let policies = Policies::by_default_rules(Arc::new(OwnershipPolicy::new()));
-        let stores = EntityStores::open(&Persistence::in_memory(), &policies).unwrap();
+        let stores = EntityStores::open(&Persistence::in_memory(policies.clone())).unwrap();
         let system = SecurityContext::system();
         let mut agent = assistant();
         stores.agents.create(&system, &mut agent).await.unwrap();
@@ -1224,7 +1224,7 @@ mod tests {
     #[tokio::test]
     async fn a_kinds_own_verb_is_asked_of_the_documents_policy() {
         let policy = Arc::new(OwnershipPolicy::new());
-        let stores = EntityStores::open(&Persistence::in_memory(), &Policies::permitting_all());
+        let stores = EntityStores::open(&Persistence::in_memory(Policies::permitting_all()));
         let stores = stores.unwrap();
         let owner = UserId::new();
         let mut workspace = Workspace::new(
@@ -1253,7 +1253,7 @@ mod tests {
     #[tokio::test]
     async fn a_change_is_announced_as_it_was_classified_as_it_began_and_as_it_is() {
         let policies = Policies::permitting_all();
-        let stores = EntityStores::open(&Persistence::in_memory(), &policies).unwrap();
+        let stores = EntityStores::open(&Persistence::in_memory(policies.clone())).unwrap();
         let system = SecurityContext::system();
         let mut workspace = Workspace::new(
             ScopedName::new("docs", Scope::GlobalScope).unwrap(),
@@ -1362,7 +1362,7 @@ mod tests {
     #[tokio::test]
     async fn a_group_is_named_by_who_reads_it_and_a_member_is_a_user_who_exists() {
         let policies = Policies::permitting_all();
-        let stores = EntityStores::open(&Persistence::in_memory(), &policies).unwrap();
+        let stores = EntityStores::open(&Persistence::in_memory(policies.clone())).unwrap();
         let system = SecurityContext::system();
         let (readable, unreadable, unseen) = (GroupId::new(), GroupId::new(), GroupId::new());
         let entry = |group| AclEntry { subject: Subject::Group(group), grant: Grant::Read };

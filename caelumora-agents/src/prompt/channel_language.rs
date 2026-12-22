@@ -174,7 +174,8 @@ mod tests {
 
     #[tokio::test]
     async fn the_language_is_read_from_the_channel_and_its_session_at_every_turn() {
-        let kernel = TestKernel { libraries: vec![&AgentsLibrary], ..Default::default() }.build();
+        let kernel =
+            TestKernel { libraries: vec![Arc::new(AgentsLibrary)], ..Default::default() }.build();
         let system = SecurityContext::system();
 
         let agent = stored_agent(

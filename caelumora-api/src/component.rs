@@ -6,6 +6,8 @@
 //! registered, a configuration is planned and a graph is built is the kernel's
 //! (`caelumora_kernel::component`).
 
+pub use caelumora_factory::{service_of, FactoryError, FactoryResult, NoParams, Params};
+
 use crate::error::{describe_chain, RegisteredTwice};
 use async_trait::async_trait;
 use caelumora_domain::component::{ComponentConfig, ComponentDescriptor, ComponentFailPolicy};
@@ -15,9 +17,7 @@ use caelumora_domain::secret::SecretError;
 use caelumora_domain::store::StoreError;
 use caelumora_domain::type_map::{TypeKey, TypeMap};
 use futures::future::BoxFuture;
-use serde::de::DeserializeOwned;
-use serde::Deserialize;
-use serde_json::{Map, Value};
+use serde_json::Value;
 use std::error::Error;
 use std::fmt::{self, Debug};
 use std::future::{self, Future};
@@ -74,16 +74,6 @@ pub enum ComponentError {
         #[source]
         cause: Box<ComponentError>,
     },
-    /// A backend of a service could not be made (issue 324): `backend`
-    /// names it - "the storage of workspaces 'main'" -, `kind` is its
-    /// type, as `Build` names a component.
-    #[error("{backend} ({kind}) cannot be made: {cause}")]
-    Backend {
-        backend: String,
-        kind: String,
-        #[source]
-        cause: Box<ComponentError>,
-    },
 }
 
 impl ComponentError {
@@ -113,82 +103,18 @@ impl ComponentError {
     }
 }
 
-pub type ComponentResult<T> = Result<T, ComponentError>;
-
-/// What a component kind or a backend type takes as its parameters (issue 515): a struct
-/// `#[serde(deny_unknown_fields)]`, read from its params by `read` - which refuses a parameter it
-/// does not know - and checked there beyond the types of its fields.
-pub trait Params: DeserializeOwned {
-    /// `params` read as these parameters; left out, they are read as an empty object, so that
-    /// parameters whose fields all have a default are built from them.
-    ///
-    /// A parameter is given a value or left out, never `null`: written without a value in YAML, it
-    /// is more likely a mistake than meant as left out, and a field that may be left out (`Option`)
-    /// would take it as left out where another field refuses it.
-    ///
-    /// Not to be overridden: the registry and the backends rely on it; parameters check their
-    /// values in `check`.
-    ///
-    /// # Errors
-    /// `ComponentError::InvalidConfig` if they are no object - a list would be read by the order
-    /// of the fields -, a parameter is `null`, they are not these parameters, naming the parameter
-    /// that is not what it should be, where it is one, or `check` finds them wrong.
-    fn read(params: &Value) -> ComponentResult<Self> {
-        let empty = Value::Object(Map::new());
-        let params = match params {
-            Value::Null => &empty,
-            Value::Object(given) => {
-                if let Some((name, _)) = given.iter().find(|(_, value)| value.is_null()) {
-                    return Err(ComponentError::InvalidConfig(format!(
-                        "invalid parameter '{name}': it has no value"
-                    )));
-                }
-                params
-            }
-            _ => {
-                return Err(ComponentError::InvalidConfig(
-                    "invalid parameters: they must be an object".to_string(),
-                ))
-            }
-        };
-        let read: Self = serde_path_to_error::deserialize(params).map_err(|e| {
-            let path = e.path().to_string();
-            let message = match path.as_str() {
-                "." => format!("invalid parameters: {}", e.inner()),
-                parameter => format!("invalid parameter '{parameter}': {}", e.inner()),
-            };
-            ComponentError::InvalidConfig(message)
-        })?;
-        read.check()?;
-        Ok(read)
-    }
-
-    /// Whether the values go together - a share within its bounds, a number at least 1 -, beyond
-    /// what the types of the fields say; nothing to check unless its kind or type says otherwise.
-    ///
-    /// # Errors
-    /// `ComponentError::InvalidConfig` naming the parameter that is not what it should be.
-    fn check(&self) -> ComponentResult<()> {
-        Ok(())
-    }
-
-    /// The remote sides these parameters name for their component to reach (issue 310), whose
-    /// credentials are asked whether they may be used and sent there before anything is built;
-    /// none unless its kind says otherwise. Asked only of a component kind's parameters: a backend
-    /// type's are the operator's, and so are its credentials.
-    fn endpoints(&self) -> Vec<&RemoteEndpoint> {
-        Vec::new()
+/// What could not be made of a configuration is a component that could not be built: its
+/// parameters invalid, or a service it asks for not offered to it.
+impl From<FactoryError> for ComponentError {
+    fn from(error: FactoryError) -> Self {
+        match error {
+            FactoryError::InvalidParams(message) => Self::InvalidConfig(message),
+            FactoryError::NoService(service) => Self::NoService(service),
+        }
     }
 }
 
-/// The parameters of what takes none - a component kind that declares none
-/// (`ComponentKind::params`), a backend: an object without fields, so that a misspelt one is
-/// refused rather than ignored.
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct NoParams {}
-
-impl Params for NoParams {}
+pub type ComponentResult<T> = Result<T, ComponentError>;
 
 /// Whether `T` is among the facets `declared` to be asked for.
 ///
@@ -269,30 +195,46 @@ pub type ComponentFacets = TypeMap;
 /// all.
 pub type Services = TypeMap;
 
-/// A component kind as it is registered: its name, the parameters it takes, the facets it provides,
-/// the services it uses, the facets of others it needs and the extensions it reads and writes by -
-/// which is how a component's params are checked and the remote sides they name found, components
-/// that provide a facet are found, what a container accepts is known, a kernel that lacks an
-/// extension is refused and a credential that may not be used is refused, before anything is
-/// built. The container checks that the factory kept to it.
-#[derive(Debug, Clone)]
+/// A component kind as it is registered: its name, the parameters it takes and the remote sides
+/// they name, the facets it provides, the services it uses, the facets of others it needs and the
+/// extensions it reads and writes by - which is how a component's params are checked and the remote
+/// sides they name found, components that provide a facet are found, what a container accepts is
+/// known, a kernel that lacks an extension is refused and a credential that may not be used is
+/// refused, before anything is built. The container checks that the factory kept to it.
+#[derive(Clone)]
 pub struct ComponentKind {
     name: String,
-    params: ParamsRead,
+    params: Arc<ParamsRead>,
     provides: Vec<TypeKey>,
     uses: Vec<TypeKey>,
     needs: Vec<TypeKey>,
     extensions: Vec<(Face, TypeKey)>,
 }
 
-/// How the params of a component of a kind are read: as the configuration the kind declared
-/// (`ComponentKind::params`), which checks its values (`Params::check`), answering the remote sides
-/// they name (`Params::endpoints`).
-type ParamsRead = fn(&Value) -> ComponentResult<Vec<RemoteEndpoint>>;
+/// How the params of a component of a kind are read: as the parameters the kind declared
+/// (`ComponentKind::params`), which check their values (`Params::check`), answering the remote
+/// sides they name (`ComponentKind::reaches`).
+type ParamsRead = dyn Fn(&Value) -> ComponentResult<Vec<RemoteEndpoint>> + Send + Sync;
 
-/// The remote sides `params` name, read as a `C` whose values it finds right.
-fn read_params<C: Params>(params: &Value) -> ComponentResult<Vec<RemoteEndpoint>> {
-    C::read(params).map(|read| read.endpoints().into_iter().cloned().collect())
+/// Reads params as a `C`, answering the remote sides `endpoints` finds in them.
+fn reading<C: Params + 'static>(endpoints: fn(&C) -> Vec<&RemoteEndpoint>) -> Arc<ParamsRead> {
+    Arc::new(move |params| {
+        let read = C::read(params)?;
+        Ok(endpoints(&read).into_iter().cloned().collect())
+    })
+}
+
+/// Shown without how its params are read, which is a function.
+impl Debug for ComponentKind {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ComponentKind")
+            .field("name", &self.name)
+            .field("provides", &self.provides)
+            .field("uses", &self.uses)
+            .field("needs", &self.needs)
+            .field("extensions", &self.extensions)
+            .finish_non_exhaustive()
+    }
 }
 
 impl ComponentKind {
@@ -331,7 +273,7 @@ impl ComponentKind {
     }
 
     /// The remote sides a component of it with `params` reaches, as its parameters name them
-    /// (`Params::endpoints`): none for a kind whose parameters name none.
+    /// (`reaches`): none for a kind that declares none.
     ///
     /// # Errors
     /// As `check_params`.
@@ -342,7 +284,7 @@ impl ComponentKind {
     pub fn new(name: &str) -> Self {
         Self {
             name: name.to_string(),
-            params: read_params::<NoParams>,
+            params: reading::<NoParams>(|_| Vec::new()),
             provides: Vec::new(),
             uses: Vec::new(),
             needs: Vec::new(),
@@ -351,11 +293,20 @@ impl ComponentKind {
     }
 
     /// Declares that components of this kind take the parameters `C` (`Params`), which their
-    /// factory reads with `Params::read`. A kind that declares none takes none. The kernel
-    /// checks a component's params before anything is built, and asks whether the credentials of
-    /// the remote sides they name (`Params::endpoints`) may be used and sent there.
-    pub fn params<C: Params>(mut self) -> Self {
-        self.params = read_params::<C>;
+    /// factory reads with `Params::read`, and which name no remote side. A kind that declares
+    /// none takes none. The kernel checks a component's params before anything is built.
+    pub fn params<C: Params + 'static>(self) -> Self {
+        self.reaches::<C>(|_| Vec::new())
+    }
+
+    /// Declares that components of this kind take the parameters `C`, as `params` does, which
+    /// name the remote sides `endpoints` finds in them: the kernel asks whether their credentials
+    /// may be used and sent there before anything is built.
+    pub fn reaches<C: Params + 'static>(
+        mut self,
+        endpoints: fn(&C) -> Vec<&RemoteEndpoint>,
+    ) -> Self {
+        self.params = reading(endpoints);
         self
     }
 
@@ -530,17 +481,6 @@ impl fmt::Display for Face {
     }
 }
 
-/// The service `T` of `services`, for what is made with them: a component
-/// (`ComponentContext::service`), a backend (`Backends`).
-///
-/// # Errors
-/// `ComponentError::NoService` if there is none.
-pub fn service_of<T: ?Sized + Send + Sync + 'static>(
-    services: &Services,
-) -> ComponentResult<&Arc<T>> {
-    services.get::<T>().ok_or(ComponentError::NoService(TypeKey::of::<T>().name()))
-}
-
 /// A graph of components as the kernel builds it (issue 516): each component when it is asked
 /// for, the rest in the order of the configuration, in the name of the graph's owner - which the
 /// graph keeps, not the components. What a component is given to reach the others while it is
@@ -630,7 +570,7 @@ impl ComponentContext {
     /// # Errors
     /// `ComponentError::NoService` if the kind does not declare it, or the kernel has none.
     pub fn service<T: ?Sized + Send + Sync + 'static>(&self) -> ComponentResult<&Arc<T>> {
-        service_of(&self.services)
+        Ok(service_of(&self.services)?)
     }
 
     /// Every other component of the graph that provides `T`, in the order of
@@ -764,57 +704,5 @@ impl ComponentContainer {
             .await?
             .get::<T>()
             .ok_or_else(|| ComponentError::not_single(TypeKey::of::<T>()))
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use serde_json::json;
-
-    #[test]
-    fn params_left_out_give_the_defaults() {
-        #[derive(Debug, Deserialize)]
-        #[serde(deny_unknown_fields)]
-        struct LimitParams {
-            #[serde(default)]
-            limit: u32,
-        }
-        impl Params for LimitParams {}
-        assert_eq!(LimitParams::read(&Value::Null).unwrap().limit, 0, "left out: all defaults");
-        assert_eq!(LimitParams::read(&json!({ "limit": 3 })).unwrap().limit, 3);
-        let message = LimitParams::read(&json!({ "limti": 3 })).unwrap_err().to_string();
-        assert!(
-            message.starts_with(
-                "invalid configuration: invalid parameter 'limti': unknown field `limti`"
-            ),
-            "{message}"
-        );
-        let message = LimitParams::read(&json!({ "limit": -1 })).unwrap_err().to_string();
-        assert!(
-            message.starts_with("invalid configuration: invalid parameter 'limit': invalid value"),
-            "the parameter named: {message}"
-        );
-        assert!(
-            LimitParams::read(&json!([3])).is_err(),
-            "a list is not read by the order of the fields"
-        );
-    }
-
-    #[test]
-    fn a_parameter_without_a_value_is_refused_whether_it_may_be_left_out_or_not() {
-        #[derive(Debug, Deserialize)]
-        #[serde(deny_unknown_fields)]
-        struct TitleParams {
-            #[serde(default)]
-            title: Option<String>,
-        }
-        impl Params for TitleParams {}
-        assert!(TitleParams::read(&json!({})).unwrap().title.is_none());
-        let message = TitleParams::read(&json!({ "title": null })).unwrap_err().to_string();
-        assert!(
-            message.contains("invalid parameter 'title': it has no value"),
-            "not taken as left out: {message}"
-        );
     }
 }

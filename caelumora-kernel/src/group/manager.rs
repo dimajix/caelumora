@@ -185,8 +185,10 @@ mod tests {
     #[tokio::test]
     async fn a_group_is_gone_once_its_store_keeps_none() {
         let memory = Arc::new(MemoryStore::new());
-        let stores = Persistence::over(Arc::<MemoryStore>::clone(&memory)).unwrap();
-        let stores = EntityStores::open(&stores, &Policies::permitting_all()).unwrap();
+        let stores =
+            Persistence::over(Arc::<MemoryStore>::clone(&memory), Policies::permitting_all())
+                .unwrap();
+        let stores = EntityStores::open(&stores).unwrap();
         let manager = GroupManager::permitting(&stores, Arc::new(()));
         let groups = stores.groups;
         let system = SecurityContext::system();

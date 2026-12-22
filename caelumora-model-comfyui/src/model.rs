@@ -9,12 +9,12 @@
 use crate::client::{ComfyUiClient, ComfyUiError};
 use crate::workflow::Workflow;
 use async_trait::async_trait;
-use caelumora_api::component::{ComponentError, ComponentResult, Params};
+use caelumora_api::component::{FactoryError, FactoryResult, Params};
 use caelumora_api::error::RegisteredTwice;
 use caelumora_api::image::{Image, ImageRequest};
 use caelumora_api::model::{ModelError, ModelResult};
 use caelumora_domain::remote::RemoteEndpoint;
-use caelumora_kernel::backend::Backends;
+use caelumora_factory::Backends;
 use caelumora_model::ImageModelBackend;
 use serde::Deserialize;
 use std::path::PathBuf;
@@ -33,10 +33,10 @@ struct ComfyUiModelConfig {
 
 impl Params for ComfyUiModelConfig {
     /// # Errors
-    /// `InvalidConfig` for an endpoint with authentication.
-    fn check(&self) -> ComponentResult<()> {
+    /// `InvalidParams` for an endpoint with authentication.
+    fn check(&self) -> FactoryResult<()> {
         if self.endpoint.auth.is_some() {
-            return Err(ComponentError::InvalidConfig(
+            return Err(FactoryError::InvalidParams(
                 "'endpoint.auth' is not supported: ComfyUI is reached without authentication"
                     .to_string(),
             ));
@@ -100,20 +100,20 @@ impl ImageModelBackend for ComfyUiModel {
 ///
 /// # Errors
 /// `RegisteredTwice` if what it registers is registered already.
-pub(crate) fn register_backend(backends: &mut Backends) -> Result<(), RegisteredTwice> {
-    backends.register::<dyn ImageModelBackend, ComfyUiModelConfig, _>(
-        COMFYUI_BACKEND,
-        |name, params, _| {
-            let workflow = Workflow::read(&params.workflow)
-                .map_err(|e| ComponentError::InvalidConfig(format!("'workflow': {e}")))?;
-            Ok(Arc::new(ComfyUiModel {
-                name: name.to_string(),
-                workflow,
-                endpoint: params.endpoint.shown(),
-                client: ComfyUiClient::new(params.endpoint),
-            }))
-        },
-    )
+pub(crate) fn register_backend(
+    origin: &str,
+    backends: &mut Backends<dyn ImageModelBackend>,
+) -> Result<(), RegisteredTwice> {
+    backends.register::<ComfyUiModelConfig, _>(origin, COMFYUI_BACKEND, |name, params, _| {
+        let workflow = Workflow::read(&params.workflow)
+            .map_err(|e| FactoryError::InvalidParams(format!("'workflow': {e}")))?;
+        Ok(Arc::new(ComfyUiModel {
+            name: name.to_string(),
+            workflow,
+            endpoint: params.endpoint.shown(),
+            client: ComfyUiClient::new(params.endpoint),
+        }))
+    })
 }
 
 #[cfg(test)]
@@ -257,16 +257,16 @@ mod tests {
 
     /// The model `z_image_turbo` of the backend `comfyui` configured with `params`, the workflow
     /// of the example configuration unless they name another.
-    fn model_with(mut params: Value) -> ComponentResult<Arc<dyn ImageModelBackend>> {
+    fn model_with(mut params: Value) -> anyhow::Result<Arc<dyn ImageModelBackend>> {
         if params.get("workflow").is_none() {
             let example = FilePath::new(env!("CARGO_MANIFEST_DIR"))
                 .join("../examples/comfyui/workflows/z_image_turbo");
             params["workflow"] = json!(example);
         }
         let mut backends = Backends::new();
-        register_backend(&mut backends).unwrap();
+        register_backend("the plugin model_comfyui", &mut backends).unwrap();
         let config = BackendConfig::new(COMFYUI_BACKEND, params);
-        backends.make_one("image model", "z_image_turbo", &config, &Services::empty())
+        Ok(backends.make_one("image model", "z_image_turbo", &config, &Services::empty())?)
     }
 
     /// The model of the example's workflow on the ComfyUI at `url`, waiting `timeout_secs`.

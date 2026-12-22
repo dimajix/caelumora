@@ -25,8 +25,8 @@
 
 use crate::NAMESPACE;
 use async_trait::async_trait;
-use caelumora_api::component::{ComponentError, ComponentResult, Params};
 use caelumora_api::component::{ComponentFacets, ComponentKind};
+use caelumora_api::component::{FactoryError, FactoryResult, Params};
 use caelumora_api::decision::{Answer, DecisionModelClient, Question, MAX_OPTIONS, MAX_QUESTIONS};
 use caelumora_api::error::RegisteredTwice;
 use caelumora_api::model::ModelError;
@@ -99,17 +99,17 @@ impl DecisionPolicyParams {
 
 impl Params for DecisionPolicyParams {
     /// # Errors
-    /// `ComponentError::InvalidConfig` if the threshold is no probability or nobody may be asked
+    /// `FactoryError::InvalidParams` if the threshold is no probability or nobody may be asked
     /// to respond.
-    fn check(&self) -> ComponentResult<()> {
+    fn check(&self) -> FactoryResult<()> {
         if !(0.0..=1.0).contains(&self.threshold) {
-            return Err(ComponentError::InvalidConfig(format!(
+            return Err(FactoryError::InvalidParams(format!(
                 "threshold {} is no probability",
                 self.threshold
             )));
         }
         if self.max_responders == 0 {
-            return Err(ComponentError::InvalidConfig(
+            return Err(FactoryError::InvalidParams(
                 "max_responders must be at least 1".to_string(),
             ));
         }
@@ -876,9 +876,11 @@ mod tests {
     /// Issue 551: a policy needs a decision model the platform offers, and is not built without.
     #[tokio::test]
     async fn without_a_decision_model_it_is_not_built() {
-        let kernel =
-            TestKernel { plugins: vec![&ModelPlugin, &DecisionPlugin], ..Default::default() }
-                .build();
+        let kernel = TestKernel {
+            plugins: vec![Arc::new(ModelPlugin), Arc::new(DecisionPlugin)],
+            ..Default::default()
+        }
+        .build();
         let responders = descriptor("responders", DECISION_POLICY_KIND, json!({}));
         let refused = built::<dyn ResponderPolicy>(&kernel, responders).await.unwrap_err();
         assert!(refused.to_string().contains("no decision model"), "{refused}");

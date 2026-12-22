@@ -976,6 +976,7 @@ mod tests {
     use caelumora_domain::value::time_zone::TimeZone;
     use caelumora_entity::compensation::CompensationLog;
     use caelumora_locks::{Conflict, Locks, Procedure};
+    use caelumora_security::Policies;
     use caelumora_security::SecurityContext;
     use caelumora_store::memory::MemoryStore;
     use caelumora_store::testing::record_users;
@@ -1571,7 +1572,12 @@ mod tests {
     #[tokio::test]
     async fn a_deleted_session_keeps_its_state_until_it_is_purged_and_can_be_restored() {
         let (entities, states) = (Arc::new(MemoryStore::new()), Arc::new(MemoryStore::new()));
-        let store = Persistence::new(entities, Arc::<MemoryStore>::clone(&states)).unwrap();
+        let store = Persistence::new(
+            entities,
+            Arc::<MemoryStore>::clone(&states),
+            Policies::permitting_all(),
+        )
+        .unwrap();
         let kernel = TestKernel { store, ..Default::default() }.build();
         let stores = kernel.entity_stores();
         let states: &dyn StateStore = &*states;
@@ -1679,8 +1685,14 @@ mod tests {
             failing: AtomicBool::new(true),
         });
         let plugin = AddsDependent(Arc::clone(&recorder));
-        let store = Persistence::new(entities, Arc::<MemoryStore>::clone(&states)).unwrap();
-        let kernel = TestKernel { store, plugins: vec![&plugin], ..Default::default() }.build();
+        let store = Persistence::new(
+            entities,
+            Arc::<MemoryStore>::clone(&states),
+            Policies::permitting_all(),
+        )
+        .unwrap();
+        let kernel =
+            TestKernel { store, plugins: vec![Arc::new(plugin)], ..Default::default() }.build();
         let ctx = SecurityContext::default();
         let session = make_session("kept", UserId::new());
         let (id, main) = (session.id, session.channels[0]);
@@ -2271,10 +2283,10 @@ mod tests {
     ) -> (Arc<Kernel>, SecurityContext, Arc<SessionLoop>, ActorId, Receiver<Envelope>) {
         use crate::testing::{Script, ScriptedAgents};
 
-        let store = Persistence::in_memory();
+        let store = Persistence::in_memory(Policies::permitting_all());
         let kernel = TestKernel {
             store: store.clone(),
-            libraries: vec![&ScriptedAgents(Script::Hangs)],
+            libraries: vec![Arc::new(ScriptedAgents(Script::Hangs))],
             ..Default::default()
         }
         .build();

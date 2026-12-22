@@ -373,10 +373,10 @@ mod tests {
         )])
         .unwrap();
         let rules = ConfidentialityRules::new(Compartments::new([]).unwrap()).with_roles(roles);
-        let store = EntityStores::open(
-            &Persistence::in_memory(),
-            &Policies::new(Arc::new(AllowAllPolicy::new()), Arc::new(rules)),
-        )
+        let store = EntityStores::open(&Persistence::in_memory(Policies::new(
+            Arc::new(AllowAllPolicy::new()),
+            Arc::new(rules),
+        )))
         .unwrap()
         .workspaces;
         let owner = UserId::new();
@@ -439,10 +439,9 @@ mod tests {
 
     #[tokio::test]
     async fn what_the_caller_may_not_read_does_not_exist_for_them() {
-        let store = EntityStores::open(
-            &Persistence::in_memory(),
-            &Policies::by_default_rules(Arc::new(OwnersAndContributors)),
-        )
+        let store = EntityStores::open(&Persistence::in_memory(Policies::by_default_rules(
+            Arc::new(OwnersAndContributors),
+        )))
         .unwrap()
         .sessions;
         let (alice, alice_ctx) = user();
@@ -472,7 +471,7 @@ mod tests {
     #[tokio::test]
     async fn an_owner_is_given_as_it_is_made_and_kept() {
         let policies = Policies::by_default_rules(Arc::new(OwnershipPolicy::new()));
-        let store = EntityStores::open(&Persistence::in_memory(), &policies).unwrap().sessions;
+        let store = EntityStores::open(&Persistence::in_memory(policies.clone())).unwrap().sessions;
         let (alice, alice_ctx) = user();
         let (bob, _) = user();
         assert_eq!(store.owner_of_new(&alice_ctx).unwrap(), alice);
@@ -511,13 +510,13 @@ mod tests {
         let (alice, alice_ctx) = user();
         let agent = ActorId::Agent(AgentId::new());
         let refusing = Policies::by_default_rules(Arc::new(OwnershipPolicy::new()));
-        let store = EntityStores::open(&Persistence::in_memory(), &refusing).unwrap().sessions;
+        let store = EntityStores::open(&Persistence::in_memory(refusing.clone())).unwrap().sessions;
         for ctx in [&alice_ctx, &SecurityContext::system()] {
             let made = store.create(ctx, &mut session(alice, vec![agent])).await;
             assert!(matches!(made, Err(StoreError::Validation(_))), "{made:?}");
         }
         let granting = Policies::by_default_rules(Arc::new(GrantingAgents));
-        let store = EntityStores::open(&Persistence::in_memory(), &granting).unwrap().sessions;
+        let store = EntityStores::open(&Persistence::in_memory(granting.clone())).unwrap().sessions;
         for ctx in [&alice_ctx, &SecurityContext::system()] {
             store
                 .create(ctx, &mut session(alice, vec![agent]))
@@ -528,10 +527,9 @@ mod tests {
 
     #[tokio::test]
     async fn changes_are_checked_against_what_is_stored() {
-        let store = EntityStores::open(
-            &Persistence::in_memory(),
-            &Policies::by_default_rules(Arc::new(OwnersAndContributors)),
-        )
+        let store = EntityStores::open(&Persistence::in_memory(Policies::by_default_rules(
+            Arc::new(OwnersAndContributors),
+        )))
         .unwrap()
         .sessions;
         let (alice, alice_ctx) = user();
@@ -574,10 +572,9 @@ mod tests {
 
     #[tokio::test]
     async fn what_was_deleted_is_the_owners_to_read_and_restore_and_the_systems_to_purge() {
-        let store = EntityStores::open(
-            &Persistence::in_memory(),
-            &Policies::by_default_rules(Arc::new(OwnershipPolicy::new())),
-        )
+        let store = EntityStores::open(&Persistence::in_memory(Policies::by_default_rules(
+            Arc::new(OwnershipPolicy::new()),
+        )))
         .unwrap()
         .sessions;
         let (alice, alice_ctx) = user();
@@ -642,10 +639,9 @@ mod tests {
     /// that goes with what is deleted -, which names the caller; the system's names another.
     #[tokio::test]
     async fn a_deletion_sets_the_mark_it_is_given_by_its_caller() {
-        let store = EntityStores::open(
-            &Persistence::in_memory(),
-            &Policies::by_default_rules(Arc::new(OwnershipPolicy::new())),
-        )
+        let store = EntityStores::open(&Persistence::in_memory(Policies::by_default_rules(
+            Arc::new(OwnershipPolicy::new()),
+        )))
         .unwrap()
         .sessions;
         let system = SecurityContext::system();
@@ -677,10 +673,9 @@ mod tests {
 
     #[tokio::test]
     async fn nobody_creates_in_someone_elses_name() {
-        let store = EntityStores::open(
-            &Persistence::in_memory(),
-            &Policies::by_default_rules(Arc::new(OwnersAndContributors)),
-        )
+        let store = EntityStores::open(&Persistence::in_memory(Policies::by_default_rules(
+            Arc::new(OwnersAndContributors),
+        )))
         .unwrap()
         .sessions;
         let (alice, _) = user();
@@ -697,10 +692,9 @@ mod tests {
         use caelumora_domain::user::User;
         use caelumora_domain::value::name::ScopedName;
 
-        let store = EntityStores::open(
-            &Persistence::in_memory(),
-            &Policies::by_default_rules(Arc::new(OwnershipPolicy::new())),
-        )
+        let store = EntityStores::open(&Persistence::in_memory(Policies::by_default_rules(
+            Arc::new(OwnershipPolicy::new()),
+        )))
         .unwrap()
         .users;
         let system = SecurityContext::system();
@@ -760,10 +754,9 @@ mod tests {
 
     #[tokio::test]
     async fn a_user_writes_their_own_profile_and_no_one_else_s() {
-        let store = EntityStores::open(
-            &Persistence::in_memory(),
-            &Policies::by_default_rules(Arc::new(OwnershipPolicy::new())),
-        )
+        let store = EntityStores::open(&Persistence::in_memory(Policies::by_default_rules(
+            Arc::new(OwnershipPolicy::new()),
+        )))
         .unwrap()
         .user_profiles;
         let (alice, bob) = (UserId::new(), UserId::new());

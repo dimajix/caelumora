@@ -3,9 +3,10 @@
 # decides, the agent side asks" (issues 516, 517): a library - whole, or the library side of a crate
 # that stands on both levels, built with its feature `library` alone - links `caelumora-api`, the
 # domain and other libraries, never `caelumora-kernel`, `caelumora-security` or `caelumora-store`;
-# `caelumora-api` links no crate of Caelumora but the domain, and `caelumora-microkernel`, which
-# knows no subject, none at all. Only normal dependencies count
-# (`cargo tree -e normal`): a library's tests may build the kernel's world. Every crate found is
+# the domain links no crate of Caelumora but the factory, `caelumora-api` none but the domain and
+# the factory, and `caelumora-microkernel` and `caelumora-factory`, which know no subject, none at
+# all. Only normal dependencies count (`cargo tree -e normal`): a library's tests may build the
+# kernel's world. Every crate found is
 # named on stderr, with what it links, and the script fails if there is one, or if `cargo tree`
 # fails.
 #
@@ -42,14 +43,21 @@ for crate in $both_levels; do
     refuse "the library side of $crate" \
         "$(dependencies -p "$crate" --no-default-features --features library)"
 done
-if dependencies -p caelumora-api | grep -vx 'caelumora-api\|caelumora-domain' | grep -q '^caelumora-'
-then
-    echo "library-deps.sh: caelumora-api depends on a crate of Caelumora but the domain" >&2
+if dependencies -p caelumora-domain | grep -vx 'caelumora-domain\|caelumora-factory' \
+    | grep -q '^caelumora-'; then
+    echo "library-deps.sh: caelumora-domain depends on a crate of Caelumora but the factory" >&2
     failed=1
 fi
-if dependencies -p caelumora-microkernel | grep -vx 'caelumora-microkernel' | grep -q '^caelumora-'
-then
-    echo "library-deps.sh: caelumora-microkernel depends on a crate of Caelumora" >&2
+allowed='caelumora-api\|caelumora-domain\|caelumora-factory'
+if dependencies -p caelumora-api | grep -vx "$allowed" | grep -q '^caelumora-'; then
+    echo "library-deps.sh: caelumora-api depends on a crate of Caelumora but the domain" \
+        "and the factory" >&2
     failed=1
 fi
+for crate in caelumora-microkernel caelumora-factory; do
+    if dependencies -p "$crate" | grep -vx "$crate" | grep -q '^caelumora-'; then
+        echo "library-deps.sh: $crate depends on a crate of Caelumora" >&2
+        failed=1
+    fi
+done
 exit $failed

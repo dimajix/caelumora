@@ -18,6 +18,7 @@ use caelumora_domain::operation::OperationDescription;
 use caelumora_kernel::component::testing::{built, descriptor};
 use caelumora_kernel::kernel::Kernel;
 use caelumora_kernel::testing::{asked_for, TestKernel, World};
+use caelumora_security::Policies;
 use caelumora_store::Persistence;
 use caelumora_tool_openapi::component::OPENAPI_SERVER_KIND;
 use caelumora_tool_openapi::library::OpenApiToolLibrary;
@@ -97,7 +98,7 @@ async fn start_server() -> String {
 fn kernel(store: &Persistence) -> Arc<Kernel> {
     TestKernel {
         store: store.clone(),
-        libraries: vec![&AgentsLibrary, &OpenApiToolLibrary],
+        libraries: vec![Arc::new(AgentsLibrary), Arc::new(OpenApiToolLibrary)],
         ..Default::default()
     }
     .build()
@@ -105,7 +106,7 @@ fn kernel(store: &Persistence) -> Arc<Kernel> {
 
 /// The tool provider of the one component, `tracker`, configured with `params`.
 async fn provider(params: Value) -> Arc<dyn ToolProvider> {
-    let kernel = kernel(&Persistence::in_memory());
+    let kernel = kernel(&Persistence::in_memory(Policies::permitting_all()));
     built(&kernel, descriptor("tracker", OPENAPI_SERVER_KIND, params)).await.unwrap()
 }
 
@@ -287,7 +288,12 @@ async fn an_answer_above_the_bound_is_kept_whole() {
 /// alice's agent, asked by bob, as its turn begins.
 #[tokio::test]
 async fn the_document_is_read_in_the_name_of_whoever_acts() {
-    let world = World::with(&[], &[&AgentsLibrary, &OpenApiToolLibrary], |_| Ok(())).await;
+    let world = World::with(
+        Vec::new(),
+        vec![Arc::new(AgentsLibrary), Arc::new(OpenApiToolLibrary)],
+        |_| Ok(()),
+    )
+    .await;
     let auth = json!({ "type": "bearer", "secret": "test/TRACKER_TOKEN" });
     let tracker = ComponentDescriptor {
         params: json!({

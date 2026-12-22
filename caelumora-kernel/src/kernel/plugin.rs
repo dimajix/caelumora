@@ -1,29 +1,44 @@
 //! How the kernel is joined to a program: as services of the microkernel.
 
 use super::{Kernel, KernelBuilder};
-use crate::backend::Backends;
+use crate::backend::{brought, gathered};
+use crate::content::ContentStorage;
 use crate::plugin::Plugin;
+use crate::secret;
+use crate::user::UserBackend;
+use crate::workspace::storage::WorkspaceStorage;
 use anyhow::{Context, Result};
 use async_trait::async_trait;
-use caelumora_api::component::{ComponentResult, Services};
+use caelumora_api::component::Services;
 use caelumora_api::library::Library;
-use caelumora_domain::config::{AppConfig, BackendConfig};
+use caelumora_domain::config::AppConfig;
 use caelumora_events::bus::EventBus;
+use caelumora_factory::{BackendError, BackendFactories, Backends};
 use caelumora_locks::{ProcedureExecutor, SessionLeases, SessionLocks};
 use caelumora_microkernel::{
-    Circle, Opens, PluginBuilder, Provided, Reach, Role, ServiceDecl, WiringError,
+    Circle, Opens, PluginBuilder, Provided, Reach, Role, ServiceDecl, Wiring, WiringError,
 };
-use caelumora_security::secret::SecretManager;
+use caelumora_security::secret::{SecretBackend, SecretManager};
 use caelumora_security::Policies;
+use caelumora_store::directories::StoreDirectories;
 use caelumora_store::memberships::StoreMemberships;
-use caelumora_store::{Persistence, PersistenceBackend};
+use caelumora_store::Persistence;
 use std::error::Error;
 use std::fmt;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-/// Reaches the services of the platform.
-const SERVICES: Reach = Reach::of(Circle::Platform, &[Role::Service]);
+/// The name of the service that makes the kernel.
+const KERNEL: &str = "kernel";
+
+/// The name of the service of the policies.
+pub(crate) const POLICIES: &str = "policies";
+
+/// The name of the service of the locks.
+const LOCKS: &str = "locks";
+
+/// The name of the service of the secrets.
+pub(crate) const SECRETS: &str = "secrets";
 
 /// The service `kernel` with those it is made of, as a configuration describes them.
 ///
@@ -32,10 +47,10 @@ const SERVICES: Reach = Reach::of(Circle::Platform, &[Role::Service]);
 /// | `policies` | `Policies` | |
 /// | `locks` | `ProcedureExecutor`, `SessionLeases` | |
 /// | `secrets` | `SecretManager` | |
-/// | `stores` | `Persistence` | the backends of the stores |
 /// | `kernel` | `Kernel` | the seed |
 ///
-/// The kernel uses the `EventBus` beside them, which the plugin of the bus provides.
+/// The kernel uses the stores (`Persistence`) and the `EventBus` beside them, which the plugins of
+/// the stores and of the bus provide; it checks by the policies its stores check by.
 pub struct KernelPlugin {
     composition: Arc<Composition>,
 }
@@ -45,8 +60,8 @@ struct Composition {
     config: AppConfig,
     plugins: Vec<Arc<dyn Plugin>>,
     libraries: Vec<Arc<dyn Library>>,
-    /// The stores and the policies, where they are not made as `config` describes them.
-    given: Option<(Persistence, Policies)>,
+    /// The policies, where they are not made as `config` describes them.
+    given: Option<Policies>,
 }
 
 impl KernelPlugin {
@@ -60,19 +75,18 @@ impl KernelPlugin {
     }
 }
 
-/// What tests give a kernel past its configuration: the stores and the policies.
+/// What tests give a kernel past its configuration: the policies.
 #[cfg(any(test, feature = "test-support"))]
 impl KernelPlugin {
-    /// The plugin of a kernel over the stores `persistence` and the policies `policies`, the rest
-    /// as `new`.
+    /// The plugin of a kernel whose service `policies` hands `policies` to the event bus and the
+    /// secrets, the rest as `new`; the kernel checks by the policies of its stores.
     pub fn over(
         config: AppConfig,
         plugins: Vec<Arc<dyn Plugin>>,
         libraries: Vec<Arc<dyn Library>>,
-        persistence: Persistence,
         policies: Policies,
     ) -> Self {
-        let given = Some((persistence, policies));
+        let given = Some(policies);
         Self { composition: Arc::new(Composition { config, plugins, libraries, given }) }
     }
 }
@@ -89,45 +103,43 @@ impl caelumora_microkernel::Plugin for KernelPlugin {
         "kernel"
     }
 
-    /// Registers the services.
+    /// Registers the services, each gathering the backends of what it serves.
     ///
-    /// The backends are gathered once, since what makes the backends of a plugin may share state,
-    /// such as the connections to a database. The configured policies learn who belongs to a group
-    /// from the store they guard, which the kernel binds once it has opened it; it binds it over
-    /// given policies too, where nobody reads it.
+    /// The configured policies learn who belongs to a group from the store they guard, which the
+    /// kernel binds once it has opened it; it binds it over given policies too, where nobody reads
+    /// it.
     fn register(&self, builder: &mut PluginBuilder<'_>) -> Result<(), WiringError> {
-        let backends = self.composition.backends().map_err(|e| builder.failed(e))?;
-        let backends = Arc::new(backends);
         let memberships = Arc::new(StoreMemberships::new());
         builder.service(policies(&self.composition, &memberships))?;
-        builder.service(locks(&self.composition, &backends))?;
-        builder.service(secrets(&self.composition, &backends))?;
-        builder.service(stores(&self.composition, &backends))?;
-        builder.service(kernel(&self.composition, &backends, &memberships))
+        builder.service(locks(&self.composition.config))?;
+        builder.service(secrets(&self.composition))?;
+        builder.service(kernel(&self.composition, &memberships))
     }
 }
 
 /// The service `policies`, which learn who belongs to a group from `memberships`.
 fn policies(composition: &Arc<Composition>, memberships: &Arc<StoreMemberships>) -> ServiceDecl {
     let (composition, memberships) = (Arc::clone(composition), Arc::clone(memberships));
-    ServiceDecl::new("policies", move |_| {
+    ServiceDecl::new(POLICIES, move |_| {
         Ok(Provided::new().with(Arc::new(composition.policies(&memberships))))
     })
-    .provides::<Policies>(SERVICES)
+    .provides::<Policies>(Reach::SERVICES)
 }
 
-/// The service `locks`: the executor of the procedures, leasing the sessions they lock by what
-/// `backends` makes beside the entity store, where its type has it.
-fn locks(composition: &Arc<Composition>, backends: &Arc<Backends>) -> ServiceDecl {
-    let (composition, backends) = (Arc::clone(composition), Arc::clone(backends));
-    ServiceDecl::new("locks", move |wiring| {
-        let leases = session_leases(&backends, &composition.config);
+/// The service `locks` of the kernel `config` describes: the executor of the procedures, leasing
+/// the sessions they lock by what the plugins bring beside the entity store, where its type has it.
+pub(crate) fn locks(config: &AppConfig) -> ServiceDecl {
+    let config = config.clone();
+    ServiceDecl::new(LOCKS, move |wiring| {
+        let backends = brought::<dyn SessionLocks>(wiring)?;
+        let leases = session_leases(&backends, &config);
         let leases = Arc::new(leases.map_err(|e| wiring.failed(e))?);
         let executor = Arc::new(ProcedureExecutor::new(Arc::clone(&leases)));
         Ok(Provided::new().with(executor).with(leases))
     })
-    .provides::<ProcedureExecutor>(SERVICES)
-    .provides::<SessionLeases>(SERVICES)
+    .needs::<dyn BackendFactories<dyn SessionLocks>>()
+    .provides::<ProcedureExecutor>(Reach::SERVICES)
+    .provides::<SessionLeases>(Reach::SERVICES)
 }
 
 /// The leases of sessions by what `backends` makes beside the entity store `config` names, where
@@ -135,69 +147,42 @@ fn locks(composition: &Arc<Composition>, backends: &Arc<Backends>) -> ServiceDec
 /// It is asked for no service.
 ///
 /// # Errors
-/// As `Backends::make_beside`.
-pub(crate) fn session_leases(
-    backends: &Backends,
+/// `BackendError` if its type has it and it cannot be made.
+fn session_leases(
+    backends: &Backends<dyn SessionLocks>,
     config: &AppConfig,
-) -> ComponentResult<SessionLeases> {
+) -> Result<SessionLeases, BackendError> {
     let entity_store = &config.persistence.entity_store;
-    let services = Services::empty();
-    let locks = backends.make_beside::<dyn SessionLocks>(
-        "session locks",
-        "entity_store",
-        entity_store,
-        &services,
-    )?;
+    let locks = backends
+        .knows(&entity_store.kind)
+        .then(|| {
+            backends.make_one("session locks", "entity_store", entity_store, &Services::empty())
+        })
+        .transpose()?;
     Ok(SessionLeases::new(locks))
 }
 
-/// The service `secrets`, its vaults made by `backends`.
-fn secrets(composition: &Arc<Composition>, backends: &Arc<Backends>) -> ServiceDecl {
-    let (composition, backends) = (Arc::clone(composition), Arc::clone(backends));
-    ServiceDecl::new("secrets", move |wiring| {
+/// The service `secrets`, its vaults over the kernel's backends of secrets and the plugins'.
+fn secrets(composition: &Arc<Composition>) -> ServiceDecl {
+    let composition = Arc::clone(composition);
+    ServiceDecl::new(SECRETS, move |wiring| {
+        let backends = gathered(wiring, secret::register_backends)?;
         let policies = wiring.get::<Policies>()?;
         let secrets = composition.secrets(&backends, &policies);
         Ok(Provided::new().with(Arc::new(secrets.map_err(|e| wiring.failed(e))?)))
     })
     .uses::<Policies>()
-    .provides::<SecretManager>(SERVICES)
-}
-
-/// The service `stores`, over backends made by `backends`, which it opens.
-fn stores(composition: &Arc<Composition>, backends: &Arc<Backends>) -> ServiceDecl {
-    let (composition, backends) = (Arc::clone(composition), Arc::clone(backends));
-    ServiceDecl::new("stores", move |wiring| {
-        let (policies, secrets) = (wiring.get::<Policies>()?, wiring.get::<SecretManager>()?);
-        let stores = composition.stores(&backends, &policies, secrets);
-        let stores = stores.map_err(|e| wiring.failed(e))?;
-        Ok(Provided::new().with(Arc::new(stores.clone())).opens(Arc::new(Backing(stores))))
-    })
-    .uses::<Policies>()
-    .uses::<SecretManager>()
-    .provides::<Persistence>(SERVICES)
+    .needs::<dyn BackendFactories<dyn SecretBackend>>()
+    .provides::<SecretManager>(Reach::SERVICES)
 }
 
 /// The service `kernel`, which binds `memberships` to its store of groups and loads its seed as it
 /// opens.
-fn kernel(
-    composition: &Arc<Composition>,
-    backends: &Arc<Backends>,
-    memberships: &Arc<StoreMemberships>,
-) -> ServiceDecl {
-    let composition = Arc::clone(composition);
-    let (backends, memberships) = (Arc::clone(backends), Arc::clone(memberships));
-    ServiceDecl::new("kernel", move |wiring| {
-        let builder = KernelBuilder::new(
-            wiring.get::<Persistence>()?.as_ref().clone(),
-            wiring.get::<SecretManager>()?,
-            wiring.get::<Policies>()?.as_ref().clone(),
-            wiring.get::<EventBus>()?,
-            wiring.get::<ProcedureExecutor>()?,
-            wiring.get::<SessionLeases>()?,
-            &composition.config,
-            Arc::clone(&backends),
-        );
-        let kernel = builder.and_then(|builder| {
+fn kernel(composition: &Arc<Composition>, memberships: &Arc<StoreMemberships>) -> ServiceDecl {
+    let plugins = composition.plugins.clone();
+    let (composition, memberships) = (Arc::clone(composition), Arc::clone(memberships));
+    kernel_service(&plugins, move |wiring| {
+        let kernel = KernelBuilder::new(&composition.config, wiring).and_then(|builder| {
             memberships.bind(&builder.entity_stores().groups);
             composition.kernel(builder)
         });
@@ -206,13 +191,26 @@ fn kernel(
         let seed = Arc::new(Seeding { kernel: Arc::clone(&kernel), files });
         Ok(Provided::new().with(kernel).opens(seed))
     })
-    .uses::<Persistence>()
-    .uses::<SecretManager>()
-    .uses::<Policies>()
-    .uses::<EventBus>()
-    .uses::<ProcedureExecutor>()
-    .uses::<SessionLeases>()
     .provides::<Kernel>(Reach::of(Circle::Platform, &[Role::Frontend]))
+}
+
+/// The service `kernel`, made by `factory`, with what it uses and needs: the services the kernel
+/// is made of, the backends of what it serves, and what `plugins` declare beside them.
+pub(crate) fn kernel_service(
+    plugins: &[Arc<dyn Plugin>],
+    factory: impl Fn(&Wiring<'_>) -> Result<Provided, WiringError> + Send + Sync + 'static,
+) -> ServiceDecl {
+    let kernel = ServiceDecl::new(KERNEL, factory)
+        .uses::<Persistence>()
+        .uses::<SecretManager>()
+        .uses::<EventBus>()
+        .uses::<ProcedureExecutor>()
+        .uses::<SessionLeases>()
+        .needs::<dyn BackendFactories<dyn WorkspaceStorage>>()
+        .needs::<dyn BackendFactories<dyn ContentStorage>>()
+        .needs::<dyn BackendFactories<dyn UserBackend>>()
+        .needs::<dyn BackendFactories<dyn StoreDirectories>>();
+    plugins.iter().fold(kernel, |kernel, plugin| plugin.wired(kernel))
 }
 
 impl Composition {
@@ -220,51 +218,23 @@ impl Composition {
     /// `memberships`.
     fn policies(&self, memberships: &Arc<StoreMemberships>) -> Policies {
         match &self.given {
-            Some((_, policies)) => policies.clone(),
+            Some(policies) => policies.clone(),
             None => Policies::configured(&self.config, Arc::<StoreMemberships>::clone(memberships)),
         }
-    }
-
-    /// The kernel's backends and those of its plugins.
-    ///
-    /// # Errors
-    /// As `Backends::with_plugins`.
-    fn backends(&self) -> Result<Backends> {
-        let plugins: Vec<&dyn Plugin> = self.plugins.iter().map(Arc::as_ref).collect();
-        Ok(Backends::with_plugins(&plugins)?)
     }
 
     /// The secrets of the vaults configured, under `policies`.
     ///
     /// # Errors
     /// If a vault cannot be made, or the vaults cannot be used together.
-    fn secrets(&self, backends: &Backends, policies: &Policies) -> Result<SecretManager> {
-        let vaults = backends.make_vaults(&self.config.secrets, &offered(policies))?;
+    fn secrets(
+        &self,
+        backends: &Backends<dyn SecretBackend>,
+        policies: &Policies,
+    ) -> Result<SecretManager> {
+        let vaults = secret::vaults(backends, &self.config.secrets, &offered(policies))?;
         SecretManager::new(vaults, Arc::clone(policies.access_policy()))
             .context("Cannot make the vaults of secrets")
-    }
-
-    /// The stores given, or those over the backends configured, which may ask for `secrets`.
-    ///
-    /// # Errors
-    /// If a backend cannot be made, or that of the states keeps none.
-    fn stores(
-        &self,
-        backends: &Backends,
-        policies: &Policies,
-        secrets: Arc<SecretManager>,
-    ) -> Result<Persistence> {
-        if let Some((persistence, _)) = &self.given {
-            return Ok(persistence.clone());
-        }
-        let services = offered(policies).with(secrets);
-        let backend = |what: &str, name: &str, config: &BackendConfig| {
-            backends.make_one::<dyn PersistenceBackend>(what, name, config, &services)
-        };
-        let config = &self.config.persistence;
-        let states = backend("state store", "state_store", &config.state_store)?;
-        let entities = backend("entity store", "entity_store", &config.entity_store)?;
-        Persistence::new(entities, states).context("Cannot make the state store")
     }
 
     /// The kernel `builder` builds once the plugins, then the libraries, have registered.
@@ -289,16 +259,6 @@ fn offered(policies: &Policies) -> Services {
         .with(Arc::clone(policies.confidentiality()))
 }
 
-/// Opens the backends of the stores, which by then know every kind.
-struct Backing(Persistence);
-
-#[async_trait]
-impl Opens for Backing {
-    async fn open(&self) -> Result<(), Box<dyn Error + Send + Sync>> {
-        Ok(self.0.open().await?)
-    }
-}
-
 /// Loads the seed `files` into the stores of `kernel`.
 struct Seeding {
     kernel: Arc<Kernel>,
@@ -318,19 +278,27 @@ mod tests {
     use crate::lock::testing::Held;
     use crate::seed::SeedSection;
     use crate::session::testing::SharedStore;
-    use crate::testing::kernel_of;
+    use crate::testing::{kernel_of, BackendPlugin};
+    use crate::workspace::storage::WorkspaceStorage;
     use caelumora_api::component::NoParams;
-    use caelumora_api::error::RegisteredTwice;
+    use caelumora_api::component::{service_of, Params};
+    use caelumora_domain::config::BackendConfig;
     use caelumora_domain::lock::Key;
     use caelumora_domain::query::Query;
+    use caelumora_domain::secret::SecretResult;
     use caelumora_domain::session::SessionId;
+    use caelumora_domain::store::StoreError;
     use caelumora_domain::store::{EntityKind, StoreResult};
+    use caelumora_domain::value::secret_ref::SecretRef;
     use caelumora_events::plugin::EventsPlugin;
     use caelumora_microkernel::{FrontendDecl, MicrokernelBuilder};
     use caelumora_security::SecurityContext;
     use caelumora_store::documents::{DocumentOf, DocumentStorage};
     use caelumora_store::memory::MemoryStore;
-    use caelumora_store::StateStore;
+    use caelumora_store::plugin::{StorePlugin, STORES};
+    use caelumora_store::{PersistenceBackend, StateStore};
+    use serde::Deserialize;
+    use serde_json::json;
     use serde_json::Value;
     use std::fs;
     use std::sync::Mutex;
@@ -377,7 +345,7 @@ mod tests {
         }
     }
 
-    /// Brings the backend `noting` and the seed section `noted`, both noting in its log.
+    /// Brings the seed section `noted`, noting in its log.
     #[derive(Debug)]
     struct Notes(Arc<Log>);
 
@@ -392,14 +360,6 @@ mod tests {
     impl Plugin for Notes {
         fn name(&self) -> &'static str {
             "notes"
-        }
-
-        fn backends(&self, backends: &mut Backends) -> Result<(), RegisteredTwice> {
-            let log = Arc::clone(&self.0);
-            backends.register::<dyn PersistenceBackend, _, _>("noting", move |_, _: NoParams, _| {
-                let memory = Arc::new(MemoryStore::new());
-                Ok(Arc::new(Noting { log: Arc::clone(&log), memory }))
-            })
         }
 
         fn register(&self, kernel: &mut KernelBuilder) -> Result<()> {
@@ -418,10 +378,24 @@ mod tests {
         let yaml = format!("persistence:\n{stores}seed:\n- \"{}\"\n", seed.display());
         let log = Arc::new(Log::default());
         let notes: Arc<dyn Plugin> = Arc::new(Notes(Arc::clone(&log)));
-        let plugin = KernelPlugin::new(AppConfig::from_yaml(&yaml).unwrap(), vec![notes], vec![]);
+        let config = AppConfig::from_yaml(&yaml).unwrap();
+        let stores = Arc::new(StorePlugin::new(config.persistence.clone()));
+        let plugin = Arc::new(KernelPlugin::new(config, vec![notes], vec![]));
+        let noted = Arc::clone(&log);
+        let noting = Arc::new(BackendPlugin::<dyn PersistenceBackend>::new(
+            "noting",
+            move |origin, backends| {
+                let log = Arc::clone(&noted);
+                backends.register(origin, "noting", move |_, _: NoParams, _| {
+                    let memory = Arc::new(MemoryStore::new());
+                    Ok(Arc::new(Noting { log: Arc::clone(&log), memory }))
+                })
+            },
+        ));
 
-        let wired =
-            MicrokernelBuilder::new().platform(&EventsPlugin).platform(&plugin).build().unwrap();
+        let platform: Vec<Arc<dyn caelumora_microkernel::Plugin>> =
+            vec![Arc::new(EventsPlugin), noting, stores, plugin];
+        let wired = MicrokernelBuilder::new().with_platform(platform).build().unwrap();
         let made = log.noted();
         assert!(made.iter().all(|what| what.starts_with("kind ")), "nothing opened: {made:?}");
         for kind in ["kind group", "kind session"] {
@@ -442,10 +416,12 @@ mod tests {
     #[tokio::test]
     async fn a_service_that_cannot_be_made_is_named() {
         let yaml = "persistence:\n  entity_store:\n    type: nowhere\n";
-        let refused =
-            kernel_of(AppConfig::from_yaml(yaml).unwrap(), Vec::new()).await.map(drop).unwrap_err();
+        let refused = kernel_of(AppConfig::from_yaml(yaml).unwrap(), Vec::new(), Vec::new())
+            .await
+            .map(drop)
+            .unwrap_err();
         let message = format!("{refused:#}");
-        assert!(message.starts_with("the service stores failed: "), "{message}");
+        assert!(message.starts_with(&format!("the service {STORES} failed: ")), "{message}");
         assert!(message.contains("nowhere"), "{message}");
     }
 
@@ -457,11 +433,15 @@ mod tests {
         let shared = Arc::new(SharedStore::default());
         let mut config = AppConfig::default();
         SharedStore::configure(&mut config);
-        let plugins: Vec<Arc<dyn Plugin>> = vec![Arc::<SharedStore>::clone(&shared)];
-        let (persistence, policies) = (Persistence::in_memory(), Policies::permitting_all());
-        let plugin = KernelPlugin::over(config, plugins, Vec::new(), persistence, policies);
-        let wired =
-            MicrokernelBuilder::new().platform(&EventsPlugin).platform(&plugin).build().unwrap();
+        let stores = Persistence::in_memory(Policies::permitting_all());
+        let policies = stores.policies().clone();
+        let platform: Vec<Arc<dyn caelumora_microkernel::Plugin>> = vec![
+            Arc::new(EventsPlugin),
+            Arc::new(StorePlugin::over(stores)),
+            Arc::<SharedStore>::clone(&shared),
+            Arc::new(KernelPlugin::over(config, Vec::new(), Vec::new(), policies)),
+        ];
+        let wired = MicrokernelBuilder::new().with_platform(platform).build().unwrap();
         let frontend = FrontendDecl::new("test", |wiring| wiring.get::<Kernel>());
         let microkernel = wired.open().await.unwrap();
         let kernel = microkernel.frontend(frontend.uses::<Kernel>()).unwrap();
@@ -473,5 +453,200 @@ mod tests {
         assert!(leased.is_ok_and(|lease| lease.is_some()), "the procedure's lease, shared");
         held.release().await;
         assert!(!shared.locks.holds(id), "let go once nobody keeps it");
+    }
+
+    /// Brings vaults of secrets `vault`, each telling the one secret it is configured with.
+    fn vault() -> Arc<dyn caelumora_microkernel::Plugin> {
+        Arc::new(BackendPlugin::<dyn SecretBackend>::new("vault", |origin, backends| {
+            backends.register(origin, "vault", |_, config: VaultConfig, _| {
+                Ok(Arc::new(VaultSecrets(config.secret)))
+            })
+        }))
+    }
+
+    #[derive(Debug)]
+    struct VaultSecrets(String);
+
+    #[async_trait]
+    impl SecretBackend for VaultSecrets {
+        async fn get_secret(&self, _key: &str) -> SecretResult<Option<String>> {
+            Ok(Some(self.0.clone()))
+        }
+    }
+
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct VaultConfig {
+        secret: String,
+    }
+
+    impl Params for VaultConfig {}
+
+    /// A plugin of the platform brings a backend of a service of the kernel; without it, the
+    /// configuration that names its type is refused, naming what could not be made.
+    #[tokio::test]
+    async fn a_plugin_of_the_platform_brings_a_backend_of_a_service_of_the_kernel() {
+        let config = AppConfig::from_yaml(
+            "secrets:\n  vaults:\n    remote:\n      type: vault\n      secret: s3cr3t\n",
+        )
+        .unwrap();
+        let kernel = kernel_of(config.clone(), Vec::new(), vec![vault()]).await.unwrap();
+        let remote = SecretRef::new("remote/ANY").unwrap();
+        let secrets = kernel.secret_manager();
+        let told = secrets.resolve(&SecurityContext::system(), &remote, None).await;
+        assert_eq!(told.unwrap(), "s3cr3t", "made by the plugin's factory");
+        let without = kernel_of(config, Vec::new(), Vec::new())
+            .await
+            .map(drop)
+            .expect_err("nobody brings it");
+        assert!(
+            format!("{without:#}").contains("the vault of secrets 'remote' (vault)"),
+            "{without:#}"
+        );
+    }
+
+    /// A plugin that brings a backend of a type the kernel registered for the service already is
+    /// refused, naming both.
+    #[tokio::test]
+    async fn a_backend_of_a_type_the_kernel_registered_already_is_refused() {
+        let twice = BackendPlugin::<dyn WorkspaceStorage>::new("twice", |origin, backends| {
+            backends.register(origin, "local", |_, _: NoParams, _| unreachable!("never registered"))
+        });
+        let refused = kernel_of(AppConfig::default(), Vec::new(), vec![Arc::new(twice)])
+            .await
+            .map(drop)
+            .expect_err("the kernel's");
+        assert!(
+            format!("{refused:#}").contains(
+                "The backend 'local' of WorkspaceStorage is registered by the kernel and again by \
+                 the plugin twice"
+            ),
+            "{refused:#}"
+        );
+    }
+
+    /// The backends of the stores are made with the secrets at hand, which are made before them:
+    /// `probe`, kept in memory, can be made only with them, as a database that connects by one.
+    #[tokio::test]
+    async fn a_backend_of_the_stores_is_given_the_secrets() {
+        let probe = BackendPlugin::<dyn PersistenceBackend>::new("probe", |origin, backends| {
+            backends.register(origin, "probe", |_, _: NoParams, services| {
+                service_of::<SecretManager>(services)?;
+                Ok(Arc::new(MemoryStore::new()))
+            })
+        });
+        let config = AppConfig::from_yaml(
+            "persistence:\n  entity_store:\n    type: probe\n  state_store:\n    type: probe\n",
+        )
+        .unwrap();
+        kernel_of(config, Vec::new(), vec![Arc::new(probe)]).await.expect("made with the secrets");
+    }
+
+    /// A backend of the stores that keeps the entities alone, as a database of the entities
+    /// before it keeps the states.
+    #[derive(Debug)]
+    struct EntitiesAlone(MemoryStore);
+
+    impl PersistenceBackend for EntitiesAlone {
+        fn documents(
+            &self,
+            kind: EntityKind,
+            document_of: DocumentOf,
+        ) -> StoreResult<Arc<dyn DocumentStorage>> {
+            self.0.documents(kind, document_of)
+        }
+
+        fn state_store(self: Arc<Self>) -> StoreResult<Arc<dyn StateStore>> {
+            Err(StoreError::Backend("the ledger keeps no states".to_string()))
+        }
+    }
+
+    /// A backend that keeps the entities alone is the entity store beside another of the states and
+    /// fails the start as the state store, naming it.
+    #[tokio::test]
+    async fn a_backend_of_the_entities_alone_is_no_state_store() {
+        let ledger = || {
+            let ledger =
+                BackendPlugin::<dyn PersistenceBackend>::new("ledger", |origin, backends| {
+                    backends.register(origin, "ledger", |_, _: NoParams, _| {
+                        Ok(Arc::new(EntitiesAlone(MemoryStore::new())))
+                    })
+                });
+            vec![Arc::new(ledger) as Arc<dyn caelumora_microkernel::Plugin>]
+        };
+        let beside = AppConfig::from_yaml(
+            "persistence:\n  entity_store:\n    type: ledger\n  state_store:\n    type: memory\n",
+        )
+        .unwrap();
+        kernel_of(beside, Vec::new(), ledger()).await.expect("the states kept in memory");
+        let alone = AppConfig::from_yaml(
+            "persistence:\n  entity_store:\n    type: ledger\n  state_store:\n    type: ledger\n",
+        )
+        .unwrap();
+        let refused =
+            kernel_of(alone, Vec::new(), ledger()).await.map(drop).expect_err("it keeps no states");
+        assert!(
+            format!("{refused:#}").contains(&format!(
+                "the service {STORES} failed: backend: the ledger keeps no states"
+            )),
+            "{refused:#}"
+        );
+    }
+
+    /// A service a plugin's backends serve, as the models are.
+    trait Greeter: Send + Sync {}
+
+    #[derive(Debug)]
+    struct Hello;
+
+    impl Greeter for Hello {}
+
+    /// Makes the greeters its section names, having declared that the kernel needs them, if
+    /// `declared`.
+    struct Greets {
+        declared: bool,
+    }
+
+    impl Plugin for Greets {
+        fn name(&self) -> &'static str {
+            "greets"
+        }
+
+        fn wired(&self, kernel: ServiceDecl) -> ServiceDecl {
+            match self.declared {
+                true => kernel.needs::<dyn BackendFactories<dyn Greeter>>(),
+                false => kernel,
+            }
+        }
+
+        fn register(&self, kernel: &mut KernelBuilder) -> Result<()> {
+            let configs = [("front".to_string(), BackendConfig::new("hello", json!(null)))];
+            let greeters = kernel.make_named::<dyn Greeter>("greeter", &configs.into())?;
+            assert!(greeters.get("front").is_some(), "made by the plugin of the platform");
+            Ok(())
+        }
+    }
+
+    /// A plugin is given the backends of its service the plugins of the platform bring, if it
+    /// declared that the kernel needs them, and refused them otherwise.
+    #[tokio::test]
+    async fn a_plugin_is_given_the_backends_it_declared_it_needs() {
+        let hello = || {
+            let hello = BackendPlugin::<dyn Greeter>::new("hello", |origin, backends| {
+                backends.register(origin, "hello", |_, _: NoParams, _| Ok(Arc::new(Hello)))
+            });
+            vec![Arc::new(hello) as Arc<dyn caelumora_microkernel::Plugin>]
+        };
+        let greets = |declared| vec![Arc::new(Greets { declared }) as Arc<dyn Plugin>];
+        kernel_of(AppConfig::default(), greets(true), hello()).await.expect("declared");
+        let refused = kernel_of(AppConfig::default(), greets(false), hello())
+            .await
+            .map(drop)
+            .expect_err("not declared");
+        let message = format!("{refused:#}");
+        assert!(
+            message.contains("did not declare that it needs") && message.contains("Greeter"),
+            "{message}"
+        );
     }
 }

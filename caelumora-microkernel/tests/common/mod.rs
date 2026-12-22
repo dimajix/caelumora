@@ -1,9 +1,16 @@
-//! What the tests of the microkernel share: a plugin that registers the services a test gives it.
+//! What the tests of the microkernel share: a plugin that registers the services a test gives it,
+//! and programs of such plugins.
 
-use caelumora_microkernel::{Circle, Plugin, PluginBuilder, Reach, Role, ServiceDecl, WiringError};
+#![allow(dead_code, reason = "each test crate uses a part of it")]
 
-/// Reaches the services alone.
-pub const SERVICES: Reach = Reach::of(Circle::Platform, &[Role::Service]);
+use caelumora_microkernel::{
+    Circle, MicrokernelBuilder, Plugin, PluginBuilder, Reach, Role, ServiceDecl, WiredMicrokernel,
+    WiringError,
+};
+use std::sync::Arc;
+
+/// Reaches the frontends alone.
+pub const FRONTENDS: Reach = Reach::of(Circle::Platform, &[Role::Frontend]);
 
 /// A plugin that registers the services its function gives.
 pub struct Brings<F>(pub &'static str, pub F);
@@ -19,4 +26,14 @@ impl<F: Fn() -> Vec<ServiceDecl>> Plugin for Brings<F> {
         }
         Ok(())
     }
+}
+
+/// The services of a program of these plugins of the platform, in the order listed, made.
+pub fn built(plugins: Vec<Arc<dyn Plugin>>) -> Result<WiredMicrokernel, WiringError> {
+    MicrokernelBuilder::new().with_platform(plugins).build()
+}
+
+/// Why a program of these plugins cannot be built.
+pub fn refused(plugins: Vec<Arc<dyn Plugin>>) -> WiringError {
+    built(plugins).map(drop).expect_err("the composition is wrong")
 }

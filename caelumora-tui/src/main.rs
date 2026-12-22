@@ -46,7 +46,7 @@ use caelumora_kernel::user::{Credential, UserController};
 use caelumora_logging::{init, LogTarget};
 use caelumora_memory::library::MemoryLibrary;
 use caelumora_memory::plugin::MemoryPlugin;
-use caelumora_microkernel::{FrontendDecl, MicrokernelBuilder};
+use caelumora_microkernel::{self as microkernel, FrontendDecl, MicrokernelBuilder};
 use caelumora_model::plugin::ModelPlugin;
 use caelumora_model_comfyui::plugin::ComfyUiModelPlugin;
 use caelumora_model_ollama::plugin::{with_local_model, OllamaModelPlugin};
@@ -58,6 +58,7 @@ use caelumora_security::SecurityContext;
 use caelumora_skills::library::SkillsLibrary;
 use caelumora_skills::plugin::SkillsPlugin;
 use caelumora_skills::skill::Skill;
+use caelumora_store::plugin::StorePlugin;
 use caelumora_store_home::plugin::HomeStorePlugin;
 use caelumora_store_home::{HomeStore, HomeStoreConfig, HOME};
 use caelumora_store_json::plugin::JsonStorePlugin;
@@ -194,12 +195,19 @@ fn plugins() -> Vec<Arc<dyn Plugin>> {
         Arc::new(MemoryPlugin),
         Arc::new(NotesPlugin),
         Arc::new(SubAgentsPlugin),
-        Arc::new(OpenTerminalPlugin),
         Arc::new(ModelPlugin),
+        Arc::new(DecisionPlugin),
+    ]
+}
+
+/// The plugins of the microkernel that bring backends alone, of the kernel's services and the
+/// models'.
+fn platform() -> Vec<Arc<dyn microkernel::Plugin>> {
+    vec![
+        Arc::new(OpenTerminalPlugin),
         Arc::new(OllamaModelPlugin),
         Arc::new(ComfyUiModelPlugin),
         Arc::new(SystemOneModelPlugin),
-        Arc::new(DecisionPlugin),
         Arc::new(HomeStorePlugin),
         Arc::new(JsonStorePlugin),
         Arc::new(PostgresStorePlugin),
@@ -238,8 +246,12 @@ fn libraries(log: LogTarget) -> Vec<Arc<dyn Library>> {
 /// # Errors
 /// As `MicrokernelBuilder::build` and `WiredMicrokernel::open`.
 async fn kernel_of(config: &AppConfig, log: LogTarget) -> Result<Arc<Kernel>> {
+    let stores = StorePlugin::new(config.persistence.clone());
     let plugin = KernelPlugin::new(config.clone(), plugins(), libraries(log));
-    let wired = MicrokernelBuilder::new().platform(&EventsPlugin).platform(&plugin).build()?;
+    let events: Arc<dyn microkernel::Plugin> = Arc::new(EventsPlugin);
+    let kernel: Vec<Arc<dyn microkernel::Plugin>> = vec![Arc::new(stores), Arc::new(plugin)];
+    let microkernel = MicrokernelBuilder::new().with_platform([events]).with_platform(platform());
+    let wired = microkernel.with_platform(kernel).build()?;
     let terminal = FrontendDecl::new("terminal", |wiring| wiring.get::<Kernel>());
     Ok(wired.open().await?.frontend(terminal.uses::<Kernel>())?)
 }

@@ -11,12 +11,16 @@
     reason = "test code: what fails here fails the test that runs it"
 )]
 
+#[cfg(test)]
+mod backend_plugin;
 mod checks;
 mod scripted_agent;
 #[cfg(test)]
 mod stand_in;
 mod unasked_language_model;
 
+#[cfg(test)]
+pub(crate) use backend_plugin::BackendPlugin;
 pub use checks::{lines, permissions, Checks};
 pub use scripted_agent::{Script, ScriptedAgent, ScriptedAgents};
 #[cfg(test)]
@@ -24,11 +28,13 @@ pub(crate) use stand_in::StandIn;
 pub use unasked_language_model::with_unasked_language_model;
 
 use crate::agent::AgentError;
-use crate::backend::Backends;
 use crate::component::ComponentRegistry;
 use crate::error::refusal;
 use crate::group::GroupManager;
-use crate::kernel::{session_leases, Kernel, KernelBuilder, KernelPlugin, ParticipantRuntime};
+use crate::kernel::{
+    kernel_service, locks, Kernel, KernelBuilder, KernelPlugin, ParticipantRuntime, POLICIES,
+    SECRETS,
+};
 use crate::plugin::Plugin;
 use crate::procedure::project::Move;
 use crate::procedure::template::Create;
@@ -101,19 +107,21 @@ use caelumora_domain::value::text::{Description, Introduction};
 use caelumora_domain::workspace::WorkspaceId;
 use caelumora_entity::compensation::CompensationLog;
 use caelumora_entity::lifecycle::Lifecycle;
-use caelumora_events::bus::EventBus;
 use caelumora_events::plugin::EventsPlugin;
 use caelumora_locks::testing::SharedLocks;
-use caelumora_locks::{Conflict, Locks, Procedure, ProcedureExecutor};
-use caelumora_microkernel::{FrontendDecl, MicrokernelBuilder};
+use caelumora_locks::{Conflict, Locks, Procedure};
+use caelumora_microkernel::{
+    FrontendDecl, MicrokernelBuilder, PluginBuilder, Provided, Reach, ServiceDecl, WiringError,
+};
 use caelumora_security::confidentiality::{ConfidentialityPolicy, ConfidentialityRules};
 use caelumora_security::secret::SecretManager;
 use caelumora_security::{
-    AccessPolicy, ActionType, Admission, AllowAllPolicy, Enforcement, OwnershipPolicy, Policies,
-    SecurityContext, Verb,
+    AccessPolicy, ActionType, Admission, Enforcement, OwnershipPolicy, Policies, SecurityContext,
+    Verb,
 };
 use caelumora_store::memberships::StoreMemberships;
 use caelumora_store::memory::MemoryStore;
+use caelumora_store::plugin::StorePlugin;
 use caelumora_store::testing::record_users;
 use caelumora_store::{EntityStore, EntityStores, Persistence};
 use futures::stream;
@@ -367,55 +375,55 @@ pub fn attributes_of<'a>(action: &ActionType<'a>) -> Option<&'a SecurityAttribut
 }
 
 /// What registers a test's component kinds with the registry (`TestKernel::components`).
-pub type Registering<'a> =
-    Box<dyn FnOnce(&mut ComponentRegistry) -> Result<(), RegisteredTwice> + 'a>;
+pub type Registering =
+    Box<dyn FnOnce(&mut ComponentRegistry) -> Result<(), RegisteredTwice> + Send>;
 
-/// A kernel of a test, built from its parts by the `KernelBuilder` (issue 375): each part has a
-/// default, and a test names only those it differs in -
-/// `TestKernel { plugins: vec![&Notes], ..Default::default() }`. Its secrets are always the vaults
-/// `test`, granted to everyone, `withheld`, the system's alone, and `bound`, whose secrets go to
+/// A kernel of a test, built from its parts by the `KernelBuilder`: each part has a default, and a
+/// test names only those it differs in, as `TestKernel { plugins: vec![Arc::new(Notes)],
+/// ..Default::default() }`. It is built as a program builds it, as the service `kernel` of a
+/// microkernel, and nothing of it is opened. Its secrets are always the vaults `test`, granted to
+/// everyone, `withheld`, the system's alone, and `bound`, whose secrets go to
 /// `https://bound.example` alone, none of which has a key (`SecretManager::of_test_vaults`), under
-/// its access policy.
-pub struct TestKernel<'a> {
-    /// What the entities and the states are kept in: new, empty stores in memory, which the kernel
-    /// opens by the two policies below.
+/// the access policy of its stores. Its stores and its secrets are given, so that a plugin of the
+/// platform that brings backends of them goes unused: a test of such a backend builds the kernel by
+/// `kernel_of`.
+pub struct TestKernel {
+    /// What the entities and the states are kept in, and the policies the kernel checks by: new,
+    /// empty stores in memory, permitting everything by the default rules.
     pub store: Persistence,
-    /// Allows everything.
-    pub access_policy: Arc<dyn AccessPolicy>,
-    /// The default rules.
-    pub confidentiality: Arc<dyn ConfidentialityPolicy>,
+    /// What the policies learn who belongs to a group from, which the kernel binds to its store of
+    /// groups as a program's does; new.
+    pub memberships: Arc<StoreMemberships>,
     /// The default configuration.
     pub config: AppConfig,
     /// Registers the component kinds of the test beside the built-in ones, before the plugins
     /// register theirs; none. After the plugins and the libraries, a model that is not to be asked
     /// is registered where none of them declares one (`with_unasked_language_model`).
-    pub components: Registering<'a>,
+    pub components: Registering,
     /// None.
-    pub plugins: Vec<&'a dyn Plugin>,
+    pub plugins: Vec<Arc<dyn Plugin>>,
+    /// The plugins of the microkernel beside the kernel, such as one that brings backends; none.
+    pub platform: Vec<Arc<dyn caelumora_microkernel::Plugin>>,
     /// Agents that answer "ok" (`ScriptedAgents`), registered after the plugins, as a program
     /// registers its libraries (issue 516).
-    pub libraries: Vec<&'a dyn Library>,
+    pub libraries: Vec<Arc<dyn Library>>,
 }
 
-/// The library a `TestKernel` runs its agents with unless a test names others.
-static ANSWERING_OK: LazyLock<ScriptedAgents> =
-    LazyLock::new(|| ScriptedAgents(Script::Answers("ok".to_string())));
-
-impl Default for TestKernel<'_> {
+impl Default for TestKernel {
     fn default() -> Self {
         Self {
-            store: Persistence::in_memory(),
-            access_policy: Arc::new(AllowAllPolicy::new()),
-            confidentiality: Arc::new(ConfidentialityRules::default()),
+            store: Persistence::in_memory(Policies::permitting_all()),
+            memberships: Arc::new(StoreMemberships::new()),
             config: AppConfig::default(),
             components: Box::new(|_| Ok(())),
             plugins: Vec::new(),
-            libraries: vec![&*ANSWERING_OK],
+            platform: Vec::new(),
+            libraries: vec![Arc::new(ScriptedAgents(Script::Answers("ok".to_string())))],
         }
     }
 }
 
-impl TestKernel<'_> {
+impl TestKernel {
     /// The kernel, for a test that it is built in.
     pub fn build(self) -> Arc<Kernel> {
         self.try_build().expect("the kernel of a test is built")
@@ -424,49 +432,103 @@ impl TestKernel<'_> {
     /// The kernel, or why it could not be built - for a test of that.
     ///
     /// # Errors
-    /// As `Backends::with_plugins`, `Backends::make_beside`, `KernelBuilder::new`, `plugin`,
-    /// `library` and `build`.
+    /// As `MicrokernelBuilder::build`, `KernelBuilder::new`, `plugin`, `library` and `build`.
     pub fn try_build(self) -> Result<Arc<Kernel>> {
-        let secrets = Arc::new(SecretManager::of_test_vaults(Arc::clone(&self.access_policy)));
-        let policies = Policies::new(self.access_policy, self.confidentiality);
-        let bus = Arc::new(EventBus::new(&policies));
-        let backends = Arc::new(Backends::with_plugins(&self.plugins)?);
-        let leases = Arc::new(session_leases(&backends, &self.config)?);
-        let procedures = Arc::new(ProcedureExecutor::new(Arc::clone(&leases)));
-        let mut builder = KernelBuilder::new(
-            self.store,
-            secrets,
+        let Self { store, memberships, config, components, plugins, mut platform, libraries } =
+            self;
+        let built = Arc::new(Mutex::new(None));
+        let policies = store.policies().clone();
+        platform.push(Arc::new(StorePlugin::over(store)));
+        platform.push(Arc::new(Parts {
             policies,
-            bus,
-            procedures,
-            leases,
-            &self.config,
-            backends,
-        )?;
-        builder.registering_as(Origin::Test, |builder| (self.components)(builder.components()))?;
-        for plugin in self.plugins {
-            builder.plugin(plugin)?;
-        }
-        for library in self.libraries {
-            builder.library(library)?;
-        }
-        builder.registering_as(Origin::Test, |builder| {
-            with_unasked_language_model(builder.components())
-        })?;
-        builder.build()
+            memberships,
+            config,
+            components: Arc::new(Mutex::new(Some(components))),
+            plugins,
+            libraries,
+            built: Arc::clone(&built),
+        }));
+        drop(microkernel_with(platform).build()?);
+        let built = built.lock().unwrap().take();
+        built.expect("the service kernel is made once the microkernel is built")
     }
 }
 
-/// The kernel `config` describes, with `plugins` and without libraries, made and opened as a
-/// program does it: by the microkernel.
+/// The plugin of the microkernel a `TestKernel` is built by: the services it gives, and the service
+/// `kernel`, which puts the kernel it builds, or why it could not, into `built`. It holds the parts
+/// of the `TestKernel` but its stores and its platform, which are plugins of their own.
+struct Parts {
+    /// The policies of the stores, which the services `policies` and `secrets` give.
+    policies: Policies,
+    memberships: Arc<StoreMemberships>,
+    config: AppConfig,
+    /// Taken as the service `kernel` is made.
+    components: Arc<Mutex<Option<Registering>>>,
+    plugins: Vec<Arc<dyn Plugin>>,
+    libraries: Vec<Arc<dyn Library>>,
+    built: Arc<Mutex<Option<Result<Arc<Kernel>>>>>,
+}
+
+impl caelumora_microkernel::Plugin for Parts {
+    fn name(&self) -> &'static str {
+        "test"
+    }
+
+    fn register(&self, builder: &mut PluginBuilder<'_>) -> Result<(), WiringError> {
+        let policies = Arc::new(self.policies.clone());
+        let secrets = SecretManager::of_test_vaults(Arc::clone(policies.access_policy()));
+        builder.service(ServiceDecl::given(POLICIES).offers(policies, Reach::SERVICES))?;
+        let secrets = ServiceDecl::given(SECRETS).offers(Arc::new(secrets), Reach::SERVICES);
+        builder.service(secrets)?;
+        builder.service(locks(&self.config))?;
+        let config = self.config.clone();
+        let (plugins, libraries) = (self.plugins.clone(), self.libraries.clone());
+        let (memberships, built) = (Arc::clone(&self.memberships), Arc::clone(&self.built));
+        let components = Arc::clone(&self.components);
+        builder.service(kernel_service(&self.plugins, move |wiring| {
+            let components = components.lock().unwrap().take();
+            let components = components.expect("the service kernel is made once");
+            let kernel = KernelBuilder::new(&config, wiring).and_then(|mut builder| {
+                memberships.bind(&builder.entity_stores().groups);
+                builder.registering_as(Origin::Test, |builder| components(builder.components()))?;
+                for plugin in &plugins {
+                    builder.plugin(plugin.as_ref())?;
+                }
+                for library in &libraries {
+                    builder.library(library.as_ref())?;
+                }
+                builder.registering_as(Origin::Test, |builder| {
+                    with_unasked_language_model(builder.components())
+                })?;
+                builder.build()
+            });
+            *built.lock().unwrap() = Some(kernel);
+            Ok(Provided::new())
+        }))
+    }
+}
+
+/// The kernel `config` describes, with `plugins` and without libraries, beside the plugins of the
+/// microkernel `platform`, made and opened as a program does it: by the microkernel.
 ///
 /// # Errors
 /// As `MicrokernelBuilder::build` and `WiredMicrokernel::open`.
-pub async fn kernel_of(config: AppConfig, plugins: Vec<Arc<dyn Plugin>>) -> Result<Arc<Kernel>> {
-    let plugin = KernelPlugin::new(config, plugins, Vec::new());
-    let wired = MicrokernelBuilder::new().platform(&EventsPlugin).platform(&plugin).build()?;
+pub async fn kernel_of(
+    config: AppConfig,
+    plugins: Vec<Arc<dyn Plugin>>,
+    mut platform: Vec<Arc<dyn caelumora_microkernel::Plugin>>,
+) -> Result<Arc<Kernel>> {
+    platform.push(Arc::new(StorePlugin::new(config.persistence.clone())));
+    platform.push(Arc::new(KernelPlugin::new(config, plugins, Vec::new())));
+    let wired = microkernel_with(platform).build()?;
     let test = FrontendDecl::new("test", |wiring| wiring.get::<Kernel>());
     Ok(wired.open().await?.frontend(test.uses::<Kernel>())?)
+}
+
+/// The microkernel of a test, with the event bus and the plugins of `platform`.
+fn microkernel_with(platform: Vec<Arc<dyn caelumora_microkernel::Plugin>>) -> MicrokernelBuilder {
+    let events: Arc<dyn caelumora_microkernel::Plugin> = Arc::new(EventsPlugin);
+    MicrokernelBuilder::new().with_platform([events]).with_platform(platform)
 }
 
 /// The role every user of the world holds.
@@ -504,7 +566,7 @@ pub struct World {
 
 impl World {
     pub async fn new() -> Self {
-        Self::with(&[], &[], |_| Ok(())).await
+        Self::with(Vec::new(), Vec::new(), |_| Ok(())).await
     }
 
     /// The files the storage of content "kept" holds of attachments, of every channel.
@@ -529,9 +591,9 @@ impl World {
     /// `register` adds besides the built-in ones. It runs no agent unless a library brings them:
     /// in the agents' tests, `caelumora_agents::library::AgentsLibrary` does (issues 370, 373).
     pub async fn with(
-        plugins: &[&dyn Plugin],
-        libraries: &[&dyn Library],
-        register: impl FnOnce(&mut ComponentRegistry) -> Result<(), RegisteredTwice>,
+        plugins: Vec<Arc<dyn Plugin>>,
+        libraries: Vec<Arc<dyn Library>>,
+        register: impl FnOnce(&mut ComponentRegistry) -> Result<(), RegisteredTwice> + Send + 'static,
     ) -> Self {
         Self::configured(plugins, libraries, register, |_| {}).await
     }
@@ -539,14 +601,13 @@ impl World {
     /// The world `with` makes, its configuration changed by `configure` before the kernel is
     /// built - one without a storage of content, say.
     pub async fn configured(
-        plugins: &[&dyn Plugin],
-        libraries: &[&dyn Library],
-        register: impl FnOnce(&mut ComponentRegistry) -> Result<(), RegisteredTwice>,
+        plugins: Vec<Arc<dyn Plugin>>,
+        libraries: Vec<Arc<dyn Library>>,
+        register: impl FnOnce(&mut ComponentRegistry) -> Result<(), RegisteredTwice> + Send + 'static,
         configure: impl FnOnce(&mut AppConfig),
     ) -> Self {
         let rules = staff_rules();
-        // The policy learns who takes part where from the store it guards
-        // (issue 23), bound once the store is made.
+        // The policy learns who takes part where from the store it guards, bound by the kernel.
         let memberships = Arc::new(StoreMemberships::new());
         let recorder = Arc::new(Recorder {
             access_policy: OwnershipPolicy::with_memberships(Arc::<StoreMemberships>::clone(
@@ -556,11 +617,13 @@ impl World {
             asked: Mutex::new(Vec::new()),
             names: Mutex::new(HashMap::new()),
         });
-        let access_policy: Arc<dyn AccessPolicy> = Arc::<Recorder>::clone(&recorder);
+        let policies =
+            Policies::new(Arc::<Recorder>::clone(&recorder), Arc::<Recorder>::clone(&recorder));
         // Shared with another process, as far as its sessions go (issue 554): the entities and the
         // states in stores of their own, as a program may keep them.
         let store =
-            Persistence::new(Arc::new(MemoryStore::new()), Arc::new(MemoryStore::new())).unwrap();
+            Persistence::new(Arc::new(MemoryStore::new()), Arc::new(MemoryStore::new()), policies);
+        let store = store.unwrap();
         let shared = SharedStore::default();
         let files = tempfile::tempdir().unwrap();
         let shell = BackendConfig::new(
@@ -588,19 +651,16 @@ impl World {
         let mut config = AppConfig { workspaces, content, ..Default::default() };
         SharedStore::configure(&mut config);
         configure(&mut config);
-        let mut plugins = plugins.to_vec();
-        plugins.push(&shared);
         let kernel = TestKernel {
             store: store.clone(),
-            access_policy,
-            confidentiality: Arc::<Recorder>::clone(&recorder),
+            memberships,
             config,
             components: Box::new(register),
             plugins,
-            libraries: libraries.to_vec(),
+            platform: vec![Arc::new(shared.clone())],
+            libraries,
         }
         .build();
-        memberships.bind(&kernel.entity_stores().groups);
         let followed = SessionFollower::spawn(&kernel);
         let mut world = Self {
             access_policy: recorder,
@@ -629,7 +689,7 @@ impl World {
 
     /// The store of the kind `T` - a plugin's -, checked as the kernel checks it.
     pub fn entity_store<T: Stored>(&self) -> Arc<dyn EntityStore<T>> {
-        self.store.entity_store(self.kernel.policies()).unwrap()
+        self.store.entity_store().unwrap()
     }
 
     pub fn system() -> SecurityContext {

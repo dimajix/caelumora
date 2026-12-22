@@ -216,7 +216,8 @@ mod tests {
 
     #[tokio::test]
     async fn the_places_are_read_at_every_turn_and_classified_as_the_channel() {
-        let kernel = TestKernel { libraries: vec![&AgentsLibrary], ..Default::default() }.build();
+        let kernel =
+            TestKernel { libraries: vec![Arc::new(AgentsLibrary)], ..Default::default() }.build();
         let system = SecurityContext::system();
 
         let agent = stored_agent(

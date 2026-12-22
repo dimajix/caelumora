@@ -11,9 +11,7 @@
 
 pub use crate::testing::participant_runtime_in;
 
-use crate::backend::Backends;
-use crate::kernel::{ChannelRuntime, Kernel, KernelBuilder, ParticipantRuntime};
-use crate::plugin::Plugin;
+use crate::kernel::{ChannelRuntime, Kernel, ParticipantRuntime};
 use crate::session::actor::user::ChannelWatch;
 use crate::session::actor::Shown;
 use crate::session::channel::{ChannelLoop, ThreadSpec};
@@ -43,9 +41,12 @@ use caelumora_domain::store::{EntityKind, Revision, StoreError, StoreResult};
 use caelumora_domain::testing::eventually;
 use caelumora_domain::user::testing::make_user;
 use caelumora_domain::value::name::ScopedName;
+use caelumora_factory::{BackendFactories, Backends};
 use caelumora_locks::testing::SharedLocks;
 use caelumora_locks::SessionLocks;
+use caelumora_microkernel::{PluginBuilder, Reach, ServiceDecl, WiringError};
 use caelumora_security::confidentiality::{ConfidentialityPolicy, ConfidentialityRules};
+use caelumora_security::Policies;
 use caelumora_security::SecurityContext;
 use caelumora_security::{AccessPolicy, Admission, OwnershipPolicy};
 use caelumora_store::directories::StoreDirectories;
@@ -76,19 +77,28 @@ pub fn owned_kernel(rules: ConfidentialityRules) -> Arc<Kernel> {
 /// As `owned_kernel`, with `confidentiality` as the confidentiality policy: a test's own, for what
 /// the kernel decides by it (issue 516).
 pub fn owned_kernel_under(confidentiality: Arc<dyn ConfidentialityPolicy>) -> Arc<Kernel> {
-    owned(TestKernel { confidentiality, ..Default::default() })
+    let memory = Arc::new(MemoryStore::new());
+    let (store, memberships) =
+        owned_stores(Arc::<MemoryStore>::clone(&memory), memory, confidentiality);
+    TestKernel { store, memberships, ..Default::default() }.build()
 }
 
-/// `kernel` built under the ownership policy, which learns who belongs to a group from its store,
-/// as `owned_kernel` builds it: for a test that names more of its kernel - the plugins and the
-/// libraries it runs with (issue 518).
-pub fn owned(kernel: TestKernel<'_>) -> Arc<Kernel> {
+/// The stores of the entities in `entities` and of the states in `states` under the ownership
+/// policy, with `confidentiality` beside it, and the memberships the policy learns who belongs to
+/// a group from, which the kernel of the stores binds (`TestKernel::memberships`): for a kernel
+/// that checks as `owned_kernel`'s does, which a test names more of - the plugins and the
+/// libraries it runs with, what it writes before.
+pub fn owned_stores(
+    entities: Arc<dyn PersistenceBackend>,
+    states: Arc<dyn PersistenceBackend>,
+    confidentiality: Arc<dyn ConfidentialityPolicy>,
+) -> (Persistence, Arc<StoreMemberships>) {
     let memberships = Arc::new(StoreMemberships::new());
     let access_policy: Arc<dyn AccessPolicy> =
         Arc::new(OwnershipPolicy::with_memberships(Arc::<StoreMemberships>::clone(&memberships)));
-    let kernel = TestKernel { access_policy, ..kernel }.build();
-    memberships.bind(&kernel.entity_stores().groups);
-    kernel
+    let policies = Policies::new(access_policy, confidentiality);
+    let store = Persistence::new(entities, states, policies).expect("its states are kept");
+    (store, memberships)
 }
 
 /// A kernel under no policy: everything is allowed (`TestKernel`).
@@ -203,7 +213,9 @@ pub fn failing_kernel_configured(
     let passing = Arc::new(AtomicUsize::new(usize::MAX));
     let entities =
         Arc::new(FailingBackend { inner: MemoryStore::new(), kind, passing: Arc::clone(&passing) });
-    let store = Persistence::new(entities, Arc::new(MemoryStore::new())).unwrap();
+    let store =
+        Persistence::new(entities, Arc::new(MemoryStore::new()), Policies::permitting_all())
+            .unwrap();
     (TestKernel { store, config, ..Default::default() }.build(), passing)
 }
 
@@ -212,7 +224,8 @@ pub fn shared_kernel() -> (Arc<Kernel>, Arc<SharedLocks>) {
     let shared = SharedStore::default();
     let mut config = AppConfig::default();
     SharedStore::configure(&mut config);
-    let kernel = TestKernel { config, plugins: vec![&shared], ..Default::default() }.build();
+    let platform: Vec<Arc<dyn caelumora_microkernel::Plugin>> = vec![Arc::new(shared.clone())];
+    let kernel = TestKernel { config, platform, ..Default::default() }.build();
     (kernel, Arc::clone(&shared.locks))
 }
 
@@ -224,7 +237,7 @@ const SHARED: &str = "shared";
 /// other holds, and what they held and let go of -, and they tell where they keep what lies in a
 /// scope (`HomeLikeDirectories`, issue 577). Its backends are made beside the entity store a
 /// configuration names `shared` (`configure`), as those of `home` are (issue 657).
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone)]
 pub struct SharedStore {
     /// What holds the sessions, which the test tells what the other process holds.
     pub locks: Arc<SharedLocks>,
@@ -239,23 +252,46 @@ impl SharedStore {
     }
 }
 
-impl Plugin for SharedStore {
+impl caelumora_microkernel::Plugin for SharedStore {
     fn name(&self) -> &'static str {
         "shared_store"
     }
 
-    fn backends(&self, backends: &mut Backends) -> Result<(), RegisteredTwice> {
+    /// Registers the service `shared_store`, which brings its backends.
+    fn register(&self, builder: &mut PluginBuilder<'_>) -> Result<(), WiringError> {
+        let backends = Arc::new(self.clone());
+        let reach = Reach::SERVICES;
+        builder.service(
+            ServiceDecl::given(self.name())
+                .offers::<dyn BackendFactories<dyn SessionLocks>>(
+                    Arc::<SharedStore>::clone(&backends),
+                    reach,
+                )
+                .offers::<dyn BackendFactories<dyn StoreDirectories>>(backends, reach),
+        )
+    }
+}
+
+impl BackendFactories<dyn SessionLocks> for SharedStore {
+    fn register(
+        &self,
+        origin: &str,
+        backends: &mut Backends<dyn SessionLocks>,
+    ) -> Result<(), RegisteredTwice> {
         let locks = Arc::clone(&self.locks);
-        backends.register::<dyn SessionLocks, _, _>(SHARED, move |_, _: NoParams, _| {
+        backends.register(origin, SHARED, move |_, _: NoParams, _| {
             Ok(Arc::<SharedLocks>::clone(&locks))
-        })?;
-        backends.register::<dyn StoreDirectories, _, _>(SHARED, |_, _: NoParams, _| {
-            Ok(Arc::new(HomeLikeDirectories))
         })
     }
+}
 
-    fn register(&self, _kernel: &mut KernelBuilder) -> Result<()> {
-        Ok(())
+impl BackendFactories<dyn StoreDirectories> for SharedStore {
+    fn register(
+        &self,
+        origin: &str,
+        backends: &mut Backends<dyn StoreDirectories>,
+    ) -> Result<(), RegisteredTwice> {
+        backends.register(origin, SHARED, |_, _: NoParams, _| Ok(Arc::new(HomeLikeDirectories)))
     }
 }
 

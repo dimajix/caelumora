@@ -1,6 +1,6 @@
 # 713 — The backends are gathered by the kernel, not by the services they serve
 
-**Status:** open
+**Status:** done
 **Type:** refactoring
 **Priority:** medium
 **Area:** Code structure
@@ -68,3 +68,45 @@ The steps and the interfaces are in the plan, `work/2026-12-22-stores.md`.
 - **2026-12-22** — Opened as the stores' step of
   [696](696-the-subjects-into-crates-of-their-own.md), with what the maintainer decided on the way
   the backends reach their services, the crate of the generic machinery and its name.
+- **2026-12-22** — Decided with the maintainer as the work began: `BackendConfig` lies in
+  `caelumora-factory`, which the domain links and re-exports it from; a plugin of the kernel
+  declares through the service `kernel` what it uses and needs (`Plugin::wired`) and is handed the
+  kernel's wiring as it registers, until the components move with step 7 of epic 692. Then, on
+  step 2: `Params` says what a valid value is, the component kind what it means, so the remote
+  sides a component's parameters name leave `Params` for the kind (`ComponentKind::reaches`),
+  and `Params` links nothing of the domain.
+- **2026-12-22** — Step 1 done: the microkernel gathers an extension point for its holder
+  (`ServiceDecl::needs`, `Wiring::all`, `NotTheHolder`, `Unneeded`).
+- **2026-12-22** — Step 2 done: `caelumora-factory`. Decided on step 3: the backends answer a
+  `BackendError` of their own, which names the backend, and `ComponentError::Backend` goes.
+- **2026-12-22** — Step 3 done: the backends of a service are the factory's (`Backends<T>`,
+  `NamedBackends`), the kernel's `Backends` gone.
+- **2026-12-22** — Step 4 done: the plugins that bring backends alone are plugins of the
+  microkernel, each a service providing its `BackendFactories`, which the service they serve
+  gathers after its own; `Plugin::backends` and `Backends::built_in` gone. Decided on the way:
+  `TestKernel` owns its parts and builds the service `kernel` through a microkernel, beside the
+  plugins of the platform a test names (`platform`). A plugin of the kernel reaches the backends of
+  its service through `KernelBuilder::make_named` alone, which gathers those it declared in
+  `wired`; it is not handed the kernel's wiring.
+- **2026-12-22** — Step 5 done: `caelumora-store` registers the service `stores` by a plugin of its
+  own (`StorePlugin`), and `Persistence` is made with the policies, by which it checks every store
+  it opens; the kernel checks by the policies of its stores. Decided on the way: a test writes what
+  it needs before it runs what it tests through the stores the kernel checks by, in the name of the
+  system, not through stores of the same backends opened by other policies; `TestKernel` has the
+  policies in its `store` and binds the `memberships` they read, as a program's kernel does. Next,
+  each a step of its own: `MicrokernelBuilder::with_platform` takes the plugins of the platform,
+  `Reach::SERVICES` and `ServiceDecl::given`/`offers` take the place of what each plugin spells
+  out, and `KernelBuilder::new` takes its services from the wiring.
+- **2026-12-22** — `MicrokernelBuilder::with_platform` takes the plugins of the platform, owned
+  (`Arc<dyn Plugin>`), and `platform` with the builder's lifetime goes.
+- **2026-12-22** — `Reach::SERVICES` and `ServiceDecl::given`/`offers` take the place of what each
+  plugin spelt out: a service that only hands over values made as it registers, such as a plugin's
+  `BackendFactories`, is declared by `given` and `offers`. The names of the services are constants
+  of their crates, `pub` where another crate names them (`STORES`); a plugin that brings backends
+  alone names its service by its own name.
+- **2026-12-22** — `KernelBuilder::new` takes the configuration and the wiring, and takes its
+  services from the wiring; `kernel_builder`, which handed them to it one by one, goes.
+- **2026-12-22** — Done: the stores register themselves in `caelumora-store`, holding the
+  policies; no crate of a backend links the kernel to register it (`caelumora-store-home` and
+  `caelumora-open-terminal` link it for the traits of the kernel's storages they implement), and
+  `Plugin::backends` is gone.

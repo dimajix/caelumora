@@ -28,7 +28,7 @@ use caelumora_kernel::session::procedure::follower::SessionFollower;
 use caelumora_logging::{init, LogTarget};
 use caelumora_memory::library::MemoryLibrary;
 use caelumora_memory::plugin::MemoryPlugin;
-use caelumora_microkernel::{FrontendDecl, MicrokernelBuilder};
+use caelumora_microkernel::{self as microkernel, FrontendDecl, MicrokernelBuilder};
 use caelumora_model::plugin::ModelPlugin;
 use caelumora_model_comfyui::plugin::ComfyUiModelPlugin;
 use caelumora_model_ollama::plugin::{with_local_model, OllamaModelPlugin};
@@ -43,6 +43,7 @@ use caelumora_rest_server::routes;
 use caelumora_rest_server::state::AppState;
 use caelumora_skills::library::SkillsLibrary;
 use caelumora_skills::plugin::SkillsPlugin;
+use caelumora_store::plugin::StorePlugin;
 use caelumora_store_json::plugin::JsonStorePlugin;
 use caelumora_store_postgres::plugin::PostgresStorePlugin;
 use caelumora_subagents::plugin::SubAgentsPlugin;
@@ -77,13 +78,16 @@ struct Args {
     config: Option<PathBuf>,
 }
 
-/// The kernel of the program, as `plugin` makes it of the services it is wired with: built, its
-/// stores opened and its seed loaded.
+/// The kernel of the program, as `plugin` makes it of the services it is wired with, over the
+/// stores of `stores`: built, its stores opened and its seed loaded.
 ///
 /// # Errors
 /// As `MicrokernelBuilder::build` and `WiredMicrokernel::open`.
-async fn kernel_of(plugin: &KernelPlugin) -> Result<Arc<Kernel>> {
-    let wired = MicrokernelBuilder::new().platform(&EventsPlugin).platform(plugin).build()?;
+async fn kernel_of(stores: StorePlugin, plugin: KernelPlugin) -> Result<Arc<Kernel>> {
+    let events: Arc<dyn microkernel::Plugin> = Arc::new(EventsPlugin);
+    let kernel: Vec<Arc<dyn microkernel::Plugin>> = vec![Arc::new(stores), Arc::new(plugin)];
+    let microkernel = MicrokernelBuilder::new().with_platform([events]).with_platform(platform());
+    let wired = microkernel.with_platform(kernel).build()?;
     let server = FrontendDecl::new("rest server", |wiring| wiring.get::<Kernel>());
     Ok(wired.open().await?.frontend(server.uses::<Kernel>())?)
 }
@@ -101,8 +105,9 @@ async fn main() -> Result<()> {
     init(&config.logging, LogTarget::Stderr, "info,tower_http=debug,axum::rejection=trace")?;
 
     let rest_plugins = rest_plugins();
+    let stores = StorePlugin::new(config.persistence.clone());
     let plugin = KernelPlugin::new(config.clone(), plugins(&rest_plugins), libraries());
-    let kernel = kernel_of(&plugin).await?;
+    let kernel = kernel_of(stores, plugin).await?;
     // Whether the agents of the running sessions exist, and the delegations let go in them,
     // followed as long as the server runs.
     let _followed = SessionFollower::spawn(&kernel);
@@ -216,20 +221,27 @@ fn rest_plugins() -> Vec<Arc<dyn RestPlugin>> {
 
 /// Every plugin of the kernel: `rest_plugins`, then those without routes.
 fn plugins(rest_plugins: &[Arc<dyn RestPlugin>]) -> Vec<Arc<dyn Plugin>> {
-    let without_routes: [Arc<dyn Plugin>; 10] = [
+    let without_routes: [Arc<dyn Plugin>; 4] = [
         Arc::new(MemoryPlugin),
         Arc::new(SubAgentsPlugin),
-        Arc::new(OpenTerminalPlugin),
         Arc::new(ModelPlugin),
-        Arc::new(OllamaModelPlugin),
-        Arc::new(ComfyUiModelPlugin),
-        Arc::new(SystemOneModelPlugin),
         Arc::new(DecisionPlugin),
-        Arc::new(JsonStorePlugin),
-        Arc::new(PostgresStorePlugin),
     ];
     let with_routes = rest_plugins.iter().map(|plugin| Arc::clone(plugin) as Arc<dyn Plugin>);
     with_routes.chain(without_routes).collect()
+}
+
+/// The plugins of the microkernel that bring backends alone, of the kernel's services and the
+/// models'.
+fn platform() -> Vec<Arc<dyn microkernel::Plugin>> {
+    vec![
+        Arc::new(OpenTerminalPlugin),
+        Arc::new(OllamaModelPlugin),
+        Arc::new(ComfyUiModelPlugin),
+        Arc::new(SystemOneModelPlugin),
+        Arc::new(JsonStorePlugin),
+        Arc::new(PostgresStorePlugin),
+    ]
 }
 
 /// The libraries of the program, of the agent side (issues 252, 325, 326, 329, 428, 464, 516, 518,
@@ -277,21 +289,18 @@ mod tests {
     use caelumora_api::component::Services;
     use caelumora_domain::actor::ActorId;
     use caelumora_domain::component::{ComponentConfig, ComponentDescriptor};
-    use caelumora_domain::config::BackendConfig;
+    use caelumora_domain::config::{BackendConfig, WorkspacesConfig};
     use caelumora_domain::query::Query;
     use caelumora_domain::removal::Removal;
     use caelumora_domain::template::ParticipantTemplate;
     use caelumora_domain::type_map::TypeKey;
     use caelumora_domain::value::text::Description;
-    use caelumora_kernel::backend::Backends;
     use caelumora_kernel::component::BuildContext;
     use caelumora_kernel::seed::{self, Seed};
     use caelumora_kernel::session::channel::ChannelLoop;
-    use caelumora_kernel::workspace::storage::WorkspaceStorage;
     use caelumora_model::plugin::{IMAGE, LANGUAGE, MODEL};
     use caelumora_model_ollama::client::OLLAMA_BACKEND;
     use caelumora_security::confidentiality::ConfidentialityRules;
-    use caelumora_security::secret::SecretManager;
     use caelumora_security::{AllowAllPolicy, Policies, SecurityContext};
     use caelumora_skills::skill::Skill;
     use caelumora_store::Persistence;
@@ -344,7 +353,7 @@ mod tests {
     /// the texts, which they are given (issue 57), the workflows its image models run (issues
     /// 512, 525) - read from where the program runs, the root of the sources -, and its vaults of
     /// secrets, which the seed's components name (issue 310).
-    async fn kernel(store: &Persistence) -> Arc<Kernel> {
+    async fn kernel() -> (Arc<Kernel>, Persistence) {
         let config = AppConfig::load(example("config.yaml")).unwrap();
         let root = root();
         let prompts =
@@ -358,30 +367,28 @@ mod tests {
         }
         let models = [(MODEL.to_string(), models)].into();
         let AppConfig { compartments, roles, component_defaults, secrets, .. } = config;
-        kernel_over(
-            store,
-            &AppConfig {
-                compartments,
-                roles,
-                component_defaults,
-                prompts,
-                plugins: models,
-                secrets,
-                ..AppConfig::default()
-            },
-        )
+        kernel_over(&AppConfig {
+            compartments,
+            roles,
+            component_defaults,
+            prompts,
+            plugins: models,
+            secrets,
+            ..AppConfig::default()
+        })
         .await
     }
 
-    /// The kernel of the program, with its plugins and its libraries, over `store`, as `config`
-    /// configures it, allowing every action.
-    async fn kernel_over(store: &Persistence, config: &AppConfig) -> Arc<Kernel> {
+    /// The kernel of the program, with its plugins and its libraries, as `config` configures it,
+    /// allowing every action, and its stores in memory.
+    async fn kernel_over(config: &AppConfig) -> (Arc<Kernel>, Persistence) {
         let config = with_local_model(config.clone());
         let confidentiality = Arc::new(ConfidentialityRules::configured(&config));
         let policies = Policies::new(Arc::new(AllowAllPolicy::new()), confidentiality);
+        let store = Persistence::in_memory(policies.clone());
         let (plugins, libraries) = (plugins(&rest_plugins()), libraries());
-        let plugin = KernelPlugin::over(config, plugins, libraries, store.clone(), policies);
-        kernel_of(&plugin).await.unwrap()
+        let plugin = KernelPlugin::over(config, plugins, libraries, policies);
+        (kernel_of(StorePlugin::over(store.clone()), plugin).await.unwrap(), store)
     }
 
     /// Every component kind of the program refuses a parameter it does not
@@ -389,7 +396,7 @@ mod tests {
     /// parameters lacks `deny_unknown_fields` would ignore it without a word.
     #[tokio::test]
     async fn every_component_kind_refuses_a_parameter_it_does_not_take() {
-        let kernel = kernel(&Persistence::in_memory()).await;
+        let (kernel, _) = kernel().await;
         let builder = kernel.component_builder();
         for kind in builder.registry().registered_kinds() {
             let config = ComponentConfig {
@@ -416,7 +423,7 @@ mod tests {
     /// serves (issue 532).
     #[tokio::test]
     async fn no_component_kind_is_named_after_a_facet() {
-        let kernel = kernel(&Persistence::in_memory()).await;
+        let (kernel, _) = kernel().await;
         let facets = ["_tool", "_prompt_provider", "_context_provider", "_command"];
         for kind in kernel.component_builder().registry().registered_kinds() {
             assert!(
@@ -435,15 +442,14 @@ mod tests {
             serde_json::from_value(config.plugins[MODEL][LANGUAGE].clone()).unwrap();
         let backends: Vec<&str> = models.values().map(|model| model.kind.as_str()).collect();
         assert_eq!(backends, [OLLAMA_BACKEND]);
-        kernel_over(&Persistence::in_memory(), &config).await;
+        kernel_over(&config).await;
     }
 
     #[tokio::test]
     async fn the_example_seed_is_complete_and_seeding_twice_changes_nothing() {
         let seed = example_seed();
         assert!(!seed.personalities.is_empty() && !seed.session_templates.is_empty());
-        let store = Persistence::in_memory();
-        let kernel = kernel(&store).await;
+        let (kernel, store) = kernel().await;
         let stores = kernel.entity_stores();
         let system = SecurityContext::system();
 
@@ -491,7 +497,7 @@ mod tests {
             changed.description
         );
         let skills = store
-            .entity_store::<Skill>(&Policies::permitting_all())
+            .entity_store::<Skill>()
             .unwrap()
             .list(&system, &Query::all())
             .await
@@ -536,10 +542,9 @@ mod tests {
     #[tokio::test]
     async fn a_seeded_document_that_was_deleted_stays_so_and_seeding_again_succeeds() {
         let seed = example_seed();
-        let store = Persistence::in_memory();
-        let kernel = kernel(&store).await;
+        let (kernel, store) = kernel().await;
         let stores = kernel.entity_stores();
-        let skills = store.entity_store::<Skill>(&Policies::permitting_all()).unwrap();
+        let skills = store.entity_store::<Skill>().unwrap();
         let system = SecurityContext::system();
         kernel.seed(&seed_paths()).await.unwrap();
         let bundle = seed.component_bundles[0].id;
@@ -599,8 +604,7 @@ mod tests {
     #[tokio::test]
     async fn every_personality_of_the_example_seed_can_be_built() {
         let seed = example_seed();
-        let store = Persistence::in_memory();
-        let kernel = kernel(&store).await;
+        let (kernel, _store) = kernel().await;
         kernel.seed(&seed_paths()).await.unwrap();
         // The services a kernel gives them (issue 296).
         let context = BuildContext::new(SecurityContext::system(), kernel.services().clone());
@@ -626,8 +630,7 @@ mod tests {
     #[tokio::test]
     async fn every_channel_of_the_example_seed_can_be_built() {
         let seed = example_seed();
-        let store = Persistence::in_memory();
-        let kernel = kernel(&store).await;
+        let (kernel, _store) = kernel().await;
         kernel.seed(&seed_paths()).await.unwrap();
         let context = BuildContext::new(SecurityContext::system(), kernel.services().clone());
         for (template, channel) in seed
@@ -653,7 +656,7 @@ mod tests {
     /// nobody answers at the endpoint.
     #[tokio::test]
     async fn the_tools_of_an_mcp_server_are_a_component_of_the_program() {
-        let kernel = kernel(&Persistence::in_memory()).await;
+        let (kernel, _) = kernel().await;
         let context = BuildContext::new(SecurityContext::system(), kernel.services().clone());
         let config = ComponentConfig {
             component_nodes: vec![ComponentDescriptor {
@@ -671,36 +674,31 @@ mod tests {
         assert!(offered_anywhere(tools[0].facet.as_ref()).await.is_err());
     }
 
-    /// The storages of workspaces the example configuration names are made
-    /// with the program's plugins, `open_terminal_shared` as before it moved
-    /// into its plugin (issue 327); `open_terminal_docker` is known too,
-    /// checked without a Docker daemon by parameters it refuses.
+    /// The storages of workspaces the example configuration names are made with the program's
+    /// plugins, `open_terminal_shared` among them; `open_terminal_docker` is known too, checked
+    /// without a Docker daemon by parameters it refuses.
     #[tokio::test]
     async fn the_storages_of_workspaces_are_made_with_the_program_s_plugins() {
-        let config = AppConfig::load(example("config.yaml")).unwrap();
-        let plugins = plugins(&rest_plugins());
-        let plugins: Vec<&dyn Plugin> = plugins.iter().map(Arc::as_ref).collect();
-        let backends = Backends::with_plugins(&plugins).unwrap();
-        let secrets = Arc::new(SecretManager::without_vaults(Arc::new(AllowAllPolicy::new())));
-        let services = Services::empty().with(secrets);
-        let storages = backends
-            .make_named::<dyn WorkspaceStorage>(
-                "storage of workspaces",
-                &config.workspaces.storage,
-                &services,
-            )
-            .expect("every type is known");
-        assert!(storages.get("sandbox").is_some(), "the shared Open Terminal of the example");
-        let docker = [(
-            "isolated".to_string(),
-            BackendConfig::new("open_terminal_docker", json!({ "image": "x", "max_run_secs": 0 })),
-        )]
-        .into();
-        let refused = backends
-            .make_named::<dyn WorkspaceStorage>("storage of workspaces", &docker, &services)
-            .map(|_| ())
-            .unwrap_err()
-            .to_string();
+        let kernel_with = |workspaces: WorkspacesConfig| async {
+            let config = AppConfig { workspaces, ..AppConfig::default() };
+            let policies = Policies::new(
+                Arc::new(AllowAllPolicy::new()),
+                Arc::new(ConfidentialityRules::configured(&config)),
+            );
+            let (plugins, libraries) = (plugins(&rest_plugins()), libraries());
+            let stores = StorePlugin::over(Persistence::in_memory(policies.clone()));
+            kernel_of(stores, KernelPlugin::over(config, plugins, libraries, policies)).await
+        };
+        let example = AppConfig::load(example("config.yaml")).unwrap();
+        let kernel = kernel_with(example.workspaces).await.expect("every type is known");
+        let storages: Vec<_> =
+            kernel.workspace_manager().storages().map(|(name, _)| name).collect();
+        assert!(storages.contains(&"sandbox"), "the shared Open Terminal of the example");
+        let docker =
+            BackendConfig::new("open_terminal_docker", json!({ "image": "x", "max_run_secs": 0 }));
+        let isolated = WorkspacesConfig { storage: [("isolated".to_string(), docker)].into() };
+        let refused = kernel_with(isolated).await.map(drop).unwrap_err();
+        let refused = format!("{refused:#}");
         assert!(
             refused.contains("max_run_secs") && !refused.contains("no backend of this type"),
             "{refused}"

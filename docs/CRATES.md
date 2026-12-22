@@ -52,6 +52,7 @@ flowchart TD
     api["caelumora-api"]
     domain["caelumora-domain"]
     entity["caelumora-entity"]
+    factory["caelumora-factory"]
     kernel["caelumora-kernel"]
     locks["caelumora-locks"]
     logging["caelumora-logging"]
@@ -75,8 +76,8 @@ flowchart TD
     both -. "kernel" .-> store
     decision & kernel & model & model_comfyui & model_ollama & model_systemone & open_terminal & rest_server & store_home & store_json & store_postgres & subagents --> api
     plugins --> domain
-    decision & model & model_comfyui & model_ollama & model_systemone & open_terminal & rest_server & store_home & store_json & store_postgres & subagents --> kernel
-    events & kernel --> microkernel
+    decision & model & open_terminal & rest_server & store_home & subagents --> kernel
+    events & kernel & model_comfyui & model_ollama & model_systemone & open_terminal & store & store_home & store_json & store_postgres --> microkernel
     decision & model_comfyui & model_ollama & model_systemone --> model
     decision & entity & events & kernel & model & model_systemone & open_terminal & rest_server & store & store_json & store_postgres & subagents --> security
     store_home --> store_json
@@ -87,6 +88,7 @@ flowchart TD
     agents -. "test-support" .-> kernel
     agents -. "test-support" .-> store
     api & entity & kernel & locks & logging & rest_api & rest_server & security & store --> domain
+    api & domain & kernel & model_comfyui & model_ollama & model_systemone & open_terminal & store & store_home & store_json & store_postgres --> factory
     entity & kernel & rest_server & store_home & store_json & store_postgres --> store
     kernel & locks & subagents --> entity
     kernel & rest_server --> events
@@ -104,8 +106,8 @@ those it takes with other features than their default ones.
 <!-- crate-graph.sh: programs -->
 | Program | Depends on |
 |---|---|
-| `caelumora-app` | every crate of the graph but `caelumora-entity`, `caelumora-locks`, `caelumora-rest-api`, `caelumora-security`, `caelumora-store` and `caelumora-store-home` |
-| `caelumora-tui` | every crate of the graph but `caelumora-entity`, `caelumora-locks`, `caelumora-rest-api`, `caelumora-rest-server` and `caelumora-store`; `caelumora-artifacts`, `caelumora-memory`, `caelumora-notes` and `caelumora-skills` with `kernel` and `library` alone |
+| `caelumora-app` | every crate of the graph but `caelumora-entity`, `caelumora-factory`, `caelumora-locks`, `caelumora-rest-api`, `caelumora-security` and `caelumora-store-home` |
+| `caelumora-tui` | every crate of the graph but `caelumora-entity`, `caelumora-factory`, `caelumora-locks`, `caelumora-rest-api` and `caelumora-rest-server`; `caelumora-artifacts`, `caelumora-memory`, `caelumora-notes` and `caelumora-skills` with `kernel` and `library` alone |
 <!-- crate-graph.sh: end -->
 
 Until issue [522](../issues/522-two-crates-named-model.md), `caelumora-domain` was named
@@ -122,9 +124,13 @@ named `caelumora-workspace-tools` and `caelumora-tool-mcp` `caelumora-mcp`.
 
 The graph is not only what has grown, but holds rules of the design:
 
-*   `caelumora-domain` depends on no crate of the workspace, `caelumora-api` and
-    `caelumora-rest-api` on the domain alone: the API is what the agent side is given of the kernel,
-    the wire of the REST API is read without the server.
+*   `caelumora-domain` depends on `caelumora-factory` alone, `caelumora-api` on the domain and the
+    factory, `caelumora-rest-api` on the domain alone: the API is what the agent side is given of
+    the kernel, the wire of the REST API is read without the server. The domain and the API
+    re-export what of the factory they offer (`BackendConfig`, `type_map`, `Params`,
+    `FactoryError`, `RegisteredTwice`), and the kernel what its plugins name of it
+    (`NamedBackends`, `BackendFactories`) and of the microkernel (`ServiceDecl`), so that a library
+    and a plugin of the kernel name it by them.
 *   A library links the API, the domain and other libraries, never the kernel, `caelumora-security`
     or `caelumora-store` (issues 516, 517): it reaches the kernel through the API alone, and nothing
     that decides is there for it to name. `scripts/library-deps.sh` checks it, from the pre-commit
@@ -132,17 +138,23 @@ The graph is not only what has grown, but holds rules of the design:
     at once - without their features, and with `library` alone. `caelumora-agents` links the kernel
     and the stores only with `test-support`, the feature its tests and those of other libraries
     build the kernel's world with.
-*   `caelumora-microkernel` links no crate of the workspace: it wires services by type and knows
-    no subject. `scripts/library-deps.sh` checks it.
+*   `caelumora-microkernel` and `caelumora-factory` link no crate of the workspace: the one wires
+    services by type, the other makes a backend or a component of its configuration, and neither
+    knows a subject. `scripts/library-deps.sh` checks it.
 *   A plugin of the kernel links the kernel, which it extends (see [PLUGINS.md](PLUGINS.md)). A
-    plugin of the microkernel alone, as `caelumora-events`, links what its services use and the
-    microkernel, not the kernel. A crate of a service that the kernel's plugin registers, as
-    `caelumora-locks`, links what the service uses and neither: it lies beneath the kernel.
+    plugin of the microkernel alone, as `caelumora-events`, `caelumora-store` (`StorePlugin`) or one
+    that brings backends alone, links what its services use and the microkernel, not the kernel to
+    register with it: one that brings backends links the factory, whose `BackendFactories` it
+    provides, and the kernel only for the storages of workspaces and of content and what they are
+    built on, which lie there (`caelumora-open-terminal`, `caelumora-store-home`). A crate of a
+    service that the kernel's plugin registers, as `caelumora-locks`, links what the service uses
+    and neither: it lies beneath the kernel.
 *   Nothing but the programs depends on a plugin - but a crate whose code names the interface of a
     service of the microkernel, which links the plugin of that service until it is handed the
     interface by the wiring (`caelumora-events`, linked by the kernel, the kernel side of the crates
-    on both levels, the REST server and the terminal), a plugin that brings a backend of another
-    plugin's service, as `caelumora-model-ollama`, `caelumora-model-comfyui` and
+    on both levels, the REST server and the terminal; `caelumora-store`, linked by the kernel,
+    `caelumora-entity`, the REST server and the backends of the stores), a plugin that brings a
+    backend of another plugin's service, as `caelumora-model-ollama`, `caelumora-model-comfyui` and
     `caelumora-model-systemone` bring ones of the models of `caelumora-model` (issues 520, 525,
     551), or asks that service, as `caelumora-decision` asks it for a decision model's client, or
     builds a backend on the one of another plugin -, and only the crates that are a plugin and a

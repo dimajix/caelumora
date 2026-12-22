@@ -1,16 +1,16 @@
 //! `AcceptAnyUserBackend`: a development stand-in that accepts every username with any
 //! credential (issue 25), giving the users it names their roles.
 
-use crate::backend::Backends;
 use crate::user::{AuthError, AuthResult, Credential, UserBackend};
 use async_trait::async_trait;
-use caelumora_api::component::{service_of, ComponentError, Params};
+use caelumora_api::component::{service_of, FactoryError, Params};
 use caelumora_api::error::RegisteredTwice;
 use caelumora_domain::role::{RoleError, RoleId, Roles};
 use caelumora_domain::scope::Scope;
 use caelumora_domain::store::{StoreError, StoreResultExt};
 use caelumora_domain::user::{User, UserId};
 use caelumora_domain::value::name::{Name, ScopedName};
+use caelumora_factory::Backends;
 use caelumora_security::confidentiality::ConfidentialityPolicy;
 use caelumora_security::SecurityContext;
 use caelumora_store::EntityStore;
@@ -88,22 +88,22 @@ impl AcceptAnyConfig {
 ///
 /// # Errors
 /// `RegisteredTwice` if what it registers is registered already.
-pub(super) fn register_backend(backends: &mut Backends) -> Result<(), RegisteredTwice> {
-    backends.register::<dyn UserBackend, _, _>(
-        "accept_any",
-        |_, config: AcceptAnyConfig, services| {
-            let users = service_of::<dyn EntityStore<User>>(services)?;
-            let roles = service_of::<dyn ConfidentialityPolicy>(services)?.roles();
-            let backend = config
-                .backend(Arc::clone(users), roles)
-                .map_err(|e| ComponentError::InvalidConfig(e.to_string()))?;
-            tracing::warn!(
-                "User backend 'accept_any' is enabled: ANY username and password will be \
+pub(super) fn register_backend(
+    origin: &str,
+    backends: &mut Backends<dyn UserBackend>,
+) -> Result<(), RegisteredTwice> {
+    backends.register(origin, "accept_any", |_, config: AcceptAnyConfig, services| {
+        let users = service_of::<dyn EntityStore<User>>(services)?;
+        let roles = service_of::<dyn ConfidentialityPolicy>(services)?.roles();
+        let backend = config
+            .backend(Arc::clone(users), roles)
+            .map_err(|e| FactoryError::InvalidParams(e.to_string()))?;
+        tracing::warn!(
+            "User backend 'accept_any' is enabled: ANY username and password will be \
                  accepted. Development only - never expose this server to a network."
-            );
-            Ok(Arc::new(backend))
-        },
-    )
+        );
+        Ok(Arc::new(backend))
+    })
 }
 
 impl AcceptAnyUserBackend {
@@ -203,7 +203,7 @@ mod tests {
     }
 
     fn stores() -> EntityStores {
-        EntityStores::open(&Persistence::in_memory(), &Policies::permitting_all()).unwrap()
+        EntityStores::open(&Persistence::in_memory(Policies::permitting_all())).unwrap()
     }
 
     #[tokio::test]

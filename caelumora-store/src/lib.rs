@@ -11,6 +11,7 @@ pub mod documents;
 pub mod history;
 pub mod memberships;
 pub mod memory;
+pub mod plugin;
 pub mod states;
 #[cfg(any(test, feature = "test-support"))]
 pub mod suite;
@@ -311,23 +312,23 @@ pub struct EntityStores {
 }
 
 impl EntityStores {
-    /// The stores of the kernel's kinds in `persistence`, every access checked by `policies`.
+    /// The stores of the kernel's kinds in `persistence`, every access checked by its policies.
     ///
     /// # Errors
     /// If one cannot be opened.
-    pub fn open(persistence: &Persistence, policies: &Policies) -> StoreResult<Self> {
+    pub fn open(persistence: &Persistence) -> StoreResult<Self> {
         Ok(Self {
-            workspaces: persistence.entity_store(policies)?,
-            groups: persistence.entity_store(policies)?,
-            projects: persistence.entity_store(policies)?,
-            session_templates: persistence.entity_store(policies)?,
-            user_profiles: persistence.entity_store(policies)?,
-            personalities: persistence.entity_store(policies)?,
-            users: persistence.entity_store(policies)?,
-            agents: persistence.entity_store(policies)?,
-            channels: persistence.entity_store(policies)?,
-            sessions: persistence.entity_store(policies)?,
-            component_bundles: persistence.entity_store(policies)?,
+            workspaces: persistence.entity_store()?,
+            groups: persistence.entity_store()?,
+            projects: persistence.entity_store()?,
+            session_templates: persistence.entity_store()?,
+            user_profiles: persistence.entity_store()?,
+            personalities: persistence.entity_store()?,
+            users: persistence.entity_store()?,
+            agents: persistence.entity_store()?,
+            channels: persistence.entity_store()?,
+            sessions: persistence.entity_store()?,
+            component_bundles: persistence.entity_store()?,
         })
     }
 }
@@ -338,7 +339,7 @@ impl EntityStores {
 /// transcripts they hold. It offers each part by a method of its own and is
 /// none of them, so that a backend that keeps only the one part refuses the
 /// other. The checks are the `Persistence`'s, which is made of a backend of
-/// the entities and a backend of the states, and checks a store by the policies it is opened by.
+/// the entities and a backend of the states, and checks every store by its policies.
 #[async_trait]
 pub trait PersistenceBackend: Debug + Send + Sync {
     /// The storage of the documents of `kind`, opened once - asked again,
@@ -373,14 +374,15 @@ pub trait PersistenceBackend: Debug + Send + Sync {
     }
 }
 
-/// The stores (issues 323, 446, 448, 449): of the entities of every kind and of the states, over
-/// the backend of the entities and the backend of the states - one, or two. It holds no policies:
-/// the store of a kind is checked by the policies whoever opens it gives, the same way for every
-/// backend (`CheckedStore`) - the kernel's by its own. It refuses a kind whose name another kind
-/// has already, since the name is what a kind is kept, asked about and announced by (`EntityKind`).
-/// The store of the states is taken from the backend of the states when it is made, and the read
-/// sides of the histories and the transcripts are made over it (`Histories`, `Transcripts`, issue
-/// 657), the same for every backend: a backend that keeps no states refuses them all.
+/// The stores: of the entities of every kind and of the states, over
+/// the backend of the entities and the backend of the states - one, or two. It holds the policies
+/// every store of a kind is checked by, the same way for every backend (`CheckedStore`), so that
+/// whoever opens a store is checked by the policies the stores were made with. It refuses a kind
+/// whose name another kind has already, since the name is what a kind is kept, asked about and
+/// announced by (`EntityKind`). The store of the states is taken from the backend of the states
+/// when it is made, and the read sides of the histories and the transcripts are made over it
+/// (`Histories`, `Transcripts`), the same for every backend: a backend that keeps no states refuses
+/// them all.
 #[derive(Debug, Clone)]
 pub struct Persistence {
     /// What the entities are kept in.
@@ -390,31 +392,37 @@ pub struct Persistence {
     state_store: Arc<dyn StateStore>,
     history_store: Arc<dyn HistoryStore>,
     transcript_store: Arc<dyn TranscriptStore>,
+    /// What every access to a store of a kind is checked by.
+    policies: Policies,
     /// The type of each kind opened, by its name.
     kinds: Arc<Mutex<HashMap<EntityKind, TypeKey>>>,
 }
 
 impl Persistence {
-    /// The stores of the entities in `entities` and of the states in `states`.
+    /// The stores of the entities in `entities` and of the states in `states`, every access to a
+    /// store of a kind checked by `policies`.
     ///
     /// # Errors
     /// If `states` keeps no states, or its state store cannot be opened.
     pub fn new(
         entities: Arc<dyn PersistenceBackend>,
         states: Arc<dyn PersistenceBackend>,
+        policies: Policies,
     ) -> StoreResult<Self> {
         let state_store = Arc::clone(&states).state_store()?;
-        Ok(Self::of(entities, states, state_store))
+        Ok(Self::of(entities, states, state_store, policies))
     }
 
     /// The stores over `entities` and `states`, whose store of the states is `state_store`, with
-    /// the read sides over it.
+    /// the read sides over it, checked by `policies`.
     fn of(
         entities: Arc<dyn PersistenceBackend>,
         states: Arc<dyn PersistenceBackend>,
         state_store: Arc<dyn StateStore>,
+        policies: Policies,
     ) -> Self {
         Self {
+            policies,
             history_store: Arc::new(Histories::over(Arc::clone(&state_store))),
             transcript_store: Arc::new(Transcripts::over(Arc::clone(&state_store))),
             state_store,
@@ -424,20 +432,26 @@ impl Persistence {
         }
     }
 
-    /// The stores of the entities and of the states, both in `backend`.
+    /// The stores of the entities and of the states, both in `backend`, checked by `policies`.
     ///
     /// # Errors
     /// As `new`.
-    pub fn over(backend: Arc<dyn PersistenceBackend>) -> StoreResult<Self> {
-        Self::new(Arc::clone(&backend), backend)
+    pub fn over(backend: Arc<dyn PersistenceBackend>, policies: Policies) -> StoreResult<Self> {
+        Self::new(Arc::clone(&backend), backend, policies)
     }
 
-    /// Stores in memory, the entities and the states in one - for tests and throwaway setups.
-    /// Unlike `over`, it cannot fail: the memory store is the state store itself.
-    pub fn in_memory() -> Self {
+    /// Stores in memory, the entities and the states in one, checked by `policies` - for tests
+    /// and throwaway setups. Unlike `over`, it cannot fail: the memory store is the state store
+    /// itself.
+    pub fn in_memory(policies: Policies) -> Self {
         let memory = Arc::new(MemoryStore::new());
         let backend: Arc<dyn PersistenceBackend> = Arc::<MemoryStore>::clone(&memory);
-        Self::of(Arc::clone(&backend), backend, memory)
+        Self::of(Arc::clone(&backend), backend, memory, policies)
+    }
+
+    /// What every access to a store of a kind is checked by.
+    pub fn policies(&self) -> &Policies {
+        &self.policies
     }
 
     /// Makes its backends ready to be used (`PersistenceBackend::open`):
@@ -471,16 +485,13 @@ impl Persistence {
         Arc::clone(&self.transcript_store)
     }
 
-    /// The store of the kind `T`, every access checked by `policies`: over the one storage of the
-    /// kind its backend keeps, whoever opens it, and by whichever policies.
+    /// The store of the kind `T`, every access checked by the policies: over the one storage of
+    /// the kind its backend keeps, whoever opens it.
     ///
     /// # Errors
     /// `StoreError::Conflict` if another kind has the name of `T`; whatever opening its storage
     /// fails with.
-    pub fn entity_store<T: Stored>(
-        &self,
-        policies: &Policies,
-    ) -> StoreResult<Arc<dyn EntityStore<T>>> {
+    pub fn entity_store<T: Stored>(&self) -> StoreResult<Arc<dyn EntityStore<T>>> {
         let kind = TypeKey::of::<T>();
         {
             let mut kinds = self.kinds.lock().unwrap_or_else(PoisonError::into_inner);
@@ -495,7 +506,7 @@ impl Persistence {
             }
         }
         let storage = self.entities.documents(T::KIND, Document::read::<T>)?;
-        Ok(Arc::new(CheckedStore::<T>::new(storage, policies)))
+        Ok(Arc::new(CheckedStore::<T>::new(storage, &self.policies)))
     }
 }
 
@@ -712,7 +723,7 @@ mod tests {
     /// was where it refuses the write.
     #[tokio::test]
     async fn an_entity_written_is_noted_as_changed_then() {
-        let stores = EntityStores::open(&Persistence::in_memory(), &Policies::permitting_all());
+        let stores = EntityStores::open(&Persistence::in_memory(Policies::permitting_all()));
         let sessions = &stores.unwrap().sessions;
         let system = SecurityContext::system();
         let long_ago = DateTime::<Utc>::UNIX_EPOCH;
@@ -735,7 +746,7 @@ mod tests {
     /// one purged, or never made, is not.
     #[tokio::test]
     async fn an_entity_is_kept_until_it_is_purged() {
-        let stores = EntityStores::open(&Persistence::in_memory(), &Policies::permitting_all());
+        let stores = EntityStores::open(&Persistence::in_memory(Policies::permitting_all()));
         let sessions = &stores.unwrap().sessions;
         let system = SecurityContext::system();
         let mut there = bare_session(SessionId::new());
@@ -760,7 +771,7 @@ mod tests {
     /// and overwrites nothing (issue 492).
     #[tokio::test]
     async fn a_change_written_meanwhile_elsewhere_is_made_again() {
-        let stores = EntityStores::open(&Persistence::in_memory(), &Policies::permitting_all());
+        let stores = EntityStores::open(&Persistence::in_memory(Policies::permitting_all()));
         let sessions = &stores.unwrap().sessions;
         let system = &SecurityContext::system();
         let mut session = bare_session(SessionId::new());
@@ -802,7 +813,7 @@ mod tests {
             Session { name: Name::new("session1").unwrap(), ..bare_session(SessionId::new()) };
         let mut session2 =
             Session { name: Name::new("session2").unwrap(), ..bare_session(SessionId::new()) };
-        let store = EntityStores::open(&Persistence::in_memory(), &Policies::permitting_all())
+        let store = EntityStores::open(&Persistence::in_memory(Policies::permitting_all()))
             .unwrap()
             .sessions;
         let ctx = SecurityContext::default();
@@ -887,8 +898,8 @@ mod tests {
     /// deleted, its purge begun, so that no restoring takes it back.
     #[tokio::test]
     async fn what_goes_with_it_goes_between_beginning_the_purge_and_purging() {
-        let notes = Persistence::in_memory()
-            .entity_store::<Note>(&Policies::permitting_all())
+        let notes = Persistence::in_memory(Policies::permitting_all())
+            .entity_store::<Note>()
             .expect("the store of notes opens");
         let system = SecurityContext::system();
         let mut note = new_note();
@@ -954,38 +965,38 @@ mod tests {
         }
     }
 
-    /// A kind is kept in one storage of its backend however it is opened, by whichever policies
-    /// (issue 449), and no two kinds share a name.
+    /// A kind is kept in one storage of its backend however it is opened, and no two kinds share a
+    /// name.
     #[tokio::test]
     async fn a_kind_is_kept_in_one_storage_however_it_is_opened_and_no_two_kinds_of_one_name() {
         let memory = Arc::new(MemoryStore::new());
-        let backend = Persistence::over(Arc::<MemoryStore>::clone(&memory)).unwrap();
-        let notes = backend.entity_store::<Note>(&Policies::permitting_all()).unwrap();
+        let backend =
+            Persistence::over(Arc::<MemoryStore>::clone(&memory), Policies::permitting_all());
+        let backend = backend.unwrap();
+        let notes = backend.entity_store::<Note>().unwrap();
         let mut note = new_note();
         notes.create(&SecurityContext::system(), &mut note).await.unwrap();
-        let owners = Policies::by_default_rules(Arc::new(OwnershipPolicy::new()));
-        let again = backend.entity_store::<Note>(&owners).unwrap();
+        let again = backend.entity_store::<Note>().unwrap();
         assert!(
             again.get(&SecurityContext::system(), note.id).await.is_ok(),
-            "the same storage, opened again by other policies"
+            "the same storage, opened again"
         );
-        EntityStores::open(&backend, &Policies::permitting_all()).unwrap();
-        let refused = backend
-            .entity_store::<Impostor>(&Policies::permitting_all())
-            .expect_err("named as the groups are");
+        EntityStores::open(&backend).unwrap();
+        let refused = backend.entity_store::<Impostor>().expect_err("named as the groups are");
         assert!(
             matches!(&refused, StoreError::Conflict(why) if why.contains("'group'")),
             "{refused}"
         );
-        let other = Persistence::over(memory).unwrap();
+        let owners = Policies::by_default_rules(Arc::new(OwnershipPolicy::new()));
+        let other = Persistence::over(memory, owners).unwrap();
         assert!(
             other
-                .entity_store::<Note>(&Policies::permitting_all())
+                .entity_store::<Note>()
                 .unwrap()
                 .get(&SecurityContext::system(), note.id)
                 .await
                 .is_ok(),
-            "one storage of a kind in a backend"
+            "one storage of a kind in a backend, as another process over it reads it"
         );
     }
 }

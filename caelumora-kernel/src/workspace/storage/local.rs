@@ -10,10 +10,9 @@ use super::{
     check_max_file_bytes, check_max_run_secs, default_max_file_bytes, default_max_run_secs,
     ProcessKey, WorkspaceStorage,
 };
-use crate::backend::Backends;
 use crate::content::local_file::{write_whole, WriteFailure};
 use async_trait::async_trait;
-use caelumora_api::component::{ComponentError, ComponentResult, Params};
+use caelumora_api::component::{FactoryError, FactoryResult, Params};
 use caelumora_api::content::ByteStream;
 use caelumora_api::error::RegisteredTwice;
 use caelumora_api::workspace::files::{
@@ -23,6 +22,7 @@ use caelumora_api::workspace::shell::Shell;
 use caelumora_api::workspace::{StorageError, StorageResult};
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::workspace::WorkspaceId;
+use caelumora_factory::Backends;
 use futures::future::join_all;
 use serde::Deserialize;
 use std::fs::{self as std_fs, Metadata};
@@ -60,9 +60,9 @@ struct LocalStorageConfig {
 
 impl Params for LocalStorageConfig {
     /// # Errors
-    /// `InvalidConfig` if `max_run_secs` is no time a process may run, or `max_file_bytes` no size
+    /// `InvalidParams` if `max_run_secs` is no time a process may run, or `max_file_bytes` no size
     /// a file may have.
-    fn check(&self) -> ComponentResult<()> {
+    fn check(&self) -> FactoryResult<()> {
         check_max_run_secs(self.max_run_secs)?;
         check_max_file_bytes(self.max_file_bytes)
     }
@@ -99,7 +99,7 @@ struct DirectoryStorageConfig {
 impl Params for DirectoryStorageConfig {
     /// # Errors
     /// As `LocalStorageConfig::check`.
-    fn check(&self) -> ComponentResult<()> {
+    fn check(&self) -> FactoryResult<()> {
         check_max_run_secs(self.max_run_secs)?;
         check_max_file_bytes(self.max_file_bytes)
     }
@@ -109,38 +109,35 @@ impl Params for DirectoryStorageConfig {
 ///
 /// # Errors
 /// `RegisteredTwice` if what it registers is registered already.
-pub(super) fn register_backends(backends: &mut Backends) -> Result<(), RegisteredTwice> {
-    backends.register::<dyn WorkspaceStorage, _, _>(
-        "local",
-        |_, config: LocalStorageConfig, _| {
-            Ok(Arc::new(LocalStorage::new(
-                config.root,
-                config.shell,
-                Duration::from_secs(config.max_run_secs),
-                config.max_file_bytes,
-                config.destination,
-            )))
-        },
-    )?;
-    backends.register::<dyn WorkspaceStorage, _, _>(
-        "directory",
-        |_, config: DirectoryStorageConfig, _| {
-            let dir = std_fs::canonicalize(&config.dir).map_err(|e| {
-                ComponentError::InvalidConfig(format!("dir cannot be reached: {}", e.kind()))
-            })?;
-            if !dir.is_dir() {
-                return Err(ComponentError::InvalidConfig("dir is no directory".to_string()));
-            }
-            let storage = LocalStorage::new(
-                config.root,
-                config.shell,
-                Duration::from_secs(config.max_run_secs),
-                config.max_file_bytes,
-                Some(config.destination),
-            );
-            Ok(Arc::new(storage.sharing(dir, config.environment)))
-        },
-    )?;
+pub(super) fn register_backends(
+    origin: &str,
+    backends: &mut Backends<dyn WorkspaceStorage>,
+) -> Result<(), RegisteredTwice> {
+    backends.register(origin, "local", |_, config: LocalStorageConfig, _| {
+        Ok(Arc::new(LocalStorage::new(
+            config.root,
+            config.shell,
+            Duration::from_secs(config.max_run_secs),
+            config.max_file_bytes,
+            config.destination,
+        )))
+    })?;
+    backends.register(origin, "directory", |_, config: DirectoryStorageConfig, _| {
+        let dir = std_fs::canonicalize(&config.dir).map_err(|e| {
+            FactoryError::InvalidParams(format!("dir cannot be reached: {}", e.kind()))
+        })?;
+        if !dir.is_dir() {
+            return Err(FactoryError::InvalidParams("dir is no directory".to_string()));
+        }
+        let storage = LocalStorage::new(
+            config.root,
+            config.shell,
+            Duration::from_secs(config.max_run_secs),
+            config.max_file_bytes,
+            Some(config.destination),
+        );
+        Ok(Arc::new(storage.sharing(dir, config.environment)))
+    })?;
     Ok(())
 }
 
@@ -486,6 +483,13 @@ mod tests {
     use std::slice;
     use tempfile::TempDir;
 
+    /// The storages of workspaces the kernel brings.
+    fn own() -> Backends<dyn WorkspaceStorage> {
+        let mut backends = Backends::new();
+        register_backends("the kernel", &mut backends).unwrap();
+        backends
+    }
+
     fn content(text: &'static str) -> ByteStream {
         Box::pin(stream::iter([Ok(Bytes::from_static(text.as_bytes()))]))
     }
@@ -699,11 +703,7 @@ mod tests {
     fn its_parameters_are_a_root_and_what_it_takes_by_default() {
         let make = |params: Value| {
             let storages = [("dev".to_string(), BackendConfig::new("local", params))].into();
-            Backends::built_in().unwrap().make_named::<dyn WorkspaceStorage>(
-                "storage of workspaces",
-                &storages,
-                &Services::empty(),
-            )
+            own().make_named("storage of workspaces", &storages, &Services::empty())
         };
         let plain = make(json!({ "root": "x" })).expect("a root alone");
         assert!(
@@ -842,13 +842,8 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let make = |params: Value| {
             let storages = [("here".to_string(), BackendConfig::new("directory", params))].into();
-            Backends::built_in()
-                .unwrap()
-                .make_named::<dyn WorkspaceStorage>(
-                    "storage of workspaces",
-                    &storages,
-                    &Services::empty(),
-                )
+            own()
+                .make_named("storage of workspaces", &storages, &Services::empty())
                 .map(drop)
                 .map_err(|e| e.to_string())
         };

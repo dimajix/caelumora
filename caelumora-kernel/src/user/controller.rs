@@ -337,11 +337,10 @@ mod tests {
     /// The controller of `user`, keeping everything in `store`.
     fn controller_in(
         store: &Persistence,
-        policies: &Policies,
         user: &User,
         event_publisher: Arc<dyn EventPublisher>,
     ) -> UserController {
-        let stores = EntityStores::open(store, policies).unwrap();
+        let stores = EntityStores::open(store).unwrap();
         let profile = UserProfile::new(user.id, None);
         UserController::new(
             user.clone(),
@@ -357,9 +356,9 @@ mod tests {
     /// of what was written is overwritten.
     #[tokio::test]
     async fn a_change_is_made_again_on_the_profile_as_written_meanwhile() {
-        let store = Persistence::in_memory();
+        let store = Persistence::in_memory(Policies::permitting_all());
         let user = make_user("alice");
-        let controller = controller_in(&store, &Policies::permitting_all(), &user, Arc::new(()));
+        let controller = controller_in(&store, &user, Arc::new(()));
         let hers = as_user(user.id);
         let rule = ApprovalRule::new(
             ToolMatcher { tool: "shell".to_string(), arguments: Default::default() },
@@ -370,7 +369,7 @@ mod tests {
         .unwrap();
         let mut elsewhere = UserProfile::new(user.id, None);
         elsewhere.add_approval_rule(rule.clone()).unwrap();
-        EntityStores::open(&store, &Policies::permitting_all())
+        EntityStores::open(&store)
             .unwrap()
             .user_profiles
             .create(&hers, &mut elsewhere)
@@ -391,12 +390,11 @@ mod tests {
 
     #[tokio::test]
     async fn a_profile_is_stored_first_then_taken_over_and_announced() {
-        let store = Persistence::in_memory();
-        let policies = Policies::by_default_rules(Arc::new(OwnershipPolicy::new()));
+        let store =
+            Persistence::in_memory(Policies::by_default_rules(Arc::new(OwnershipPolicy::new())));
         let announced = Arc::new(Announced::default());
         let user = make_user("alice");
-        let controller =
-            controller_in(&store, &policies, &user, Arc::<Announced>::clone(&announced));
+        let controller = controller_in(&store, &user, Arc::<Announced>::clone(&announced));
         let hers = as_user(user.id);
 
         for text in ["I run the budget.", "I run the budget and the team."] {
@@ -411,7 +409,7 @@ mod tests {
                 "live"
             );
             assert_eq!(
-                EntityStores::open(&store, &policies)
+                EntityStores::open(&store)
                     .unwrap()
                     .user_profiles
                     .get(&hers, user.id)
@@ -437,13 +435,12 @@ mod tests {
     /// user anew; another user's change names that user.
     #[tokio::test]
     async fn the_roles_are_read_anew_as_stored() {
-        let store = Persistence::in_memory();
-        let policies = Policies::permitting_all();
-        let users = EntityStores::open(&store, &policies).unwrap().users;
+        let store = Persistence::in_memory(Policies::permitting_all());
+        let users = EntityStores::open(&store).unwrap().users;
         let system = SecurityContext::system();
         let mut user = make_user("alice");
         users.create(&system, &mut user).await.unwrap();
-        let controller = controller_in(&store, &policies, &user, Arc::new(()));
+        let controller = controller_in(&store, &user, Arc::new(()));
         let staff = RoleId::new();
         let other = UserId::new();
         let elsewhere =
@@ -464,14 +461,13 @@ mod tests {
     /// once it is restored.
     #[tokio::test]
     async fn a_user_found_gone_acts_with_no_roles() {
-        let store = Persistence::in_memory();
-        let policies = Policies::permitting_all();
-        let users = EntityStores::open(&store, &policies).unwrap().users;
+        let store = Persistence::in_memory(Policies::permitting_all());
+        let users = EntityStores::open(&store).unwrap().users;
         let system = SecurityContext::system();
         let staff = RoleId::new();
         let mut user = User { roles: vec![staff], ..make_user("alice") };
         users.create(&system, &mut user).await.unwrap();
-        let controller = controller_in(&store, &policies, &user, Arc::new(()));
+        let controller = controller_in(&store, &user, Arc::new(()));
 
         users.delete(&system, user.id, &Removal::now(ActorId::System)).await.unwrap();
         controller.reload().await.unwrap();
@@ -486,12 +482,11 @@ mod tests {
 
     #[tokio::test]
     async fn a_refused_profile_changes_nothing() {
-        let store = Persistence::in_memory();
-        let policies = Policies::by_default_rules(Arc::new(OwnershipPolicy::new()));
+        let store =
+            Persistence::in_memory(Policies::by_default_rules(Arc::new(OwnershipPolicy::new())));
         let announced = Arc::new(Announced::default());
         let user = make_user("alice");
-        let controller =
-            controller_in(&store, &policies, &user, Arc::<Announced>::clone(&announced));
+        let controller = controller_in(&store, &user, Arc::<Announced>::clone(&announced));
 
         let invalid = controller.set_profile(&as_user(user.id), Some("a\u{1b}[2Jb"), None).await;
         assert!(matches!(invalid, Err(StoreError::Invalid(_))), "{invalid:?}");
@@ -511,10 +506,10 @@ mod tests {
 
     #[tokio::test]
     async fn a_rule_is_added_and_taken_back_by_the_user_alone() {
-        let store = Persistence::in_memory();
-        let policies = Policies::by_default_rules(Arc::new(OwnershipPolicy::new()));
+        let store =
+            Persistence::in_memory(Policies::by_default_rules(Arc::new(OwnershipPolicy::new())));
         let user = make_user("alice");
-        let controller = controller_in(&store, &policies, &user, Arc::new(()));
+        let controller = controller_in(&store, &user, Arc::new(()));
         let hers = as_user(user.id);
         controller.set_profile(&hers, Some("I run the budget."), None).await.unwrap();
         let rule = ApprovalRule::new(
@@ -535,7 +530,7 @@ mod tests {
         controller.add_approval_rule(&hers, rule.clone()).await.expect("hers");
         assert_eq!(controller.profile().approval_rules(), slice::from_ref(&rule), "live");
         assert_eq!(
-            EntityStores::open(&store, &policies)
+            EntityStores::open(&store)
                 .unwrap()
                 .user_profiles
                 .get(&hers, user.id)
@@ -579,13 +574,12 @@ mod tests {
     /// A profile written elsewhere is the controller's once it read the user anew.
     #[tokio::test]
     async fn a_profile_written_elsewhere_is_read_anew() {
-        let store = Persistence::in_memory();
-        let policies = Policies::permitting_all();
-        let stores = EntityStores::open(&store, &policies).unwrap();
+        let store = Persistence::in_memory(Policies::permitting_all());
+        let stores = EntityStores::open(&store).unwrap();
         let system = SecurityContext::system();
         let mut user = make_user("alice");
         stores.users.create(&system, &mut user).await.unwrap();
-        let controller = controller_in(&store, &policies, &user, Arc::new(()));
+        let controller = controller_in(&store, &user, Arc::new(()));
         let mut changed =
             UserProfile::new(user.id, Some(Introduction::new("I run the budget.").unwrap()));
 

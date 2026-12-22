@@ -358,7 +358,7 @@ mod tests {
     #[tokio::test]
     async fn a_controller_is_made_once_and_handed_out_to_whom_may_read_it() {
         let policies = Policies::by_default_rules(Arc::new(OwnershipPolicy::new()));
-        let stores = EntityStores::open(&Persistence::in_memory(), &policies).unwrap();
+        let stores = EntityStores::open(&Persistence::in_memory(policies.clone())).unwrap();
         let owner = ActorId::User(UserId::new());
         let helper = agent(&stores, "helper", owner).await;
         let (events, _) = broadcast::channel(16);
@@ -388,7 +388,7 @@ mod tests {
     #[tokio::test]
     async fn a_live_controller_reads_anew_what_is_announced_about_it() {
         let policies = Policies::permitting_all();
-        let stores = EntityStores::open(&Persistence::in_memory(), &policies).unwrap();
+        let stores = EntityStores::open(&Persistence::in_memory(policies.clone())).unwrap();
         let owner = ActorId::User(UserId::new());
         let (events, _) = broadcast::channel(16);
         let (controllers, _) = shared(&stores.agents, &policies, &events);
@@ -420,7 +420,7 @@ mod tests {
     #[tokio::test]
     async fn a_kind_that_lost_announcements_reads_its_own_anew_and_no_others() {
         let policies = Policies::permitting_all();
-        let stores = EntityStores::open(&Persistence::in_memory(), &policies).unwrap();
+        let stores = EntityStores::open(&Persistence::in_memory(policies.clone())).unwrap();
         let owner = ActorId::User(UserId::new());
         let (agent_events, _) = broadcast::channel(1);
         let (project_events, _) = broadcast::channel(16);
@@ -455,7 +455,7 @@ mod tests {
     #[tokio::test]
     async fn a_deleted_document_is_handed_out_to_nobody_until_it_is_restored() {
         let policies = Policies::permitting_all();
-        let stores = EntityStores::open(&Persistence::in_memory(), &policies).unwrap();
+        let stores = EntityStores::open(&Persistence::in_memory(policies.clone())).unwrap();
         let owner = ActorId::User(UserId::new());
         let (events, _) = broadcast::channel(16);
         let (controllers, loads) = shared(&stores.agents, &policies, &events);
@@ -492,7 +492,7 @@ mod tests {
     #[tokio::test]
     async fn a_deletion_through_the_lifecycle_is_taken_in_as_it_is_made() {
         let policies = Policies::permitting_all();
-        let stores = EntityStores::open(&Persistence::in_memory(), &policies).unwrap();
+        let stores = EntityStores::open(&Persistence::in_memory(policies.clone())).unwrap();
         let owner = ActorId::User(UserId::new());
         let registry = Arc::new(LiveRegistry::default());
         let dependent: Arc<dyn Dependent<Agent>> =
@@ -523,7 +523,7 @@ mod tests {
     #[tokio::test]
     async fn a_deletion_whose_announcement_was_lost_is_found_by_catching_up() {
         let policies = Policies::permitting_all();
-        let stores = EntityStores::open(&Persistence::in_memory(), &policies).unwrap();
+        let stores = EntityStores::open(&Persistence::in_memory(policies.clone())).unwrap();
         let owner = ActorId::User(UserId::new());
         let (events, _) = broadcast::channel(1);
         let (controllers, _) = shared(&stores.agents, &policies, &events);

@@ -289,10 +289,11 @@ tells what the move did. Where the agent stands is derived.
 
 ### Wired by the microkernel
 
-A service declares the interfaces it provides, each with its reach, and those it uses; the
-microkernel makes it of what it declared, and refuses a use that was not declared or that its reach
-does not admit. What a service opens is opened after every service is made. A frontend is built the
-same way.
+A service declares the interfaces it provides, each with its reach, those it uses, and the
+extension points it holds (`needs`), which any number of services provide; the microkernel makes it
+of what it declared, and refuses a use that was not declared, that its reach does not admit, or of
+an extension point by any but its holder. What a service opens is opened after every service is
+made. A frontend is built the same way.
 **Not:** a service fetched from another past the wiring; a reach checked by convention; a factory
 waiting on a network.
 [ARCHITECTURE.md](ARCHITECTURE.md#the-microkernel)

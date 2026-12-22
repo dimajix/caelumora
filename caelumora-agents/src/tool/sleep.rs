@@ -9,8 +9,8 @@ use crate::prompt::{texts_of, writing_for_the_model, NAMESPACE};
 use crate::tool::{FixedTools, Invocation, Tool, ToolError, ToolOutput, ToolProvider, ToolResult};
 use crate::turn::Turn;
 use async_trait::async_trait;
-use caelumora_api::component::{ComponentError, ComponentResult, Params};
 use caelumora_api::component::{ComponentFacets, ComponentKind, LibraryComponents};
+use caelumora_api::component::{FactoryError, FactoryResult, Params};
 use caelumora_api::error::RegisteredTwice;
 use caelumora_api::operation::{arguments, described, tool_text, Operation};
 use caelumora_domain::operation::{
@@ -48,10 +48,10 @@ fn default_seconds() -> f64 {
 
 impl Params for SleepParams {
     /// # Errors
-    /// `InvalidConfig` if `seconds` is no time `sleep` waits.
-    fn check(&self) -> ComponentResult<()> {
+    /// `InvalidParams` if `seconds` is no time `sleep` waits.
+    fn check(&self) -> FactoryResult<()> {
         if duration(self.seconds).is_none() {
-            return Err(ComponentError::InvalidConfig(format!(
+            return Err(FactoryError::InvalidParams(format!(
                 "parameter 'seconds' must be a number between 0 and {MAX_SECONDS}"
             )));
         }

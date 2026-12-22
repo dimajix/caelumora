@@ -3,7 +3,6 @@
 //! written whole or not at all, as the files of a local workspace are.
 
 use super::{ContentResult, ContentStorage};
-use crate::backend::Backends;
 use crate::content::local_file::{write_whole, WriteFailure};
 use async_trait::async_trait;
 use caelumora_api::component::Params;
@@ -11,6 +10,7 @@ use caelumora_api::content::ByteStream;
 use caelumora_api::error::ContentError;
 use caelumora_api::error::RegisteredTwice;
 use caelumora_domain::confidentiality::Classification;
+use caelumora_factory::Backends;
 use serde::Deserialize;
 use std::io::ErrorKind;
 use std::path::PathBuf;
@@ -37,8 +37,11 @@ impl Params for LocalContentConfig {}
 ///
 /// # Errors
 /// `RegisteredTwice` if what it registers is registered already.
-pub(super) fn register_backend(backends: &mut Backends) -> Result<(), RegisteredTwice> {
-    backends.register::<dyn ContentStorage, _, _>("local", |_, config: LocalContentConfig, _| {
+pub(super) fn register_backend(
+    origin: &str,
+    backends: &mut Backends<dyn ContentStorage>,
+) -> Result<(), RegisteredTwice> {
+    backends.register(origin, "local", |_, config: LocalContentConfig, _| {
         Ok(Arc::new(LocalContentStorage::new(config.root, config.destination)))
     })
 }

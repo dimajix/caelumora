@@ -17,10 +17,10 @@ use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::config::AppConfig;
 use caelumora_domain::message::{Message, MessageEvent};
 use caelumora_domain::operation::OperationDescription;
-use caelumora_kernel::backend::Backends;
-use caelumora_kernel::kernel::{Kernel, KernelBuilder};
-use caelumora_kernel::plugin::Plugin;
+use caelumora_factory::{BackendFactories, Backends};
+use caelumora_kernel::kernel::Kernel;
 use caelumora_kernel::testing::TestKernel;
+use caelumora_microkernel::{PluginBuilder, Reach, ServiceDecl, WiringError};
 use caelumora_security::SecurityContext;
 use futures::stream::{self, BoxStream, StreamExt};
 use serde::Deserialize;
@@ -150,26 +150,58 @@ impl DecisionModelBackend for Judging {
 /// Brings the backends `answering`, `drawing` and `judging`.
 struct TestModels;
 
-impl Plugin for TestModels {
+impl caelumora_microkernel::Plugin for TestModels {
     fn name(&self) -> &'static str {
         "test_models"
     }
 
-    fn backends(&self, backends: &mut Backends) -> Result<(), RegisteredTwice> {
-        backends.register::<dyn LanguageModelBackend, Answer, _>(ANSWERING, |_, answer, _| {
-            Ok(Arc::new(Answering(answer)))
-        })?;
-        backends.register::<dyn ImageModelBackend, Drawn, _>(DRAWING, |name, drawn, _| {
-            Ok(Arc::new(Drawing { name: name.to_string(), drawn }))
-        })?;
-        backends.register::<dyn DecisionModelBackend, Judged, _>(JUDGING, |_, judged, _| {
-            Ok(Arc::new(Judging(judged)))
-        })?;
-        Ok(())
+    fn register(&self, builder: &mut PluginBuilder<'_>) -> Result<(), WiringError> {
+        let models = Arc::new(TestModels);
+        let reach = Reach::SERVICES;
+        builder.service(
+            ServiceDecl::given(self.name())
+                .offers::<dyn BackendFactories<dyn LanguageModelBackend>>(
+                    Arc::<TestModels>::clone(&models),
+                    reach,
+                )
+                .offers::<dyn BackendFactories<dyn ImageModelBackend>>(
+                    Arc::<TestModels>::clone(&models),
+                    reach,
+                )
+                .offers::<dyn BackendFactories<dyn DecisionModelBackend>>(models, reach),
+        )
     }
+}
 
-    fn register(&self, _: &mut KernelBuilder) -> Result<()> {
-        Ok(())
+impl BackendFactories<dyn LanguageModelBackend> for TestModels {
+    fn register(
+        &self,
+        origin: &str,
+        backends: &mut Backends<dyn LanguageModelBackend>,
+    ) -> Result<(), RegisteredTwice> {
+        backends.register(origin, ANSWERING, |_, answer: Answer, _| Ok(Arc::new(Answering(answer))))
+    }
+}
+
+impl BackendFactories<dyn ImageModelBackend> for TestModels {
+    fn register(
+        &self,
+        origin: &str,
+        backends: &mut Backends<dyn ImageModelBackend>,
+    ) -> Result<(), RegisteredTwice> {
+        backends.register(origin, DRAWING, |name, drawn: Drawn, _| {
+            Ok(Arc::new(Drawing { name: name.to_string(), drawn }))
+        })
+    }
+}
+
+impl BackendFactories<dyn DecisionModelBackend> for TestModels {
+    fn register(
+        &self,
+        origin: &str,
+        backends: &mut Backends<dyn DecisionModelBackend>,
+    ) -> Result<(), RegisteredTwice> {
+        backends.register(origin, JUDGING, |_, judged: Judged, _| Ok(Arc::new(Judging(judged))))
     }
 }
 
@@ -184,6 +216,11 @@ pub(super) fn configuring(section: Value) -> AppConfig {
 /// # Errors
 /// What keeps the kernel from being built.
 pub(super) fn kernel_of(config: AppConfig) -> Result<Arc<Kernel>> {
-    TestKernel { config, plugins: vec![&ModelPlugin, &TestModels], ..Default::default() }
-        .try_build()
+    TestKernel {
+        config,
+        plugins: vec![Arc::new(ModelPlugin)],
+        platform: vec![Arc::new(TestModels)],
+        ..Default::default()
+    }
+    .try_build()
 }

@@ -9,7 +9,7 @@ use crate::NAMESPACE;
 use async_trait::async_trait;
 use caelumora_api::command::{CommandError, CommandResult};
 use caelumora_api::component::{
-    ComponentError, ComponentFacets, ComponentKind, ComponentResult, Params,
+    ComponentFacets, ComponentKind, FactoryError, FactoryResult, Params,
 };
 use caelumora_api::error::RegisteredTwice;
 use caelumora_api::operation::{arguments, described, tool_text, Operation};
@@ -91,10 +91,10 @@ struct SubAgentsParams {
 }
 
 impl Params for SubAgentsParams {
-    fn check(&self) -> ComponentResult<()> {
+    fn check(&self) -> FactoryResult<()> {
         if self.personalities.is_empty() {
             let wanted = "personalities: a personality to start sub-agents of, at least";
-            return Err(ComponentError::InvalidConfig(wanted.to_string()));
+            return Err(FactoryError::InvalidParams(wanted.to_string()));
         }
         Ok(())
     }

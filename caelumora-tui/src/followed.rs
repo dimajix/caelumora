@@ -2292,9 +2292,11 @@ mod tests {
     /// missed - also as a channel is followed, with the agent's name (issue 569).
     #[tokio::test]
     async fn catching_up_keeps_the_answers_known_and_learns_of_the_others() {
-        let kernel =
-            TestKernel { libraries: vec![&ScriptedAgents(Script::Hangs)], ..Default::default() }
-                .build();
+        let kernel = TestKernel {
+            libraries: vec![Arc::new(ScriptedAgents(Script::Hangs))],
+            ..Default::default()
+        }
+        .build();
         let (session_loop, ctx) = running(&kernel).await;
         let channel = session_loop.channels().into_iter().next().expect("the main channel");
         let agent = ActorId::Agent(an_agent_in(&kernel, &session_loop, &ctx, channel.id()).await);

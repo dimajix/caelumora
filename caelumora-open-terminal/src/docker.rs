@@ -30,7 +30,7 @@ use bollard::query_parameters::{
     RemoveVolumeOptions, StopContainerOptions,
 };
 use bollard::Docker;
-use caelumora_api::component::{ComponentError, ComponentResult, Params};
+use caelumora_api::component::{FactoryError, FactoryResult, Params};
 use caelumora_api::error::RegisteredTwice;
 use caelumora_api::workspace::files::WorkspaceFiles;
 use caelumora_api::workspace::shell::Shell;
@@ -38,7 +38,7 @@ use caelumora_api::workspace::{StorageError, StorageResult};
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::remote::RemoteEndpoint;
 use caelumora_domain::workspace::WorkspaceId;
-use caelumora_kernel::backend::Backends;
+use caelumora_factory::Backends;
 use caelumora_kernel::workspace::storage::{
     check_max_file_bytes, check_max_run_secs, default_max_file_bytes, default_max_run_secs,
     ProcessKey, WorkspaceStorage,
@@ -106,11 +106,11 @@ fn default_idle_stop_secs() -> u64 {
 
 impl Params for DockerStorageConfig {
     /// # Errors
-    /// `ComponentError::InvalidConfig` naming what does not fit: no image is named, the network
+    /// `FactoryError::InvalidParams` naming what does not fit: no image is named, the network
     /// gives a container no address of its own, a container may not stay unused a while, or a
     /// process may not run at all, or no file may be put into it.
-    fn check(&self) -> ComponentResult<()> {
-        let invalid = |why: String| Err(ComponentError::InvalidConfig(why));
+    fn check(&self) -> FactoryResult<()> {
+        let invalid = |why: String| Err(FactoryError::InvalidParams(why));
         if self.image.trim().is_empty() {
             return invalid("an image is needed".to_string());
         }
@@ -133,8 +133,12 @@ impl Params for DockerStorageConfig {
 ///
 /// # Errors
 /// `RegisteredTwice` if what it registers is registered already.
-pub(crate) fn register_backend(backends: &mut Backends) -> Result<(), RegisteredTwice> {
-    backends.register::<dyn WorkspaceStorage, _, _>(
+pub(crate) fn register_backend(
+    origin: &str,
+    backends: &mut Backends<dyn WorkspaceStorage>,
+) -> Result<(), RegisteredTwice> {
+    backends.register(
+        origin,
         "open_terminal_docker",
         |storage_name, config: DockerStorageConfig, _| {
             let storage = DockerStorage::new(
@@ -146,7 +150,7 @@ pub(crate) fn register_backend(backends: &mut Backends) -> Result<(), Registered
                 config.max_file_bytes,
                 config.destination,
             )
-            .map_err(|e| ComponentError::InvalidConfig(e.to_string()))?;
+            .map_err(|e| FactoryError::InvalidParams(e.to_string()))?;
             Ok(Arc::new(storage))
         },
     )
@@ -642,7 +646,6 @@ impl WorkspaceStorage for DockerStorage {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::plugin::OpenTerminalPlugin;
     use bytes::Bytes;
     use caelumora_api::component::Services;
     use caelumora_api::content::ByteStream;
@@ -877,13 +880,10 @@ mod tests {
             BackendConfig::new("open_terminal_docker", json!({ "image": "x", "max_run_secs": 0 })),
         )]
         .into();
-        let refused = Backends::with_plugins(&[&OpenTerminalPlugin])
-            .unwrap()
-            .make_named::<dyn WorkspaceStorage>(
-                "storage of workspaces",
-                &storages,
-                &Services::empty(),
-            )
+        let mut backends = Backends::<dyn WorkspaceStorage>::new();
+        register_backend("the plugin open_terminal", &mut backends).unwrap();
+        let refused = backends
+            .make_named("storage of workspaces", &storages, &Services::empty())
             .map(|_| ())
             .unwrap_err()
             .to_string();

@@ -7,6 +7,8 @@
 //! log only. An error's chain of causes is described as one line (`describe_chain`), a failed
 //! request's without the URL its client writes into it (`describe_request_error`, issue 188).
 
+pub use caelumora_factory::{RegisteredTwice, StorageGone};
+
 use crate::command::CommandError;
 use crate::component::ComponentError;
 use crate::model::ModelError;
@@ -20,7 +22,7 @@ use caelumora_domain::store::StoreError;
 use caelumora_domain::template::TemplateError;
 use caelumora_domain::value::ValueError;
 use std::error::Error;
-use std::{fmt, io};
+use std::io;
 
 #[derive(Debug, thiserror::Error)]
 pub enum ContentError {
@@ -46,33 +48,6 @@ impl ContentError {
     /// the path.
     pub fn unavailable(error: io::Error) -> Self {
         Self::Unavailable(error.kind().to_string())
-    }
-}
-
-/// A backend that something kept names as where it lies - a workspace, an artifact's version, an
-/// attachment -, since removed from the configuration (issue 466): the server's failure, not the
-/// request's, however the kept thing was reached. Its message names the backend, which is the
-/// configuration's: for the log, not for users or models.
-#[derive(Debug, thiserror::Error)]
-#[error("the storage '{0}' is no longer configured")]
-pub struct StorageGone(pub String);
-
-/// A registration under a key that is taken (issues 521, 635): of a component kind, a single, a
-/// service, a section, a backend, ... - the first is kept, so that what a program is built of does
-/// not depend on the order its plugins and libraries register in. Its message names what was
-/// registered and who registered it each time.
-#[derive(Debug, thiserror::Error)]
-#[error("{what} is registered by {first} and again by {again}")]
-pub struct RegisteredTwice {
-    what: String,
-    first: String,
-    again: String,
-}
-
-impl RegisteredTwice {
-    /// `what` - "The component kind 'echo'" - registered by `first` and again by `again`.
-    pub fn new(what: String, first: impl fmt::Display, again: impl fmt::Display) -> Self {
-        Self { what, first: first.to_string(), again: again.to_string() }
     }
 }
 
@@ -170,9 +145,7 @@ pub fn component_message(error: &ComponentError) -> Option<String> {
     match error {
         ComponentError::Bundle { cause, .. } => store_message(cause).map(|_| error.to_string()),
         ComponentError::Secret(SecretError::Backend(_)) => None,
-        ComponentError::Build { cause, .. } | ComponentError::Backend { cause, .. } => {
-            component_message(cause).map(|_| error.to_string())
-        }
+        ComponentError::Build { cause, .. } => component_message(cause).map(|_| error.to_string()),
         _ => Some(error.to_string()),
     }
 }

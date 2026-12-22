@@ -15,7 +15,10 @@ use caelumora_domain::session::SessionId;
 use caelumora_domain::user::UserId;
 use caelumora_kernel::session::testing::create;
 use caelumora_kernel::testing::{staff_rules, TestKernel};
+use caelumora_security::AllowAllPolicy;
+use caelumora_security::Policies;
 use caelumora_security::SecurityContext;
+use caelumora_store::Persistence;
 use futures::StreamExt;
 use serde_json::{json, Value};
 use std::iter;
@@ -38,14 +41,15 @@ pub(super) fn state_with(config: AppConfig) -> Arc<AppState> {
 /// The state `state` makes, of a kernel whose rules clear the staff for what is internal (issue
 /// 655): alice on the staff, everybody else cleared for what is public alone.
 pub(super) fn state_with_alice_on_the_staff() -> Arc<AppState> {
-    let rules = Arc::new(staff_rules());
-    let kernel = TestKernel { confidentiality: rules, plugins: Vec::new(), ..Default::default() };
+    let policies = Policies::new(Arc::new(AllowAllPolicy::new()), Arc::new(staff_rules()));
+    let store = Persistence::in_memory(policies);
+    let kernel = TestKernel { store, plugins: Vec::new(), ..Default::default() };
     state_of(kernel, json!({ "roles": { "alice": ["staff"] } }))
 }
 
 /// The state of an API on `kernel` that lets anybody log in, with the roles `accept_any`, the
 /// parameters of that user backend, gives them.
-fn state_of(mut kernel: TestKernel<'_>, accept_any: Value) -> Arc<AppState> {
+fn state_of(mut kernel: TestKernel, accept_any: Value) -> Arc<AppState> {
     kernel.config.users.backends = vec![BackendConfig::new("accept_any", accept_any)];
     let kernel = kernel.build();
     let auth = Arc::new(Auth {

@@ -5,9 +5,12 @@ edition.workspace = true
 license.workspace = true
 
 # The kernel's API (issue 516): what a library is given and declares, which the
-# kernel implements. It depends on the domain and on no other crate of Caelumora.
+# kernel implements. It depends on the domain and the factory, and on no other crate of
+# Caelumora.
 [dependencies]
 caelumora-domain.workspace = true
+# What makes a component of its configuration, generic in what it makes (`Params`).
+caelumora-factory.workspace = true
 anyhow.workspace = true
 thiserror.workspace = true
 async-trait.workspace = true
@@ -16,7 +19,6 @@ tokio = { workspace = true, features = ["rt", "sync", "time"] }
 reqwest.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-serde_path_to_error.workspace = true
 bytes.workspace = true
 chrono.workspace = true
 arc-swap.workspace = true

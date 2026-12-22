@@ -1,6 +1,5 @@
-//! Values by their type (issues 99, 296, 323): the facets a component provides, the services of the
-//! kernel, the stores a backend opened - each an `Arc<T>` of a trait object or a type, found by `T`
-//! (`ErasedArc`).
+//! Values by their type: the facets a component provides, the services of the kernel, the stores a
+//! backend opened. Each is an `Arc<T>` of a trait object or a type, found by `T` (`ErasedArc`).
 
 use std::any::{type_name, Any, TypeId};
 use std::borrow::Borrow;
@@ -9,9 +8,8 @@ use std::fmt::{self, Debug, Formatter};
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 
-/// A type, by its id and - for messages - its name: of a facet a component
-/// provides, of a service, of a store. It is made in a constant expression
-/// (`of`), so that a list of types can be a constant (issue 337).
+/// A type, by its id and its name for messages: of a facet a component provides, of a service, of
+/// a store. It is made in a constant expression (`of`), so that a list of types can be a constant.
 #[derive(Clone, Copy)]
 pub struct TypeKey {
     pub id: TypeId,
@@ -83,7 +81,7 @@ fn short_name(full: &str) -> String {
 
 /// An `Arc<T>` of a trait object or a type, with `T` forgotten until it is asked for again
 /// (`get`) but for its key: what is kept of a value found by its type, here and wherever else one
-/// is (issues 516, 519).
+/// is.
 #[derive(Clone)]
 pub struct ErasedArc {
     key: TypeKey,
@@ -128,7 +126,7 @@ impl TypeMap {
         self.insert_erased(ErasedArc::of(value));
     }
 
-    /// Inserts `value`, its type forgotten, under the key of its type (issues 516, 519).
+    /// Inserts `value`, its type forgotten, under the key of its type.
     pub fn insert_erased(&mut self, value: ErasedArc) {
         self.map.insert(value.key().id, value);
     }
@@ -152,7 +150,7 @@ impl TypeMap {
         Self { map }
     }
 
-    /// The names of the values' types, sorted - for messages.
+    /// The names of the values' types, sorted, for messages.
     pub fn names(&self) -> Vec<String> {
         let mut names: Vec<_> = self.map.values().map(|value| value.key().name()).collect();
         names.sort_unstable();

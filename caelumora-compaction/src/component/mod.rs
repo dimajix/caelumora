@@ -22,8 +22,8 @@ use caelumora_agents::activity::ActivityProvider;
 use caelumora_agents::situation::Situation;
 use caelumora_agents::tool::{FixedTools, Tool, ToolProvider};
 use caelumora_agents::turn::Turn;
-use caelumora_api::component::{ComponentError, ComponentResult, Params};
 use caelumora_api::component::{ComponentFacets, ComponentKind, LibraryComponents};
+use caelumora_api::component::{FactoryError, FactoryResult, Params};
 use caelumora_api::error::RegisteredTwice;
 use caelumora_domain::agent::{Branch, BranchReplacement};
 use serde::Deserialize;
@@ -81,12 +81,12 @@ fn default_keep() -> f64 {
 
 impl Params for CompactionParams {
     /// # Errors
-    /// `InvalidConfig` if `keep` and `threshold` are no shares of the context size with `keep`
+    /// `InvalidParams` if `keep` and `threshold` are no shares of the context size with `keep`
     /// below `threshold`: kept as much as it compacts at, a compaction would free too little.
-    fn check(&self) -> ComponentResult<()> {
+    fn check(&self) -> FactoryResult<()> {
         let (threshold, keep) = (self.threshold, self.keep);
         if !(0.0 <= keep && keep < threshold && threshold <= 1.0) {
-            return Err(ComponentError::InvalidConfig(format!("'keep' and 'threshold' are shares of the context size, 'keep' at least 0 and less than 'threshold', 'threshold' at most 1, not {keep} and {threshold}")));
+            return Err(FactoryError::InvalidParams(format!("'keep' and 'threshold' are shares of the context size, 'keep' at least 0 and less than 'threshold', 'threshold' at most 1, not {keep} and {threshold}")));
         }
         Ok(())
     }

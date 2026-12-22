@@ -973,5 +973,6 @@ and each read is checked in that name. What resolving asks of the vault a refere
 three times: where a configuration that names it is written, in the writer's name, before the verb;
 where it is built, in its owner's; and at every use, in the name of whoever acts
 (`SecretManager::require_usable`, issue [310](../issues/310-secrets-have-no-owner.md)) - the first
-two of a remote side a component's parameters name (`Params::endpoints`), so that whoever writes a
-component that names a secret may use it themselves, and an agent whose owner may not is not built.
+two of each remote side a component's kind declares (`ComponentKind::reaches`), so that whoever
+writes a component that names a secret may use it themselves, and an agent whose owner may not is
+not built.

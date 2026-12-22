@@ -1,14 +1,14 @@
-//! How the Open Terminal storages are joined to the kernel (issue 327): as backends of its storages
-//! of workspaces alone.
+//! How the Open Terminal storages are joined to a program: as a plugin of the microkernel that
+//! brings backends of the storages of workspaces alone.
 
 #[cfg(feature = "docker")]
 use crate::docker;
 use crate::shared;
-use anyhow::Result;
 use caelumora_api::error::RegisteredTwice;
-use caelumora_kernel::backend::Backends;
-use caelumora_kernel::kernel::KernelBuilder;
-use caelumora_kernel::plugin::Plugin;
+use caelumora_factory::{BackendFactories, Backends};
+use caelumora_kernel::workspace::storage::WorkspaceStorage;
+use caelumora_microkernel::{Plugin, PluginBuilder, Reach, ServiceDecl, WiringError};
+use std::sync::Arc;
 
 /// The storages `open_terminal_shared` and, with the feature `docker`,
 /// `open_terminal_docker`, as a plugin.
@@ -20,14 +20,25 @@ impl Plugin for OpenTerminalPlugin {
         "open_terminal"
     }
 
-    fn backends(&self, backends: &mut Backends) -> Result<(), RegisteredTwice> {
-        shared::register_backend(backends)?;
-        #[cfg(feature = "docker")]
-        docker::register_backend(backends)?;
-        Ok(())
+    /// Registers the service `open_terminal`, which brings the backends.
+    fn register(&self, builder: &mut PluginBuilder<'_>) -> Result<(), WiringError> {
+        let brought = Arc::new(OpenTerminalPlugin);
+        builder.service(
+            ServiceDecl::given(self.name())
+                .offers::<dyn BackendFactories<dyn WorkspaceStorage>>(brought, Reach::SERVICES),
+        )
     }
+}
 
-    fn register(&self, _kernel: &mut KernelBuilder) -> Result<()> {
+impl BackendFactories<dyn WorkspaceStorage> for OpenTerminalPlugin {
+    fn register(
+        &self,
+        origin: &str,
+        backends: &mut Backends<dyn WorkspaceStorage>,
+    ) -> Result<(), RegisteredTwice> {
+        shared::register_backend(origin, backends)?;
+        #[cfg(feature = "docker")]
+        docker::register_backend(origin, backends)?;
         Ok(())
     }
 }

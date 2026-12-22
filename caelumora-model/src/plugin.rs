@@ -10,8 +10,9 @@ use crate::{
 };
 use anyhow::Result;
 use caelumora_domain::config::{AppConfig, BackendConfig};
+use caelumora_kernel::backend::BackendFactories;
 use caelumora_kernel::kernel::KernelBuilder;
-use caelumora_kernel::plugin::Plugin;
+use caelumora_kernel::plugin::{Plugin, ServiceDecl};
 use serde::Deserialize;
 use serde_json::{Map, Value};
 use std::collections::BTreeMap;
@@ -49,6 +50,14 @@ pub struct ModelPlugin;
 impl Plugin for ModelPlugin {
     fn name(&self) -> &'static str {
         MODEL
+    }
+
+    /// The kernel needs the backends of the models the plugins of the platform bring.
+    fn wired(&self, kernel: ServiceDecl) -> ServiceDecl {
+        kernel
+            .needs::<dyn BackendFactories<dyn LanguageModelBackend>>()
+            .needs::<dyn BackendFactories<dyn ImageModelBackend>>()
+            .needs::<dyn BackendFactories<dyn DecisionModelBackend>>()
     }
 
     fn register(&self, kernel: &mut KernelBuilder) -> Result<()> {

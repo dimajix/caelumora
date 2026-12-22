@@ -106,3 +106,9 @@ wait, the model's facets stay.**
   and the builder are apart and reaching an endpoint is declared by the parameters; that a library
   can register a kind of agent waits until a new kind is needed, and the model's facets stay in the
   API, as *Decided* records.
+- **2026-12-22** — Decided with the maintainer, in issue
+  [713](713-the-backends-are-gathered-by-the-kernel-not-by-the-services-they-serve.md): reaching
+  an endpoint is declared by the kind again (`ComponentKind::reaches`), with a function of its
+  parameters that names them, so that the shape stays the type's and no name is a convention.
+  `Params` moves to `caelumora-factory`, which links no crate of the workspace: it says what a
+  valid value is (`read`, `check`), the kind what the value means.

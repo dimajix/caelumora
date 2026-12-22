@@ -51,6 +51,11 @@ microkernel checks hold for the kernel's own subjects.
   issue [703](703-what-goes-with-an-entity-is-one-concept.md)), one kind each. Once sessions and
   projects lie in services of their own, the composition that answers it is handed the holders of
   each by the wiring; no service registers its kind into a list, which would let one be left out.
+- Between services the policies become two interfaces, `dyn AccessPolicy` and
+  `dyn ConfidentialityPolicy`, which each service uses as it needs them: the microkernel keeps one
+  provider of each, so that the process chooses its policies once without a pair to hold them.
+  `Policies` bundles them only within a service, as the parameter of the parts the kernel makes
+  (and `Persistence`, which offers `policies()` alone), and goes once those parts are cut.
 - Each step names the behaviour it changes, if any - the scope's deletion made whole by the
   holder's procedure is one (design, section 7).
 
@@ -95,3 +100,9 @@ microkernel checks hold for the kernel's own subjects.
 - **2026-12-22** — The maintainer decided that the holders of scopes are one exhaustive `match`
   over `Scope` (issue [703](703-what-goes-with-an-entity-is-one-concept.md)): *Considerations*
   says how the services' cut keeps it.
+- **2026-12-22** — The stores' step is done
+  ([713](713-the-backends-are-gathered-by-the-kernel-not-by-the-services-they-serve.md)): the
+  stores are the service `stores` of `caelumora-store`, holding the policies, and the backends
+  reach the services they serve as plugins of the microkernel.
+- **2026-12-22** — The maintainer decided that the policies become two interfaces between the
+  services and `Policies` goes with the cut of the kernel's parts: *Considerations* says how.

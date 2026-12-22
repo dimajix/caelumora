@@ -114,9 +114,11 @@ mod tests {
     /// URLs go where everything is public.
     #[tokio::test]
     async fn a_component_is_built_with_its_tool_and_cleared_for_public_alone() {
-        let kernel =
-            TestKernel { libraries: vec![&AgentsLibrary, &WebToolLibrary], ..Default::default() }
-                .build();
+        let kernel = TestKernel {
+            libraries: vec![Arc::new(AgentsLibrary), Arc::new(WebToolLibrary)],
+            ..Default::default()
+        }
+        .build();
         let fetch = descriptor("fetch", WEB_FETCH_KIND, json!({}));
         let provider = built::<dyn ToolProvider>(&kernel, fetch).await.unwrap();
         let tools = provider.tools();

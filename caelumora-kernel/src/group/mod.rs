@@ -265,9 +265,8 @@ mod tests {
 
     #[tokio::test]
     async fn the_participants_follow_again_once_their_group_was_left_deleted() {
-        let groups = EntityStores::open(&Persistence::in_memory(), &Policies::permitting_all())
-            .unwrap()
-            .groups;
+        let groups =
+            EntityStores::open(&Persistence::in_memory(Policies::permitting_all())).unwrap().groups;
         let system = SecurityContext::system();
         let owner = ActorId::User(UserId::new());
         let bob = ActorId::User(UserId::new());
@@ -296,7 +295,7 @@ mod tests {
     #[tokio::test]
     async fn the_participants_follow_once_more_when_their_group_was_written_meanwhile() {
         let (stores, refusals) = ContendedStore::stores(Group::KIND);
-        let groups = EntityStores::open(&stores, &Policies::permitting_all()).unwrap().groups;
+        let groups = EntityStores::open(&stores).unwrap().groups;
         let system = SecurityContext::system();
         let bob = ActorId::User(UserId::new());
         let session = SessionId::new();
@@ -324,7 +323,7 @@ mod tests {
     #[tokio::test]
     async fn the_participants_follow_when_their_group_was_made_meanwhile() {
         let (stores, refusals) = ContendedStore::stores(Group::KIND);
-        let groups = EntityStores::open(&stores, &Policies::permitting_all()).unwrap().groups;
+        let groups = EntityStores::open(&stores).unwrap().groups;
         let system = SecurityContext::system();
         let bob = ActorId::User(UserId::new());
         let session = SessionId::new();
@@ -367,7 +366,7 @@ mod tests {
     #[tokio::test]
     async fn a_removal_is_stored_only_once_the_group_lets_go() {
         let stores =
-            EntityStores::open(&Persistence::in_memory(), &Policies::permitting_all()).unwrap();
+            EntityStores::open(&Persistence::in_memory(Policies::permitting_all())).unwrap();
         let failing = Arc::new(Failing::on(&stores.groups));
         let groups: Arc<dyn EntityStore<Group>> = Arc::<Failing>::clone(&failing);
         let system = SecurityContext::system();
@@ -405,7 +404,7 @@ mod tests {
     #[tokio::test]
     async fn a_rollback_lets_go_from_the_group_only_whom_it_takes_out() {
         let stores =
-            EntityStores::open(&Persistence::in_memory(), &Policies::permitting_all()).unwrap();
+            EntityStores::open(&Persistence::in_memory(Policies::permitting_all())).unwrap();
         let failing = Arc::new(Failing::on(&stores.groups));
         let groups: Arc<dyn EntityStore<Group>> = Arc::<Failing>::clone(&failing);
         let system = SecurityContext::system();
@@ -439,7 +438,7 @@ mod tests {
     #[tokio::test]
     async fn a_channel_lets_go_from_its_group_first() {
         let stores =
-            EntityStores::open(&Persistence::in_memory(), &Policies::permitting_all()).unwrap();
+            EntityStores::open(&Persistence::in_memory(Policies::permitting_all())).unwrap();
         let failing = Arc::new(Failing::on(&stores.groups));
         let groups: Arc<dyn EntityStore<Group>> = Arc::<Failing>::clone(&failing);
         let system = SecurityContext::system();
@@ -478,7 +477,7 @@ mod tests {
     #[tokio::test]
     async fn the_group_lets_go_first_and_takes_back_what_fails() {
         let stores =
-            EntityStores::open(&Persistence::in_memory(), &Policies::permitting_all()).unwrap();
+            EntityStores::open(&Persistence::in_memory(Policies::permitting_all())).unwrap();
         let failing = Arc::new(Failing::on(&stores.groups));
         let groups: Arc<dyn EntityStore<Group>> = Arc::<Failing>::clone(&failing);
         let participants = participant_groups(&groups);
@@ -531,7 +530,7 @@ mod tests {
     #[tokio::test]
     async fn the_participants_go_and_come_back_all_or_none() {
         let stores =
-            EntityStores::open(&Persistence::in_memory(), &Policies::permitting_all()).unwrap();
+            EntityStores::open(&Persistence::in_memory(Policies::permitting_all())).unwrap();
         let failing = Arc::new(Failing::on(&stores.groups));
         let failing_groups: Arc<dyn EntityStore<Group>> = Arc::<Failing>::clone(&failing);
         let part = participant_groups(&failing_groups);

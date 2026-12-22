@@ -71,7 +71,7 @@ use tokio::time::timeout;
 
 /// The world with the agents (`AgentsLibrary`) and nothing else.
 pub async fn world() -> World {
-    World::with(&[], &[&AgentsLibrary], |_| Ok(())).await
+    World::with(Vec::new(), vec![Arc::new(AgentsLibrary)], |_| Ok(())).await
 }
 
 /// A turn of `agent`, of `owner`, in the first channel of `session`,
@@ -248,7 +248,7 @@ pub fn detached_participant(agent: AgentId) -> ParticipantRuntime {
     let session = bare_session(SessionId::new());
     let channel = Channel { id: ChannelId::default(), ..bare_channel(session.id) };
     detached_participant_in(
-        TestKernel { libraries: vec![&AgentsLibrary], ..Default::default() }.build(),
+        TestKernel { libraries: vec![Arc::new(AgentsLibrary)], ..Default::default() }.build(),
         session,
         channel,
         ActorId::Agent(agent),
@@ -754,7 +754,7 @@ pub async fn offered_operations(
     strategy: Option<ApprovalStrategy>,
 ) -> (World, Arc<SessionLoop>, Arc<ChannelLoop>, AgentId) {
     use crate::tool::session_operations::SESSION_OPERATIONS_KIND;
-    let world = World::with(&[], &[&AgentsLibrary], |registry| {
+    let world = World::with(Vec::new(), vec![Arc::new(AgentsLibrary)], |registry| {
         register_answering(registry, "operating", answers)
     })
     .await;
