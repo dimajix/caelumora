@@ -1,6 +1,6 @@
 # 714 — The secrets into a service of their own
 
-**Status:** open
+**Status:** done
 **Type:** refactoring
 **Priority:** medium
 **Area:** Code structure
@@ -56,3 +56,7 @@ kernel, and the kernel's plugin carries a subject that is not the kernel's.
 - **2026-12-22** — Opened as the secrets' step of
   [696](696-the-subjects-into-crates-of-their-own.md), after the stores'
   ([713](713-the-backends-are-gathered-by-the-kernel-not-by-the-services-they-serve.md)).
+- **2026-12-22** — Done: the secrets are the crate `caelumora-secrets`, whose `SecretsPlugin`
+  registers the service `secrets` over its own backends, `env` and `file`, and those the plugins
+  bring; `caelumora-security` keeps the policies alone, the kernel has no module `secret`, and no
+  crate links the kernel for a backend of the secrets.
