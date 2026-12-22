@@ -28,8 +28,8 @@ pub(crate) struct NotesManager {
     /// Where a commit is announced.
     events: Arc<EventBus>,
     /// The writers of the notes of each agent in each channel served since the process started,
-    /// which hold their numbers and their locks, by agent and channel - so that those of an agent
-    /// or a channel removed go with it, whether it noted anything or not.
+    /// which hold the locks of their writes, by agent and channel, so that those of an agent or a
+    /// channel removed go with it, whether it noted anything or not.
     controllers: Mutex<HashMap<(AgentId, ChannelId), Arc<NotesController>>>,
     /// The agents, whose owners their notes belong to.
     agents: Arc<dyn EntityStore<Agent>>,
@@ -58,9 +58,10 @@ impl NotesManager {
     }
 
     /// The writer of the notes of `agent` in `channel` in this instance, made once it is first
-    /// asked for and kept, as it holds the numbers handed out and the lock of its commits. Handed
-    /// out without reading ahead - there are no notes before the first commit -, each read and
-    /// write asked by the store in the work's name.
+    /// asked for and kept.
+    ///
+    /// It is handed out without reading ahead, since there are no notes before the first write.
+    /// The store asks each read and write in the work's name.
     pub(crate) async fn controller(
         &self,
         agent: AgentId,
@@ -81,7 +82,7 @@ impl NotesManager {
     /// The notes of `agent` in `channel` as they are stored, read in the kernel's name - empty ones
     /// of nobody while it notes nothing: for the views, which decided already whom they are read
     /// for - the channel's board, the private notes its owner reads through the channels, those an
-    /// agent knows of its other channels -, and read the chains alone. Without keeping a writer,
+    /// agent knows of its other channels -, and read the ledgers alone. Without keeping a writer,
     /// as a view reads a channel's state (`ChannelStates::read`).
     ///
     /// # Errors
@@ -146,8 +147,8 @@ mod tests {
     use caelumora_security::Policies;
     use caelumora_store::{EntityStores, Persistence};
 
-    /// Issue 677: the writer of an agent's notes in a channel goes with the channel, also where the
-    /// agent noted nothing there - kept until then, as it holds the numbers handed out.
+    /// The writer of an agent's notes in a channel goes with the channel, also where the agent
+    /// noted nothing there.
     #[tokio::test]
     async fn the_writer_of_notes_goes_with_its_channel_though_nothing_was_noted() {
         let policies = Policies::permitting_all();

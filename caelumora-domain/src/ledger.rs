@@ -1,17 +1,17 @@
-//! A ledger: entries of text that are added, updated, removed and
-//! reclassified, kept as a chain of those changes (issue 92). An agent's notes
-//! (the notes plugin's, issues 17, 607) and its memory (the memory plugin's, issues 62,
-//! 518) are ledgers; they work alike and differ only in what they are called and in
-//! where a change is recorded to have been made - which a [`LedgerKind`]
-//! says.
+//! A ledger: entries of text that are added, updated, removed and reclassified, kept as a chain of
+//! those changes with the numbers handed out for new entries.
 //!
-//! What stands now is the chain read from start to end. A new version of an
-//! entry keeps its number (issue 302). The number of an entry is never given
-//! twice: a reader may have read it before it was removed.
+//! An agent's notes and its memory are ledgers. They work alike and differ only in what they are
+//! called and in where a change is recorded to have been made, which a [`LedgerKind`] says.
+//!
+//! What stands now is the chain read from start to end. A new version of an entry keeps its
+//! number. The number of an entry is handed out once and never given twice: a reader may have read
+//! it before it was removed.
 
 use crate::chain::Chain;
 use crate::confidentiality::Classification;
 use crate::digest;
+use crate::digest::Digest;
 use crate::message::MessageId;
 use chrono::{DateTime, Utc};
 use serde::de::DeserializeOwned;
@@ -107,14 +107,52 @@ pub struct Item<K: LedgerKind> {
     pub written_at: DateTime<Utc>,
 }
 
-/// A ledger, as a chain of changes.
-pub type Ledger<K> = Chain<LedgerEntry<K>>;
+/// A ledger: the chain of its changes and the numbers handed out for its new entries.
+///
+/// A number is handed out (`reserve`) before its entry is added, so that turns adding at the same
+/// time never get the same one. It is kept with the ledger, so that whoever hands out the next
+/// counts on from it. An entry is new only of a number handed out and not given yet (`is_new`).
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(bound = "")]
+pub struct Ledger<K: LedgerKind> {
+    chain: Chain<LedgerEntry<K>>,
+    /// The highest number handed out; 0 while none is.
+    reserved: u32,
+}
 
-impl<K: LedgerKind> Chain<LedgerEntry<K>> {
-    /// Appends `change`, made at `origin` in the turn that ended with
-    /// message `after`.
+// By hand: the kind is a marker, and derived implementations would ask it to have them too.
+impl<K: LedgerKind> Default for Ledger<K> {
+    fn default() -> Self {
+        Self { chain: Chain::default(), reserved: 0 }
+    }
+}
+
+impl<K: LedgerKind> Clone for Ledger<K> {
+    fn clone(&self) -> Self {
+        Self { chain: self.chain.clone(), reserved: self.reserved }
+    }
+}
+
+impl<K: LedgerKind> Ledger<K> {
+    /// Hands out the number after the highest handed out.
+    pub fn reserve(&mut self) -> K::Id {
+        self.reserved += 1;
+        K::Id::from(self.reserved)
+    }
+
+    /// Whether an entry of `id` would be new: its number handed out, and not given to an entry.
+    pub fn is_new(&self, id: K::Id) -> bool {
+        (1..=self.reserved).contains(&id.into()) && !self.has_given(id)
+    }
+
+    /// Appends `change`, made at `origin` in the turn that ended with message `after`.
+    ///
+    /// The number of an entry it adds counts as handed out, so that it is never handed out again.
     pub fn push(&mut self, change: Change<K::Id>, origin: K::Origin, after: MessageId) {
-        self.push_with(
+        if let Some(id) = added(&change) {
+            self.reserved = self.reserved.max(id);
+        }
+        self.chain.push_with(
             LedgerEntry { change, origin, after, written_at: Utc::now() },
             |previous, entry| {
                 digest::ledger_chain::<K>(previous, &entry.change, &entry.origin, entry.after)
@@ -122,28 +160,20 @@ impl<K: LedgerKind> Chain<LedgerEntry<K>> {
         );
     }
 
+    /// The digest of the chain up to its last change; `None` while it has none.
+    pub fn digest(&self) -> Option<Digest> {
+        self.chain.digest()
+    }
+
     /// The entries as they stand: every entry that was not removed, oldest
     /// first.
     pub fn current(&self) -> Vec<Item<K>> {
         let mut items: Vec<Item<K>> = Vec::new();
-        for node in self.entries() {
+        for node in self.chain.entries() {
             let entry = &node.entry;
             fold(&mut items, &entry.change, &entry.origin, entry.after, entry.written_at);
         }
         items
-    }
-
-    /// Whether `id` was ever given to an entry - one removed since included:
-    /// a number that is not given again.
-    pub fn has_given(&self, id: K::Id) -> bool {
-        let id: u32 = id.into();
-        self.entries().any(|e| added(&e.entry.change) == Some(id))
-    }
-
-    /// The number the next entry gets: one more than any entry ever added.
-    pub fn next_id(&self) -> K::Id {
-        let highest = self.entries().filter_map(|e| added(&e.entry.change)).max().unwrap_or(0);
-        K::Id::from(highest + 1)
     }
 
     /// The ledger as it stands with `staged` - changes not part of it yet,
@@ -157,15 +187,17 @@ impl<K: LedgerKind> Chain<LedgerEntry<K>> {
         K::Id: 'c,
     {
         let mut items = self.current();
-        let mut next_id: u32 = self.next_id().into();
         let now = Utc::now();
         for (change, origin) in staged {
-            if let Some(id) = added(change) {
-                next_id = next_id.max(id + 1);
-            }
             fold(&mut items, change, &origin, MessageId::default(), now);
         }
-        Staged { items, next_id: K::Id::from(next_id) }
+        Staged { items }
+    }
+
+    /// Whether `id` was ever given to an entry, one removed since included.
+    fn has_given(&self, id: K::Id) -> bool {
+        let id: u32 = id.into();
+        self.chain.entries().any(|e| added(&e.entry.change) == Some(id))
     }
 }
 
@@ -221,7 +253,6 @@ fn fold<K: LedgerKind>(
 #[derive(Debug, Clone)]
 pub struct Staged<K: LedgerKind> {
     items: Vec<Item<K>>,
-    next_id: K::Id,
 }
 
 impl<K: LedgerKind> Staged<K> {
@@ -233,12 +264,6 @@ impl<K: LedgerKind> Staged<K> {
     /// Entry `id`, if it stands.
     pub fn get(&self, id: K::Id) -> Option<&Item<K>> {
         self.items.iter().find(|i| i.id == id)
-    }
-
-    /// The number the next entry gets: one more than any entry ever added,
-    /// by the ledger or by the staged changes.
-    pub fn next_id(&self) -> K::Id {
-        self.next_id
     }
 }
 
@@ -274,7 +299,7 @@ mod tests {
         const ORIGIN_DIGESTED: bool = false;
     }
 
-    type EntryChain = Ledger<Entries>;
+    type EntryLedger = Ledger<Entries>;
 
     fn add(id: u32, text: &str) -> Change<EntryId> {
         Change::Add {
@@ -284,57 +309,90 @@ mod tests {
         }
     }
 
-    fn push(chain: &mut EntryChain, change: Change<EntryId>, after: MessageId) {
-        chain.push(change, (), after);
+    fn push(ledger: &mut EntryLedger, change: Change<EntryId>, after: MessageId) {
+        ledger.push(change, (), after);
     }
 
     #[test]
     fn what_stands_is_the_chain_read_from_start_to_end() {
-        let mut chain = EntryChain::default();
-        assert_eq!(chain.next_id(), EntryId(1));
-        push(&mut chain, add(1, "The user likes tea."), MessageId::new());
-        push(&mut chain, add(2, "The user lives in Berlin."), MessageId::new());
-        push(&mut chain, Change::Remove { id: EntryId(1) }, MessageId::new());
-        push(&mut chain, add(3, "The user likes coffee."), MessageId::new());
+        let mut ledger = EntryLedger::default();
+        push(&mut ledger, add(1, "The user likes tea."), MessageId::new());
+        push(&mut ledger, add(2, "The user lives in Berlin."), MessageId::new());
+        push(&mut ledger, Change::Remove { id: EntryId(1) }, MessageId::new());
+        push(&mut ledger, add(3, "The user likes coffee."), MessageId::new());
 
-        let texts: Vec<String> = chain.current().into_iter().map(|n| n.text).collect();
+        let texts: Vec<String> = ledger.current().into_iter().map(|n| n.text).collect();
         assert_eq!(texts, ["The user lives in Berlin.", "The user likes coffee."]);
-        assert_eq!(chain.next_id(), EntryId(4), "a removed number is not given again");
+    }
+
+    #[test]
+    fn an_entry_is_new_only_of_a_number_handed_out_and_not_given() {
+        let mut ledger = EntryLedger::default();
+        assert!(!ledger.is_new(EntryId(1)), "nothing handed out yet");
+        let handed_out = (ledger.reserve(), ledger.reserve());
+        assert_eq!(handed_out, (EntryId(1), EntryId(2)), "counted from 1");
+        push(&mut ledger, add(1, "a"), MessageId::new());
+        push(&mut ledger, Change::Remove { id: EntryId(1) }, MessageId::new());
+
+        let new = [0, 1, 2, 3].map(|id| ledger.is_new(EntryId(id)));
+        assert_eq!(new, [false, false, true, false], "handed out, and 1 given though removed");
+    }
+
+    #[test]
+    fn a_number_added_is_never_handed_out_again() {
+        let mut ledger = EntryLedger::default();
+        push(&mut ledger, add(5, "added without being handed out"), MessageId::new());
+
+        assert!(!ledger.is_new(EntryId(5)), "given");
+        assert_eq!(ledger.reserve(), EntryId(6), "counted on from what was added");
+    }
+
+    #[test]
+    fn a_ledger_is_stored_with_its_numbers() {
+        let mut ledger = EntryLedger::default();
+        let id = ledger.reserve();
+        push(&mut ledger, add(id.0, "a"), MessageId::new());
+        ledger.reserve();
+
+        let mut stored: EntryLedger =
+            serde_json::from_value(serde_json::to_value(&ledger).unwrap()).unwrap();
+        assert_eq!(stored.digest(), ledger.digest(), "the same ledger");
+        assert_eq!(stored.current(), ledger.current(), "the same entries");
+        assert_eq!(stored.reserve(), EntryId(3), "counted on from what was stored");
     }
 
     #[test]
     fn a_reclassified_entry_keeps_its_number_and_text() {
-        let mut chain = EntryChain::default();
-        push(&mut chain, add(1, "a"), MessageId::new());
+        let mut ledger = EntryLedger::default();
+        push(&mut ledger, add(1, "a"), MessageId::new());
         let released = Classification::general(Confidentiality::Public);
         push(
-            &mut chain,
+            &mut ledger,
             Change::Reclassify { id: EntryId(1), classification: released.clone() },
             MessageId::new(),
         );
-        let current = chain.current();
+        let current = ledger.current();
         assert_eq!(
             (current[0].id, current[0].text.as_str(), &current[0].classification),
             (EntryId(1), "a", &released)
         );
-        assert_eq!(chain.next_id(), EntryId(2));
     }
 
     #[test]
     fn an_updated_entry_keeps_its_number_and_place_and_stands_where_it_was_updated() {
-        let mut chain = EntryChain::default();
-        push(&mut chain, add(1, "The user likes tea."), MessageId::new());
-        push(&mut chain, add(2, "The user lives in Berlin."), MessageId::new());
+        let mut ledger = EntryLedger::default();
+        push(&mut ledger, add(1, "The user likes tea."), MessageId::new());
+        push(&mut ledger, add(2, "The user lives in Berlin."), MessageId::new());
         let released = Classification::general(Confidentiality::Public);
         push(
-            &mut chain,
+            &mut ledger,
             Change::Reclassify { id: EntryId(1), classification: released },
             MessageId::new(),
         );
         let later = MessageId::new();
         let internal = Classification::general(Confidentiality::Internal);
         push(
-            &mut chain,
+            &mut ledger,
             Change::Update {
                 id: EntryId(1),
                 text: "The user likes coffee.".to_string(),
@@ -343,7 +401,7 @@ mod tests {
             later,
         );
         push(
-            &mut chain,
+            &mut ledger,
             Change::Update {
                 id: EntryId(7),
                 text: "nothing".to_string(),
@@ -352,7 +410,7 @@ mod tests {
             MessageId::new(),
         );
 
-        let current = chain.current();
+        let current = ledger.current();
         let texts: Vec<(EntryId, &str)> = current.iter().map(|n| (n.id, n.text.as_str())).collect();
         assert_eq!(
             texts,
@@ -364,63 +422,43 @@ mod tests {
             (&internal, later),
             "as the turn that updated it, which the release did not cover"
         );
-        assert_eq!(chain.next_id(), EntryId(3), "an update uses up no number");
 
         let staged = [Change::Update {
             id: EntryId(2),
             text: "The user lives in Hamburg.".to_string(),
             classification: internal,
         }];
-        let standing = chain.with_staged(staged.iter().map(|c| (c, ())));
+        let standing = ledger.with_staged(staged.iter().map(|c| (c, ())));
         assert_eq!(
             standing.get(EntryId(2)).map(|n| n.text.as_str()),
             Some("The user lives in Hamburg.")
         );
-        assert_eq!(standing.next_id(), EntryId(3));
     }
 
     #[test]
     fn the_digest_covers_removals_and_the_place_in_the_conversation() {
         let after = MessageId::new();
-        let mut noted = EntryChain::default();
+        let mut noted = EntryLedger::default();
         push(&mut noted, add(1, "a"), after);
         let before_removal = noted.digest();
         push(&mut noted, Change::Remove { id: EntryId(1) }, after);
         assert_ne!(noted.digest(), before_removal);
 
-        let mut elsewhere = EntryChain::default();
+        let mut elsewhere = EntryLedger::default();
         push(&mut elsewhere, add(1, "a"), MessageId::new());
         assert_ne!(elsewhere.digest(), before_removal, "the same entry after another message");
 
-        let loaded: EntryChain =
+        let loaded: EntryLedger =
             serde_json::from_value(serde_json::to_value(&noted).unwrap()).unwrap();
         assert_eq!(loaded.digest(), noted.digest());
         assert_eq!(loaded.current(), noted.current());
     }
 
     #[test]
-    fn what_was_appended_since_the_ledger_was_stored_replays_onto_it() {
-        let mut chain = EntryChain::default();
-        push(&mut chain, add(1, "a"), MessageId::new());
-        let mut stored: EntryChain =
-            serde_json::from_value(serde_json::to_value(&chain).unwrap()).unwrap();
-        chain.mark_stored();
-        push(&mut chain, add(2, "b"), MessageId::new());
-        push(&mut chain, Change::Remove { id: EntryId(1) }, MessageId::new());
-
-        let changes = chain.changes().expect("changed");
-        assert_eq!(changes.entries.len(), 2);
-        stored.apply(changes).unwrap();
-        assert_eq!(stored.digest(), chain.digest());
-        assert_eq!(stored.current(), chain.current());
-        assert_eq!(stored.next_id(), EntryId(3));
-    }
-
-    #[test]
-    fn staged_changes_stand_as_if_appended_and_use_up_their_numbers() {
-        let mut chain = EntryChain::default();
-        push(&mut chain, add(1, "a"), MessageId::new());
-        push(&mut chain, add(2, "b"), MessageId::new());
+    fn staged_changes_stand_as_if_appended() {
+        let mut ledger = EntryLedger::default();
+        push(&mut ledger, add(1, "a"), MessageId::new());
+        push(&mut ledger, add(2, "b"), MessageId::new());
         let released = Classification::general(Confidentiality::Public);
         let staged = [
             add(3, "c"),
@@ -429,13 +467,12 @@ mod tests {
             add(4, "d"),
             Change::Remove { id: EntryId(4) },
         ];
-        let standing = chain.with_staged(staged.iter().map(|c| (c, ())));
+        let standing = ledger.with_staged(staged.iter().map(|c| (c, ())));
 
         let texts: Vec<&str> = standing.current().iter().map(|n| n.text.as_str()).collect();
         assert_eq!(texts, ["b", "c"]);
         assert_eq!(standing.get(EntryId(3)).map(|n| &n.classification), Some(&released));
         assert!(standing.get(EntryId(4)).is_none());
-        assert_eq!(standing.next_id(), EntryId(5), "4 was added and removed, and is used up");
-        assert_eq!(chain.current().len(), 2, "the ledger itself is unchanged");
+        assert_eq!(ledger.current().len(), 2, "the ledger itself is unchanged");
     }
 }

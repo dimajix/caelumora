@@ -810,19 +810,18 @@ document as the transcript is (issue 383):
 What an agent remembers across its channels is no state but a document of the memory plugin's kind,
 one per agent (see [MEMORY.md](MEMORY.md#agent-memory)). An agent may run in several channels and
 sessions at once, each with its own actor, whose turns commit to that one document. The plugin's
-`MemoryManager` hands out, per agent, the writer of its memory (`MemoryController`, issue 677),
-which keeps the number the next entry gets and a lock: a turn does not hold the memory, it reads
-what it may recall and stages changes; when it completes, the controller reads the document as it is
-stored then, under the agent's lock, has the turn's changes checked on it, applies and stores them,
-and announces that it did, without what changed. No actor thus overwrites another's changes, and
-every next turn sees them. Numbers for new entries are handed out at once, since turns in several
-channels may remember at the same time; they count on from the document as stored, and a commit
-raises them to what it finds there, so that a process does not fall behind what another wrote.
-Across processes, the document's revision refuses a write made on an outdated one, and the
-controller reads it again, has the turn's changes checked again on it and writes once more, as every
-writer of a document does. The notes of an agent in a channel have one writer alike
-(`NotesController`, handed out by the `NotesManager` per agent and channel), with the numbers of
-their two chains and their lock: the actor's turns in the channel's threads may run at once.
+`MemoryManager` hands out, per agent, the writer of its memory (`MemoryController`), which holds a
+lock: a turn does not hold the memory, it reads what it may recall and stages changes; when it
+completes, the controller reads the document as it is stored then, under the agent's lock, has the
+turn's changes checked on it, applies and stores them, and announces that it did, without what
+changed. No actor thus overwrites another's changes, and every next turn sees them. Numbers for new
+entries are handed out at once, since turns in several channels may remember at the same time; the
+highest handed out is stored with its ledger (`Ledger::reserve`), so that every process counts on
+from it. Across processes, the document's revision refuses a write made on an outdated one, and the
+controller reads it again, has the turn's changes checked again on it or reserves again, and writes
+once more, as every writer of a document does. The notes of an agent in a channel have one writer
+alike (`NotesController`, handed out by the `NotesManager` per agent and channel), with the numbers
+of their two ledgers in their document: the actor's turns in the channel's threads may run at once.
 
 ### One writer per state
 
@@ -987,14 +986,14 @@ controllers of documents.
     has no controller (issue 406): personalities are changed in the store, and its `LivePersonality`
     only holds the one copy every running agent of a personality answers from (see below).
 *   **The memory and the notes.** The writers of an agent's memory and of its notes in a channel
-    (`MemoryController`, `NotesController`, issue 677) hold neither a `LiveDocument` nor a
-    `StoredDocument`, on purpose: their commit is a protocol of their own - the numbers of new
-    entries handed out before a turn completes, a turn's changes checked on the document as stored
-    under a lock (see [above](#an-agents-memory-has-one-writer-per-process)) -, which `Writing` does
-    not know. Their managers keep them per document for the process, since they hold those numbers
-    and that lock, drop them as their documents are removed, and hand them out without reading
-    ahead - there is no document before the first commit -, so that each read and write of theirs
-    is asked by the store in the work's name, a read too.
+    (`MemoryController`, `NotesController`) hold neither a `LiveDocument` nor a `StoredDocument`,
+    on purpose: their commit is a protocol of their own, which `Writing` does not know. The numbers
+    of new entries are handed out and stored before a turn completes, and a turn's changes are
+    checked on the document as stored under a lock (see
+    [above](#an-agents-memory-has-one-writer-per-process)). Their managers keep them per document
+    for the process, since they hold that lock, and drop them as their documents are removed. They
+    hand them out without reading ahead, since there is no document before the first number
+    reserved, so that each read and write of theirs is asked by the store in the work's name.
 *   **States.** A channel's state and a user's in a channel have controllers of their own, the
     `ChannelStateController` and the `UserChannelStateController` (issue 658), which hold it as a
     `LiveState`: loaded once, changed under its lock and stored with what changed of it, and what

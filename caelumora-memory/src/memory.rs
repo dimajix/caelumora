@@ -78,8 +78,8 @@ pub struct MemoryChange(pub Change<MemoryId>);
 
 /// Something an agent remembers now.
 pub type Memory = Item<Memories>;
-/// An agent's memory, as a chain of changes.
-pub type MemoryChain = Ledger<Memories>;
+/// An agent's memory, as a ledger of changes.
+pub type MemoryLedger = Ledger<Memories>;
 
 impl StagedChange for MemoryChange {
     const KIND: &'static str = "memory";
@@ -94,14 +94,14 @@ impl AgentMemoryId {
     }
 }
 
-/// The memory of one agent, as it is kept (issue 518): the chain of every change to it, owned by
-/// the agent's owner, who alone - and the agent, acting for them - reads and changes it.
+/// The memory of one agent, as it is kept: the ledger of every change to it, owned by the agent's
+/// owner. Only the owner, and the agent acting for them, reads and changes it.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AgentMemory {
     /// Its agent's id (`AgentMemoryId::of`).
     pub id: AgentMemoryId,
-    /// Every change to it.
-    pub chain: MemoryChain,
+    /// Every change to it, and the numbers handed out for its new entries.
+    pub ledger: MemoryLedger,
     /// Its owner - the agent's -, and no access list: nobody else reads it.
     pub security_attributes: SecurityAttributes,
     /// What the store keeps of it beside its content; marked deleted only by the purge of its
@@ -115,7 +115,7 @@ impl AgentMemory {
     pub fn new(agent: AgentId, owner: ActorId) -> Self {
         Self {
             id: AgentMemoryId::of(agent),
-            chain: MemoryChain::default(),
+            ledger: MemoryLedger::default(),
             security_attributes: SecurityAttributes::owned_by(owner),
             record: StoreRecord::default(),
         }
@@ -159,7 +159,7 @@ mod tests {
 
     #[test]
     fn every_entry_knows_where_it_was_written() {
-        let mut chain = MemoryChain::default();
+        let mut ledger = MemoryLedger::default();
         let origin =
             MemoryOrigin { channel: ChannelId::default(), session: SessionPrivacy::default() };
         let remember = |id, text: &str| Change::Add {
@@ -167,18 +167,16 @@ mod tests {
             text: text.to_string(),
             classification: Classification::CHANNEL_DEFAULT,
         };
-        chain.push(remember(1, "Kaya likes tea."), origin.clone(), MessageId::new());
-        chain.push(remember(2, "Kaya lives in Berlin."), origin.clone(), MessageId::new());
-        chain.push(Change::Remove { id: MemoryId(1) }, origin.clone(), MessageId::new());
+        ledger.push(remember(1, "Kaya likes tea."), origin.clone(), MessageId::new());
+        ledger.push(remember(2, "Kaya lives in Berlin."), origin.clone(), MessageId::new());
+        ledger.push(Change::Remove { id: MemoryId(1) }, origin.clone(), MessageId::new());
 
-        let current = chain.current();
+        let current = ledger.current();
         assert_eq!(
             current.iter().map(|m| m.text.as_str()).collect::<Vec<_>>(),
             ["Kaya lives in Berlin."]
         );
         assert_eq!(current[0].origin, origin);
-        assert_eq!(chain.next_id(), MemoryId(3));
-        assert!(chain.has_given(MemoryId(1)), "a number removed stays given");
     }
 
     #[test]
@@ -190,9 +188,9 @@ mod tests {
             classification: Classification::CHANNEL_DEFAULT,
         };
         let digest_in = |origin: MemoryOrigin| {
-            let mut chain = MemoryChain::default();
-            chain.push(remember.clone(), origin, after);
-            chain.digest()
+            let mut ledger = MemoryLedger::default();
+            ledger.push(remember.clone(), origin, after);
+            ledger.digest()
         };
         let here = MemoryOrigin::default();
         let elsewhere = MemoryOrigin { channel: ChannelId::new(), ..MemoryOrigin::default() };
@@ -209,11 +207,11 @@ mod tests {
             text: "kept".to_string(),
             classification: Classification::CHANNEL_DEFAULT,
         };
-        memory.chain.push(remember, MemoryOrigin::default(), MessageId::new());
+        memory.ledger.push(remember, MemoryOrigin::default(), MessageId::new());
         let stored: AgentMemory =
             serde_json::from_value(serde_json::to_value(&memory).unwrap()).unwrap();
         assert_eq!(stored.id, AgentMemoryId::of(agent));
-        assert_eq!(stored.chain.current()[0].text, "kept");
-        assert_eq!(stored.chain.digest(), memory.chain.digest());
+        assert_eq!(stored.ledger.current()[0].text, "kept");
+        assert_eq!(stored.ledger.digest(), memory.ledger.digest());
     }
 }

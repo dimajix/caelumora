@@ -121,8 +121,8 @@ async fn stored(world: &World, agent: AgentId, channel: ChannelId) -> AgentNotes
     }
 }
 
-/// Notes `texts` as `agent`'s of `kind` in `channel`, each numbered by its chain, at the channel's
-/// default classification, as its turns would have committed them; owned by alice.
+/// Notes `texts` as `agent`'s of `kind` in `channel`, each of a number reserved in its ledger, at
+/// the channel's default classification, as its turns would have committed them; owned by alice.
 async fn noted(world: &World, agent: AgentId, channel: ChannelId, kind: NoteKind, texts: &[&str]) {
     let store = world.entity_store::<AgentNotes>();
     let system = World::system();
@@ -131,10 +131,9 @@ async fn noted(world: &World, agent: AgentId, channel: ChannelId, kind: NoteKind
     let owner = ActorId::User(world.alice);
     let mut notes = found.unwrap_or_else(|| AgentNotes::new(agent, channel, owner));
     for text in texts {
-        let chain = notes.chain_mut(kind);
-        let id = chain.next_id();
+        let id = notes.ledger_mut(kind).reserve();
         let classification = Classification::CHANNEL_DEFAULT;
-        chain.push(
+        notes.ledger_mut(kind).push(
             Change::Add { id, text: (*text).to_string(), classification },
             (),
             MessageId::new(),
@@ -185,8 +184,10 @@ async fn ask_to_note(world: &World, session: &SessionLoop, helper: AgentId) {
 }
 
 /// What an agent notes the plugin commits when its turn completes - in the agent's name, with its
-/// owner's rights, asked by whoever asked it -, numbered in its chain, and announces it to whoever
-/// reads the channel, who reads it on its board.
+/// owner's rights, asked by whoever asked it -, numbered in its ledger, and announces it to whoever
+/// reads the channel, who reads it on its board. The number is reserved in the same name, which
+/// makes the notes (`CreateNotes`) before the commit changes them (`UpdateNotes`); the channel's
+/// readers are told of the commit alone.
 #[tokio::test]
 async fn what_an_agent_notes_is_committed_with_its_turn_and_read_on_the_channels_board() {
     let world = world_noting("bob likes tea").await;
@@ -205,10 +206,30 @@ async fn what_an_agent_notes_is_committed_with_its_turn_and_read_on_the_channels
         helpers.iter().all(|line| line.starts_with("alice as helper, asked by bob:")),
         "with her rights, asked by him: {asked:?}"
     );
-    let announced = events.drain().await.into_iter().any(|event| {
+    let writes: Vec<&str> = helpers
+        .iter()
+        .filter_map(|line| line.strip_prefix("alice as helper, asked by bob: "))
+        .filter(|asked| asked.starts_with("Create") || asked.starts_with("Update"))
+        .collect();
+    assert_eq!(
+        writes,
+        ["CreateNotes(alice's) yes", "UpdateNotes(alice's) yes"],
+        "made by the number reserved, changed by the commit: {asked:?}"
+    );
+    let events = events.drain().await;
+    let changes: Vec<&EntityChange> = events
+        .iter()
+        .filter_map(|event| event.about::<AgentNotes>().map(|(_, change)| change))
+        .collect();
+    assert_eq!(
+        changes,
+        [&EntityChange::Created, &EntityChange::Updated(serde_json::Value::Null)],
+        "made by the number reserved, changed by the commit"
+    );
+    let told = events.iter().filter(|event| {
         matches!(&event.change, EntityChange::Custom { name, .. } if *name == NOTES_CHANGED)
     });
-    assert!(announced, "the channel's readers are told its notes changed");
+    assert_eq!(told.count(), 1, "the channel's readers are told of the commit alone");
     assert_eq!(
         board(&world, ActorId::User(world.bob), &session, main).await,
         [(ActorId::Agent(helper), vec!["bob likes tea".to_string()])],
@@ -419,7 +440,7 @@ async fn released(world: &World, agent: AgentId, channel: ChannelId, text: &str)
     let store = world.entity_store::<AgentNotes>();
     let system = World::system();
     let mut notes = store.get(&system, AgentNotesId::of(agent, channel)).await.unwrap();
-    let id = notes.public.next_id();
+    let id = notes.ledger_mut(NoteKind::Public).reserve();
     let classification = Classification::PUBLIC;
     let added = Change::Add { id, text: text.to_string(), classification };
     notes.public.push(added, (), MessageId::new());
@@ -479,7 +500,7 @@ async fn an_agents_private_notes_are_read_from_every_channel_of_the_session_by_i
 }
 
 /// An agent reads its private notes of the session's other channels through itself, as far as they
-/// may be copied to where it reads from - also of a channel it left -, and its own chains of the
+/// may be copied to where it reads from - also of a channel it left -, and its own ledgers of the
 /// channel it reads from, with the numbers given (`NotesReader`).
 #[tokio::test]
 async fn an_agent_reads_its_own_notes_and_its_private_notes_of_other_channels_through_itself() {
@@ -508,7 +529,6 @@ async fn an_agent_reads_its_own_notes_and_its_private_notes_of_other_channels_th
     );
     let own = reader.own(NoteKind::Public);
     assert_eq!(own.current().len(), 2);
-    assert_eq!(own.next_id(), NoteId(3), "the next number its own chain gives");
     world.kernel.stop_session(&hers, session.id()).await.unwrap();
 }
 

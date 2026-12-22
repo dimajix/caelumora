@@ -10,15 +10,15 @@
 //! channels as far as each may be copied into where it reads from, reached through itself rather
 //! than through the channels - and by whoever may read what it saw (`ReadContextAgent`), through
 //! the channels they read. The documents are read in the kernel's name once the view decided; a
-//! change is committed in the name of the work, checked: of the chains of the work's agent in the
-//! work's channel alone, a new note of a number never given, a note changed one that stands, each
-//! classified within the work, a reclassification as the policy lets the author.
+//! change is committed in the name of the work, checked: of the ledgers of the work's agent in the
+//! work's channel alone, a new note of a number reserved and never given, a note changed one that
+//! stands, each classified within the work, a reclassification as the policy lets the author.
 
 use crate::controller::NotesController;
 use crate::extension::{NotesReader, NotesWriter};
 use crate::manager::NotesManager;
 use crate::note::{
-    AgentNotes, Note, NoteChain, NoteChange, NoteId, NoteKind, PrivateNotesElsewhere,
+    AgentNotes, Note, NoteChange, NoteId, NoteKind, NoteLedger, PrivateNotesElsewhere,
     PublishedNotes,
 };
 use anyhow::anyhow;
@@ -189,8 +189,8 @@ impl NotesRead {
 
 #[async_trait]
 impl NotesReader for NotesRead {
-    fn own(&self, kind: NoteKind) -> &NoteChain {
-        self.own.chain(kind)
+    fn own(&self, kind: NoteKind) -> &NoteLedger {
+        self.own.ledger(kind)
     }
 
     async fn published_in(&self, channel: ChannelId) -> ViewResult<Vec<PublishedNotes>> {
@@ -312,7 +312,7 @@ impl NotesUse {
     ) -> CommitResult<()> {
         let mut standing: HashSet<(NoteKind, NoteId)> = HashSet::new();
         for kind in [NoteKind::Public, NoteKind::Private] {
-            standing.extend(notes.chain(kind).current().into_iter().map(|note| (kind, note.id)));
+            standing.extend(notes.ledger(kind).current().into_iter().map(|note| (kind, note.id)));
         }
         let mut added: HashSet<(NoteKind, NoteId)> = HashSet::new();
         let changing = |standing: &HashSet<(NoteKind, NoteId)>, kind, id: &NoteId| {
@@ -325,8 +325,7 @@ impl NotesUse {
             let kind = *kind;
             match change {
                 Change::Add { id, classification, .. } => {
-                    let reserved = self.notes.is_reserved(kind, *id).await?;
-                    if notes.chain(kind).has_given(*id) || !added.insert((kind, *id)) || !reserved {
+                    if !notes.ledger(kind).is_new(*id) || !added.insert((kind, *id)) {
                         return Err(CommitError::Invalid(format!("note #{id} is no new one")));
                     }
                     self.require_within(classification)?;
@@ -353,12 +352,12 @@ impl NotesUse {
 #[async_trait]
 impl Committing<NoteChange> for NotesUse {
     /// Applies `changes` to the notes of the work's agent in the work's channel as they are stored
-    /// now, if every one is the work's to make: a new note of a number never given in its chain,
-    /// nor added before in `changes`; a note changed that stands or was added before in `changes`;
-    /// each classified within the work, and reclassified as the policy lets its author. Judged
-    /// under the lock of the notes, on the notes as `NotesController::apply` reads them there -
-    /// again, where another process changed them meanwhile. Announced to the readers of the
-    /// channel.
+    /// now, if every one is the work's to make: a new note of a number reserved and never given in
+    /// its ledger, nor added before in `changes`; a note changed that stands or was added before in
+    /// `changes`; each classified within the work, and reclassified as the policy lets its author.
+    /// Judged under the lock of the notes, on the notes as `NotesController::apply` reads them
+    /// there. Judged again where another process changed them meanwhile. Announced to the readers
+    /// of the channel.
     async fn commit(&self, changes: Vec<NoteChange>, after: MessageId) -> CommitResult<()> {
         let views = self.session.views();
         let channel = self.channel().await?;
@@ -377,7 +376,7 @@ impl Committing<NoteChange> for NotesUse {
 #[async_trait]
 impl NotesWriter for NotesUse {
     async fn reserve_id(&self, kind: NoteKind) -> StoreResult<NoteId> {
-        self.notes.reserve_id(kind).await
+        self.notes.reserve_id(self.session.views().context(), kind).await
     }
 
     async fn may_reclassify(&self, classification: &Classification) -> bool {

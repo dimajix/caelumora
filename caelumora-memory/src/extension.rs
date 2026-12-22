@@ -30,7 +30,7 @@ pub trait MemoryWriter: Committing<MemoryChange> {
     /// turns elsewhere remember at the same time - the exception to staging, as for notes.
     ///
     /// # Errors
-    /// If the memory cannot be read to count on from it.
+    /// If it cannot be stored with the memory: the work may not write it, or the store fails.
     async fn reserve_id(&self) -> StoreResult<MemoryId>;
 
     /// Whether an entry may be reclassified as `classification` here, never above what the work

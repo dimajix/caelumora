@@ -1,18 +1,18 @@
-//! `MemoryController`: the one writer of an agent's memory in this instance (issue 677) - it reads
-//! the memory, hands out the numbers of its new entries and applies the changes of a turn to it,
-//! one commit after another. Its manager keeps the lifecycle of memories and hands the controllers
-//! out, one per agent served in this instance.
+//! `MemoryController`: the one writer of an agent's memory in this instance.
+//!
+//! It reads the memory, hands out the numbers of its new entries and applies the changes of a turn
+//! to it, one write after another. Its manager keeps the lifecycle of memories and hands the
+//! controllers out.
 //!
 //! An agent takes part in several channels, and agents of user or global scope in several
-//! sessions, each with an actor of its own, whose turns commit to the one memory of the agent. The
-//! controller keeps the number the next entry gets and a lock under which one commit after another
-//! is checked and applied to the memory as it is stored then, so that no turn overwrites another's
-//! changes. The number is handed out when a turn remembers, not when it completes: several turns
-//! may remember at the same time, and each needs its number at once to tell the model. It begins
-//! from the memory as stored, read in the kernel's name - a number tells nothing of what is
-//! remembered -, and is raised to what a commit finds stored, so that it never falls behind what
-//! another process wrote. A commit stored is then announced, without what it changed, to whoever
-//! may read the memory - its owner -, as every writer of a document announces what it stored.
+//! sessions, each with an actor of its own, whose turns write to the one memory of the agent. A
+//! number is handed out when a turn remembers, not when it completes: several turns may remember
+//! at the same time, and each needs its number at once to tell the model. The number is stored in
+//! the memory as it is handed out, so that a controller made anew, or one of another process,
+//! counts on from it. Every write is made under the controller's lock on the memory as stored then,
+//! and made again on the memory read again where another process wrote it meanwhile, so that no
+//! turn overwrites another's changes. What is stored is announced, without what changed, to
+//! whoever may read the memory: its owner.
 
 use crate::memory::{AgentMemory, AgentMemoryId, MemoryChange, MemoryId, MemoryOrigin};
 use caelumora_domain::actor::ActorId;
@@ -25,26 +25,22 @@ use caelumora_events::bus::EventBus;
 use caelumora_security::SecurityContext;
 use caelumora_store::EntityStore;
 use std::fmt;
+use std::future;
 use std::future::Future;
-use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Arc;
-use tokio::sync::{Mutex, OnceCell};
+use tokio::sync::Mutex;
 use tracing::debug;
 
-/// The writer of one agent's memory in this instance: its numbers and its lock.
+/// The writer of one agent's memory in this instance.
 pub(crate) struct MemoryController {
     agent: AgentId,
     /// The memories made, each made announced.
     memories: Arc<Lifecycle<AgentMemory>>,
     /// The agents, whose owners their memories belong to.
     agents: Arc<dyn EntityStore<Agent>>,
-    /// Where a commit to a memory made is announced.
+    /// Where a write to a memory made is announced.
     events: Arc<EventBus>,
-    /// The number the next entry gets, once begun.
-    next_id: AtomicU32,
-    /// Set once the number was begun from the memory as stored.
-    begun: OnceCell<()>,
-    /// Held while a commit is checked, applied and stored.
+    /// Held while a write is made and stored.
     write: Mutex<()>,
 }
 
@@ -56,8 +52,8 @@ impl fmt::Debug for MemoryController {
 
 impl MemoryController {
     /// The writer of the memory of `agent`, kept by `memories`, of the agents `agents` holds,
-    /// announcing what it stores on `events`. Made by the `MemoryManager`, one per agent.
-    pub(crate) fn new(
+    /// announcing what it stores on `events`.
+    pub fn new(
         agent: AgentId,
         memories: &Arc<Lifecycle<AgentMemory>>,
         agents: &Arc<dyn EntityStore<Agent>>,
@@ -68,20 +64,19 @@ impl MemoryController {
             memories: Arc::clone(memories),
             agents: Arc::clone(agents),
             events: Arc::clone(events),
-            next_id: AtomicU32::new(0),
-            begun: OnceCell::new(),
             write: Mutex::new(()),
         }
     }
 
-    /// The memory as it is stored, read in `context`; while it remembers nothing, an empty one of
-    /// the agent's owner, read in the kernel's name (issue 641) - nobody's for an agent that is
-    /// gone, which the store makes for nobody -, as it is made once it remembers something
-    /// (`apply`).
+    /// The memory as it is stored, read in `context`.
+    ///
+    /// While nothing is stored, it is an empty one of the agent's owner, as it is made by the first
+    /// write. The owner is read in the kernel's name; an agent that is gone has none, and the store
+    /// makes a memory of nobody for nobody.
     ///
     /// # Errors
     /// Whatever the store reports, but that there is none.
-    pub(crate) async fn read(&self, context: &SecurityContext) -> StoreResult<AgentMemory> {
+    pub async fn read(&self, context: &SecurityContext) -> StoreResult<AgentMemory> {
         let agent = self.agent;
         let stored =
             self.memories.store().get(context, AgentMemoryId::of(agent)).await.optional()?;
@@ -96,38 +91,30 @@ impl MemoryController {
         }
     }
 
-    /// A number for a new entry, never handed out before.
+    /// A number for a new entry, never handed out before, stored in the memory in `context`.
     ///
     /// # Errors
-    /// Whatever the store reports as the memory is read to begin the numbers.
-    pub(crate) async fn reserve_id(&self) -> StoreResult<MemoryId> {
-        self.begin().await?;
-        Ok(MemoryId(self.next_id.fetch_add(1, Ordering::SeqCst)))
+    /// Whatever the store reports, as for `apply`.
+    pub async fn reserve_id(&self, context: &SecurityContext) -> StoreResult<MemoryId> {
+        self.change(context, |mut memory| {
+            let id = memory.ledger.reserve();
+            future::ready(Ok((id, Some(memory))))
+        })
+        .await
     }
 
-    /// Whether `id` was handed out for a new entry (`reserve_id`).
+    /// Has `check` judge a copy of the memory as stored now, and applies and stores the changes it
+    /// answers, made at `origin` in a turn that ended with message `after`, in `context`.
+    ///
+    /// The memory is read and written as `change` does, and judged again where it is read again.
+    /// Nothing is changed if `check` refuses or storing fails.
     ///
     /// # Errors
-    /// As `reserve_id`.
-    pub(crate) async fn is_reserved(&self, id: MemoryId) -> StoreResult<bool> {
-        self.begin().await?;
-        Ok(id.0 < self.next_id.load(Ordering::SeqCst))
-    }
-
-    /// Has `check` judge the memory as it is stored now - a copy of it -, read in `context` under
-    /// the lock, and applies the changes it answers, made at `origin` in a turn that ended with
-    /// message `after`, and stores them, in `context`: one commit after another. A memory not
-    /// stored yet is made (`read`). Changed meanwhile by another process (`StoreError::Outdated`,
-    /// issue 492) - or made, where it was not stored yet -, the memory is read again and judged
-    /// again, and the changes `check` then answers applied to it, as every writer of a document
-    /// writes. Nothing is changed if `check` refuses or storing fails. What is stored is announced:
-    /// `created` for a memory made, `updated` without what changed for one changed.
-    ///
-    /// # Errors
-    /// What `check` answers, or whatever the store reports - `PermissionDenied` for the work of
-    /// another than the agent's owner, which makes it none (issue 641), `Validation` for an agent
-    /// that is gone -; `Conflict` for a memory that is stored but cannot be read in `context`.
-    pub(crate) async fn apply<E, Judged>(
+    /// What `check` answers, or whatever the store reports:
+    /// *   `PermissionDenied` for the work of another than the agent's owner, which makes it none;
+    /// *   `Validation` for an agent that is gone;
+    /// *   `Conflict` for a memory that is stored but cannot be read in `context`.
+    pub async fn apply<E, Judged>(
         &self,
         context: &SecurityContext,
         origin: MemoryOrigin,
@@ -138,27 +125,61 @@ impl MemoryController {
         E: From<StoreError>,
         Judged: Future<Output = Result<Vec<MemoryChange>, E>>,
     {
-        self.begin().await?;
+        let count = self
+            .change(context, |mut memory| {
+                let judged = check(memory.clone());
+                let origin = origin.clone();
+                async move {
+                    let changes = judged.await?;
+                    let count = changes.len();
+                    for MemoryChange(change) in changes {
+                        memory.ledger.push(change, origin.clone(), after);
+                    }
+                    Ok::<_, E>((count, (count > 0).then_some(memory)))
+                }
+            })
+            .await?;
+        if count > 0 {
+            debug!("Applied {} changes to the memory of agent {}", count, self.agent);
+        }
+        Ok(())
+    }
+
+    /// Stores the memory as `change` makes it of the memory as stored now, read in `context` under
+    /// the lock, in `context`, and answers what `change` answers with it.
+    ///
+    /// `change` answers no memory to store nothing. A memory not stored yet is made. Where another
+    /// process changed it meanwhile, or made it where it was not stored yet, the memory is read
+    /// again and `change` asked again, as every writer of a document writes. What is stored is
+    /// announced: `created` for a memory made, `updated` without what changed for one changed.
+    ///
+    /// # Errors
+    /// What `change` answers, or whatever the store reports; `Conflict` for a memory that is
+    /// stored but cannot be read in `context`.
+    async fn change<T, E, Changed>(
+        &self,
+        context: &SecurityContext,
+        mut change: impl FnMut(AgentMemory) -> Changed,
+    ) -> Result<T, E>
+    where
+        E: From<StoreError>,
+        Changed: Future<Output = Result<(T, Option<AgentMemory>), E>>,
+    {
         let agent = self.agent;
         let _writing = self.write.lock().await;
         let mut taken = false;
         loop {
-            let mut memory = self.read(context).await?;
+            let memory = self.read(context).await?;
             // What was never stored carries the revision before the first.
             let made = memory.record.revision() == Default::default();
             if made && taken {
                 let unread = format!("the memory of agent {agent} cannot be read to change it");
                 return Err(StoreError::Conflict(unread).into());
             }
-            self.next_id.fetch_max(memory.chain.next_id().0, Ordering::SeqCst);
-            let changes = check(memory.clone()).await?;
-            if changes.is_empty() {
-                return Ok(());
-            }
-            let count = changes.len();
-            for MemoryChange(change) in changes {
-                memory.chain.push(change, origin.clone(), after);
-            }
+            let (answer, changed) = change(memory).await?;
+            let Some(mut memory) = changed else {
+                return Ok(answer);
+            };
             // Made, it is announced by its lifecycle; changed, here, without what changed.
             let written = if made {
                 self.memories.create(context, &mut memory).await.created()?
@@ -171,23 +192,10 @@ impl MemoryController {
                 written
             };
             if written.is_some() {
-                debug!("Applied {} changes to the memory of agent {}", count, agent);
-                return Ok(());
+                return Ok(answer);
             }
             taken = made;
         }
-    }
-
-    /// Begins the numbers from the memory as stored, read in the kernel's name, once.
-    async fn begin(&self) -> StoreResult<()> {
-        self.begun
-            .get_or_try_init(async || {
-                let next_id = self.read(&SecurityContext::system()).await?.chain.next_id().0;
-                self.next_id.fetch_max(next_id, Ordering::SeqCst);
-                Ok::<_, StoreError>(())
-            })
-            .await?;
-        Ok(())
     }
 }
 
@@ -274,7 +282,7 @@ mod tests {
         let mine_here = here.controller(agent).await;
         let commit = mine_here.apply(&context, origin.clone(), MessageId::new(), |memory| {
             let mine = mine.clone();
-            let texts = memory.chain.current().into_iter().map(|m| m.text).collect();
+            let texts = memory.ledger.current().into_iter().map(|m| m.text).collect();
             let first_judgement = {
                 let mut seen = seen.lock().unwrap();
                 seen.push(texts);
@@ -299,8 +307,32 @@ mod tests {
             "judged again on the memory read again"
         );
         let stored = here.controller(agent).await.read(&context).await.unwrap();
-        let texts: Vec<_> = stored.chain.current().into_iter().map(|m| m.text).collect();
+        let texts: Vec<_> = stored.ledger.current().into_iter().map(|m| m.text).collect();
         assert_eq!(texts, ["first", "elsewhere", "mine"], "neither commit lost");
+    }
+
+    /// A number reserved is stored: whoever hands out the next counts on from it, in another
+    /// process or anew, though no entry of it was committed.
+    #[tokio::test]
+    async fn a_number_reserved_is_counted_on_from_by_every_process() {
+        let policies = Policies::permitting_all();
+        let owner = ActorId::User(UserId::new());
+        let (memories, agents, agent) = with_agent_of(owner, &policies).await;
+        let events = Arc::new(EventBus::new(&policies));
+        let context = SecurityContext::new(owner).next(ActorId::Agent(agent), owner, owner);
+        let here = keeper(&memories, &agents, Arc::clone(&events));
+        let there = keeper(&memories, &agents, Arc::clone(&events));
+
+        let first = here.controller(agent).await.reserve_id(&context).await.unwrap();
+        let second = there.controller(agent).await.reserve_id(&context).await.unwrap();
+        let anew = keeper(&memories, &agents, events);
+        let third = anew.controller(agent).await.reserve_id(&context).await.unwrap();
+
+        let reserved = [first, second, third];
+        assert_eq!(reserved, [MemoryId(1), MemoryId(2), MemoryId(3)], "each counts on");
+        let stored = anew.controller(agent).await.read(&context).await.unwrap();
+        assert!(stored.ledger.current().is_empty(), "nothing committed");
+        assert!(stored.ledger.is_new(MemoryId(3)), "but each number kept");
     }
 
     /// A policy that lets everybody do anything but read a memory.
@@ -366,6 +398,23 @@ mod tests {
             .apply(&in_the_name_of(bob), origin, MessageId::new(), his)
             .await;
         assert!(matches!(refused, Err(StoreError::PermissionDenied(_))), "{refused:?}");
+    }
+
+    /// Another's work reserves no number: it may not make the memory, as it may not commit to it.
+    #[tokio::test]
+    async fn another_s_work_reserves_no_number() {
+        let access_policy = Arc::new(OwnershipPolicy::new());
+        let policies = Policies::new(access_policy, Arc::new(ConfidentialityRules::default()));
+        let (alice, bob) = (ActorId::User(UserId::new()), ActorId::User(UserId::new()));
+        let (memories, agents, agent) = with_agent_of(alice, &policies).await;
+        let manager = keeper(&memories, &agents, Arc::new(EventBus::new(&policies)));
+        let his = SecurityContext::new(bob).next(ActorId::Agent(agent), bob, bob);
+
+        let refused = manager.controller(agent).await.reserve_id(&his).await;
+
+        assert!(matches!(refused, Err(StoreError::PermissionDenied(_))), "{refused:?}");
+        let stored = memories.get(&SecurityContext::system(), AgentMemoryId::of(agent)).await;
+        assert!(matches!(stored, Err(StoreError::NotFound { .. })), "no memory made: {stored:?}");
     }
 
     /// What a commit stored is announced to whoever may read the memory - its owner -, without

@@ -1,7 +1,7 @@
 //! An agent's notes in a channel (issue 17) and its private notes there (issue 51), as a turn sees
 //! and changes them (issue 607).
 //!
-//! The notes are the plugin's to keep and to decide about: a work reads its agent's chains in its
+//! The notes are the plugin's to keep and to decide about: a work reads its agent's ledgers in its
 //! channel through the `NotesReader` of its situation, and a tool's call stages what it changes of
 //! them with its output (`ToolOutput::stage`), which the plugin commits when the turn completes,
 //! checking every change. [`TurnNotes`] is the logic on top: noting - by a number the plugin
@@ -17,8 +17,8 @@ use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::ledger::{Change, Staged};
 use std::sync::Arc;
 
-/// An agent's chains of notes in a channel, as a turn sees them: every function takes the view of
-/// the turn and which chain, and gives the change a call stages.
+/// An agent's ledgers of notes in a channel, as a turn sees them: every function takes the view of
+/// the turn and which ledger, and gives the change a call stages.
 pub(crate) struct TurnNotes;
 
 impl TurnNotes {
@@ -184,7 +184,7 @@ mod tests {
         TurnUnderWay::of(agent_channel, line, runtime).expect("a turn was begun")
     }
 
-    /// Notes `text` in the chain of `kind` in `turn`, the change staged as the executor takes over
+    /// Notes `text` in the ledger of `kind` in `turn`, the change staged as the executor takes over
     /// the output of a call: its number.
     async fn note(turn: &mut TurnUnderWay<'_>, kind: NoteKind, text: &str) -> NoteId {
         let (id, change) = TurnNotes::note(&turn.view(), kind, text.into()).await.unwrap();
@@ -197,7 +197,7 @@ mod tests {
         change.map(|change| turn.record_staged(&change).unwrap()).is_some()
     }
 
-    /// The texts and numbers of the chain of `kind` of `helper` in `main`, as stored.
+    /// The texts and numbers of the ledger of `kind` of `helper` in `main`, as stored.
     async fn stored(
         world: &World,
         main: &ChannelLoop,
@@ -209,13 +209,13 @@ mod tests {
         else {
             return Vec::new();
         };
-        notes.chain(kind).current().into_iter().map(|note| (note.id.0, note.text)).collect()
+        notes.ledger(kind).current().into_iter().map(|note| (note.id.0, note.text)).collect()
     }
 
-    /// Notes are committed when the turn completes, not before; each chain counts on its own, so
+    /// Notes are committed when the turn completes, not before; each ledger counts on its own, so
     /// that gaps in the public numbers do not reveal private notes.
     #[tokio::test]
-    async fn notes_are_committed_with_the_turn_and_each_chain_numbered_apart() {
+    async fn notes_are_committed_with_the_turn_and_each_ledger_numbered_apart() {
         let (world, main, helper) = with_a_helper().await;
         let mut agent_channel = AgentChannel::default();
         let mut turn = turn_in(&world, &main, helper, &mut agent_channel);

@@ -23,7 +23,7 @@ pub(crate) struct MemoryManager {
     /// Where a commit to a memory made is announced.
     events: Arc<EventBus>,
     /// The writers of the memories of the agents served since the process started, which hold
-    /// their numbers and their locks.
+    /// the locks of their writes.
     controllers: Mutex<HashMap<AgentId, Arc<MemoryController>>>,
     /// The agents, whose owners their memories belong to.
     agents: Arc<dyn EntityStore<Agent>>,
@@ -52,9 +52,10 @@ impl MemoryManager {
     }
 
     /// The writer of the memory of `agent` in this instance, made once it is first asked for and
-    /// kept, as it holds the numbers handed out and the lock of its commits. Handed out without
-    /// reading ahead - there is no memory before the first commit -, each read and write asked by
-    /// the store in the work's name.
+    /// kept.
+    ///
+    /// It is handed out without reading ahead, since there is no memory before the first write.
+    /// The store asks each read and write in the work's name.
     pub(crate) async fn controller(&self, agent: AgentId) -> Arc<MemoryController> {
         let mut controllers = self.controllers.lock().await;
         let controller = controllers.entry(agent).or_insert_with(|| {

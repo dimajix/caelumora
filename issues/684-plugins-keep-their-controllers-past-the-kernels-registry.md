@@ -1,6 +1,6 @@
 # 684 — Plugins keep their controllers past the kernel's registry
 
-**Status:** open
+**Status:** in progress
 **Type:** refactoring
 **Priority:** low
 **Area:** Code structure
@@ -81,3 +81,10 @@ memory and the notes would need no removal of their own as their documents go.
   step 3, from epic [632](632-epic-architecture-of-the-core.md): a refactoring now, its question
   answered. *Considerations* names the option decided, *Done when* that option alone, and the
   *Summary* the reason the second form was kept, in place of its question.
+- **2026-12-22** — Step 1 done, decided with the maintainer: the reservation lies in the ledger.
+  `Ledger<K>` is no longer an alias of the chain but the chain with the highest number handed out
+  (`reserve`, `is_new`), and an entry added counts as handed out. `reserve_id` stores it in the
+  work's name under the controller's lock, making the memory or the notes where not made yet, so
+  that another's work makes none. The controllers hold the lock alone. Step 2 keeps them weakly in
+  a `LiveRegistry` of each manager. Left open: one writer of a stored document for both
+  controllers, and whether a reservation is announced as `Updated`.

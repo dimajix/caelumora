@@ -21,7 +21,7 @@ use serde::{Deserialize, Serialize};
 use std::fmt;
 use uuid::Uuid;
 
-/// The number of a note in its chain: 1 for the first, counting on. Small, because a model has to
+/// The number of a note in its ledger: 1 for the first, counting on. Small, because a model has to
 /// repeat it to revoke the note.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(transparent)]
@@ -59,10 +59,10 @@ impl LedgerKind for Notes {
 
 /// A note as it stands now.
 pub type Note = Item<Notes>;
-/// One of an agent's chains of notes in a channel.
-pub type NoteChain = Ledger<Notes>;
+/// One of an agent's ledgers of notes in a channel.
+pub type NoteLedger = Ledger<Notes>;
 
-/// Which of an agent's chains in a channel.
+/// Which of an agent's ledgers in a channel.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum NoteKind {
@@ -74,7 +74,7 @@ pub enum NoteKind {
 }
 
 impl NoteKind {
-    /// What part of the agent's notes a read of this chain read (`KnowledgeSource::Actor`): none
+    /// What part of the agent's notes a read of this ledger read (`KnowledgeSource::Actor`): none
     /// for its notes, `private` for its private ones.
     pub fn place(self) -> Option<&'static str> {
         match self {
@@ -84,8 +84,8 @@ impl NoteKind {
     }
 }
 
-/// A change to one of an agent's chains in the channel of its work, as a turn stages it: the
-/// plugin commits it when the turn completes, to the chain of the work's agent in the work's
+/// A change to one of an agent's ledgers in the channel of its work, as a turn stages it: the
+/// plugin commits it when the turn completes, to the ledger of the work's agent in the work's
 /// channel.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NoteChange {
@@ -107,8 +107,8 @@ impl AgentNotesId {
     }
 }
 
-/// The notes of one agent in one channel, as they are kept (issue 607): its public and its private
-/// chain, owned by the agent's owner. Read for the channel's board in the kernel's name, once the
+/// The notes of one agent in one channel, as they are kept: its public and its private ledger,
+/// owned by the agent's owner. Read for the channel's board in the kernel's name, once the
 /// channel's view decided what its viewer reads; written in the name of the agent's work.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AgentNotes {
@@ -117,9 +117,9 @@ pub struct AgentNotes {
     pub agent: AgentId,
     pub channel: ChannelId,
     /// The notes the agent published in the channel.
-    pub public: NoteChain,
+    pub public: NoteLedger,
     /// The notes it keeps there for itself alone.
-    pub private: NoteChain,
+    pub private: NoteLedger,
     /// Its owner - the agent's -, and no access list.
     pub security_attributes: SecurityAttributes,
     /// What the store keeps of it beside its content; marked deleted only by its purge, on the way
@@ -135,23 +135,23 @@ impl AgentNotes {
             id: AgentNotesId::of(agent, channel),
             agent,
             channel,
-            public: NoteChain::default(),
-            private: NoteChain::default(),
+            public: NoteLedger::default(),
+            private: NoteLedger::default(),
             security_attributes: SecurityAttributes::owned_by(owner),
             record: StoreRecord::default(),
         }
     }
 
-    /// Its chain of `kind`.
-    pub fn chain(&self, kind: NoteKind) -> &NoteChain {
+    /// Its ledger of `kind`.
+    pub fn ledger(&self, kind: NoteKind) -> &NoteLedger {
         match kind {
             NoteKind::Public => &self.public,
             NoteKind::Private => &self.private,
         }
     }
 
-    /// Its chain of `kind`, to change it.
-    pub fn chain_mut(&mut self, kind: NoteKind) -> &mut NoteChain {
+    /// Its ledger of `kind`, to change it.
+    pub fn ledger_mut(&mut self, kind: NoteKind) -> &mut NoteLedger {
         match kind {
             NoteKind::Public => &mut self.public,
             NoteKind::Private => &mut self.private,

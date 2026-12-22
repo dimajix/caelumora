@@ -11,11 +11,12 @@ every read is recorded. How a turn takes over what it staged is described in
 
 All three kinds of memory work alike:
 
-*   **Ledgers that are only appended to.** Each is a chain of changes - an entry added, updated,
-    removed or reclassified - on the generic `Chain` type (see
-    [AGENT-TURN.md](AGENT-TURN.md#the-transcript-as-a-tree)), one type for both,
-    `caelumora_domain::ledger::Ledger`. What stands now is the chain read from start to end. A
-    number, once given, is not given again, and an entry updated keeps its own.
+*   **Ledgers that are only appended to.** Each is a ledger (`caelumora_domain::ledger::Ledger`, one
+    type for both): a chain of changes on the generic `Chain` type (see
+    [AGENT-TURN.md](AGENT-TURN.md#the-transcript-as-a-tree)), an entry added, updated, removed or
+    reclassified, with the numbers handed out for new entries. What stands now is the chain read
+    from start to end. A number is handed out once and never given again, and an entry updated
+    keeps its own.
 *   **Only the author changes them.** An agent notes, updates, revokes, remembers and forgets only
     its own entries.
 *   **A person may have the agent change them.** What an agent keeps a person may have it write,
@@ -52,10 +53,11 @@ and `private_notes` -, which a program lists as it lists the memory (issue 607).
 
 *   **Where they live.** The notes of an agent in a channel are one document of the plugin's kind
     (`notes`), kept under the agent and the channel (`AgentNotesId::of`) and owned by the agent's
-    owner; it holds both chains, the public and the private one. Every entry records the message it
-    follows. It goes when its agent is purged, and when its channel is purged with its session or
-    taken back as it is made (`Dependent`, see [PLUGINS.md](PLUGINS.md#what-a-plugin-is)).
-*   **Reached as a system service.** A work reads its agent's chains in its channel, and what it
+    owner; it holds both ledgers, the public and the private one, and is made by the first number
+    reserved. Every entry records the message it follows.
+    It goes when its agent is purged, and when its channel is purged with its session or taken
+    back as it is made (`Dependent`, see [PLUGINS.md](PLUGINS.md#what-a-plugin-is)).
+*   **Reached as a system service.** A work reads its agent's ledgers in its channel, and what it
     may read of the notes elsewhere, through the `NotesReader` of its situation; a tool's call
     stages its changes with its output (`ToolOutput::stage`, a `NoteChange`), which the plugin
     commits when the turn completes through the `NotesWriter` it paired with them (see
@@ -63,19 +65,20 @@ and `private_notes` -, which a program lists as it lists the memory (issue 607).
 *   **Updating** replaces the text of an entry that stands, which keeps its number and its place.
     The new text carries the label of the turn that wrote it, as a new entry does: a release of the
     old text does not carry over. The entry stands where it was updated.
-*   **Numbers.** Notes are numbered per agent and chain, counting up, and a number is never given
+*   **Numbers.** Notes are numbered per agent and ledger, counting up, and a number is never given
     again, so that a model can repeat it to update or revoke. The number of a new note is reserved
-    at once by the plugin (`NotesWriter::reserve_id`), which counts on from the notes as stored:
-    the agent's turns in the channel's threads note at the same time - one waiting for a
-    person, while another is taken -, and would otherwise give the same number.
+    at once by the plugin (`NotesWriter::reserve_id`) and stored with the notes, in the name of the
+    work, so that every process counts on from it: the agent's turns in the channel's threads note
+    at the same time, one waiting for a person while another is taken, and would otherwise give
+    the same number. A note is committed only of a number reserved in its ledger.
 *   **Changed where they were written.** The tools change notes of the turn's channel only; the
-    chain of another channel is written by the agent's actor there. A number names a note in one
-    chain, so numbers are shown only for notes of the turn's channel: notes of other channels are
+    ledger of another channel is written by the agent's actor there. A number names a note in one
+    ledger, so numbers are shown only for notes of the turn's channel: notes of other channels are
     listed without them, public and private alike.
 *   **Committed after the answer.** The writer of the agent's notes in the channel
     (`NotesController`) commits a turn's changes when the turn is taken over, after its last message
     in the history and before `TurnFinished` ends it, so that whoever reacts to the end of the turn
-    reads the notes it left. It checks each, all or none: of the chains of the work's agent in the
+    reads the notes it left. It checks each, all or none: of the ledgers of the work's agent in the
     work's channel alone, a new note of a number reserved and never given, a note changed one that
     stands, each classified within the work, a reclassification as the policy lets its author
     (`ReclassifyNote`). What is stored is announced to whoever reads the channel, as its
@@ -106,7 +109,7 @@ and `private_notes` -, which a program lists as it lists the memory (issue 607).
 
 ## Private notes
 
-The `private_notes` component gives an agent a second chain per channel, with its own tools
+The `private_notes` component gives an agent a second ledger per channel, with its own tools
 `write_private_note`, `update_private_note` and `revoke_private_note`, staged and taken over like
 public notes.
 
@@ -141,7 +144,7 @@ that keeps and decides, and a library with the component -, which a program list
 skills.
 
 *   **Where it lives.** The memory of an agent is one document of the plugin's kind (`memory`), kept
-    under the agent's id and owned by its owner; it holds the chain. Every change records where it
+    under the agent's id and owned by its owner; it holds the ledger. Every change records where it
     was made: the channel, and the privacy of that channel's session then. It is read and written
     in the agent's name, each read and write asked of the policy as for any document, and removed
     when the agent is purged.
@@ -190,9 +193,10 @@ skills.
     owner -, made as `Created`, changed as `Updated`.
     Where a change was made - the channel, and the privacy its session has then -
     the plugin derives from the place of the work, never from what the agent side tells.
-*   **Numbers.** As a note's, the number of a new entry is reserved at once by the plugin, which
-    counts on from the memory as stored, since turns in several channels may remember at the same
-    time - deliberately the exception to "commit, don't write".
+*   **Numbers.** As a note's, the number of a new entry is reserved at once by the plugin and
+    stored with the memory, since turns in several channels may remember at the same time:
+    deliberately the exception to "commit, don't write". A memory is made by its first number
+    reserved.
 
 ## Reading other channels
 
@@ -266,11 +270,11 @@ The words for what an agent remembers are used in one sense each.
 | **Prompt part** | Text given besides the conversation - the system prompt, notes - transient, recorded by digest, or given into the transcript where it changed, and then a message of it (see [AGENT-TURN.md](AGENT-TURN.md#prompt-parts)). | turn, or agent in channel as the transcript | transient, or as the transcript |
 | **Context** | What one call of the model is given: prompt parts, the transcript and the tools offered - "context" in the usual LLM sense; reconstructable through `ContextRef` ("what the agent saw"). | one call | transient |
 | **Turn state** | The working state of a turn: plan, pending tool calls, the changes staged for its notes and its memory. | agent in channel | turn |
-| **Notes** | Entries in an agent's public note chain of one channel, published there, with provenance; only the author writes and revokes. | agent in channel | session |
-| **Session memory** | The union of the public note chains of all agents in all channels of a session - a view, not a store. | session | session |
+| **Notes** | Entries in an agent's public ledger of notes of one channel, published there, with provenance; only the author writes and revokes. | agent in channel | session |
+| **Session memory** | The union of the public ledgers of notes of all agents in all channels of a session - a view, not a store. | session | session |
 | **Agent memory** | An alternative to private notes, chosen per personality: what an agent remembers across its channels and sessions, each entry recalled only where its label may be read. | agent | beyond the session |
-| **Private notes** | An agent's private note chain in one channel - the same mechanism as notes, readable only by the agent. | agent in channel | session |
-| **Agent session memory** | The union of an agent's private note chains across its channels - a view, readable only by the agent, each note only where its classification allows. | agent in session | session |
+| **Private notes** | An agent's private ledger of notes in one channel - the same mechanism as notes, readable only by the agent. | agent in channel | session |
+| **Agent session memory** | The union of an agent's private ledgers of notes across its channels - a view, readable only by the agent, each note only where its classification allows. | agent in session | session |
 | **Workspace** | Documents several channels edit together; every change an effect ([20](../issues/20-transactional-effects.md)). | session or beyond | until deleted |
 
 A **skill** is no tier of memory ([SKILLS.md](SKILLS.md)): not what an agent knows but how a task is

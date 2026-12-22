@@ -579,14 +579,15 @@ digest in the transcript covers is what the model sees of it, not what only desc
 chains with a different one in each, so the predecessor belongs to the chain.
 
 Each chain holds one entry type, an enum of what can happen; what stands is read from the entries.
-Notes and memory are chains too, ledgers of numbered items (see [MEMORY.md](MEMORY.md)).
+Notes and memory are ledgers of numbered items, each kept on a chain with the numbers handed out
+for new items (see [MEMORY.md](MEMORY.md)).
 
 A chain is only appended to:
 
 *   Every entry follows the one added before it. Nothing is removed, and nothing changes an entry
     once added.
 *   What the chain says is read from its entries, in the order they were added; looking up a
-    message by id or the next number of a note reads only as far back as it has to.
+    message by id reads only as far back as it has to.
 *   Every entry has a *position*, the order it was added in, beside its digest: the digest names
     what the chain held up to it, the position where it is. A range of the chain - the entries
     after a position, a page before one - is read by positions.
