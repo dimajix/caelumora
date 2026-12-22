@@ -1264,7 +1264,7 @@ mod tests {
     async fn one_taken_in_again_while_it_attends_attends_until_it_leaves() {
         for again in [Again::Added, Again::Followed, Again::Restored] {
             let answering = ScriptedAgents(Script::Answers("ok".to_string()));
-            let world = World::with(&[], &[&answering], |_| Ok(())).await;
+            let world = World::with(Vec::new(), vec![Arc::new(answering)], |_| Ok(())).await;
             let alice = World::as_user(world.alice);
             let bob = World::as_user(world.bob);
             let mut personality =
@@ -1360,7 +1360,7 @@ mod tests {
     #[tokio::test]
     async fn one_granted_nothing_sees_nothing_recorded_before_its_join() {
         let answering = ScriptedAgents(Script::Answers("ok".to_string()));
-        let world = World::with(&[], &[&answering], |_| Ok(())).await;
+        let world = World::with(Vec::new(), vec![Arc::new(answering)], |_| Ok(())).await;
         let alice = World::as_user(world.alice);
         let plain = world.personality("plain", Some(world.alice), &[]).await;
         let helper = world.agent("helper", world.alice, &plain).await;
@@ -1457,8 +1457,9 @@ mod tests {
     /// left out and attending.
     #[tokio::test]
     async fn one_taken_in_again_that_cannot_start_stays_left_out_without_a_leave() {
-        let breakable = Breakable::default();
-        let world = World::with(&[], &[&breakable], |_| Ok(())).await;
+        let breakable = Arc::new(Breakable::default());
+        let world =
+            World::with(Vec::new(), vec![Arc::<Breakable>::clone(&breakable)], |_| Ok(())).await;
         let shared = world.personality("shared", Some(world.bob), &[world.alice]).await;
         let helper = world.agent("helper", world.alice, &shared).await;
         let session = world.shared_session(&[helper], &[]).await;
@@ -1517,7 +1518,7 @@ mod tests {
     async fn one_left_out_as_the_channel_started_is_recorded_as_left_as_it_is_removed() {
         // Agents that run, so that it takes part until its personality is withdrawn.
         let answering = ScriptedAgents(Script::Answers("ok".to_string()));
-        let world = World::with(&[], &[&answering], |_| Ok(())).await;
+        let world = World::with(Vec::new(), vec![Arc::new(answering)], |_| Ok(())).await;
         let shared = world.personality("shared", Some(world.bob), &[world.alice]).await;
         let helper = world.agent("helper", world.alice, &shared).await;
         let session = world.shared_session(&[helper], &[]).await;
@@ -1601,7 +1602,7 @@ mod tests {
     #[tokio::test]
     async fn one_whose_actor_does_not_run_takes_part_as_one_whose_actor_runs() {
         let answering = ScriptedAgents(Script::Answers("ok".to_string()));
-        let world = World::with(&[], &[&answering], |_| Ok(())).await;
+        let world = World::with(Vec::new(), vec![Arc::new(answering)], |_| Ok(())).await;
         let shared = world.personality("shared", Some(world.bob), &[world.alice]).await;
         let helper = world.agent("helper", world.alice, &shared).await;
         let session = world.shared_session(&[helper], &[]).await;
@@ -1655,7 +1656,7 @@ mod tests {
     #[tokio::test]
     async fn a_thread_draws_in_no_author_that_no_longer_exists() {
         let answering = ScriptedAgents(Script::Answers("ok".to_string()));
-        let world = World::with(&[], &[&answering], |_| Ok(())).await;
+        let world = World::with(Vec::new(), vec![Arc::new(answering)], |_| Ok(())).await;
         let shared = world.personality("shared", Some(world.bob), &[world.alice]).await;
         let agent = world.agent("helper", world.alice, &shared).await;
         let session = world.shared_session(&[agent], &[]).await;

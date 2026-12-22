@@ -19,7 +19,7 @@ use caelumora_api::error::RegisteredTwice;
 use caelumora_api::model::{ModelError, ModelResult};
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::remote::RemoteEndpoint;
-use caelumora_kernel::backend::Backends;
+use caelumora_factory::Backends;
 use caelumora_model::DecisionModelBackend;
 use caelumora_security::secret::SecretManager;
 use caelumora_security::SecurityContext;
@@ -203,8 +203,12 @@ impl DecisionModelBackend for SystemOneModel {
 ///
 /// # Errors
 /// `RegisteredTwice` if what it registers is registered already.
-pub(crate) fn register_backend(backends: &mut Backends) -> Result<(), RegisteredTwice> {
-    backends.register::<dyn DecisionModelBackend, SystemOneModelConfig, _>(
+pub(crate) fn register_backend(
+    origin: &str,
+    backends: &mut Backends<dyn DecisionModelBackend>,
+) -> Result<(), RegisteredTwice> {
+    backends.register::<SystemOneModelConfig, _>(
+        origin,
         SYSTEMONE_BACKEND,
         |_, params, services| {
             let http = Client::builder()

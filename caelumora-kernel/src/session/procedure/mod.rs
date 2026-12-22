@@ -1677,7 +1677,8 @@ mod tests {
         });
         let plugin = AddsDependent(Arc::clone(&recorder));
         let store = Persistence::new(entities, Arc::<MemoryStore>::clone(&states)).unwrap();
-        let kernel = TestKernel { store, plugins: vec![&plugin], ..Default::default() }.build();
+        let kernel =
+            TestKernel { store, plugins: vec![Arc::new(plugin)], ..Default::default() }.build();
         let ctx = SecurityContext::default();
         let session = make_session("kept", UserId::new());
         let (id, main) = (session.id, session.channels[0]);
@@ -2271,7 +2272,7 @@ mod tests {
         let store = Persistence::in_memory();
         let kernel = TestKernel {
             store: store.clone(),
-            libraries: vec![&ScriptedAgents(Script::Hangs)],
+            libraries: vec![Arc::new(ScriptedAgents(Script::Hangs))],
             ..Default::default()
         }
         .build();

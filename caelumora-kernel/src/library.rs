@@ -12,9 +12,9 @@ use caelumora_domain::type_map::{ErasedArc, TypeKey};
 use serde_json::Value;
 
 /// The part of the `KernelBuilder` a library registers with.
-pub(crate) struct ForLibrary<'a>(pub(crate) &'a mut KernelBuilder);
+pub(crate) struct ForLibrary<'a, 'w>(pub(crate) &'a mut KernelBuilder<'w>);
 
-impl LibraryBuilder for ForLibrary<'_> {
+impl LibraryBuilder for ForLibrary<'_, '_> {
     fn components(&mut self) -> LibraryComponents<'_> {
         self.0.components().library_components()
     }

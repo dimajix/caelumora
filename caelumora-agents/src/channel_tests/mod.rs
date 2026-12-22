@@ -262,7 +262,7 @@ pub(super) fn agent_kernel(
         access_policy,
         config,
         components: Box::new(components),
-        libraries: vec![&AgentsLibrary, &FunctionsLibrary],
+        libraries: vec![Arc::new(AgentsLibrary), Arc::new(FunctionsLibrary)],
         ..Default::default()
     }
     .build()

@@ -183,7 +183,7 @@ mod tests {
         };
         let kernel = TestKernel {
             config: AppConfig { content, ..Default::default() },
-            libraries: vec![&AgentsLibrary],
+            libraries: vec![Arc::new(AgentsLibrary)],
             ..Default::default()
         }
         .build();

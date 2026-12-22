@@ -876,9 +876,11 @@ mod tests {
     /// Issue 551: a policy needs a decision model the platform offers, and is not built without.
     #[tokio::test]
     async fn without_a_decision_model_it_is_not_built() {
-        let kernel =
-            TestKernel { plugins: vec![&ModelPlugin, &DecisionPlugin], ..Default::default() }
-                .build();
+        let kernel = TestKernel {
+            plugins: vec![Arc::new(ModelPlugin), Arc::new(DecisionPlugin)],
+            ..Default::default()
+        }
+        .build();
         let responders = descriptor("responders", DECISION_POLICY_KIND, json!({}));
         let refused = built::<dyn ResponderPolicy>(&kernel, responders).await.unwrap_err();
         assert!(refused.to_string().contains("no decision model"), "{refused}");

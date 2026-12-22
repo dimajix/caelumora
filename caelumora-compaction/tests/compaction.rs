@@ -49,9 +49,11 @@ fn measured(prompt: u64, message: Message) -> Message {
 
 /// A world whose model, of the kind `scripted`, gives `answers`, one per call.
 async fn world(answers: Vec<Message>) -> World {
-    World::with(&[], &[&AgentsLibrary, &CompactionLibrary], |registry| {
-        register_scripted(registry, "scripted", answers)
-    })
+    World::with(
+        Vec::new(),
+        vec![Arc::new(AgentsLibrary), Arc::new(CompactionLibrary)],
+        |registry| register_scripted(registry, "scripted", answers),
+    )
     .await
 }
 

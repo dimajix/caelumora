@@ -76,8 +76,8 @@ flowchart TD
     both -. "kernel" .-> store
     decision & kernel & model & model_comfyui & model_ollama & model_systemone & open_terminal & rest_server & store_home & store_json & store_postgres & subagents --> api
     plugins --> domain
-    decision & model & model_comfyui & model_ollama & model_systemone & open_terminal & rest_server & store_home & store_json & store_postgres & subagents --> kernel
-    events & kernel --> microkernel
+    decision & model & open_terminal & rest_server & store_home & subagents --> kernel
+    events & kernel & model_comfyui & model_ollama & model_systemone & open_terminal & store_home & store_json & store_postgres --> microkernel
     decision & model_comfyui & model_ollama & model_systemone --> model
     decision & entity & events & kernel & model & model_systemone & open_terminal & rest_server & store & store_json & store_postgres & subagents --> security
     store_home --> store_json
@@ -88,7 +88,7 @@ flowchart TD
     agents -. "test-support" .-> kernel
     agents -. "test-support" .-> store
     api & entity & kernel & locks & logging & rest_api & rest_server & security & store --> domain
-    api & domain & kernel --> factory
+    api & domain & kernel & model_comfyui & model_ollama & model_systemone & open_terminal & store_home & store_json & store_postgres --> factory
     entity & kernel & rest_server & store_home & store_json & store_postgres --> store
     kernel & locks & subagents --> entity
     kernel & rest_server --> events
@@ -129,7 +129,8 @@ The graph is not only what has grown, but holds rules of the design:
     the kernel, the wire of the REST API is read without the server. The domain and the API
     re-export what of the factory they offer (`BackendConfig`, `type_map`, `Params`,
     `FactoryError`, `RegisteredTwice`), and the kernel what its plugins name of it
-    (`NamedBackends`), so that a library and a plugin name it by them.
+    (`NamedBackends`, `BackendFactories`) and of the microkernel (`ServiceDecl`), so that a library
+    and a plugin of the kernel name it by them.
 *   A library links the API, the domain and other libraries, never the kernel, `caelumora-security`
     or `caelumora-store` (issues 516, 517): it reaches the kernel through the API alone, and nothing
     that decides is there for it to name. `scripts/library-deps.sh` checks it, from the pre-commit
@@ -141,9 +142,13 @@ The graph is not only what has grown, but holds rules of the design:
     services by type, the other makes a backend or a component of its configuration, and neither
     knows a subject. `scripts/library-deps.sh` checks it.
 *   A plugin of the kernel links the kernel, which it extends (see [PLUGINS.md](PLUGINS.md)). A
-    plugin of the microkernel alone, as `caelumora-events`, links what its services use and the
-    microkernel, not the kernel. A crate of a service that the kernel's plugin registers, as
-    `caelumora-locks`, links what the service uses and neither: it lies beneath the kernel.
+    plugin of the microkernel alone, as `caelumora-events` or one that brings backends alone,
+    links what its services use and the microkernel, not the kernel to register with it: one that
+    brings backends links the factory, whose `BackendFactories` it provides, and the kernel only
+    for the storages of workspaces and of content and what they are built on, which lie there
+    (`caelumora-open-terminal`, `caelumora-store-home`). A crate of a service that the kernel's
+    plugin registers, as `caelumora-locks`, links what the service uses and neither: it lies
+    beneath the kernel.
 *   Nothing but the programs depends on a plugin - but a crate whose code names the interface of a
     service of the microkernel, which links the plugin of that service until it is handed the
     interface by the wiring (`caelumora-events`, linked by the kernel, the kernel side of the crates

@@ -6,9 +6,9 @@ use super::directories::WorkDirectories;
 use super::extension::Extensions;
 use super::Kernel;
 use crate::agent::{AgentController, AgentManager};
-use crate::backend::Backends;
+use crate::backend::{brought, gathered};
 use crate::component::{ComponentBuilder, ComponentRegistry};
-use crate::content::ContentStorage;
+use crate::content::{self, ContentStorage};
 use crate::dependent::{KeepsBehind, SessionChannels, States};
 use crate::group::{GroupManager, ParticipantGroups};
 use crate::library::ForLibrary;
@@ -26,9 +26,9 @@ use crate::session::channel::{
 use crate::session::command::{CommandExecutor, SessionOperations};
 use crate::session::view::SessionView;
 use crate::session::{SessionManager, SessionRegister};
-use crate::user::{UserBackend, UserManager};
+use crate::user::{self, UserManager};
 use crate::workspace::reaper::ProcessReaper;
-use crate::workspace::storage::{WorkspacePlaces, WorkspaceStorage};
+use crate::workspace::storage::{self, WorkspacePlaces, WorkspaceStorage};
 use crate::workspace::{UsableWorkspace, WorkspaceController, WorkspaceManager, WorkspaceUse};
 use anyhow::{bail, Context, Result};
 use caelumora_api::actor::{AgentFactory, Threads};
@@ -61,8 +61,9 @@ use caelumora_entity::lifecycle::Lifecycle;
 use caelumora_entity::registry::LiveRegistry;
 use caelumora_entity::scoped::{HeldKind, ScopeHolders, ScopedEntities};
 use caelumora_events::bus::EventBus;
-use caelumora_factory::{BackendError, NamedBackends};
+use caelumora_factory::NamedBackends;
 use caelumora_locks::{ProcedureExecutor, SessionLeases};
+use caelumora_microkernel::Wiring;
 use caelumora_security::confidentiality::ConfidentialityPolicy;
 use caelumora_security::secret::SecretManager;
 use caelumora_security::{AccessPolicy, Policies};
@@ -78,15 +79,15 @@ use std::mem;
 use std::path::PathBuf;
 use std::sync::{Arc, Weak};
 
-/// What builds the `Kernel` (issue 323): the kernel's services and managers, made first - their
-/// backends by `Backends`, the kernel's and the plugins' (issue 324) -, what the plugins register
-/// with it (`Plugin::register`) - their component kinds, the stores of their kinds, the services
-/// they provide, the members of a scope, their dependents of agents, their sections of the
-/// configuration and of the seed -, and what the libraries register through a `LibraryBuilder`
-/// (`Library::register`, issue 516). `build` makes the kernel of it, with what goes with what the
+/// What builds the `Kernel`: the kernel's services and managers, made first, their backends
+/// gathered from the kernel and the plugins of the platform, what the plugins register with it
+/// (`Plugin::register`), and what the libraries register through a `LibraryBuilder`
+/// (`Library::register`). A plugin registers its component kinds, the stores of its kinds, the
+/// services it provides, the members of a scope, its dependents of agents and its sections of the
+/// configuration and of the seed. `build` makes the kernel of it, with what goes with what the
 /// plugins registered: the `AgentManager` and the members of a scope, the kernel's before the
 /// plugins'.
-pub struct KernelBuilder {
+pub struct KernelBuilder<'w> {
     persistence: Persistence,
     /// What carries out the procedures, which the kernel binds to itself.
     procedures: Arc<ProcedureExecutor>,
@@ -110,9 +111,10 @@ pub struct KernelBuilder {
     /// The storages of content (issue 282), which their owners - a
     /// plugin's manager - are made with.
     content_storages: Arc<NamedBackends<dyn ContentStorage>>,
-    /// The backends the kernel and the plugins registered, which make what a plugin's service is
-    /// served by (`make_named`, issue 520), with the services they may ask for.
-    backends: Arc<Backends>,
+    /// The wiring of the service `kernel`, which hands it the backends of a plugin's service the
+    /// plugins bring (`make_named`), as a plugin declared it needs them (`Plugin::wired`).
+    wiring: &'w Wiring<'w>,
+    /// The services the backends may ask for.
     backend_services: Services,
     attachments: Arc<AttachmentManager>,
     groups: Arc<GroupManager>,
@@ -214,7 +216,7 @@ impl Sections {
     }
 }
 
-impl fmt::Debug for KernelBuilder {
+impl fmt::Debug for KernelBuilder<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("KernelBuilder")
             .field("services", &self.services.iter().map(|(s, _, _)| s.name()).collect::<Vec<_>>())
@@ -222,7 +224,7 @@ impl fmt::Debug for KernelBuilder {
     }
 }
 
-impl KernelBuilder {
+impl<'w> KernelBuilder<'w> {
     /// The builder of the kernel everything in a process shares, with the kernel's services and
     /// managers made. `policies` are those the whole process was configured with: the access policy
     /// decides tool calls and what may be done to a channel, the confidentiality policy what may
@@ -241,14 +243,15 @@ impl KernelBuilder {
     /// libraries. The component kinds agents and sessions are built from are the built-in ones
     /// (`ComponentRegistry::built_in`); a plugin adds its own, and a test stand-ins, such as a
     /// model of its own, through `components`. Their configurations are built with the bundles in
-    /// the builder's stores (`ComponentBuilder`). `backends` makes the storages and the user
-    /// backends `config` names, what tells the directories beside the entity store it names, where
-    /// its type has it (`knows`), and what the services of the plugins are served by
-    /// (`make_named`): `Backends::with_plugins` of the plugins registered afterwards.
+    /// the builder's stores (`ComponentBuilder`). Of the backends `wiring` hands the service
+    /// `kernel`, beside its own, it makes the storages and the user backends `config` names, what
+    /// tells the directories beside the entity store it names, where its type has it, and what the
+    /// services of the plugins are served by (`make_named`).
     ///
     /// # Errors
     /// If a store of the kernel's kinds cannot be opened, or a storage of workspaces or of content,
-    /// a user backend, or what tells the directories cannot be made.
+    /// a user backend, or what tells the directories cannot be made; if a plugin of the platform
+    /// brings a type of backend registered already.
     #[expect(clippy::too_many_lines, reason = "to be split, longer since rustfmt (issue 490)")]
     #[expect(
         clippy::too_many_arguments,
@@ -262,7 +265,7 @@ impl KernelBuilder {
         procedures: Arc<ProcedureExecutor>,
         leases: Arc<SessionLeases>,
         config: &AppConfig,
-        backends: Arc<Backends>,
+        wiring: &'w Wiring<'w>,
     ) -> Result<Self> {
         let access_policy = Arc::clone(policies.access_policy());
         let confidentiality = Arc::clone(policies.confidentiality());
@@ -277,10 +280,11 @@ impl KernelBuilder {
             .with(Arc::clone(&entity_stores.users));
         // What goes with the entity store, of its configuration, where its type has it.
         let entity_store = &config.persistence.entity_store;
-        let directories = backends
-            .knows::<dyn StoreDirectories>(&entity_store.kind)
+        let beside = brought::<dyn StoreDirectories>(wiring)?;
+        let directories = beside
+            .knows(&entity_store.kind)
             .then(|| {
-                backends.make_one::<dyn StoreDirectories>(
+                beside.make_one(
                     "store directories",
                     "entity_store",
                     entity_store,
@@ -288,18 +292,17 @@ impl KernelBuilder {
                 )
             })
             .transpose()?;
-        let storages = Arc::new(backends.make_named::<dyn WorkspaceStorage>(
+        let storages = gathered(wiring, storage::register_backends)?;
+        let storages = Arc::new(storages.make_named(
             "storage of workspaces",
             &config.workspaces.storage,
             &backend_services,
         )?);
         // Users are recorded and their changes announced on the event bus. They are made before the
         // controllers, which ask of them whether a member named exists.
-        let user_backends = backends.make_chain::<dyn UserBackend>(
-            "user backend",
-            &config.users.backends,
-            &backend_services,
-        )?;
+        let user_backends = gathered(wiring, user::register_backends)?;
+        let user_backends =
+            user_backends.make_chain("user backend", &config.users.backends, &backend_services)?;
         let user_manager = Arc::new(UserManager::new(
             user_backends,
             Arc::clone(&entity_stores.users),
@@ -339,7 +342,8 @@ impl KernelBuilder {
             Arc::clone(&event_bus),
             &policies,
         ));
-        let content_storages = Arc::new(backends.make_named::<dyn ContentStorage>(
+        let content_storages = gathered(wiring, content::register_backends)?;
+        let content_storages = Arc::new(content_storages.make_named(
             "storage of content",
             &config.content.storage,
             &backend_services,
@@ -383,7 +387,7 @@ impl KernelBuilder {
             workspaces,
             storages,
             content_storages,
-            backends,
+            wiring,
             backend_services,
             attachments,
             groups,
@@ -539,19 +543,21 @@ impl KernelBuilder {
         &self.content_storages
     }
 
-    /// The backends of `T` that `configs` - a plugin's section - names, by their names, made by the
-    /// factories the kernel and the plugins registered (`Plugin::backends`), as the kernel makes
-    /// its own: for a plugin whose service is served by backends other plugins bring - the models
-    /// (issue 520). `what` names one of them in messages.
+    /// The backends of `T` that `configs`, a plugin's section, names, by their names, made by the
+    /// factories the plugins bring for `T`, as the kernel makes its own: for a plugin whose service
+    /// is served by backends other plugins bring, such as the models. The plugin declares that the
+    /// kernel needs them (`Plugin::wired`). `what` names one of them in messages.
     ///
     /// # Errors
-    /// `BackendError` naming the first that cannot be made.
+    /// If the plugin did not declare it, if two plugins bring a type, or `BackendError` naming the
+    /// first that cannot be made.
     pub fn make_named<T: ?Sized + 'static>(
         &self,
         what: &str,
         configs: &BTreeMap<String, BackendConfig>,
-    ) -> Result<NamedBackends<T>, BackendError> {
-        self.backends.make_named(what, configs, &self.backend_services)
+    ) -> Result<NamedBackends<T>> {
+        let backends = brought::<T>(self.wiring)?;
+        Ok(backends.make_named(what, configs, &self.backend_services)?)
     }
 
     /// The component kinds, to register a plugin's own with.
@@ -1059,7 +1065,9 @@ mod tests {
         let yaml = format!("secrets:\n  vaults: {{}}\nworkspaces:\n  storage:\n    main:\n      type: local\n      root: \"{0}\"\ncontent:\n  storage:\n    kept:\n      type: local\n      root: \"{0}\"\nusers:\n  backends:\n    - type: accept_any\n", dir.path().display());
         let config = AppConfig::from_yaml(&yaml).unwrap();
         let keeps = Arc::new(KeepsContent::default());
-        let kernel = kernel_of(config, vec![Arc::clone(&keeps) as Arc<dyn Plugin>]).await.unwrap();
+        let kernel = kernel_of(config, vec![Arc::clone(&keeps) as Arc<dyn Plugin>], Vec::new())
+            .await
+            .unwrap();
         assert!(keeps.0.load(Ordering::Relaxed), "the storage of content asked as it registered");
         assert_eq!(kernel.workspace_manager().storages().collect::<Vec<_>>(), [("main", false)]);
         let alice = kernel
@@ -1096,7 +1104,7 @@ mod tests {
                 ["vaults of secrets", "falls back to 'team'"],
             ),
         ] {
-            let refused = kernel_of(AppConfig::from_yaml(yaml).unwrap(), Vec::new())
+            let refused = kernel_of(AppConfig::from_yaml(yaml).unwrap(), Vec::new(), Vec::new())
                 .await
                 .map(|_| ())
                 .expect_err(yaml);
@@ -1153,15 +1161,17 @@ mod tests {
                 Ok(ComponentFacets::empty())
             })
         }
-        let built = |brings: &Brings| {
-            TestKernel { libraries: vec![brings], ..Default::default() }.try_build().map(drop)
+        let built = |brings: Brings| {
+            TestKernel { libraries: vec![Arc::new(brings)], ..Default::default() }
+                .try_build()
+                .map(drop)
         };
 
-        built(&Brings(|c| brought(c, |kind| kind.uses::<OwnService>().uses::<PromptCatalogue>())))
+        built(Brings(|c| brought(c, |kind| kind.uses::<OwnService>().uses::<PromptCatalogue>())))
             .expect("its own service and the texts");
-        built(&Brings(|c| brought(c, |kind| kind.provides::<dyn LanguageModelClient>())))
+        built(Brings(|c| brought(c, |kind| kind.provides::<dyn LanguageModelClient>())))
             .expect("a model of its own, the agent's affair (issue 520)");
-        built(&Brings(|c| brought(c, |kind| kind.provides::<dyn FunctionProvider>())))
+        built(Brings(|c| brought(c, |kind| kind.provides::<dyn FunctionProvider>())))
             .expect("functions, which reach nothing but their arguments (issue 645)");
         let refusing: [(Brings, &str); 7] = [
             (
@@ -1195,7 +1205,7 @@ mod tests {
             ),
         ];
         for (brings, what) in refusing {
-            let refused = built(&brings).expect_err(what);
+            let refused = built(brings).expect_err(what);
             let message = format!("{refused:#}");
             assert!(message.contains(what), "{message}");
         }
@@ -1209,7 +1219,7 @@ mod tests {
                 library.provide(Arc::new(AllowAllPolicy::new()) as Arc<dyn AccessPolicy>)
             }
         }
-        let refused = TestKernel { libraries: vec![&Replaces], ..Default::default() }
+        let refused = TestKernel { libraries: vec![Arc::new(Replaces)], ..Default::default() }
             .try_build()
             .map(drop)
             .expect_err("the kernel's policy stays");
@@ -1262,13 +1272,17 @@ mod tests {
                 Ok((self.0)(&mut library.components())?)
             }
         }
-        let built = |again: &Again| {
-            TestKernel { plugins: vec![&Registers], libraries: vec![again], ..Default::default() }
-                .try_build()
-                .map(drop)
+        let built = |again: Again| {
+            TestKernel {
+                plugins: vec![Arc::new(Registers)],
+                libraries: vec![Arc::new(again)],
+                ..Default::default()
+            }
+            .try_build()
+            .map(drop)
         };
 
-        built(&Again(|_| Ok(()))).expect("everything once");
+        built(Again(|_| Ok(()))).expect("everything once");
         let refusing: [(Again, &str); 2] = [
             (
                 Again(|c| c.register(ComponentKind::new("twice"), |_, _| unreachable!())),
@@ -1282,7 +1296,7 @@ mod tests {
             ),
         ];
         for (again, what) in refusing {
-            let refused = built(&again).expect_err(what);
+            let refused = built(again).expect_err(what);
             assert_eq!(format!("{refused:#}"), what, "{refused:#}");
         }
         let refused = TestKernel {
@@ -1318,11 +1332,13 @@ mod tests {
                 Ok(kernel.provide(Arc::new(Offered))?)
             }
         }
-        let refused =
-            TestKernel { plugins: vec![&Offers("first"), &Offers("second")], ..Default::default() }
-                .try_build()
-                .map(drop)
-                .expect_err("offered twice");
+        let refused = TestKernel {
+            plugins: vec![Arc::new(Offers("first")), Arc::new(Offers("second"))],
+            ..Default::default()
+        }
+        .try_build()
+        .map(drop)
+        .expect_err("offered twice");
         assert_eq!(
             format!("{refused:#}"),
             "Cannot register the plugin second: The service Offered is registered by the plugin \
@@ -1330,11 +1346,12 @@ mod tests {
             "{refused:#}"
         );
 
-        let answering = ScriptedAgents(Script::Answers("ok".to_string()));
-        let refused = TestKernel { libraries: vec![&answering, &answering], ..Default::default() }
-            .try_build()
-            .map(drop)
-            .expect_err("registered twice");
+        let answering = || Arc::new(ScriptedAgents(Script::Answers("ok".to_string())));
+        let refused =
+            TestKernel { libraries: vec![answering(), answering()], ..Default::default() }
+                .try_build()
+                .map(drop)
+                .expect_err("registered twice");
         assert_eq!(
             format!("{refused:#}"),
             "Cannot register the library scripted_agents: The kind of agent Internal is registered \
@@ -1387,24 +1404,30 @@ mod tests {
                 Ok(())
             }
         }
-        let refused = |kernel: TestKernel<'_>| {
+        let refused = |kernel: TestKernel| {
             let refused = kernel.try_build().map(drop).expect_err("registered twice");
             format!("{refused:#}")
         };
         assert_eq!(
-            refused(TestKernel { plugins: vec![&Binds], ..Default::default() }),
+            refused(TestKernel { plugins: vec![Arc::new(Binds)], ..Default::default() }),
             "Cannot register the plugin binds: The extension WorkspaceReader is registered by the \
              kernel and again by the plugin binds"
         );
         let (first, second) = (Seeds("first"), Seeds("second"));
         assert_eq!(
-            refused(TestKernel { plugins: vec![&first, &second], ..Default::default() }),
+            refused(TestKernel {
+                plugins: vec![Arc::new(first), Arc::new(second)],
+                ..Default::default()
+            }),
             "Cannot register the plugin second: The section 'notes' of the seed is registered by \
              the plugin first and again by the plugin second"
         );
         let (first, second) = (Claims("first"), Claims("second"));
         assert_eq!(
-            refused(TestKernel { libraries: vec![&first, &second], ..Default::default() }),
+            refused(TestKernel {
+                libraries: vec![Arc::new(first), Arc::new(second)],
+                ..Default::default()
+            }),
             "Cannot register the library second: The section 'libraries.shared' of the \
              configuration is registered by the library first and again by the library second"
         );
@@ -1434,7 +1457,7 @@ mod tests {
                 }
             }
         }
-        let built = |binds: &BindsLedger| {
+        let built = |binds: BindsLedger| {
             TestKernel {
                 components: Box::new(|registry| {
                     registry.register(
@@ -1443,21 +1466,21 @@ mod tests {
                     )?;
                     Ok(())
                 }),
-                plugins: vec![binds],
+                plugins: vec![Arc::new(binds)],
                 ..Default::default()
             }
             .try_build()
             .map(|_| ())
         };
 
-        let refused = built(&BindsLedger(None)).expect_err("bound by none");
+        let refused = built(BindsLedger(None)).expect_err("bound by none");
         let message = format!("{refused:#}");
         assert!(
             message.contains("'ledger_reader'") && message.contains("reader Ledger"),
             "{message}"
         );
-        assert!(built(&BindsLedger(Some(Face::Writer))).is_err(), "a writer is no reader");
-        built(&BindsLedger(Some(Face::Reader))).expect("bound, though offered nowhere");
+        assert!(built(BindsLedger(Some(Face::Writer))).is_err(), "a writer is no reader");
+        built(BindsLedger(Some(Face::Reader))).expect("bound, though offered nowhere");
     }
 
     /// Issue 57: the variants of the texts the configuration names are read as the kernel is built,
@@ -1483,7 +1506,7 @@ mod tests {
             dir.path().display()
         ));
         let config = AppConfig::from_yaml(&config).unwrap();
-        let kernel = kernel_of(config.clone(), Vec::new()).await.unwrap();
+        let kernel = kernel_of(config.clone(), Vec::new(), Vec::new()).await.unwrap();
         let prompts = kernel.prompts();
         assert_eq!(
             prompts.render("kernel.given_up_cause.failed", ()).unwrap(),
@@ -1514,7 +1537,8 @@ mod tests {
 
         fs::write(dir.path().join("gemma4").join("kernel.yaml"), "given_up_cause:\n  gone: away\n")
             .unwrap();
-        let refused = kernel_of(config, Vec::new()).await.map(|_| ()).expect_err("no such text");
+        let refused =
+            kernel_of(config, Vec::new(), Vec::new()).await.map(|_| ()).expect_err("no such text");
         assert!(format!("{refused:#}").contains("'kernel.given_up_cause.gone'"), "{refused:#}");
     }
 
@@ -1626,7 +1650,8 @@ mod tests {
             failing: AtomicBool::new(true),
         });
         let plugin = AddsDependent(Arc::clone(&recorder));
-        let kernel = TestKernel { store, plugins: vec![&plugin], ..Default::default() }.build();
+        let kernel =
+            TestKernel { store, plugins: vec![Arc::new(plugin)], ..Default::default() }.build();
         let owner = ActorId::User(UserId::new());
         let personality = make_personality("helper");
         let agent = stored_agent(kernel.entity_stores(), "helper", personality, owner).await;

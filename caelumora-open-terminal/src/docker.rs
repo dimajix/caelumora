@@ -38,7 +38,7 @@ use caelumora_api::workspace::{StorageError, StorageResult};
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::remote::RemoteEndpoint;
 use caelumora_domain::workspace::WorkspaceId;
-use caelumora_kernel::backend::Backends;
+use caelumora_factory::Backends;
 use caelumora_kernel::workspace::storage::{
     check_max_file_bytes, check_max_run_secs, default_max_file_bytes, default_max_run_secs,
     ProcessKey, WorkspaceStorage,
@@ -133,8 +133,12 @@ impl Params for DockerStorageConfig {
 ///
 /// # Errors
 /// `RegisteredTwice` if what it registers is registered already.
-pub(crate) fn register_backend(backends: &mut Backends) -> Result<(), RegisteredTwice> {
-    backends.register::<dyn WorkspaceStorage, _, _>(
+pub(crate) fn register_backend(
+    origin: &str,
+    backends: &mut Backends<dyn WorkspaceStorage>,
+) -> Result<(), RegisteredTwice> {
+    backends.register(
+        origin,
         "open_terminal_docker",
         |storage_name, config: DockerStorageConfig, _| {
             let storage = DockerStorage::new(
@@ -642,7 +646,6 @@ impl WorkspaceStorage for DockerStorage {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::plugin::OpenTerminalPlugin;
     use bytes::Bytes;
     use caelumora_api::component::Services;
     use caelumora_api::content::ByteStream;
@@ -883,13 +886,10 @@ mod tests {
             BackendConfig::new("open_terminal_docker", json!({ "image": "x", "max_run_secs": 0 })),
         )]
         .into();
-        let refused = Backends::with_plugins(&[&OpenTerminalPlugin])
-            .unwrap()
-            .make_named::<dyn WorkspaceStorage>(
-                "storage of workspaces",
-                &storages,
-                &Services::empty(),
-            )
+        let mut backends = Backends::<dyn WorkspaceStorage>::new();
+        register_backend("the plugin open_terminal", &mut backends).unwrap();
+        let refused = backends
+            .make_named("storage of workspaces", &storages, &Services::empty())
             .map(|_| ())
             .unwrap_err()
             .to_string();

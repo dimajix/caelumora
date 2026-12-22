@@ -171,9 +171,11 @@ mod tests {
     /// queries go where the provider is cleared for, public unless configured.
     #[tokio::test]
     async fn a_component_is_built_with_its_tool_and_cleared_as_configured() {
-        let kernel =
-            TestKernel { libraries: vec![&AgentsLibrary, &WebToolLibrary], ..Default::default() }
-                .build();
+        let kernel = TestKernel {
+            libraries: vec![Arc::new(AgentsLibrary), Arc::new(WebToolLibrary)],
+            ..Default::default()
+        }
+        .build();
         let search = descriptor("search", WEB_SEARCH_KIND, tavily(json!({})));
         let provider = built::<dyn ToolProvider>(&kernel, search).await.unwrap();
         let tools = provider.tools();
@@ -195,9 +197,11 @@ mod tests {
     /// A provider has to be named, one Caelumora knows, and the endpoint has to name a key.
     #[tokio::test]
     async fn a_search_without_a_known_provider_or_a_key_is_refused() {
-        let kernel =
-            TestKernel { libraries: vec![&AgentsLibrary, &WebToolLibrary], ..Default::default() }
-                .build();
+        let kernel = TestKernel {
+            libraries: vec![Arc::new(AgentsLibrary), Arc::new(WebToolLibrary)],
+            ..Default::default()
+        }
+        .build();
         let endpoint = json!({ "url": "https://api.tavily.com" });
         let refused = [
             json!({ "endpoint": endpoint }),

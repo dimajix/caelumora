@@ -268,7 +268,7 @@ mod tests {
         let store = Persistence::in_memory();
         let kernel = TestKernel {
             store: store.clone(),
-            libraries: vec![&AgentsLibrary],
+            libraries: vec![Arc::new(AgentsLibrary)],
             ..Default::default()
         }
         .build();

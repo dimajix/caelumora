@@ -414,10 +414,10 @@ pub(crate) mod testing {
     use caelumora_domain::user::testing::make_user;
     use caelumora_domain::workspace::WorkspaceId;
     use caelumora_kernel::kernel::Kernel;
-    use caelumora_kernel::plugin::Plugin;
     use caelumora_kernel::session::testing::SharedStore;
     use caelumora_kernel::session::view::Viewer;
     use caelumora_kernel::testing::{Script, ScriptedAgents, TestKernel};
+    use caelumora_microkernel as microkernel;
     use caelumora_notes::plugin::NotesPlugin;
     use caelumora_security::SecurityContext;
     use caelumora_store::testing::record_users;
@@ -486,14 +486,19 @@ pub(crate) mod testing {
         };
         let mut config = AppConfig { workspaces, commands, ..Default::default() };
         // The notes bring `/channel notes`, which the program's commands name (`home::commands`).
-        let mut plugins: Vec<&dyn Plugin> = vec![&NotesPlugin];
+        let mut platform: Vec<Arc<dyn microkernel::Plugin>> = Vec::new();
         if let Some(shared) = shared {
             SharedStore::configure(&mut config);
-            plugins.push(shared);
+            platform.push(Arc::new(shared.clone()));
         }
-        let agents = ScriptedAgents(agents);
-        let kernel =
-            TestKernel { config, plugins, libraries: vec![&agents], ..Default::default() }.build();
+        let kernel = TestKernel {
+            config,
+            plugins: vec![Arc::new(NotesPlugin)],
+            platform,
+            libraries: vec![Arc::new(ScriptedAgents(agents))],
+            ..Default::default()
+        }
+        .build();
         let user = make_user("owner");
         record_users(kernel.entity_stores(), &[&user]).await;
         let owner = SecurityContext::new(ActorId::User(user.id));

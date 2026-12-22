@@ -14,19 +14,20 @@ the kernel when something fails. How components are declared and built is in
 A plugin (issue 323) is a crate linked into the program that brings a subject the kernel does not
 know - a kind of entity with what keeps it, its components, its views and its routes, or a service
 of its own (`caelumora-model`, issue 520) - or a backend of a service of the kernel (issue 324) or
-of another plugin (`caelumora-model-ollama`). A kind of its own it builds on the machinery beneath
-the kernel, as the kernel builds its own (`caelumora-entity`): its `Lifecycle`, the `StoredDocument`
-its controllers write. It implements `caelumora_kernel::plugin::Plugin` - a name for messages,
-`backends` and `register` - and the program lists it: `caelumora-app` in `rest_plugins()` if it
-serves routes, otherwise in `plugins()`, and builds the kernel with both; `caelumora-tui` in its own
-`plugins()`. A program gives the configuration, its plugins and its libraries to the
-`KernelPlugin`, a plugin of the microkernel ([ARCHITECTURE.md](ARCHITECTURE.md#the-microkernel)),
-which builds the kernel in two steps and registers the libraries after (see
-[What a library is](#what-a-library-is)):
+of another plugin (`caelumora-model-ollama`); one that brings backends alone is a plugin of the
+microkernel, listed in `platform()` (see below). A kind of its own it builds on the machinery
+beneath the kernel, as the kernel builds its own (`caelumora-entity`): its `Lifecycle`, the
+`StoredDocument` its controllers write. A plugin of the kernel implements
+`caelumora_kernel::plugin::Plugin` - a name for messages, `wired` and `register` - and the program
+lists it: `caelumora-app` in `rest_plugins()` if it serves routes, otherwise in `plugins()`, and
+builds the kernel with both; `caelumora-tui` in its own `plugins()`. A program gives the
+configuration, its plugins and its libraries to the `KernelPlugin`, a plugin of the microkernel
+([ARCHITECTURE.md](ARCHITECTURE.md#the-microkernel)), which builds the kernel in two steps and
+registers the libraries after (see [What a library is](#what-a-library-is)):
 
-1.  Each plugin registers its backends (`backends`, see
-    [CONFIGURATION.md](CONFIGURATION.md#backends)) with the kernel's (`Backends::with_plugins`),
-    before anything is made: what the kernel's services are made of has to be known first.
+1.  Each plugin adds what it needs of the wiring to the service `kernel` (`wired`), before anything
+    is made: a plugin whose service is served by backends needs their factories, as
+    `caelumora-model` needs those of the models (`BackendFactories`).
 2.  The policies, the locks, the secrets and the stores are made, then the kernel's services,
     managers and component kinds (`KernelBuilder::new`), with the backends the configuration
     names; then each plugin registers the rest of what it brings (`register`). Once the libraries
@@ -61,15 +62,15 @@ plugin whole: its operations are commands of the session, which an agent's model
 without either -, which the pre-commit hook checks. A program lists both; the library alone keeps
 the kernel from being built, as no plugin binds what its component reaches.
 
-A test builds the kernel with `testing::TestKernel`, naming the plugins and the libraries it needs
-(issue 375). A test of the agents' logic names the agents' library; the kernel's own tests name
-scripted agents (`testing::ScriptedAgents`, a library, issue 370) where an agent takes part, so that
-they test what the kernel does with an agent, not what an agent does. A backend's factory is
-registered with `Backends::register` for the service it serves (`dyn WorkspaceStorage`, say) and the
-struct of its parameters, which implements `Params` - `NoParams` for a type that takes none -, is
-given them read and checked, one it does not take refused before it is called, and asks the services
-it is given - the policies, the `SecretManager`, the store of the users - with `service_of`. While
-it registers, a plugin
+A test builds the kernel with `testing::TestKernel`, naming the plugins, those of the microkernel
+(`platform`) and the libraries it needs (issue 375). A test of the agents' logic names the agents'
+library; the kernel's own tests name scripted agents (`testing::ScriptedAgents`, a library, issue
+370) where an agent takes part, so that they test what the kernel does with an agent, not what an
+agent does. A backend's factory is registered in the backends of the service it serves
+(`Backends<dyn WorkspaceStorage>`, say) with the struct of its parameters, which implements
+`Params` - `NoParams` for a type that takes none -, is given them read and checked, one it does not
+take refused before it is called, and asks the services it is given - the policies, the
+`SecretManager`, the store of the users - with `service_of`. While it registers, a plugin
 
 *   asks for the store of its kind (`entity_store::<T>()`), checked by the kernel's policies. The
     configured backend keeps any kind in one storage - whoever asks for the kind again is given a
@@ -147,20 +148,23 @@ offers an agent's work](#what-a-system-service-offers-an-agents-work)). Its rout
 the API serves them behind the same login as the kernel's (`routes::api`). A plugin that brings a
 component of a channel alone, such as `caelumora-decision` (issue 403), registers its kind in
 `register`. One that brings backends alone, such as `caelumora-open-terminal` (issue 327) or
-`caelumora-store-json` (issue 446), registers them in `backends` and nothing in `register`. A plugin
-may depend on another plugin to bring a backend of that plugin's service - `caelumora-model-ollama`
-on `caelumora-model` (issue 520) - or to build a backend on one of that plugin's, as it depends on
-the kernel to bring one of the kernel's. Where the faces of a plugin's service lie is decided by
-whether the service belongs to the platform, not by which crate brings it: the models the platform
-offers - language, image and decision models - give their faces in the kernel's API
-(`caelumora_api::model`, `image`, `decision`), though a plugin brings them; an optional feature,
-which a program may leave out and still be whole - skills, artifacts, memory, notes -, gives them in
-its own crate's API (feature `api`), as `caelumora-skills` does; sub-agents give none, being
-operations of the session. A backend of the stores runs the store suite in its own tests
-(`caelumora_store::suite`, feature `test-support`). A plugin's tests use the world of the security
-suite - the kernel with the recording ownership policy and three users -,
-`caelumora_kernel::testing`, as a dev-dependency with the feature `test-support`. That world runs no
-agent unless a library brings them (`World::with(plugins, libraries, …)`).
+`caelumora-store-json` (issue 446), is no plugin of the kernel but one of the microkernel
+(`caelumora_microkernel::Plugin`), which a program lists in `platform()`: it registers one service
+that provides the factories of its backends to each service they serve (`BackendFactories`), and the
+service, the holder of that extension point, gathers them as it is made, after its own. A plugin may
+depend on another plugin to bring a backend of that plugin's service - `caelumora-model-ollama` on
+`caelumora-model` (issue 520) - or to build a backend on one of that plugin's, as it depends on the
+kernel to bring one of the kernel's. Where the faces of a plugin's service lie is decided by whether
+the service belongs to the platform, not by which crate brings it: the models the platform offers -
+language, image and decision models - give their faces in the kernel's API (`caelumora_api::model`,
+`image`, `decision`), though a plugin brings them; an optional feature, which a program may leave
+out and still be whole - skills, artifacts, memory, notes -, gives them in its own crate's API
+(feature `api`), as `caelumora-skills` does; sub-agents give none, being operations of the session.
+A backend of the stores runs the store suite in its own tests (`caelumora_store::suite`, feature
+`test-support`). A plugin's tests use the world of the security suite - the kernel with the
+recording ownership policy and three users -, `caelumora_kernel::testing`, as a dev-dependency with
+the feature `test-support`. That world runs no agent unless a library brings them
+(`World::with(plugins, libraries, …)`).
 
 ## What a library is
 
@@ -213,17 +217,18 @@ them (`section`, `provide_erased`), as `WorkRuntime::reader` lies over `reader_o
 
 The kernel is not built where a kind of a library provides a facet the kernel builds in its own
 name, a moderator of a channel or a command of a session, or uses a service that is neither a
-library's nor the texts (`PromptCatalogue`): a library's components reach nothing of the kernel but
-through the interface they are given. A function is no such facet (`FunctionProvider`, issue 645):
-it reaches nothing but the arguments of its calls, so a library's is among a session's commands
-too - as long as its kind needs no other component, which would be built in the session owner's name
-(`CommandExecutor::KERNEL_FACETS` names what the kernel keeps). A facet a library brings itself is
-its own: `caelumora-compaction` registers its `CompactionStrategy` as a single with its default
-kind. A library whose components serve an agent's facets tests them with the agents beside it -
-`World::with(&[], &[&AgentsLibrary, &Library], …)` -, whose kernel gives its agents a model that is
-not to be asked unless a test brings the models' plugin (`testing::with_unasked_language_model`,
-issues 370, 373, 520). A library may bring a model of its own (a `LanguageModelClient`): what it
-costs is then the agent's affair, and its credentials only the secrets the kernel lets it read.
+library's nor the texts (`PromptCatalogue`): a library's components reach nothing of the kernel
+but through the interface they are given. A function is no such facet (`FunctionProvider`, issue
+645): it reaches nothing but the arguments of its calls, so a library's is among a session's
+commands too - as long as its kind needs no other component, which would be built in the session
+owner's name (`CommandExecutor::KERNEL_FACETS` names what the kernel keeps). A facet a library
+brings itself is its own: `caelumora-compaction` registers its `CompactionStrategy` as a single
+with its default kind. A library whose components serve an agent's facets tests them with the
+agents beside it - `World::with(Vec::new(), vec![Arc::new(AgentsLibrary), Arc::new(Library)],
+…)` -, whose kernel gives its agents a model that is not to be asked unless a test brings the
+models' plugin (`testing::with_unasked_language_model`, issues 370, 373, 520). A library may
+bring a model of its own (a `LanguageModelClient`): what it costs is then the agent's affair,
+and its credentials only the secrets the kernel lets it read.
 
 ## What a system service offers an agent's work
 

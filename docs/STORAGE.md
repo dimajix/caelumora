@@ -69,32 +69,32 @@ of the entities, if it is another instance.
 
 What the kernel holds is one `Persistence`, the stores: made of the backend the configuration names
 under `persistence.entity_store`, the one it names under `persistence.state_store` - each a backend
-of the `Backends` like every other, the kernel's `memory` and `json` or a plugin's
-(`dyn PersistenceBackend`, see [CONFIGURATION.md](CONFIGURATION.md#backends)), the same type or two
-(`Persistence::new`; `Persistence::over` for one backend in both roles). It takes the documents from
-the first, as their kinds are opened, and the store of the states from the second when it is made,
-with the read sides over it - so that a backend that keeps no states fails the start. It holds no
-policies: the store of a kind is checked by the `Policies` - the `AccessPolicy` and the
-`ConfidentialityPolicy` - given where it is opened (`Persistence::entity_store::<T>(&policies)`),
-and the kernel opens its stores by its own, those it was given (`KernelBuilder::new`), so that the
-policies come into the process at one place and no store of the kernel checks by others (issue
+like every other, the kernel's `memory` or a plugin's, such as `json` (`dyn PersistenceBackend`, see
+[CONFIGURATION.md](CONFIGURATION.md#backends)), the same type or two (`Persistence::new`;
+`Persistence::over` for one backend in both roles). It takes the documents from the first, as their
+kinds are opened, and the store of the states from the second when it is made, with the read sides
+over it - so that a backend that keeps no states fails the start. It holds no policies: the store of
+a kind is checked by the `Policies` - the `AccessPolicy` and the `ConfidentialityPolicy` - given
+where it is opened (`Persistence::entity_store::<T>(&policies)`), and the kernel opens its stores by
+its own, those it was given (`KernelBuilder::new`), so that the policies come into the process at
+one place and no store of the kernel checks by others (issue
 [449](../issues/449-runtime-given-the-policies-twice.md)). Whoever opens a kind again, the kernel or
 a plugin, is given a store over the same storage; a kind whose name another kind has is refused. The
 stores of the kernel's kinds are `EntityStores` (`EntityStores::open(&persistence, &policies)`); a
 plugin asks the builder for the store of its kind while it registers. A manager is made with
 `&EntityStores` - or the store of its kind - and keeps the stores of the kinds it uses as fields, as
 every service is held. Tests make their stores the same way, `Persistence::in_memory()` for stores
-in memory, which cannot fail, since the memory store is the state store itself; what a test
-writes before it runs what it tests, it writes through stores it opens by policies it names - most
-by `Policies::permitting_all()` -, while the kernel it runs checks by its own.
+in memory, which cannot fail, since the memory store is the state store itself; what a test writes
+before it runs what it tests, it writes through stores it opens by policies it names - most by
+`Policies::permitting_all()` -, while the kernel it runs checks by its own.
 
 What goes with the stores without being one - what holds their sessions against other processes
 (`SessionLocks`, of `caelumora-locks`), where they keep what lies in a scope on the host
 (`StoreDirectories`) - is a backend of its own, made beside the entity store, of the type and the
-parameters `persistence.entity_store` names, where that type has one (`Backends::knows`,
-issue 657): the leases' by the service `locks`, the directories by `KernelBuilder::new` - `home`
-has both, the others neither. So a kernel of stores of its own gets them too, and a test that
-shares its stores with another process names the backends of its plugin there (`SharedStore`).
+parameters `persistence.entity_store` names, where that type has one (`Backends::knows`, issue 657):
+the leases' by the service `locks`, the directories by `KernelBuilder::new` - `home` has both, the
+others neither. So a kernel of stores of its own gets them too, and a test that shares its stores
+with another process brings them by a plugin of the platform (`SharedStore`).
 
 Every stored type says what it is to its store (`Stored`): its kind, `Stored::KIND`, an `EntityKind`
 named by a string (`"skill"`) that is unique among the kinds; its id - a UUID under a type of its

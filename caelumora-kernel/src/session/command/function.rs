@@ -162,7 +162,9 @@ mod tests {
         let with_doubling = |config: &mut AppConfig| {
             config.commands.component_nodes.push(ComponentDescriptor::new("doubling", "doubling"));
         };
-        let world = World::configured(&[], &[&Doubling], |_| Ok(()), with_doubling).await;
+        let world =
+            World::configured(Vec::new(), vec![Arc::new(Doubling)], |_| Ok(()), with_doubling)
+                .await;
         let session = world.shared_session(&[], &[]).await;
         let main = Arc::clone(&session.channels()[0]);
         let alice = main.user_actor(world.alice).unwrap();
@@ -200,7 +202,8 @@ mod tests {
     /// commands owns a name first and is listed first.
     #[tokio::test]
     async fn functions_and_commands_stand_as_they_are_configured() {
-        let kernel = TestKernel { libraries: vec![&Doubling], ..Default::default() }.build();
+        let kernel =
+            TestKernel { libraries: vec![Arc::new(Doubling)], ..Default::default() }.build();
         let context = BuildContext::new(SecurityContext::system(), kernel.services().clone());
         let config = make_components(&[("doubling", "doubling"), ("help", HELP_KIND)]);
         let built = kernel
@@ -218,7 +221,8 @@ mod tests {
     /// session's commands from being built.
     #[tokio::test]
     async fn a_function_a_person_may_not_give_takes_its_name_among_the_commands() {
-        let kernel = TestKernel { libraries: vec![&Doubling], ..Default::default() }.build();
+        let kernel =
+            TestKernel { libraries: vec![Arc::new(Doubling)], ..Default::default() }.build();
         let context = BuildContext::new(SecurityContext::system(), kernel.services().clone());
         let config = make_components(&[("doubling", "doubling")]);
         let built = kernel

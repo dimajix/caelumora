@@ -45,7 +45,7 @@ pub(super) fn state_with_alice_on_the_staff() -> Arc<AppState> {
 
 /// The state of an API on `kernel` that lets anybody log in, with the roles `accept_any`, the
 /// parameters of that user backend, gives them.
-fn state_of(mut kernel: TestKernel<'_>, accept_any: Value) -> Arc<AppState> {
+fn state_of(mut kernel: TestKernel, accept_any: Value) -> Arc<AppState> {
     kernel.config.users.backends = vec![BackendConfig::new("accept_any", accept_any)];
     let kernel = kernel.build();
     let auth = Arc::new(Auth {

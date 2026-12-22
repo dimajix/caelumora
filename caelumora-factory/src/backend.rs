@@ -1,6 +1,6 @@
 //! The backends of a service: how one is configured (`BackendConfig`), the factories of its types
-//! (`Backends`), the backends made of what the configuration names (`NamedBackends`), and why one
-//! could not be made (`BackendError`).
+//! (`Backends`), those a plugin brings (`BackendFactories`), the backends made of what the
+//! configuration names (`NamedBackends`), and why one could not be made (`BackendError`).
 //!
 //! A type is registered for a service once: a second factory is refused, not put in place of the
 //! first, so that no plugin replaces another's backend unnoticed. A factory is given its parameters
@@ -107,6 +107,20 @@ impl<T: ?Sized + 'static> Backends<T> {
         }
     }
 
+    /// Registers what each of `gathered` brings, each as the plugin it names, in their order.
+    ///
+    /// # Errors
+    /// `RegisteredTwice` if one brings a type registered already: the first is kept.
+    pub fn gather(
+        &mut self,
+        gathered: &[(&str, Arc<dyn BackendFactories<T>>)],
+    ) -> Result<(), RegisteredTwice> {
+        for (plugin, factories) in gathered {
+            factories.register(&format!("the plugin {plugin}"), self)?;
+        }
+        Ok(())
+    }
+
     /// Whether a factory is registered for the type `kind`.
     pub fn knows(&self, kind: &str) -> bool {
         self.factories.contains_key(kind)
@@ -194,6 +208,16 @@ impl<T: ?Sized + 'static> Backends<T> {
             cause,
         })
     }
+}
+
+/// The factories of backends of the service served by `T` that a plugin brings: what it provides
+/// to that service, which gathers them (`Backends::gather`).
+pub trait BackendFactories<T: ?Sized>: Send + Sync {
+    /// Registers each with `backends`, as `origin`.
+    ///
+    /// # Errors
+    /// `RegisteredTwice` if one is of a type registered already.
+    fn register(&self, origin: &str, backends: &mut Backends<T>) -> Result<(), RegisteredTwice>;
 }
 
 /// The backends a section of the configuration names, by their names, which what lies there, or
@@ -374,6 +398,46 @@ mod tests {
         let config = BackendConfig::new("local", json!({}));
         let made = backends.make_one("greeter", "front", &config, &TypeMap::empty());
         assert_eq!(made.unwrap().greet(), "hello", "the first kept");
+    }
+
+    /// Brings a greeter `local`.
+    struct Greets(&'static str);
+
+    impl BackendFactories<dyn Greeter> for Greets {
+        fn register(
+            &self,
+            origin: &str,
+            backends: &mut Backends<dyn Greeter>,
+        ) -> Result<(), RegisteredTwice> {
+            let greeting = self.0;
+            backends.register(origin, "local", move |_, _: NoParams, _| {
+                Ok(Arc::new(Fixed(greeting.to_string())) as Arc<dyn Greeter>)
+            })
+        }
+    }
+
+    #[test]
+    fn what_plugins_bring_is_gathered_as_theirs_in_their_order() {
+        let gathered = |plugins: &[(&'static str, &'static str)]| {
+            let gathered: Vec<_> = plugins
+                .iter()
+                .map(|&(plugin, greeting)| {
+                    (plugin, Arc::new(Greets(greeting)) as Arc<dyn BackendFactories<dyn Greeter>>)
+                })
+                .collect();
+            let mut backends = Backends::new();
+            backends.gather(&gathered).map(|()| backends)
+        };
+        let backends = gathered(&[("first", "hello")]).unwrap();
+        let config = BackendConfig::new("local", json!({}));
+        let made = backends.make_one("greeter", "front", &config, &TypeMap::empty());
+        assert_eq!(made.unwrap().greet(), "hello", "the plugin's");
+        let refused = gathered(&[("first", "hello"), ("second", "again")]).map(drop);
+        assert_eq!(
+            refused.expect_err("the first plugin's").to_string(),
+            "The backend 'local' of Greeter is registered by the plugin first and again by the \
+             plugin second"
+        );
     }
 
     #[test]

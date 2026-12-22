@@ -430,7 +430,7 @@ is a [finding](../AGENTS.md#findings), and no visibility is widened for it.
     (`actor::testing::context_in`, or `EventContext::new`), never `EventContext::default()`.
     Store fixtures are `caelumora_store::testing`'s, policies `caelumora_security::testing`'s.
 *   **A kernel** is built with `testing::TestKernel`, naming only what differs:
-    `TestKernel { libraries: vec![&AgentsLibrary], ..Default::default() }.build()`
+    `TestKernel { libraries: vec![Arc::new(AgentsLibrary)], ..Default::default() }.build()`
     (`try_build()` for one that must fail). Only `TestKernel` and `KernelPlugin` call
     `KernelBuilder::new`. A test of the configuration goes through the microkernel, as the programs
     do (`testing::kernel_of`); one of a program's kernel through the program's `kernel_of`. Most

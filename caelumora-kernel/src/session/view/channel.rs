@@ -1506,7 +1506,7 @@ mod tests {
         use crate::session::channel::ThreadSpec;
         use caelumora_domain::channel::Circle;
         let answering = ScriptedAgents(Script::Answers("ok".to_string()));
-        let world = World::with(&[], &[&answering], |_| Ok(())).await;
+        let world = World::with(Vec::new(), vec![Arc::new(answering)], |_| Ok(())).await;
         let alice = World::as_user(world.alice);
         let personality = world.personality("helper", Some(world.alice), &[]).await;
         let helper = ActorId::Agent(world.agent("helper", world.alice, &personality).await);
@@ -2032,7 +2032,7 @@ mod tests {
         let store = Persistence::in_memory();
         let kernel = TestKernel {
             store: store.clone(),
-            libraries: vec![&ScriptedAgents(Script::Hangs)],
+            libraries: vec![Arc::new(ScriptedAgents(Script::Hangs))],
             ..Default::default()
         }
         .build();

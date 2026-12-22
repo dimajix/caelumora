@@ -129,8 +129,11 @@ mod tests {
     #[tokio::test]
     async fn the_log_the_program_writes_to_is_named_with_the_ids_to_look_for() {
         let program = ProgramLibrary::new(PathBuf::from("/var/log/caelumora/tui.log"));
-        let kernel =
-            TestKernel { libraries: vec![&AgentsLibrary, &program], ..Default::default() }.build();
+        let kernel = TestKernel {
+            libraries: vec![Arc::new(AgentsLibrary), Arc::new(program)],
+            ..Default::default()
+        }
+        .build();
         let wired = make_components(&[("log", PROGRAM_LOG_KIND)]);
         let context = BuildContext::new(SecurityContext::default(), kernel.services().clone());
         let container = kernel

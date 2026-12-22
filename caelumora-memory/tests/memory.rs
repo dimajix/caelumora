@@ -44,10 +44,14 @@ async fn world_remembering(text: &str) -> World {
         classification: Classification::general(Confidentiality::Internal),
         ..make_message(MessageId::new())
     };
-    World::with(&[&MemoryPlugin], &[&AgentsLibrary, &MemoryLibrary], |registry| {
-        register_scripted(registry, "remembering", vec![remember, answer])?;
-        Ok(())
-    })
+    World::with(
+        vec![Arc::new(MemoryPlugin)],
+        vec![Arc::new(AgentsLibrary), Arc::new(MemoryLibrary)],
+        |registry| {
+            register_scripted(registry, "remembering", vec![remember, answer])?;
+            Ok(())
+        },
+    )
     .await
 }
 

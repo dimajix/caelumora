@@ -1,20 +1,19 @@
-//! How the Postgres store is joined to the kernel (issue 03): as a backend of the stores alone.
+//! How the Postgres store is joined to a program: as a plugin of the microkernel that brings a
+//! backend of the stores alone.
 
 use crate::connection::Connections;
 use crate::{PostgresStore, PostgresStoreConfig};
-use anyhow::Result;
-use caelumora_api::component::service_of;
-use caelumora_api::component::Params;
+use caelumora_api::component::{service_of, Params};
 use caelumora_api::error::RegisteredTwice;
-use caelumora_kernel::backend::Backends;
-use caelumora_kernel::kernel::KernelBuilder;
-use caelumora_kernel::plugin::Plugin;
+use caelumora_factory::{BackendFactories, Backends};
+use caelumora_microkernel::{
+    Circle, Plugin, PluginBuilder, Provided, Reach, Role, ServiceDecl, WiringError,
+};
 use caelumora_security::secret::SecretManager;
 use caelumora_store::PersistenceBackend;
 use std::sync::Arc;
 
-/// The backend `postgres` of the stores (`PostgresStore`), as a plugin. Its backends share a pool
-/// per secret and schema, among the backends of one kernel.
+/// The backend `postgres` of the stores (`PostgresStore`), as a plugin.
 #[derive(Debug, Default)]
 pub struct PostgresStorePlugin;
 
@@ -25,18 +24,38 @@ impl Plugin for PostgresStorePlugin {
         "store_postgres"
     }
 
-    fn backends(&self, backends: &mut Backends) -> Result<(), RegisteredTwice> {
-        let connections = Arc::new(Connections::default());
-        backends.register::<dyn PersistenceBackend, _, _>(
-            "postgres",
-            move |_, config: PostgresStoreConfig, services| {
-                let secrets = service_of::<SecretManager>(services)?;
-                Ok(Arc::new(PostgresStore::new(connections.of(&config, secrets))))
-            },
+    /// Registers the service `store_postgres`, which brings the backend.
+    fn register(&self, builder: &mut PluginBuilder<'_>) -> Result<(), WiringError> {
+        builder.service(
+            ServiceDecl::new("store_postgres", |_| {
+                Ok(Provided::new().with::<dyn BackendFactories<dyn PersistenceBackend>>(Arc::new(
+                    PostgresStores::default(),
+                )))
+            })
+            .provides::<dyn BackendFactories<dyn PersistenceBackend>>(Reach::of(
+                Circle::Platform,
+                &[Role::Service],
+            )),
         )
     }
+}
 
-    fn register(&self, _kernel: &mut KernelBuilder) -> Result<()> {
-        Ok(())
+/// The backend `postgres`, whose stores share a pool per secret and schema.
+#[derive(Debug, Default)]
+pub(crate) struct PostgresStores {
+    connections: Arc<Connections>,
+}
+
+impl BackendFactories<dyn PersistenceBackend> for PostgresStores {
+    fn register(
+        &self,
+        origin: &str,
+        backends: &mut Backends<dyn PersistenceBackend>,
+    ) -> Result<(), RegisteredTwice> {
+        let connections = Arc::clone(&self.connections);
+        backends.register(origin, "postgres", move |_, config: PostgresStoreConfig, services| {
+            let secrets = service_of::<SecretManager>(services)?;
+            Ok(Arc::new(PostgresStore::new(connections.of(&config, secrets))))
+        })
     }
 }

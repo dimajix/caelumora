@@ -158,7 +158,7 @@ async fn an_agent_whose_personality_was_withdrawn_cannot_join_a_channel() {
 async fn an_agent_whose_personality_was_withdrawn_is_taken_out_by_its_owner() {
     // Agents that run, so that it takes part until its personality is withdrawn.
     let answering = ScriptedAgents(Script::Answers("ok".to_string()));
-    let world = World::with(&[], &[&answering], |_| Ok(())).await;
+    let world = World::with(Vec::new(), vec![Arc::new(answering)], |_| Ok(())).await;
     let shared = world.personality("shared", Some(world.bob), &[world.alice]).await;
     let helper = world.agent("helper", world.alice, &shared).await;
     let session = world.shared_session(&[helper], &[]).await;
@@ -995,7 +995,7 @@ async fn a_participant_is_taken_into_a_thread_and_let_go_from_it_as_the_channel_
 #[tokio::test]
 async fn one_whose_actor_does_not_run_is_taken_into_a_thread_as_one_whose_actor_runs() {
     let answering = ScriptedAgents(Script::Answers("ok".to_string()));
-    let world = World::with(&[], &[&answering], |_| Ok(())).await;
+    let world = World::with(Vec::new(), vec![Arc::new(answering)], |_| Ok(())).await;
     let shared = world.personality("shared", Some(world.bob), &[world.alice]).await;
     let helper = world.agent("helper", world.alice, &shared).await;
     let session = world.shared_session(&[helper], &[]).await;
@@ -1119,7 +1119,7 @@ async fn a_thread_draws_in_whom_its_messages_concern_and_asks_nothing_of_its_own
 #[tokio::test]
 async fn a_thread_is_closed_with_the_agent_it_owns_by_its_owner_alone() {
     let answering = ScriptedAgents(Script::Answers("ok".to_string()));
-    let world = World::with(&[], &[&answering], |_| Ok(())).await;
+    let world = World::with(Vec::new(), vec![Arc::new(answering)], |_| Ok(())).await;
     let shared = world.personality("shared", Some(world.bob), &[world.alice]).await;
     let bobs_helper = ActorId::Agent(world.agent("bobs-helper", world.bob, &shared).await);
     let session = world.shared_session(&[], &[]).await;
@@ -1178,7 +1178,7 @@ async fn a_thread_is_closed_with_the_agent_it_owns_by_its_owner_alone() {
 #[tokio::test]
 async fn a_thread_is_closed_after_the_agent_it_owns_is_deleted() {
     let answering = ScriptedAgents(Script::Answers("ok".to_string()));
-    let world = World::with(&[], &[&answering], |_| Ok(())).await;
+    let world = World::with(Vec::new(), vec![Arc::new(answering)], |_| Ok(())).await;
     let personality = world.personality("helper", Some(world.alice), &[]).await;
     let lead = world.agent("lead", world.alice, &personality).await;
     let helper = world.agent("helper", world.alice, &personality).await;
@@ -1226,7 +1226,7 @@ async fn a_thread_is_closed_after_the_agent_it_owns_is_deleted() {
 #[tokio::test]
 async fn the_kernel_closes_a_thread_with_the_agent_it_owns_as_its_owner_would() {
     let answering = ScriptedAgents(Script::Answers("ok".to_string()));
-    let world = World::with(&[], &[&answering], |_| Ok(())).await;
+    let world = World::with(Vec::new(), vec![Arc::new(answering)], |_| Ok(())).await;
     let shared = world.personality("shared", Some(world.bob), &[world.alice]).await;
     let bobs_helper = ActorId::Agent(world.agent("bobs-helper", world.bob, &shared).await);
     let session = world.shared_session(&[], &[]).await;
@@ -1266,7 +1266,7 @@ async fn the_kernel_closes_a_thread_with_the_agent_it_owns_as_its_owner_would() 
 async fn a_thread_is_opened_by_a_reader_with_their_own_and_closed_by_its_opener_or_owner() {
     use caelumora_domain::actor::Envelope;
     let answering = ScriptedAgents(Script::Answers("ok".to_string()));
-    let world = World::with(&[], &[&answering], |_| Ok(())).await;
+    let world = World::with(Vec::new(), vec![Arc::new(answering)], |_| Ok(())).await;
     let shared = world.personality("shared", Some(world.bob), &[world.alice]).await;
     let bobs_helper = ActorId::Agent(world.agent("bobs-helper", world.bob, &shared).await);
     let session = world.shared_session(&[], &[]).await;
@@ -1373,7 +1373,7 @@ async fn a_thread_is_opened_by_a_reader_with_their_own_and_closed_by_its_opener_
 #[tokio::test]
 async fn a_thread_is_opened_and_closed_in_a_session_that_does_not_run_as_in_one_that_runs() {
     let answering = ScriptedAgents(Script::Answers("ok".to_string()));
-    let world = World::with(&[], &[&answering], |_| Ok(())).await;
+    let world = World::with(Vec::new(), vec![Arc::new(answering)], |_| Ok(())).await;
     let shared = world.personality("shared", Some(world.bob), &[world.alice]).await;
     let bobs_helper = ActorId::Agent(world.agent("bobs-helper", world.bob, &shared).await);
     let session = world.shared_session(&[], &[]).await;
@@ -1419,7 +1419,7 @@ async fn a_thread_is_opened_and_closed_in_a_session_that_does_not_run_as_in_one_
 #[tokio::test]
 async fn a_brief_is_delegated_by_a_reader_of_the_channel_in_their_own_name() {
     let answering = ScriptedAgents(Script::Answers("ok".to_string()));
-    let world = World::with(&[], &[&answering], |_| Ok(())).await;
+    let world = World::with(Vec::new(), vec![Arc::new(answering)], |_| Ok(())).await;
     let shared = world.personality("shared", Some(world.bob), &[world.alice]).await;
     let bobs_helper = ActorId::Agent(world.agent("bobs-helper", world.bob, &shared).await);
     let session = world.shared_session(&[], &[]).await;
@@ -1481,7 +1481,7 @@ async fn a_brief_is_delegated_by_a_reader_of_the_channel_in_their_own_name() {
 #[tokio::test]
 async fn a_thread_is_cancelled_and_woken_as_its_channel_is() {
     let answering = ScriptedAgents(Script::Answers("ok".to_string()));
-    let world = World::with(&[], &[&answering], |_| Ok(())).await;
+    let world = World::with(Vec::new(), vec![Arc::new(answering)], |_| Ok(())).await;
     let shared = world.personality("shared", Some(world.bob), &[world.alice]).await;
     let bobs_helper = ActorId::Agent(world.agent("bobs-helper", world.bob, &shared).await);
     let session = world.shared_session(&[], &[]).await;
@@ -1525,7 +1525,7 @@ async fn a_thread_is_cancelled_and_woken_as_its_channel_is() {
 #[tokio::test]
 async fn an_agent_acts_in_the_conversation_it_takes_part_in_as_itself() {
     let answering = ScriptedAgents(Script::Answers("ok".to_string()));
-    let world = World::with(&[], &[&answering], |_| Ok(())).await;
+    let world = World::with(Vec::new(), vec![Arc::new(answering)], |_| Ok(())).await;
     let shared = world.personality("shared", Some(world.carol), &[world.alice]).await;
     let helper = world.agent("carols-helper", world.carol, &shared).await;
     let session = world.shared_session(&[helper], &[]).await;
@@ -4171,7 +4171,7 @@ async fn reclassifying_a_channel_needs_owning_it() {
 #[tokio::test]
 async fn reclassifying_a_channel_asks_the_clearance_of_one_whose_actor_does_not_run() {
     let answering = ScriptedAgents(Script::Answers("ok".to_string()));
-    let world = World::with(&[], &[&answering], |_| Ok(())).await;
+    let world = World::with(Vec::new(), vec![Arc::new(answering)], |_| Ok(())).await;
     let shared = world.personality("shared", Some(world.bob), &[world.alice]).await;
     let helper = world.agent("helper", world.alice, &shared).await;
     let session = world.shared_session(&[helper], &[]).await;
@@ -5658,7 +5658,7 @@ async fn a_person_runs_a_command_in_the_workspace_if_they_may_change_its_files_t
         let group = ComponentDescriptor::new("shell", SHELL_KIND);
         config.commands.component_nodes.push(group);
     };
-    let world = World::configured(&[], &[], |_| Ok(()), with_workspace).await;
+    let world = World::configured(Vec::new(), Vec::new(), |_| Ok(()), with_workspace).await;
     let alice = World::as_user(world.alice);
     let docs = world
         .kernel
@@ -6524,7 +6524,7 @@ async fn a_command_of_the_session_is_seen_and_run_by_whoever_reads_the_channel()
 async fn cancelling_and_waking_by_command_asks_what_cancelling_and_waking_ask() {
     // Agents that can take part.
     let answering = ScriptedAgents(Script::Answers("ok".to_string()));
-    let world = World::with(&[], &[&answering], |_| Ok(())).await;
+    let world = World::with(Vec::new(), vec![Arc::new(answering)], |_| Ok(())).await;
     let plain = world.personality("plain", Some(world.alice), &[]).await;
     let hers = world.agent("hers", world.alice, &plain).await;
     let session = world.shared_session(&[hers], &[]).await;
@@ -6697,7 +6697,7 @@ async fn listing_and_removing_by_command_ask_what_reading_and_removing_ask() {
 async fn leaving_asks_leave_channel_in_the_context_of_who_leaves() {
     // Agents that run, so that they take part.
     let answering = ScriptedAgents(Script::Answers("ok".to_string()));
-    let world = World::with(&[], &[&answering], |_| Ok(())).await;
+    let world = World::with(Vec::new(), vec![Arc::new(answering)], |_| Ok(())).await;
     let bobs = world.personality("his", Some(world.bob), &[]).await;
     let alices = world.personality("hers", Some(world.alice), &[]).await;
     let scout = world.agent("scout", world.bob, &bobs).await;
@@ -6925,7 +6925,7 @@ async fn letting_someone_go_from_a_session_asks_update_session_and_nothing_of_it
 async fn leaving_a_session_asks_leave_session_in_the_context_of_who_leaves() {
     // Agents that run, so that they take part.
     let answering = ScriptedAgents(Script::Answers("ok".to_string()));
-    let world = World::with(&[], &[&answering], |_| Ok(())).await;
+    let world = World::with(Vec::new(), vec![Arc::new(answering)], |_| Ok(())).await;
     let bobs = world.personality("his", Some(world.bob), &[]).await;
     let alices = world.personality("hers", Some(world.alice), &[]).await;
     let scout = world.agent("scout", world.bob, &bobs).await;
@@ -7098,7 +7098,7 @@ async fn listing_and_deleting_agents_by_command_ask_what_reading_and_deleting_as
 async fn agent_usage_asks_what_reading_the_channel_asks() {
     // Agents that run, so that they take part.
     let answering = ScriptedAgents(Script::Answers("ok".to_string()));
-    let world = World::with(&[], &[&answering], |_| Ok(())).await;
+    let world = World::with(Vec::new(), vec![Arc::new(answering)], |_| Ok(())).await;
     let hers = world.personality("hers", Some(world.alice), &[]).await;
     let helper = world.agent("helper", world.alice, &hers).await;
     let session = world.shared_session(&[helper], &[]).await;
@@ -7551,7 +7551,7 @@ async fn one_the_channel_cannot_take_in_is_rolled_back_out_of_the_session() {
 async fn making_an_agent_by_command_asks_what_making_one_asks() {
     // Agents that run, so that the one made can take part.
     let answering = ScriptedAgents(Script::Answers("ok".to_string()));
-    let world = World::with(&[], &[&answering], |_| Ok(())).await;
+    let world = World::with(Vec::new(), vec![Arc::new(answering)], |_| Ok(())).await;
     world.personality("plain", Some(world.alice), &[]).await;
     let session = world.shared_session(&[], &[]).await;
     let main = Arc::clone(&session.channels()[0]);

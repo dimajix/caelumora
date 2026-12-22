@@ -6,7 +6,7 @@
 use super::*;
 use crate::connection::{quoted, sql};
 use crate::filter::Condition;
-use crate::plugin::PostgresStorePlugin;
+use crate::plugin::{PostgresStorePlugin, PostgresStores};
 use caelumora_api::component::Services;
 use caelumora_domain::actor::testing::context_in;
 use caelumora_domain::actor::{ActorEvent, ActorId, ActorState, EventContext};
@@ -38,7 +38,7 @@ use caelumora_domain::user::UserId;
 use caelumora_domain::value::name::{Name, NameMatch, ScopedName};
 use caelumora_domain::value::secret_ref::SecretRef;
 use caelumora_domain::work::Work;
-use caelumora_kernel::backend::Backends;
+use caelumora_factory::{BackendFactories, Backends};
 use caelumora_kernel::secret::env::EnvSecretBackend;
 use caelumora_kernel::testing::kernel_of;
 use caelumora_security::secret::SecretManager;
@@ -266,20 +266,19 @@ async fn a_secret_that_names_nothing_fails_the_start() {
 /// store, and keeps the entities and the states.
 #[test]
 fn the_backend_is_made_from_its_parameters() {
-    let backends = Backends::with_plugins(&[&PostgresStorePlugin]).unwrap();
+    let mut backends = Backends::<dyn PersistenceBackend>::new();
+    PostgresStores::default().register("the plugin store_postgres", &mut backends).unwrap();
     let services = Services::empty().with(secrets());
     let postgres = BackendConfig::new(
         "postgres",
         json!({ "url_secret": url_secret(), "schema": "caelumora", "max_connections": 2 }),
     );
-    let made = backends
-        .make_one::<dyn PersistenceBackend>("entity store", "entity_store", &postgres, &services)
-        .unwrap();
+    let made = backends.make_one("entity store", "entity_store", &postgres, &services).unwrap();
     Persistence::over(made).expect("keeps the states too");
 
     let misspelt = BackendConfig::new("postgres", json!({ "url": "postgres://somewhere" }));
     let refused = backends
-        .make_one::<dyn PersistenceBackend>("entity store", "entity_store", &misspelt, &services)
+        .make_one("entity store", "entity_store", &misspelt, &services)
         .map(|_| ())
         .unwrap_err()
         .to_string();
@@ -845,7 +844,7 @@ async fn a_kernel_keeps_its_entities_and_its_states_in_postgres() {
         database.connection.schema(), database.connection.schema(),
     );
     let config = AppConfig::from_yaml(&yaml).unwrap();
-    let kernel = kernel_of(config, vec![Arc::new(PostgresStorePlugin)])
+    let kernel = kernel_of(config, Vec::new(), vec![Arc::new(PostgresStorePlugin)])
         .await
         .expect("opened against the test database");
     let pool = database.connection.pool().await.unwrap();

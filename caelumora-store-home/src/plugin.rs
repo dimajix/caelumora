@@ -1,16 +1,16 @@
-//! How the stores and the content of a program of one person are joined to the kernel (issue 554):
-//! as backends alone, what holds the sessions of the stores and tells their directories among them
-//! (issue 657).
+//! How the stores and the content of a program of one person are joined to it: as a plugin of the
+//! microkernel that brings backends alone, what holds the sessions of the stores and tells their
+//! directories among them.
 
 use crate::{HomeContent, HomeContentConfig, HomeLocks, HomeStore, HomeStoreConfig, HOME};
-use anyhow::Result;
 use caelumora_api::component::{FactoryError, Params};
 use caelumora_api::error::RegisteredTwice;
-use caelumora_kernel::backend::Backends;
+use caelumora_factory::{BackendFactories, Backends};
 use caelumora_kernel::content::ContentStorage;
-use caelumora_kernel::kernel::KernelBuilder;
-use caelumora_kernel::plugin::Plugin;
 use caelumora_locks::SessionLocks;
+use caelumora_microkernel::{
+    Circle, Plugin, PluginBuilder, Provided, Reach, Role, ServiceDecl, WiringError,
+};
 use caelumora_store::directories::StoreDirectories;
 use caelumora_store::PersistenceBackend;
 use std::sync::Arc;
@@ -28,33 +28,80 @@ impl Plugin for HomeStorePlugin {
         "store_home"
     }
 
-    fn backends(&self, backends: &mut Backends) -> Result<(), RegisteredTwice> {
-        backends.register::<dyn PersistenceBackend, _, _>(
-            HOME,
-            |_, config: HomeStoreConfig, _| {
-                let store = HomeStore::new(&config)
-                    .map_err(|e| FactoryError::InvalidParams(e.to_string()))?;
-                Ok(Arc::new(store))
-            },
-        )?;
-        backends.register::<dyn SessionLocks, _, _>(HOME, |_, config: HomeStoreConfig, _| {
+    /// Registers the service `store_home`, which brings the backends.
+    fn register(&self, builder: &mut PluginBuilder<'_>) -> Result<(), WiringError> {
+        let reach = Reach::of(Circle::Platform, &[Role::Service]);
+        builder.service(
+            ServiceDecl::new("store_home", |_| {
+                let home = Arc::new(HomeStorePlugin);
+                Ok(Provided::new()
+                    .with::<dyn BackendFactories<dyn PersistenceBackend>>(
+                        Arc::<HomeStorePlugin>::clone(&home),
+                    )
+                    .with::<dyn BackendFactories<dyn SessionLocks>>(Arc::<HomeStorePlugin>::clone(
+                        &home,
+                    ))
+                    .with::<dyn BackendFactories<dyn StoreDirectories>>(
+                        Arc::<HomeStorePlugin>::clone(&home),
+                    )
+                    .with::<dyn BackendFactories<dyn ContentStorage>>(home))
+            })
+            .provides::<dyn BackendFactories<dyn PersistenceBackend>>(reach)
+            .provides::<dyn BackendFactories<dyn SessionLocks>>(reach)
+            .provides::<dyn BackendFactories<dyn StoreDirectories>>(reach)
+            .provides::<dyn BackendFactories<dyn ContentStorage>>(reach),
+        )
+    }
+}
+
+impl BackendFactories<dyn PersistenceBackend> for HomeStorePlugin {
+    fn register(
+        &self,
+        origin: &str,
+        backends: &mut Backends<dyn PersistenceBackend>,
+    ) -> Result<(), RegisteredTwice> {
+        backends.register(origin, HOME, |_, config: HomeStoreConfig, _| {
+            let store =
+                HomeStore::new(&config).map_err(|e| FactoryError::InvalidParams(e.to_string()))?;
+            Ok(Arc::new(store))
+        })
+    }
+}
+
+impl BackendFactories<dyn SessionLocks> for HomeStorePlugin {
+    fn register(
+        &self,
+        origin: &str,
+        backends: &mut Backends<dyn SessionLocks>,
+    ) -> Result<(), RegisteredTwice> {
+        backends.register(origin, HOME, |_, config: HomeStoreConfig, _| {
             let locks =
                 HomeLocks::new(&config).map_err(|e| FactoryError::InvalidParams(e.to_string()))?;
             Ok(Arc::new(locks))
-        })?;
-        backends
-            .register::<dyn StoreDirectories, _, _>(HOME, |_, config: HomeStoreConfig, _| {
-                Ok(Arc::new(config.places()))
-            })?;
-        backends
-            .register::<dyn ContentStorage, _, _>(HOME, |_, config: HomeContentConfig, _| {
-                Ok(Arc::new(HomeContent::new(&config)))
-            })?;
-        Ok(())
+        })
     }
+}
 
-    fn register(&self, _kernel: &mut KernelBuilder) -> Result<()> {
-        Ok(())
+impl BackendFactories<dyn StoreDirectories> for HomeStorePlugin {
+    fn register(
+        &self,
+        origin: &str,
+        backends: &mut Backends<dyn StoreDirectories>,
+    ) -> Result<(), RegisteredTwice> {
+        backends
+            .register(origin, HOME, |_, config: HomeStoreConfig, _| Ok(Arc::new(config.places())))
+    }
+}
+
+impl BackendFactories<dyn ContentStorage> for HomeStorePlugin {
+    fn register(
+        &self,
+        origin: &str,
+        backends: &mut Backends<dyn ContentStorage>,
+    ) -> Result<(), RegisteredTwice> {
+        backends.register(origin, HOME, |_, config: HomeContentConfig, _| {
+            Ok(Arc::new(HomeContent::new(&config)))
+        })
     }
 }
 
@@ -68,36 +115,36 @@ mod tests {
     use caelumora_store::Persistence;
     use serde_json::json;
 
+    /// The backends of `T` the plugin brings.
+    fn brought<T: ?Sized + 'static>() -> Backends<T>
+    where
+        HomeStorePlugin: BackendFactories<T>,
+    {
+        let mut backends = Backends::new();
+        BackendFactories::<T>::register(&HomeStorePlugin, "the plugin store_home", &mut backends)
+            .unwrap();
+        backends
+    }
+
     /// The stores keep their data below the data directory once the plugin is there, made from
     /// the parameters and refused naming the store.
     #[test]
     fn the_stores_keep_their_data_below_the_data_directory() {
-        let backends = Backends::with_plugins(&[&HomeStorePlugin]).unwrap();
         let dir = tempfile::tempdir().unwrap();
         let home = BackendConfig::new(
             "home",
             json!({ "data_dir": dir.path(), "config_dir": dir.path().join("config") }),
         );
-        let files = backends
-            .make_one::<dyn PersistenceBackend>(
-                "entity store",
-                "entity_store",
-                &home,
-                &Services::empty(),
-            )
+        let files = brought::<dyn PersistenceBackend>()
+            .make_one("entity store", "entity_store", &home, &Services::empty())
             .unwrap();
         let stores = Persistence::over(files).expect("its states, too");
         stores.entity_store::<User>(&Policies::permitting_all()).expect("its kinds are opened");
         assert!(dir.path().join("locks").is_dir(), "below its data directory");
 
         let misspelt = BackendConfig::new("home", json!({ "data": dir.path() }));
-        let refused = backends
-            .make_one::<dyn PersistenceBackend>(
-                "entity store",
-                "entity_store",
-                &misspelt,
-                &Services::empty(),
-            )
+        let refused = brought::<dyn PersistenceBackend>()
+            .make_one("entity store", "entity_store", &misspelt, &Services::empty())
             .map(|_| ())
             .unwrap_err()
             .to_string();
@@ -107,8 +154,8 @@ mod tests {
         );
 
         let content = BackendConfig::new("home", json!({ "data_dir": dir.path() }));
-        backends
-            .make_one::<dyn ContentStorage>("content", "content", &content, &Services::empty())
+        brought::<dyn ContentStorage>()
+            .make_one("content", "content", &content, &Services::empty())
             .expect("its content too");
     }
 
@@ -116,23 +163,22 @@ mod tests {
     /// of the same parameters; a backend of another type brings neither.
     #[test]
     fn beside_its_stores_it_holds_sessions_and_tells_directories() {
-        let backends = Backends::with_plugins(&[&HomeStorePlugin]).unwrap();
         let dir = tempfile::tempdir().unwrap();
         let home = BackendConfig::new(
             "home",
             json!({ "data_dir": dir.path(), "config_dir": dir.path().join("config") }),
         );
         let services = Services::empty();
-        backends
-            .make_one::<dyn SessionLocks>("session locks", "entity_store", &home, &services)
+        brought::<dyn SessionLocks>()
+            .make_one("session locks", "entity_store", &home, &services)
             .expect("what holds its sessions");
-        let directories = backends
-            .make_one::<dyn StoreDirectories>("directories", "entity_store", &home, &services)
+        let directories = brought::<dyn StoreDirectories>()
+            .make_one("directories", "entity_store", &home, &services)
             .expect("what tells its directories");
         assert_eq!(directories.data_dir(), dir.path());
         assert!(
-            !backends.knows::<dyn SessionLocks>("memory")
-                && !backends.knows::<dyn StoreDirectories>("memory"),
+            !brought::<dyn SessionLocks>().knows("memory")
+                && !brought::<dyn StoreDirectories>().knows("memory"),
             "nothing beside another store"
         );
     }

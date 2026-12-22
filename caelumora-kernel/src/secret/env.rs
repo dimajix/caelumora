@@ -1,10 +1,10 @@
 //! `EnvSecretBackend`: the secrets of the environment of the process.
 
-use crate::backend::Backends;
 use async_trait::async_trait;
 use caelumora_api::component::NoParams;
 use caelumora_api::error::RegisteredTwice;
 use caelumora_domain::secret::SecretResult;
+use caelumora_factory::Backends;
 use caelumora_security::secret::SecretBackend;
 use std::env;
 use std::sync::Arc;
@@ -23,10 +23,11 @@ impl EnvSecretBackend {
 ///
 /// # Errors
 /// `RegisteredTwice` if what it registers is registered already.
-pub(super) fn register_backend(backends: &mut Backends) -> Result<(), RegisteredTwice> {
-    backends.register::<dyn SecretBackend, _, _>("env", |_, _: NoParams, _| {
-        Ok(Arc::new(EnvSecretBackend::new()))
-    })
+pub(super) fn register_backend(
+    origin: &str,
+    backends: &mut Backends<dyn SecretBackend>,
+) -> Result<(), RegisteredTwice> {
+    backends.register(origin, "env", |_, _: NoParams, _| Ok(Arc::new(EnvSecretBackend::new())))
 }
 
 #[async_trait]

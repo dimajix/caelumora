@@ -17,6 +17,8 @@ serde_json.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
+caelumora-factory.workspace = true
+caelumora-microkernel.workspace = true
 bytes.workspace = true
 caelumora-kernel = { workspace = true, features = ["test-support"] }
 tempfile.workspace = true

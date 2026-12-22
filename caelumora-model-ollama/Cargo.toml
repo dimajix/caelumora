@@ -7,10 +7,10 @@ license.workspace = true
 [dependencies]
 caelumora-domain.workspace = true
 caelumora-api.workspace = true
-caelumora-kernel.workspace = true
+caelumora-factory.workspace = true
+caelumora-microkernel.workspace = true
 caelumora-model.workspace = true
 aho-corasick.workspace = true
-anyhow.workspace = true
 async-stream.workspace = true
 async-trait.workspace = true
 base64.workspace = true

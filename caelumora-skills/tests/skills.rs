@@ -75,7 +75,12 @@ use std::sync::Arc;
 
 /// The world with skills.
 async fn world() -> World {
-    World::with(&[&SkillsPlugin], &[&AgentsLibrary, &SkillsLibrary], |_| Ok(())).await
+    World::with(
+        vec![Arc::new(SkillsPlugin)],
+        vec![Arc::new(AgentsLibrary), Arc::new(SkillsLibrary)],
+        |_| Ok(()),
+    )
+    .await
 }
 
 /// The one writer of skills of `world`.
@@ -571,8 +576,8 @@ async fn a_compaction_gives_again_the_skills_given_in_the_part_it_replaces_that_
         measured(60, "skill release-notes"),
     ];
     let world = World::with(
-        &[&SkillsPlugin],
-        &[&AgentsLibrary, &SkillsLibrary, &CompactionLibrary],
+        vec![Arc::new(SkillsPlugin)],
+        vec![Arc::new(AgentsLibrary), Arc::new(SkillsLibrary), Arc::new(CompactionLibrary)],
         |registry| register_scripted(registry, "scripted", script),
     )
     .await;
@@ -836,9 +841,13 @@ async fn the_skills_of_a_seed_are_the_systems_and_seeded_once() {
 /// channel; and how bob's stream shows him what comes of his commands.
 async fn with_a_skilled_agent() -> (World, Arc<SessionLoop>, Arc<ChannelLoop>, AgentId, ChannelWatch)
 {
-    let world = World::with(&[&SkillsPlugin], &[&AgentsLibrary, &SkillsLibrary], |registry| {
-        register_scripted(registry, "silent", vec![Message::new(Classification::PUBLIC)])
-    })
+    let world = World::with(
+        vec![Arc::new(SkillsPlugin)],
+        vec![Arc::new(AgentsLibrary), Arc::new(SkillsLibrary)],
+        |registry| {
+            register_scripted(registry, "silent", vec![Message::new(Classification::PUBLIC)])
+        },
+    )
     .await;
     let mut skilled = Personality {
         components: make_components(&[("model", "silent"), ("skills", SKILLS_KIND)]),
@@ -1006,9 +1015,11 @@ async fn with_a_writing_agent(
         classification: Classification::general(Confidentiality::Internal),
         ..make_message(MessageId::new())
     };
-    let world = World::with(&[&SkillsPlugin], &[&AgentsLibrary, &SkillsLibrary], |registry| {
-        register_scripted(registry, "writing", vec![call])
-    })
+    let world = World::with(
+        vec![Arc::new(SkillsPlugin)],
+        vec![Arc::new(AgentsLibrary), Arc::new(SkillsLibrary)],
+        |registry| register_scripted(registry, "writing", vec![call]),
+    )
     .await;
     let mut writing = Personality {
         components: ComponentConfig {
@@ -1183,9 +1194,12 @@ async fn making_a_skill_is_asked_before_its_session_is_read() {
 #[tokio::test]
 async fn a_skill_is_changed_once_more_when_it_was_written_meanwhile() {
     let (store, refusals) = ContendedStore::stores(Skill::KIND);
-    let kernel =
-        TestKernel { store: store.clone(), plugins: vec![&SkillsPlugin], ..Default::default() }
-            .build();
+    let kernel = TestKernel {
+        store: store.clone(),
+        plugins: vec![Arc::new(SkillsPlugin)],
+        ..Default::default()
+    }
+    .build();
     let manager = kernel.services().get::<SkillManager>().expect("a service of the plugin");
     let system = SecurityContext::system();
     let mut heard = kernel.event_bus().subscribe_all();
@@ -1365,13 +1379,14 @@ async fn a_skill_is_reclassified_only_by_whom_reaches_it_and_is_cleared_for_the_
 /// alone keeps the kernel from being built, as no plugin binds the reader of skills.
 #[test]
 fn the_library_needs_the_plugin() {
-    let built = |plugins: Vec<&dyn Plugin>| {
-        TestKernel { plugins, libraries: vec![&SkillsLibrary], ..Default::default() }.try_build()
+    let built = |plugins: Vec<Arc<dyn Plugin>>| {
+        TestKernel { plugins, libraries: vec![Arc::new(SkillsLibrary)], ..Default::default() }
+            .try_build()
     };
     let alone = built(Vec::new()).expect_err("no plugin binds the reader");
     let message = format!("{alone:#}");
     assert!(message.contains("SkillReader, which no plugin binds"), "{message}");
-    built(vec![&SkillsPlugin]).expect("both");
+    built(vec![Arc::new(SkillsPlugin)]).expect("both");
 }
 
 /// Issue 640: a skill is reached as every stored kind is - its owner finds it, lists it and lists

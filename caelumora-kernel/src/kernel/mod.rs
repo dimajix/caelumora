@@ -37,9 +37,9 @@ pub use actor::ParticipantRuntime;
 pub use agent::AgentRuntime;
 pub use builder::KernelBuilder;
 pub(crate) use channel::ChannelRuntime;
-#[cfg(any(test, feature = "test-support"))]
-pub(crate) use plugin::session_leases;
 pub use plugin::KernelPlugin;
+#[cfg(any(test, feature = "test-support"))]
+pub(crate) use plugin::{kernel_builder, kernel_service, locks};
 
 use crate::agent::AgentManager;
 use crate::component::BuildContext;

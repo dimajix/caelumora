@@ -304,8 +304,8 @@ mod tests {
             let kernel = owned(TestKernel {
                 store,
                 confidentiality,
-                plugins: vec![&MemoryPlugin],
-                libraries: vec![&AgentsLibrary, &MemoryLibrary],
+                plugins: vec![Arc::new(MemoryPlugin)],
+                libraries: vec![Arc::new(AgentsLibrary), Arc::new(MemoryLibrary)],
                 ..Default::default()
             });
             let stores = kernel.entity_stores().clone();

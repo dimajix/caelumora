@@ -28,7 +28,7 @@ use caelumora_kernel::session::procedure::follower::SessionFollower;
 use caelumora_logging::{init, LogTarget};
 use caelumora_memory::library::MemoryLibrary;
 use caelumora_memory::plugin::MemoryPlugin;
-use caelumora_microkernel::{FrontendDecl, MicrokernelBuilder};
+use caelumora_microkernel::{self as microkernel, FrontendDecl, MicrokernelBuilder};
 use caelumora_model::plugin::ModelPlugin;
 use caelumora_model_comfyui::plugin::ComfyUiModelPlugin;
 use caelumora_model_ollama::plugin::{with_local_model, OllamaModelPlugin};
@@ -83,7 +83,13 @@ struct Args {
 /// # Errors
 /// As `MicrokernelBuilder::build` and `WiredMicrokernel::open`.
 async fn kernel_of(plugin: &KernelPlugin) -> Result<Arc<Kernel>> {
-    let wired = MicrokernelBuilder::new().platform(&EventsPlugin).platform(plugin).build()?;
+    let platform = platform();
+    let microkernel = platform
+        .iter()
+        .fold(MicrokernelBuilder::new().platform(&EventsPlugin), |microkernel, plugin| {
+            microkernel.platform(plugin.as_ref())
+        });
+    let wired = microkernel.platform(plugin).build()?;
     let server = FrontendDecl::new("rest server", |wiring| wiring.get::<Kernel>());
     Ok(wired.open().await?.frontend(server.uses::<Kernel>())?)
 }
@@ -216,20 +222,27 @@ fn rest_plugins() -> Vec<Arc<dyn RestPlugin>> {
 
 /// Every plugin of the kernel: `rest_plugins`, then those without routes.
 fn plugins(rest_plugins: &[Arc<dyn RestPlugin>]) -> Vec<Arc<dyn Plugin>> {
-    let without_routes: [Arc<dyn Plugin>; 10] = [
+    let without_routes: [Arc<dyn Plugin>; 4] = [
         Arc::new(MemoryPlugin),
         Arc::new(SubAgentsPlugin),
-        Arc::new(OpenTerminalPlugin),
         Arc::new(ModelPlugin),
-        Arc::new(OllamaModelPlugin),
-        Arc::new(ComfyUiModelPlugin),
-        Arc::new(SystemOneModelPlugin),
         Arc::new(DecisionPlugin),
-        Arc::new(JsonStorePlugin),
-        Arc::new(PostgresStorePlugin),
     ];
     let with_routes = rest_plugins.iter().map(|plugin| Arc::clone(plugin) as Arc<dyn Plugin>);
     with_routes.chain(without_routes).collect()
+}
+
+/// The plugins of the microkernel that bring backends alone, of the kernel's services and the
+/// models'.
+fn platform() -> Vec<Arc<dyn microkernel::Plugin>> {
+    vec![
+        Arc::new(OpenTerminalPlugin),
+        Arc::new(OllamaModelPlugin),
+        Arc::new(ComfyUiModelPlugin),
+        Arc::new(SystemOneModelPlugin),
+        Arc::new(JsonStorePlugin),
+        Arc::new(PostgresStorePlugin),
+    ]
 }
 
 /// The libraries of the program, of the agent side (issues 252, 325, 326, 329, 428, 464, 516, 518,
@@ -277,21 +290,18 @@ mod tests {
     use caelumora_api::component::Services;
     use caelumora_domain::actor::ActorId;
     use caelumora_domain::component::{ComponentConfig, ComponentDescriptor};
-    use caelumora_domain::config::BackendConfig;
+    use caelumora_domain::config::{BackendConfig, WorkspacesConfig};
     use caelumora_domain::query::Query;
     use caelumora_domain::removal::Removal;
     use caelumora_domain::template::ParticipantTemplate;
     use caelumora_domain::type_map::TypeKey;
     use caelumora_domain::value::text::Description;
-    use caelumora_kernel::backend::Backends;
     use caelumora_kernel::component::BuildContext;
     use caelumora_kernel::seed::{self, Seed};
     use caelumora_kernel::session::channel::ChannelLoop;
-    use caelumora_kernel::workspace::storage::WorkspaceStorage;
     use caelumora_model::plugin::{IMAGE, LANGUAGE, MODEL};
     use caelumora_model_ollama::client::OLLAMA_BACKEND;
     use caelumora_security::confidentiality::ConfidentialityRules;
-    use caelumora_security::secret::SecretManager;
     use caelumora_security::{AllowAllPolicy, Policies, SecurityContext};
     use caelumora_skills::skill::Skill;
     use caelumora_store::Persistence;
@@ -671,36 +681,31 @@ mod tests {
         assert!(offered_anywhere(tools[0].facet.as_ref()).await.is_err());
     }
 
-    /// The storages of workspaces the example configuration names are made
-    /// with the program's plugins, `open_terminal_shared` as before it moved
-    /// into its plugin (issue 327); `open_terminal_docker` is known too,
-    /// checked without a Docker daemon by parameters it refuses.
+    /// The storages of workspaces the example configuration names are made with the program's
+    /// plugins, `open_terminal_shared` among them; `open_terminal_docker` is known too, checked
+    /// without a Docker daemon by parameters it refuses.
     #[tokio::test]
     async fn the_storages_of_workspaces_are_made_with_the_program_s_plugins() {
-        let config = AppConfig::load(example("config.yaml")).unwrap();
-        let plugins = plugins(&rest_plugins());
-        let plugins: Vec<&dyn Plugin> = plugins.iter().map(Arc::as_ref).collect();
-        let backends = Backends::with_plugins(&plugins).unwrap();
-        let secrets = Arc::new(SecretManager::without_vaults(Arc::new(AllowAllPolicy::new())));
-        let services = Services::empty().with(secrets);
-        let storages = backends
-            .make_named::<dyn WorkspaceStorage>(
-                "storage of workspaces",
-                &config.workspaces.storage,
-                &services,
-            )
-            .expect("every type is known");
-        assert!(storages.get("sandbox").is_some(), "the shared Open Terminal of the example");
-        let docker = [(
-            "isolated".to_string(),
-            BackendConfig::new("open_terminal_docker", json!({ "image": "x", "max_run_secs": 0 })),
-        )]
-        .into();
-        let refused = backends
-            .make_named::<dyn WorkspaceStorage>("storage of workspaces", &docker, &services)
-            .map(|_| ())
-            .unwrap_err()
-            .to_string();
+        let kernel_with = |workspaces: WorkspacesConfig| async {
+            let config = AppConfig { workspaces, ..AppConfig::default() };
+            let policies = Policies::new(
+                Arc::new(AllowAllPolicy::new()),
+                Arc::new(ConfidentialityRules::configured(&config)),
+            );
+            let (plugins, libraries) = (plugins(&rest_plugins()), libraries());
+            let store = Persistence::in_memory();
+            kernel_of(&KernelPlugin::over(config, plugins, libraries, store, policies)).await
+        };
+        let example = AppConfig::load(example("config.yaml")).unwrap();
+        let kernel = kernel_with(example.workspaces).await.expect("every type is known");
+        let storages: Vec<_> =
+            kernel.workspace_manager().storages().map(|(name, _)| name).collect();
+        assert!(storages.contains(&"sandbox"), "the shared Open Terminal of the example");
+        let docker =
+            BackendConfig::new("open_terminal_docker", json!({ "image": "x", "max_run_secs": 0 }));
+        let isolated = WorkspacesConfig { storage: [("isolated".to_string(), docker)].into() };
+        let refused = kernel_with(isolated).await.map(drop).unwrap_err();
+        let refused = format!("{refused:#}");
         assert!(
             refused.contains("max_run_secs") && !refused.contains("no backend of this type"),
             "{refused}"

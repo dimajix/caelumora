@@ -32,7 +32,6 @@ mod processes;
 
 pub use processes::{Process, ProcessKey, Processes};
 
-use crate::backend::Backends;
 use async_trait::async_trait;
 use caelumora_api::component::{FactoryError, FactoryResult};
 use caelumora_api::error::RegisteredTwice;
@@ -44,6 +43,7 @@ use caelumora_domain::config::DEFAULT_MAX_FILE_BYTES;
 use caelumora_domain::store::{StoreError, StoreResult};
 use caelumora_domain::workspace::{Workspace, WorkspaceId};
 use caelumora_entity::dependent::Dependent;
+use caelumora_factory::Backends;
 use caelumora_factory::NamedBackends;
 use std::fmt::Debug;
 use std::sync::Arc;
@@ -145,8 +145,11 @@ pub fn check_max_run_secs(secs: u64) -> FactoryResult<()> {
 ///
 /// # Errors
 /// `RegisteredTwice` if what it registers is registered already.
-pub(crate) fn register_backends(backends: &mut Backends) -> Result<(), RegisteredTwice> {
-    local::register_backends(backends)
+pub(crate) fn register_backends(
+    origin: &str,
+    backends: &mut Backends<dyn WorkspaceStorage>,
+) -> Result<(), RegisteredTwice> {
+    local::register_backends(origin, backends)
 }
 
 /// The places of the workspaces, in the storages of workspaces by their names. A type of its own

@@ -878,7 +878,7 @@ mod tests {
             access_policy,
             confidentiality,
             config,
-            libraries: vec![&AgentsLibrary],
+            libraries: vec![Arc::new(AgentsLibrary)],
             ..Default::default()
         }
         .build();

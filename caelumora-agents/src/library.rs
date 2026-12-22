@@ -81,6 +81,7 @@ mod tests {
     use caelumora_kernel::testing::TestKernel;
     use caelumora_security::SecurityContext;
     use serde_json::Value;
+    use std::sync::Arc;
 
     /// The names of `facets`, to compare them by.
     fn names(facets: Option<&[TypeKey]>) -> Option<Vec<String>> {
@@ -91,7 +92,8 @@ mod tests {
     /// what their actors ask for (issue 337).
     #[test]
     fn the_library_brings_both_kinds_of_agent() {
-        let kernel = TestKernel { libraries: vec![&AgentsLibrary], ..Default::default() }.build();
+        let kernel =
+            TestKernel { libraries: vec![Arc::new(AgentsLibrary)], ..Default::default() }.build();
         assert_eq!(
             names(kernel.agent_kinds().facets(PersonalityKind::Internal)),
             names(Some(AgentActor::COMPONENT_FACETS))
@@ -158,7 +160,7 @@ mod tests {
             let defaults: ComponentConfig = serde_json::from_value(defaults).unwrap();
             TestKernel {
                 config: AppConfig { component_defaults: defaults, ..Default::default() },
-                libraries: vec![&AgentsLibrary],
+                libraries: vec![Arc::new(AgentsLibrary)],
                 ..Default::default()
             }
             .try_build()

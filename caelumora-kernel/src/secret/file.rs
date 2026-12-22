@@ -1,10 +1,10 @@
 //! `FileSecretBackend`: the secrets of a flat JSON file.
 
-use crate::backend::Backends;
 use async_trait::async_trait;
 use caelumora_api::component::Params;
 use caelumora_api::error::RegisteredTwice;
 use caelumora_domain::secret::{SecretError, SecretResult};
+use caelumora_factory::Backends;
 use caelumora_security::secret::SecretBackend;
 use serde::Deserialize;
 use std::collections::HashMap;
@@ -37,8 +37,11 @@ impl Params for FileSecretConfig {}
 ///
 /// # Errors
 /// `RegisteredTwice` if what it registers is registered already.
-pub(super) fn register_backend(backends: &mut Backends) -> Result<(), RegisteredTwice> {
-    backends.register::<dyn SecretBackend, _, _>("file", |_, config: FileSecretConfig, _| {
+pub(super) fn register_backend(
+    origin: &str,
+    backends: &mut Backends<dyn SecretBackend>,
+) -> Result<(), RegisteredTwice> {
+    backends.register(origin, "file", |_, config: FileSecretConfig, _| {
         Ok(Arc::new(FileSecretBackend::new(config.path)))
     })
 }

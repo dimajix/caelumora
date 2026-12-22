@@ -5,12 +5,12 @@
 pub mod env;
 pub mod file;
 
-use crate::backend::Backends;
 use caelumora_api::component::Services;
 use caelumora_api::error::RegisteredTwice;
 use caelumora_domain::config::SecretsConfig;
 use caelumora_domain::value::identifier::Identifier;
 use caelumora_factory::BackendError;
+use caelumora_factory::Backends;
 use caelumora_security::secret::SecretBackend;
 use caelumora_security::secret::Vault;
 use std::collections::BTreeMap;
@@ -19,9 +19,12 @@ use std::collections::BTreeMap;
 ///
 /// # Errors
 /// `RegisteredTwice` if what it registers is registered already.
-pub(crate) fn register_backends(backends: &mut Backends) -> Result<(), RegisteredTwice> {
-    file::register_backend(backends)?;
-    env::register_backend(backends)?;
+pub(crate) fn register_backends(
+    origin: &str,
+    backends: &mut Backends<dyn SecretBackend>,
+) -> Result<(), RegisteredTwice> {
+    file::register_backend(origin, backends)?;
+    env::register_backend(origin, backends)?;
     Ok(())
 }
 
@@ -31,7 +34,7 @@ pub(crate) fn register_backends(backends: &mut Backends) -> Result<(), Registere
 /// # Errors
 /// `BackendError` naming the first whose backend cannot be made.
 pub(crate) fn vaults(
-    backends: &Backends,
+    backends: &Backends<dyn SecretBackend>,
     config: &SecretsConfig,
     services: &Services,
 ) -> Result<BTreeMap<Identifier, Vault>, BackendError> {
@@ -40,12 +43,7 @@ pub(crate) fn vaults(
         .iter()
         .map(|(name, vault)| {
             let what = format!("vault of secrets '{name}'");
-            let backend = backends.make_one::<dyn SecretBackend>(
-                &what,
-                name.as_str(),
-                &vault.backend,
-                services,
-            )?;
+            let backend = backends.make_one(&what, name.as_str(), &vault.backend, services)?;
             Ok((name.clone(), Vault::new(backend, vault)))
         })
         .collect()
@@ -63,6 +61,13 @@ mod tests {
     use std::fs;
     use std::sync::Arc;
 
+    /// The vaults the kernel brings.
+    fn own() -> Backends<dyn SecretBackend> {
+        let mut backends = Backends::new();
+        register_backends("the kernel", &mut backends).unwrap();
+        backends
+    }
+
     #[tokio::test]
     async fn the_secrets_come_from_a_file_and_from_the_environment() {
         let dir = tempfile::tempdir().unwrap();
@@ -78,7 +83,7 @@ mod tests {
             .map(|(name, backend)| (Identifier::new(name).unwrap(), VaultConfig::new(backend)))
             .collect(),
         };
-        let made = vaults(&Backends::built_in().unwrap(), &config, &Services::empty()).unwrap();
+        let made = vaults(&own(), &config, &Services::empty()).unwrap();
         let secrets = SecretManager::new(made, Arc::new(AllowAllPolicy::new())).unwrap();
         let read = |text: &str| {
             let secret = SecretRef::new(text).unwrap();
@@ -91,7 +96,7 @@ mod tests {
         env::remove_var("CAELUMORA_TEST_BACKEND_ENV");
         let env = VaultConfig::new(BackendConfig::new("env", json!({ "prefix": "X" })));
         let misspelt = SecretsConfig { vaults: [(Identifier::new("env").unwrap(), env)].into() };
-        let refused = vaults(&Backends::built_in().unwrap(), &misspelt, &Services::empty());
+        let refused = vaults(&own(), &misspelt, &Services::empty());
         let message = refused.map(drop).unwrap_err().to_string();
         assert!(message.contains("the vault of secrets 'env' (env)"), "named: {message}");
     }

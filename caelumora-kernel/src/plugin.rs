@@ -1,28 +1,26 @@
-//! Plugins (issue 323): subjects joined to the kernel as crates linked into the program, not loaded
-//! at run time. A plugin registers what it brings when the kernel is built, in two steps: first the
-//! backends of the kernel's services (`Backends`, issue 324), before anything is made; then, with
-//! the kernel's services and managers made (`KernelBuilder`), its component kinds, the stores of
-//! its kinds and the managers that keep them, as services, the members of a scope, its sections of
-//! the configuration and of the seed. Which plugins are in is the program's choice; the kernel
-//! knows none.
+//! Plugins: subjects joined to the kernel as crates linked into the program, not loaded at run
+//! time. A plugin declares through the service `kernel` what it uses and needs of the other
+//! services beside what the kernel does (`wired`), such as the backends of its service; then, with
+//! the kernel's services and managers made (`KernelBuilder`), it registers its component kinds,
+//! the stores of its kinds and the managers that keep them, as services, the members of a scope,
+//! its sections of the configuration and of the seed. Which plugins are in is the program's
+//! choice; the kernel knows none.
 
-use crate::backend::Backends;
+pub use caelumora_microkernel::ServiceDecl;
+
 use crate::kernel::KernelBuilder;
 use anyhow::Result;
-use caelumora_api::error::RegisteredTwice;
 
 /// A subject joined to the kernel, after the pattern of Bevy's `Plugin::build`.
 pub trait Plugin: Send + Sync {
     /// Its name, as messages name it.
     fn name(&self) -> &'static str;
 
-    /// Registers the backends it brings with `backends` - before the services they serve are made,
-    /// so before `register`. None unless it says otherwise.
-    ///
-    /// # Errors
-    /// `RegisteredTwice` if one of them is of a type registered for its service already.
-    fn backends(&self, _backends: &mut Backends) -> Result<(), RegisteredTwice> {
-        Ok(())
+    /// The service `kernel` as it is declared, with the backends of its service the plugin needs,
+    /// which the kernel gathers for it (`KernelBuilder::make_named`). Nothing unless it says
+    /// otherwise.
+    fn wired(&self, kernel: ServiceDecl) -> ServiceDecl {
+        kernel
     }
 
     /// Registers what it brings with `kernel`.
@@ -40,28 +38,19 @@ mod tests {
     use crate::kernel::Kernel;
     use crate::seed::SeedSection;
     use crate::session::view::Viewer;
-    use crate::testing::{kernel_of, TestKernel};
+    use crate::testing::TestKernel;
     use async_trait::async_trait;
-    use caelumora_api::component::service_of;
     use caelumora_api::component::{ComponentFacets, ComponentKind};
-    use caelumora_api::component::{NoParams, Params};
     use caelumora_domain::component::testing::make_components;
     use caelumora_domain::config::AppConfig;
     use caelumora_domain::define_id;
     use caelumora_domain::group::Group;
     use caelumora_domain::query::NoField;
-    use caelumora_domain::secret::SecretResult;
     use caelumora_domain::security::{Secured, SecurityAttributes};
-    use caelumora_domain::store::{
-        EntityKind, NoEntity, StoreError, StoreRecord, StoreResult, Stored,
-    };
+    use caelumora_domain::store::{EntityKind, NoEntity, StoreError, StoreRecord, Stored};
     use caelumora_domain::type_map::TypeKey;
-    use caelumora_domain::value::secret_ref::SecretRef;
-    use caelumora_security::secret::{SecretBackend, SecretManager};
     use caelumora_security::{Policies, SecurityContext};
-    use caelumora_store::documents::{DocumentOf, DocumentStorage};
-    use caelumora_store::memory::MemoryStore;
-    use caelumora_store::{EntityStore, Persistence, PersistenceBackend, StateStore};
+    use caelumora_store::{EntityStore, Persistence};
     use serde::{Deserialize, Serialize};
     use serde_json::Value;
     use std::fs;
@@ -203,46 +192,9 @@ mod tests {
         }
     }
 
-    /// A plugin that brings a backend of a service of the kernel: secrets from a place of its own.
-    struct Vault;
-
-    #[derive(Debug)]
-    struct VaultSecrets(String);
-
-    #[async_trait]
-    impl SecretBackend for VaultSecrets {
-        async fn get_secret(&self, _key: &str) -> SecretResult<Option<String>> {
-            Ok(Some(self.0.clone()))
-        }
-    }
-
-    #[derive(Deserialize)]
-    #[serde(deny_unknown_fields)]
-    struct VaultConfig {
-        secret: String,
-    }
-
-    impl Params for VaultConfig {}
-
-    impl Plugin for Vault {
-        fn name(&self) -> &'static str {
-            "vault"
-        }
-
-        fn backends(&self, backends: &mut Backends) -> Result<(), RegisteredTwice> {
-            backends.register::<dyn SecretBackend, _, _>("vault", |_, config: VaultConfig, _| {
-                Ok(Arc::new(VaultSecrets(config.secret)))
-            })
-        }
-
-        fn register(&self, _kernel: &mut KernelBuilder) -> Result<()> {
-            Ok(())
-        }
-    }
-
     /// The kernel with `plugin` alone, configured as `config` says, or why it could not be built.
-    fn built(config: AppConfig, plugin: &dyn Plugin) -> Result<Arc<Kernel>> {
-        TestKernel { config, plugins: vec![plugin], ..Default::default() }.try_build()
+    fn built(config: AppConfig, plugin: impl Plugin + 'static) -> Result<Arc<Kernel>> {
+        TestKernel { config, plugins: vec![Arc::new(plugin)], ..Default::default() }.try_build()
     }
 
     #[tokio::test]
@@ -252,7 +204,7 @@ mod tests {
         let kernel = TestKernel {
             store: store.clone(),
             config,
-            plugins: vec![&Notes],
+            plugins: vec![Arc::new(Notes)],
             ..Default::default()
         }
         .build();
@@ -289,145 +241,22 @@ mod tests {
         assert_eq!(note.text, "remember");
     }
 
-    /// Brings a backend of the stores, `probe`, kept in memory, that can be
-    /// made only with the secrets at hand - as a database that connects by
-    /// one.
-    struct Probe;
-
-    impl Plugin for Probe {
-        fn name(&self) -> &'static str {
-            "probe"
-        }
-
-        fn backends(&self, backends: &mut Backends) -> Result<(), RegisteredTwice> {
-            backends.register::<dyn PersistenceBackend, _, _>(
-                "probe",
-                |_, _: NoParams, services| {
-                    service_of::<SecretManager>(services)?;
-                    Ok(Arc::new(MemoryStore::new()))
-                },
-            )
-        }
-
-        fn register(&self, _kernel: &mut KernelBuilder) -> Result<()> {
-            Ok(())
-        }
-    }
-
-    /// The backends of the stores are made with the secrets at hand (issue
-    /// 447), which are made before them.
-    #[tokio::test]
-    async fn a_backend_of_the_stores_is_given_the_secrets() {
-        let config = AppConfig::from_yaml(
-            "persistence:\n  entity_store:\n    type: probe\n  state_store:\n    type: probe\n",
-        )
-        .unwrap();
-        kernel_of(config, vec![Arc::new(Probe)]).await.expect("made with the secrets");
-    }
-
-    /// Brings a backend of the stores, `ledger`, that keeps the entities
-    /// alone - as a database of the entities, before it keeps the states.
-    struct Ledger;
-
-    #[derive(Debug)]
-    struct EntitiesAlone(MemoryStore);
-
-    impl PersistenceBackend for EntitiesAlone {
-        fn documents(
-            &self,
-            kind: EntityKind,
-            document_of: DocumentOf,
-        ) -> StoreResult<Arc<dyn DocumentStorage>> {
-            self.0.documents(kind, document_of)
-        }
-
-        fn state_store(self: Arc<Self>) -> StoreResult<Arc<dyn StateStore>> {
-            Err(StoreError::Backend("the ledger keeps no states".to_string()))
-        }
-    }
-
-    impl Plugin for Ledger {
-        fn name(&self) -> &'static str {
-            "ledger"
-        }
-
-        fn backends(&self, backends: &mut Backends) -> Result<(), RegisteredTwice> {
-            backends.register::<dyn PersistenceBackend, _, _>("ledger", |_, _: NoParams, _| {
-                Ok(Arc::new(EntitiesAlone(MemoryStore::new())))
-            })
-        }
-
-        fn register(&self, _kernel: &mut KernelBuilder) -> Result<()> {
-            Ok(())
-        }
-    }
-
-    /// A backend that keeps the entities alone is the entity store beside
-    /// another of the states (issue 448), and fails the start as the state
-    /// store, naming it.
-    #[tokio::test]
-    async fn a_backend_of_the_entities_alone_is_no_state_store() {
-        let beside = AppConfig::from_yaml(
-            "persistence:\n  entity_store:\n    type: ledger\n  state_store:\n    type: memory\n",
-        )
-        .unwrap();
-        kernel_of(beside, vec![Arc::new(Ledger)]).await.expect("the states kept in memory");
-        let alone = AppConfig::from_yaml(
-            "persistence:\n  entity_store:\n    type: ledger\n  state_store:\n    type: ledger\n",
-        )
-        .unwrap();
-        let refused = kernel_of(alone, vec![Arc::new(Ledger)])
-            .await
-            .map(|_| ())
-            .expect_err("it keeps no states");
-        assert!(
-            format!("{refused:#}")
-                .contains("Cannot make the state store: backend: the ledger keeps no states"),
-            "{refused:#}"
-        );
-    }
-
-    #[tokio::test]
-    async fn a_plugin_brings_a_backend_of_a_service_of_the_kernel() {
-        let config = AppConfig::from_yaml(
-            "secrets:\n  vaults:\n    remote:\n      type: vault\n      secret: s3cr3t\n",
-        )
-        .unwrap();
-        let kernel = kernel_of(config.clone(), vec![Arc::new(Vault)]).await.unwrap();
-        assert_eq!(
-            kernel
-                .secret_manager()
-                .resolve(&SecurityContext::system(), &SecretRef::new("remote/ANY").unwrap(), None)
-                .await
-                .unwrap(),
-            "s3cr3t",
-            "made by the plugin's factory"
-        );
-        let without =
-            kernel_of(config, Vec::new()).await.map(|_| ()).expect_err("nobody brings it");
-        assert!(
-            format!("{without:#}").contains("the vault of secrets 'remote' (vault)"),
-            "{without:#}"
-        );
-    }
-
     #[test]
     fn a_section_of_the_configuration_nobody_claims_is_an_error() {
         let refused = built(
             AppConfig::from_yaml("plugins:\n  notez:\n    greeting: hello\n").unwrap(),
-            &Notes,
+            Notes,
         )
         .expect_err("a typo");
         assert!(refused.to_string().contains("'plugins.notez'"), "{refused}");
-        let unreadable = built(
-            AppConfig::from_yaml("plugins:\n  notes:\n    greting: hello\n").unwrap(),
-            &Notes,
-        )
-        .expect_err("not its section");
+        let unreadable =
+            built(AppConfig::from_yaml("plugins:\n  notes:\n    greting: hello\n").unwrap(), Notes)
+                .expect_err("not its section");
         assert!(format!("{unreadable:#}").contains("greting"), "{unreadable:#}");
-        let again = TestKernel { plugins: vec![&Notes, &Notes], ..Default::default() }
-            .try_build()
-            .expect_err("claimed twice");
+        let again =
+            TestKernel { plugins: vec![Arc::new(Notes), Arc::new(Notes)], ..Default::default() }
+                .try_build()
+                .expect_err("claimed twice");
         assert_eq!(
             format!("{again:#}"),
             "Cannot register the plugin notes: The section 'plugins.notes' of the configuration is \
@@ -438,7 +267,7 @@ mod tests {
 
     #[test]
     fn a_kind_named_as_another_is_refused() {
-        let refused = built(AppConfig::default(), &Impostor).expect_err("named as the groups are");
+        let refused = built(AppConfig::default(), Impostor).expect_err("named as the groups are");
         assert!(refused.to_string().contains("impostor"), "names the plugin: {refused}");
         assert!(
             matches!(

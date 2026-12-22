@@ -1,7 +1,6 @@
 //! `FileUserBackend`: the users of a YAML file written by hand (issue 25) - the smallest source
 //! of identities that verifies a credential.
 
-use crate::backend::Backends;
 use crate::user::{AuthError, AuthResult, Credential, UserBackend};
 use argon2::password_hash::Error as HashError;
 use argon2::{Algorithm, Argon2, PasswordHash, PasswordVerifier};
@@ -13,6 +12,7 @@ use caelumora_domain::role::Roles;
 use caelumora_domain::store::StoreRecord;
 use caelumora_domain::user::{User, UserId};
 use caelumora_domain::value::name::Name;
+use caelumora_factory::Backends;
 use caelumora_security::confidentiality::ConfidentialityPolicy;
 use serde::Deserialize;
 use std::collections::HashSet;
@@ -77,8 +77,11 @@ impl FileUserConfig {
 ///
 /// # Errors
 /// `RegisteredTwice` if what it registers is registered already.
-pub(super) fn register_backend(backends: &mut Backends) -> Result<(), RegisteredTwice> {
-    backends.register::<dyn UserBackend, _, _>("file", |_, config: FileUserConfig, services| {
+pub(super) fn register_backend(
+    origin: &str,
+    backends: &mut Backends<dyn UserBackend>,
+) -> Result<(), RegisteredTwice> {
+    backends.register(origin, "file", |_, config: FileUserConfig, services| {
         let roles = service_of::<dyn ConfidentialityPolicy>(services)?.roles();
         let backend =
             config.backend(roles).map_err(|e| FactoryError::InvalidParams(e.to_string()))?;

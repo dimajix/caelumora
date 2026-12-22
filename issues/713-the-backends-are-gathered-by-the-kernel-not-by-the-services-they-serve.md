@@ -79,3 +79,12 @@ The steps and the interfaces are in the plan, `work/2026-12-22-stores.md`.
   (`ServiceDecl::needs`, `Wiring::all`, `NotTheHolder`, `Unneeded`).
 - **2026-12-22** — Step 2 done: `caelumora-factory`. Decided on step 3: the backends answer a
   `BackendError` of their own, which names the backend, and `ComponentError::Backend` goes.
+- **2026-12-22** — Step 3 done: the backends of a service are the factory's (`Backends<T>`,
+  `NamedBackends`), the kernel's `Backends` gone.
+- **2026-12-22** — Step 4 done: the plugins that bring backends alone are plugins of the
+  microkernel, each a service providing its `BackendFactories`, which the service they serve
+  gathers after its own; `Plugin::backends` and `Backends::built_in` gone. Decided on the way:
+  `TestKernel` owns its parts and builds the service `kernel` through a microkernel, beside the
+  plugins of the platform a test names (`platform`). A plugin of the kernel reaches the backends of
+  its service through `KernelBuilder::make_named` alone, which gathers those it declared in
+  `wired`; it is not handed the kernel's wiring.

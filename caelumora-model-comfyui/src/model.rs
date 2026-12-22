@@ -14,7 +14,7 @@ use caelumora_api::error::RegisteredTwice;
 use caelumora_api::image::{Image, ImageRequest};
 use caelumora_api::model::{ModelError, ModelResult};
 use caelumora_domain::remote::RemoteEndpoint;
-use caelumora_kernel::backend::Backends;
+use caelumora_factory::Backends;
 use caelumora_model::ImageModelBackend;
 use serde::Deserialize;
 use std::path::PathBuf;
@@ -100,20 +100,20 @@ impl ImageModelBackend for ComfyUiModel {
 ///
 /// # Errors
 /// `RegisteredTwice` if what it registers is registered already.
-pub(crate) fn register_backend(backends: &mut Backends) -> Result<(), RegisteredTwice> {
-    backends.register::<dyn ImageModelBackend, ComfyUiModelConfig, _>(
-        COMFYUI_BACKEND,
-        |name, params, _| {
-            let workflow = Workflow::read(&params.workflow)
-                .map_err(|e| FactoryError::InvalidParams(format!("'workflow': {e}")))?;
-            Ok(Arc::new(ComfyUiModel {
-                name: name.to_string(),
-                workflow,
-                endpoint: params.endpoint.shown(),
-                client: ComfyUiClient::new(params.endpoint),
-            }))
-        },
-    )
+pub(crate) fn register_backend(
+    origin: &str,
+    backends: &mut Backends<dyn ImageModelBackend>,
+) -> Result<(), RegisteredTwice> {
+    backends.register::<ComfyUiModelConfig, _>(origin, COMFYUI_BACKEND, |name, params, _| {
+        let workflow = Workflow::read(&params.workflow)
+            .map_err(|e| FactoryError::InvalidParams(format!("'workflow': {e}")))?;
+        Ok(Arc::new(ComfyUiModel {
+            name: name.to_string(),
+            workflow,
+            endpoint: params.endpoint.shown(),
+            client: ComfyUiClient::new(params.endpoint),
+        }))
+    })
 }
 
 #[cfg(test)]
@@ -263,7 +263,7 @@ mod tests {
             params["workflow"] = json!(example);
         }
         let mut backends = Backends::new();
-        register_backend(&mut backends).unwrap();
+        register_backend("the plugin model_comfyui", &mut backends).unwrap();
         let config = BackendConfig::new(COMFYUI_BACKEND, params);
         Ok(backends.make_one("image model", "z_image_turbo", &config, &Services::empty())?)
     }

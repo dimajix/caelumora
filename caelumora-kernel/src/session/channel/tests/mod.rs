@@ -76,7 +76,7 @@ async fn channel_built(
     store: Persistence,
     participants: Vec<Participant>,
     access_policy: Arc<dyn AccessPolicy>,
-    register: impl FnOnce(&mut ComponentRegistry) -> Result<(), RegisteredTwice>,
+    register: impl FnOnce(&mut ComponentRegistry) -> Result<(), RegisteredTwice> + Send + 'static,
     components: ComponentConfig,
 ) -> Arc<ChannelLoop> {
     let kernel =
@@ -267,9 +267,12 @@ pub(super) async fn scripted_channel(
     let store = Persistence::in_memory();
     let (context, agent, alice) =
         alice_and_an_agent(&store, "helper", make_personality("plain")).await;
-    let kernel =
-        TestKernel { store, libraries: vec![&ScriptedAgents(script)], ..Default::default() }
-            .build();
+    let kernel = TestKernel {
+        store,
+        libraries: vec![Arc::new(ScriptedAgents(script))],
+        ..Default::default()
+    }
+    .build();
     (channel_of_alice_and(kernel, alice, &[agent]).await, context, agent, alice)
 }
 

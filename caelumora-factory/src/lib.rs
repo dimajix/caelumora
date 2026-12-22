@@ -13,7 +13,9 @@ mod params;
 mod service;
 pub mod type_map;
 
-pub use backend::{BackendConfig, BackendError, Backends, NamedBackends, Unchosen};
+pub use backend::{
+    BackendConfig, BackendError, BackendFactories, Backends, NamedBackends, Unchosen,
+};
 pub use error::{FactoryError, FactoryResult, RegisteredTwice, StorageGone};
 pub use params::{NoParams, Params};
 pub use service::service_of;

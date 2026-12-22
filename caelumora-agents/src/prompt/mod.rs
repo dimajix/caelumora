@@ -432,7 +432,7 @@ mod tests {
             store: Persistence::in_memory(),
             config,
             components: Box::new(components),
-            libraries: vec![&AgentsLibrary],
+            libraries: vec![Arc::new(AgentsLibrary)],
             ..Default::default()
         }
         .build()

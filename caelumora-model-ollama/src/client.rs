@@ -53,7 +53,7 @@ use caelumora_domain::operation::{OperationDescription, ValueSchema};
 use caelumora_domain::remote::RemoteEndpoint;
 use caelumora_domain::text::shortened;
 use caelumora_domain::tool::ToolCall;
-use caelumora_kernel::backend::Backends;
+use caelumora_factory::Backends;
 use caelumora_model::LanguageModelBackend;
 use dashmap::DashMap;
 use futures::stream::{BoxStream, StreamExt};
@@ -1040,12 +1040,14 @@ impl LanguageModelBackend for OllamaModel {
 ///
 /// # Errors
 /// `RegisteredTwice` if what it registers is registered already.
-pub(crate) fn register_backend(backends: &mut Backends) -> Result<(), RegisteredTwice> {
+pub(crate) fn register_backend(
+    origin: &str,
+    backends: &mut Backends<dyn LanguageModelBackend>,
+) -> Result<(), RegisteredTwice> {
     let known = Arc::new(Known::default());
-    backends.register::<dyn LanguageModelBackend, OllamaModelConfig, _>(
-        OLLAMA_BACKEND,
-        move |_, config, _| Ok(Arc::new(OllamaModel::new(config, Arc::clone(&known)))),
-    )
+    backends.register::<OllamaModelConfig, _>(origin, OLLAMA_BACKEND, move |_, config, _| {
+        Ok(Arc::new(OllamaModel::new(config, Arc::clone(&known))))
+    })
 }
 
 #[cfg(test)]

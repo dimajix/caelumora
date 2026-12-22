@@ -13,7 +13,6 @@ use caelumora_agents::testing::{
 use caelumora_agents::tool::session_operations::SESSION_OPERATIONS_KIND;
 use caelumora_api::command::{CommandError, CommandResult};
 use caelumora_api::error::RegisteredTwice;
-use caelumora_api::library::Library;
 use caelumora_api::operation::tool_text;
 use caelumora_api::session_operations::{InvokedIn, SessionOperationsWriter, TurnCall};
 use caelumora_domain::actor::{ActorEvent, ActorId, Envelope};
@@ -103,7 +102,8 @@ async fn world(leading: Vec<Answer>) -> World {
 /// The world `world` makes, with the kind "remote" too: `remote`, the remote agent an external
 /// personality's agents are (issue 591).
 async fn world_with_remote(leading: Vec<Answer>, remote: Arc<ScriptedExternalAgent>) -> World {
-    let register = |registry: &mut ComponentRegistry| register_remote(registry, "remote", remote);
+    let register =
+        move |registry: &mut ComponentRegistry| register_remote(registry, "remote", remote);
     configured_world(leading, register, |_| {}).await
 }
 
@@ -112,11 +112,10 @@ async fn world_with_remote(leading: Vec<Answer>, remote: Arc<ScriptedExternalAge
 /// `PERSONALITIES`, as the kernel's commands.
 async fn configured_world(
     leading: Vec<Answer>,
-    register: impl FnOnce(&mut ComponentRegistry) -> Result<(), RegisteredTwice>,
+    register: impl FnOnce(&mut ComponentRegistry) -> Result<(), RegisteredTwice> + Send + 'static,
     configure: impl FnOnce(&mut AppConfig),
 ) -> World {
-    let libraries: [&dyn Library; 1] = [&AgentsLibrary];
-    let register = |registry: &mut ComponentRegistry| -> Result<(), RegisteredTwice> {
+    let register = move |registry: &mut ComponentRegistry| -> Result<(), RegisteredTwice> {
         register(registry)?;
         register_answering(registry, "leading", leading)?;
         register_scripted(registry, "researching", vec![said("found it"), said("found more")])?;
@@ -144,7 +143,13 @@ async fn configured_world(
         config.commands.component_nodes.push(subagents);
         configure(config);
     };
-    World::configured(&[&SubAgentsPlugin], &libraries, register, configure).await
+    World::configured(
+        vec![Arc::new(SubAgentsPlugin)],
+        vec![Arc::new(AgentsLibrary)],
+        register,
+        configure,
+    )
+    .await
 }
 
 /// What the model "leading" answers to start a researcher, ask it again in the turn that reads

@@ -103,7 +103,7 @@ async fn external_channel(
         store,
         access_policy,
         components: Box::new(components),
-        libraries: vec![&AgentsLibrary],
+        libraries: vec![Arc::new(AgentsLibrary)],
         ..Default::default()
     }
     .build();
@@ -1554,7 +1554,7 @@ async fn an_external_agent_taken_in_again_while_stopped_gives_its_task_up_as_it_
     };
     let kernel = TestKernel {
         components: Box::new(components),
-        libraries: vec![&AgentsLibrary],
+        libraries: vec![Arc::new(AgentsLibrary)],
         ..Default::default()
     }
     .build();
@@ -2472,7 +2472,7 @@ async fn an_external_agent_is_told_who_is_in_its_channel_and_who_joined_or_left_
     let kernel = TestKernel {
         store: store.clone(),
         components: Box::new(components),
-        libraries: vec![&AgentsLibrary],
+        libraries: vec![Arc::new(AgentsLibrary)],
         ..Default::default()
     }
     .build();

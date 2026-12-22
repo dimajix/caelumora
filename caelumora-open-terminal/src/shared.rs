@@ -16,7 +16,7 @@ use caelumora_api::workspace::{StorageError, StorageResult};
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::remote::RemoteEndpoint;
 use caelumora_domain::workspace::WorkspaceId;
-use caelumora_kernel::backend::Backends;
+use caelumora_factory::Backends;
 use caelumora_kernel::workspace::storage::{
     check_max_file_bytes, check_max_run_secs, default_max_file_bytes, default_max_run_secs,
     ProcessKey, WorkspaceStorage,
@@ -73,23 +73,23 @@ impl Params for SharedStorageConfig {
 ///
 /// # Errors
 /// `RegisteredTwice` if what it registers is registered already.
-pub(crate) fn register_backend(backends: &mut Backends) -> Result<(), RegisteredTwice> {
-    backends.register::<dyn WorkspaceStorage, _, _>(
-        "open_terminal_shared",
-        |_, config: SharedStorageConfig, services| {
-            let secrets = Arc::clone(service_of::<SecretManager>(services)?);
-            let storage = SharedStorage::new(
-                config.endpoint.clone(),
-                &config.mount,
-                Duration::from_secs(config.max_run_secs),
-                config.max_file_bytes,
-                config.destination.clone(),
-                secrets,
-            )
-            .map_err(|e| FactoryError::InvalidParams(e.to_string()))?;
-            Ok(Arc::new(storage))
-        },
-    )
+pub(crate) fn register_backend(
+    origin: &str,
+    backends: &mut Backends<dyn WorkspaceStorage>,
+) -> Result<(), RegisteredTwice> {
+    backends.register(origin, "open_terminal_shared", |_, config: SharedStorageConfig, services| {
+        let secrets = Arc::clone(service_of::<SecretManager>(services)?);
+        let storage = SharedStorage::new(
+            config.endpoint.clone(),
+            &config.mount,
+            Duration::from_secs(config.max_run_secs),
+            config.max_file_bytes,
+            config.destination.clone(),
+            secrets,
+        )
+        .map_err(|e| FactoryError::InvalidParams(e.to_string()))?;
+        Ok(Arc::new(storage))
+    })
 }
 
 #[derive(Debug)]

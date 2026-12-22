@@ -164,9 +164,11 @@ mod tests {
     /// name first and is listed first.
     #[tokio::test]
     async fn functions_and_tools_stand_as_they_are_configured() {
-        let kernel =
-            TestKernel { libraries: vec![&AgentsLibrary, &FunctionsLibrary], ..Default::default() }
-                .build();
+        let kernel = TestKernel {
+            libraries: vec![Arc::new(AgentsLibrary), Arc::new(FunctionsLibrary)],
+            ..Default::default()
+        }
+        .build();
         let context = BuildContext::new(SecurityContext::system(), kernel.services().clone());
         let config = make_components(&[("echo", ECHO_KIND), ("sleep", SLEEP_KIND)]);
         let built = kernel
