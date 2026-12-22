@@ -65,6 +65,7 @@ use caelumora_domain::security::SecurityAttributes;
 use caelumora_domain::session::testing::bare_session;
 use caelumora_domain::session::{Session, SessionId};
 use caelumora_domain::store::StoreResult;
+use caelumora_domain::testing::eventually;
 use caelumora_domain::user::testing::make_user;
 use caelumora_domain::user::UserId;
 use caelumora_domain::value::name::Name;
@@ -265,14 +266,9 @@ pub async fn channel_of_alice_and(
 
 /// Waits for `actor` to reach `wanted`.
 pub async fn settled(actor: &Arc<dyn Actor>, wanted: ActorState) {
-    let state = || actor.turns().expect("an agent's turns").state();
-    time::timeout(Duration::from_secs(5), async {
-        while state() != wanted {
-            time::sleep(Duration::from_millis(10)).await
-        }
-    })
-    .await
-    .unwrap_or_else(|_| panic!("the agent does not reach {wanted:?}, it is {:?}", state()));
+    let reached =
+        async || (actor.turns().expect("an agent's turns").state() == wanted).then_some(());
+    eventually(Duration::from_secs(5), &format!("the agent reaches {wanted:?}"), reached).await;
 }
 
 /// Runs `built` and has alice say "hello".
@@ -466,18 +462,14 @@ impl ChannelLoop {
             unreachable!()
         };
         // Shown as it is let in, recorded right after.
-        time::timeout(Duration::from_secs(5), async {
-            while !self
-                .visible_messages(ActorId::User(user), Takes::Channel)
+        eventually(Duration::from_secs(5), "in the history", async || {
+            self.visible_messages(ActorId::User(user), Takes::Channel)
                 .await
                 .iter()
                 .any(|m| m.id == said.id)
-            {
-                time::sleep(Duration::from_millis(10)).await;
-            }
+                .then_some(())
         })
-        .await
-        .expect("in the history");
+        .await;
         said.id
     }
 
@@ -496,18 +488,9 @@ impl ChannelLoop {
             let channel = Arc::clone(self);
             async move { channel.run().await }
         });
-        let state = time::timeout(Duration::from_secs(5), async {
-            loop {
-                if let Ok(state) = self.stored_agent_channel_state(agent).await {
-                    if done(&state) {
-                        break state;
-                    }
-                }
-                time::sleep(Duration::from_millis(10)).await;
-            }
-        })
-        .await
-        .expect("the agent's state comes to stand so");
+        let stood = async || self.stored_agent_channel_state(agent).await.ok().filter(&done);
+        let state =
+            eventually(Duration::from_secs(5), "the agent's state comes to stand so", stood).await;
         running.abort();
         state
     }
@@ -559,41 +542,24 @@ impl ChannelLoop {
     pub async fn thread_said_in(&self, text: &str) -> ThreadId {
         let saying =
             |event: &ActorEvent| event.said().is_some_and(|m| m.content.as_deref() == Some(text));
-        time::timeout(Duration::from_secs(5), async {
-            loop {
-                let found = self
-                    .state
-                    .read(|state| {
-                        let mut nodes = state.history().from(Position::START);
-                        nodes
-                            .find(|node| saying(node.entry.event()))
-                            .and_then(|node| node.entry.thread())
-                    })
-                    .await;
-                if let Some(thread) = found {
-                    return thread;
-                }
-                time::sleep(Duration::from_millis(10)).await;
-            }
-        })
-        .await
-        .expect("said")
+        let found = async || {
+            self.state
+                .read(|state| {
+                    let mut nodes = state.history().from(Position::START);
+                    nodes
+                        .find(|node| saying(node.entry.event()))
+                        .and_then(|node| node.entry.thread())
+                })
+                .await
+        };
+        eventually(Duration::from_secs(5), "said", found).await
     }
 
     /// The entries of the whole history once `done` holds of them, waited for as `run` records -
     /// at most five seconds, after which the test fails.
     pub async fn history_once(&self, done: impl Fn(&[Envelope]) -> bool) -> Vec<Envelope> {
-        time::timeout(Duration::from_secs(5), async {
-            loop {
-                let entries = self.history_entries().await;
-                if done(&entries) {
-                    return entries;
-                }
-                time::sleep(Duration::from_millis(10)).await;
-            }
-        })
-        .await
-        .expect("recorded as wanted")
+        let recorded = async || Some(self.history_entries().await).filter(|entries| done(entries));
+        eventually(Duration::from_secs(5), "recorded as wanted", recorded).await
     }
 
     /// The last entry of the history as it was recorded, unfolded, in the envelope it came in.
@@ -642,20 +608,12 @@ impl ChannelLoop {
         let said = |item: &Envelope| {
             item.event.said().filter(|m| m.content.as_deref() == Some(text.as_str())).map(|m| m.id)
         };
-        time::timeout(Duration::from_secs(5), async {
-            loop {
-                let found = self.history_entries().await.iter().find_map(said);
-                // In the store, too, which what is asked of an origin reads.
-                if let Some(id) = found {
-                    if self.said_in(id).await.is_some() {
-                        break id;
-                    }
-                }
-                time::sleep(Duration::from_millis(10)).await;
-            }
-        })
-        .await
-        .expect("in the history")
+        let found = async || {
+            let id = self.history_entries().await.iter().find_map(said)?;
+            // In the store, too, which what is asked of an origin reads.
+            self.said_in(id).await.map(|_| id)
+        };
+        eventually(Duration::from_secs(5), "in the history", found).await
     }
 
     /// The channel's line, at a message `user`, taking part there, says in it (`said_by`): where

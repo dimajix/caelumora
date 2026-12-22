@@ -640,6 +640,7 @@ mod tests {
     use caelumora_domain::session::testing::make_session;
     use caelumora_domain::session::{Session, SessionId};
     use caelumora_domain::store::{StoreError, Stored};
+    use caelumora_domain::testing::eventually;
     use caelumora_domain::user::testing::make_user;
     use caelumora_domain::user::User;
     use caelumora_domain::value::name::Name;
@@ -673,23 +674,22 @@ mod tests {
         }
     }
 
-    /// Announces `event` in `kernel`, as whoever renames a participant does, until `done`; whether
-    /// it is done within two seconds.
+    /// Announces `event` in `kernel`, as whoever renames a participant does, until `done`, within
+    /// two seconds.
+    ///
+    /// # Panics
+    /// If it is not done in time, saying `what` was waited for.
     async fn done_once_renamed(
         kernel: &Kernel,
         event: GlobalEvent,
+        what: &str,
         done: impl Fn() -> bool,
-    ) -> bool {
-        let renamed = async {
-            loop {
-                kernel.event_bus().publish(event.clone(), SecurityAttributes::systems());
-                if done() {
-                    break;
-                }
-                time::sleep(Duration::from_millis(10)).await;
-            }
+    ) {
+        let renamed = async || {
+            kernel.event_bus().publish(event.clone(), SecurityAttributes::systems());
+            done().then_some(())
         };
-        time::timeout(Duration::from_secs(2), renamed).await.is_ok()
+        eventually(Duration::from_secs(2), what, renamed).await;
     }
 
     #[tokio::test]
@@ -708,10 +708,7 @@ mod tests {
                 .iter()
                 .all(|c| c.user_actor(owner).expect("takes part").name() == "renamed")
         };
-        assert!(
-            done_once_renamed(&kernel, event, renamed).await,
-            "both channels show the new name"
-        );
+        done_once_renamed(&kernel, event, "both channels show the new name", renamed).await;
         assert_eq!(
             first.user_actor(other.as_user_id().unwrap()).unwrap().name(),
             "other",
@@ -746,10 +743,10 @@ mod tests {
 
         let event = renamed(&kernel, agent, "Assistant").await;
         let by_new_name = || mentioned("@assistant", agent);
-        assert!(done_once_renamed(&kernel, event, by_new_name).await, "the agent by its new name");
+        done_once_renamed(&kernel, event, "the agent by its new name", by_new_name).await;
         let event = renamed(&kernel, other, "Bea").await;
         let by_new_name = || mentioned("@bea", other);
-        assert!(done_once_renamed(&kernel, event, by_new_name).await, "the user by their new name");
+        done_once_renamed(&kernel, event, "the user by their new name", by_new_name).await;
         for old in ["@helper", "@other"] {
             assert!(channels.iter().all(|c| c.mentions().resolve(old, &[]).0.is_empty()), "{old}");
         }
@@ -776,12 +773,9 @@ mod tests {
         // More than a subscription holds, on a topic the session follows and published before it
         // runs again: the announcement of the rename is lost.
         kernel.event_bus().publish_past_capacity(&GlobalEvent::created::<Agent>(&helper.id));
-        let mentioned = async {
-            while main.mentions().resolve("@assistant", &[]).0 != [agent] {
-                time::sleep(Duration::from_millis(10)).await;
-            }
-        };
-        assert!(time::timeout(Duration::from_secs(2), mentioned).await.is_ok(), "by its new name");
+        let mentioned =
+            async || (main.mentions().resolve("@assistant", &[]).0 == [agent]).then_some(());
+        eventually(Duration::from_secs(2), "by its new name", mentioned).await;
         kernel.stop_session(&SecurityContext::system(), session.id()).await.unwrap();
     }
 

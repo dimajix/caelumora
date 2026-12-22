@@ -16,9 +16,8 @@ tracing.workspace = true
 
 [features]
 # What the tests of other crates hear and make their lifecycles by (`testing`): an event publisher
-# that records what is announced, a lifecycle whose policy permits all, and the waiting for what a
-# task of its own brings about.
-test-support = ["tokio/time"]
+# that records what is announced and a lifecycle whose policy permits all.
+test-support = []
 
 [dev-dependencies]
 caelumora-domain = { workspace = true, features = ["test-support"] }

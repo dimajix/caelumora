@@ -1,6 +1,6 @@
 # 712 — Tests wait by loops of their own
 
-**Status:** open
+**Status:** done
 **Type:** refactoring
 **Priority:** low
 **Area:** Maintenance
@@ -40,3 +40,17 @@ No test waits by a loop of its own; each waits through the one helper.
 
 - **2026-12-21** — Opened with the maintainer, from the findings of issue
   [695](695-the-kernel-transposed-from-layers-to-subjects.md).
+- **2026-12-22** — Done, in four steps: the helper, then the tests of the kernel, of
+  `caelumora-agents` and of the other crates. Counted again, they were about 105 loops, not fifty:
+  48 in `caelumora-agents`, 38 in the kernel, 19 in ten other crates. About 40 of them answered
+  what they found. So, decided with the maintainer, `eventually` takes a condition that answers it
+  (`AsyncFnMut() -> Option<T>`, `….then_some(())` where nothing but whether it holds is found), not
+  one that answers `bool`. It is `AsyncFnMut`, since one condition of the terminal's tests changes
+  what it asks. It moved to `caelumora_domain::testing`, behind the domain's `test-support`: the
+  libraries and `caelumora-api` do not link `caelumora-entity`, and every crate's tests reach the
+  domain. CODING-GUIDELINES states it under Testing. Each loop kept its deadline, but for
+  `history_of` and `classified_as` (about a second, now five) and two loops that had none (five
+  seconds now). The messages of `settled` and of the locks' `until_logged` no longer name what was
+  found instead, and the Docker tests ask the daemon every 5 ms instead of every 500 ms. Fixed waits
+  for nothing to happen, the stand-ins and loops over received events stay. Awaiting the
+  maintainer's acceptance.

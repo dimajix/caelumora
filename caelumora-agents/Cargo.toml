@@ -28,6 +28,7 @@ test-support = [
     "dep:caelumora-kernel",
     "caelumora-kernel/test-support",
     "dep:caelumora-store",
+    "caelumora-domain/test-support",
 ]
 
 [dev-dependencies]

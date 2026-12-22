@@ -314,11 +314,11 @@ mod tests {
     use caelumora_domain::role::RoleId;
     use caelumora_domain::security::SecurityAttributes;
     use caelumora_domain::session::{Session, SessionId};
+    use caelumora_domain::testing::eventually;
     use caelumora_domain::user::testing::make_user;
     use caelumora_domain::user::{User, UserId, UserUpdateEvent};
     use caelumora_domain::value::name::Name;
     use caelumora_entity::controller::SharedController;
-    use caelumora_entity::testing::eventually;
     use caelumora_security::OwnershipPolicy;
     use caelumora_store::testing::stored_agent;
     use caelumora_store::{EntityStores, Persistence};
@@ -443,7 +443,10 @@ mod tests {
         // Published before the follower runs again: it falls behind.
         bus.publish_past_capacity(&GlobalEvent::created::<Session>(&SessionId::new()));
 
-        eventually(|| controller.name() == "renamed", "the name is taken over").await;
+        eventually(Duration::from_secs(2), "the name is taken over", async || {
+            (controller.name() == "renamed").then_some(())
+        })
+        .await;
     }
 
     #[tokio::test]
@@ -461,7 +464,10 @@ mod tests {
         let event = GlobalEvent::renamed::<Agent>(&agent.id, &elsewhere);
         bus.publish(event, SecurityAttributes::systems());
 
-        eventually(|| controller.name() == "from elsewhere", "the name is taken over").await;
+        eventually(Duration::from_secs(2), "the name is taken over", async || {
+            (controller.name() == "from elsewhere").then_some(())
+        })
+        .await;
     }
 
     #[tokio::test]
@@ -497,7 +503,10 @@ mod tests {
         let given = GlobalEvent::updated::<User>(&alice.id, &given);
         bus.publish(given, SecurityAttributes::systems());
 
-        eventually(|| agent.security_context(None).roles == alice.roles, "it has her roles").await;
+        eventually(Duration::from_secs(2), "it has her roles", async || {
+            (agent.security_context(None).roles == alice.roles).then_some(())
+        })
+        .await;
     }
 
     /// The actors of a personality's agents answer from one copy of it, which takes in what is

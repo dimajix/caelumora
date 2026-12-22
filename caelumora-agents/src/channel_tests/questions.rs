@@ -8,6 +8,7 @@ use caelumora_domain::component::ComponentConfig;
 use caelumora_domain::inquiry::{Asked, Inquiry, InquiryReply};
 use caelumora_domain::message::testing::make_message;
 use caelumora_domain::question::{QuestionError, Questions};
+use caelumora_domain::testing::eventually;
 use caelumora_domain::tool::testing::make_tool_call;
 use caelumora_domain::tool::{ToolCallResult, ToolResultStatus};
 use caelumora_domain::transcript::{Transcript, TranscriptEntry};
@@ -179,13 +180,10 @@ async fn a_message_instead_of_the_answers_declines_them_and_is_heard_after_the_t
         let messages = stored.record.transcript.messages(line);
         messages.iter().filter(|m| m.content.as_deref() == Some("rather not")).count()
     };
-    time::timeout(Duration::from_secs(5), async {
-        while heard().await == 0 {
-            time::sleep(Duration::from_millis(10)).await;
-        }
+    eventually(Duration::from_secs(5), "the message is heard after the turn", async || {
+        (heard().await != 0).then_some(())
     })
-    .await
-    .expect("the message is heard after the turn");
+    .await;
     settled(&helper, ActorState::Idle).await;
     assert_eq!(heard().await, 1, "once: peeked at to decline, not taken twice");
     running.abort();
@@ -204,18 +202,12 @@ async fn answered_by_her(
     let responses = vec![Response::Text { text: "Kaya".to_string() }];
     let actor = channel.user_actor(alice_of(context)).unwrap();
     actor.answer(asked.id, InquiryReply::Responses(responses)).await.expect("still hers to answer");
-    let result = time::timeout(Duration::from_secs(5), async {
-        loop {
-            let stored = channel.stored_agent_channel_state(agent).await.unwrap();
-            let messages = stored.record.transcript.messages(line);
-            if let Some(result) = messages.into_iter().flat_map(|m| m.tool_results).next() {
-                break result;
-            }
-            time::sleep(Duration::from_millis(10)).await;
-        }
-    })
-    .await
-    .expect("the call is answered");
+    let answered = async || {
+        let stored = channel.stored_agent_channel_state(agent).await.unwrap();
+        let messages = stored.record.transcript.messages(line);
+        messages.into_iter().flat_map(|m| m.tool_results).next()
+    };
+    let result = eventually(Duration::from_secs(5), "the call is answered", answered).await;
     assert_eq!(result.status, ToolResultStatus::Ok, "with the answers, not declined");
 }
 
@@ -306,17 +298,15 @@ async fn a_message_unheard_as_the_agent_stopped_declines_once_as_it_runs_again()
 
     let (_restarted, mut events, running) = run_again(&channel).await;
     model.gate.add_permits(4);
-    time::timeout(Duration::from_secs(5), async {
-        loop {
+    eventually(
+        Duration::from_secs(5),
+        "the questions declined, and the message heard",
+        async || {
             let stored = channel.stored_agent_channel_state(agent).await.unwrap();
-            if heard(&stored.record.transcript) > 0 && stored.turn(line).is_none() {
-                break;
-            }
-            time::sleep(Duration::from_millis(10)).await;
-        }
-    })
-    .await
-    .expect("the questions declined, and the message heard");
+            (heard(&stored.record.transcript) > 0 && stored.turn(line).is_none()).then_some(())
+        },
+    )
+    .await;
     let stored = channel.stored_agent_channel_state(agent).await.unwrap();
     assert_eq!(heard(&stored.record.transcript), 1, "heard once");
     let results: Vec<_> = stored

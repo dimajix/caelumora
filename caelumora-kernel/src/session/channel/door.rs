@@ -596,6 +596,7 @@ mod tests {
     use caelumora_domain::content::ContentRef;
     use caelumora_domain::message::testing::make_message;
     use caelumora_domain::message::{MessageId, MessageRole};
+    use caelumora_domain::testing::eventually;
     use caelumora_domain::tool::testing::make_tool_call;
     use caelumora_domain::tool::{ToolCall, ToolCallResult, ToolContent};
     use caelumora_domain::turn::GivenUpReason;
@@ -607,7 +608,6 @@ mod tests {
     use std::slice;
     use std::sync::Arc;
     use std::time::Duration;
-    use tokio::time;
 
     /// Issue 690: declining is answering - a message that names questions it declines is asked
     /// `AnswerChannel` as an answer is, and where that is refused rejected whole (`Forbidden`),
@@ -1147,13 +1147,10 @@ mod tests {
         // Taken back, it carries nothing any more: of what it carried her actor finds none to make
         // a modification of, and refuses at once; one naming none the channel rejects (issue 567).
         actor.revoke_message(message.id).await.expect("hers to take back");
-        time::timeout(Duration::from_secs(5), async {
-            while main.message(message.id).await.is_none_or(|m| m.revoked.is_none()) {
-                time::sleep(Duration::from_millis(10)).await;
-            }
+        eventually(Duration::from_secs(5), "taken back", async || {
+            main.message(message.id).await.is_some_and(|m| m.revoked.is_some()).then_some(())
         })
-        .await
-        .expect("taken back");
+        .await;
         let refused = actor
             .modify_message(message.id, None, None, vec![hers.id])
             .await

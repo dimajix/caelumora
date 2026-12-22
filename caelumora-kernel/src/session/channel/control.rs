@@ -253,6 +253,7 @@ mod tests {
     use caelumora_domain::agent::AgentId;
     use caelumora_domain::channel::{ChannelId, ThreadId};
     use caelumora_domain::lock::Key;
+    use caelumora_domain::testing::eventually;
     use caelumora_domain::user::testing::make_user;
     use caelumora_locks::testing::TestLocks;
     use caelumora_security::AllowAllPolicy;
@@ -331,13 +332,10 @@ mod tests {
         assert!(channel.turn_of(helper).is_some(), "its turn in the line goes on");
 
         channel.cancel(&context, Some(line)).await.expect("cancelled");
-        time::timeout(Duration::from_secs(5), async {
-            while channel.turn_of(helper).is_some() {
-                time::sleep(Duration::from_millis(10)).await;
-            }
+        eventually(Duration::from_secs(5), "its turn in the line ends", async || {
+            channel.turn_of(helper).is_none().then_some(())
         })
-        .await
-        .expect("its turn in the line ends");
+        .await;
         running.abort();
     }
 

@@ -258,14 +258,15 @@ mod tests {
     use caelumora_domain::scope::Scope;
     use caelumora_domain::security::{AclEntry, Grant, SecurityAttributes, Subject};
     use caelumora_domain::store::{StoreError, Stored};
+    use caelumora_domain::testing::eventually;
     use caelumora_domain::user::UserId;
     use caelumora_domain::value::name::{Name, ScopedName};
     use caelumora_domain::workspace::{Workspace, WorkspaceId};
-    use caelumora_entity::testing::eventually;
     use caelumora_security::SecurityContext;
     use std::collections::BTreeSet;
     use std::fs;
     use std::sync::Arc;
+    use std::time::Duration;
 
     /// Issue 639: a workspace whose storage is no longer configured is not purged, alone as with
     /// what holds its scope - its place cannot be removed (`StoreError::Backend`) -, and stays
@@ -341,12 +342,13 @@ mod tests {
         let announced = GlobalEvent::access_changed::<Workspace>(&workspace.id);
         kernel.event_bus().publish(announced, SecurityAttributes::systems());
 
-        let taken_over = || {
+        let taken_over = async || {
             let live = controller.load();
-            live.name.name == changed.name.name
-                && live.security_attributes.acl == changed.security_attributes.acl
+            let taken = live.name.name == changed.name.name
+                && live.security_attributes.acl == changed.security_attributes.acl;
+            taken.then_some(())
         };
-        eventually(taken_over, "what was changed is taken over").await;
+        eventually(Duration::from_secs(2), "what was changed is taken over", taken_over).await;
         let gone = workspaces.controller(&system, WorkspaceId::new()).await;
         assert!(
             matches!(gone, Err(StoreError::NotFound { .. })),

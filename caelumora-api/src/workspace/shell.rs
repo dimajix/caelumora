@@ -129,9 +129,10 @@ pub trait Shell: Send + Sync + Debug {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use caelumora_domain::testing::eventually;
     use std::future;
     use std::sync::Mutex;
-    use tokio::{task, time};
+    use tokio::time;
 
     /// A shell whose process printed `chunks`, one each time it is asked, running until the last -
     /// or, `waiting`, never answering - and which records the processes it was told to kill.
@@ -205,13 +206,8 @@ mod tests {
         let until = Until::Ended { keep: MAX_OUTPUT_BYTES };
         let dropped = time::timeout(Duration::from_millis(50), run(&shell, "x", until)).await;
         assert!(dropped.is_err(), "it never ended, and was dropped");
-        time::timeout(Duration::from_secs(5), async {
-            while killed.lock().unwrap().is_empty() {
-                task::yield_now().await;
-            }
-        })
-        .await
-        .expect("its process is killed");
+        let killed_once = async || (!killed.lock().unwrap().is_empty()).then_some(());
+        eventually(Duration::from_secs(5), "its process is killed", killed_once).await;
         assert_eq!(*killed.lock().unwrap(), ["x"]);
     }
 }

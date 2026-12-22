@@ -1022,6 +1022,7 @@ mod tests {
     use caelumora_domain::message::testing::make_message;
     use caelumora_domain::security::{Refused, SecurityAttributes};
     use caelumora_domain::store::Stored;
+    use caelumora_domain::testing::eventually;
     use caelumora_kernel::session::channel::ChannelError;
     use caelumora_kernel::session::view::{AgentContextError, Viewer};
     use caelumora_security::{ActionType, SecurityContext, READ_CONTEXT};
@@ -1131,19 +1132,13 @@ mod tests {
             Some(thread) => format!("{channel_uri}/history?thread={thread}"),
             None => format!("{channel_uri}/history"),
         };
-        time::timeout(Duration::from_secs(5), async {
-            loop {
-                let page = page_of(api, cookie, &history).await;
-                let items = page["items"].as_array().cloned().unwrap_or_default();
-                let found = items.iter().find(|item| item.to_string().contains(text));
-                if let Some(item) = found {
-                    break item["said"]["id"].clone();
-                }
-                time::sleep(Duration::from_millis(10)).await;
-            }
+        eventually(Duration::from_secs(5), "in the history", async || {
+            let page = page_of(api, cookie, &history).await;
+            let items = page["items"].as_array().cloned().unwrap_or_default();
+            let found = items.iter().find(|item| item.to_string().contains(text));
+            found.map(|item| item["said"]["id"].clone())
         })
         .await
-        .expect("in the history")
     }
 
     /// Issue 386: following a channel that does not run does not start it;
@@ -1574,13 +1569,10 @@ mod tests {
             send(&api, &cookie, Method::POST, &format!("{channel_uri}/messages"), said).await;
         assert_eq!(status, StatusCode::OK, "said in the thread named");
         let of_thread = format!("{channel_uri}/history?thread={}", thread.0);
-        time::timeout(Duration::from_secs(5), async {
-            while !page_of(&api, &cookie, &of_thread).await.to_string().contains("aside") {
-                time::sleep(Duration::from_millis(10)).await;
-            }
+        eventually(Duration::from_secs(5), "in the thread's history", async || {
+            page_of(&api, &cookie, &of_thread).await.to_string().contains("aside").then_some(())
         })
-        .await
-        .expect("in the thread's history");
+        .await;
         let of_line = page_of(&api, &cookie, &format!("{channel_uri}/history")).await;
         assert!(!of_line.to_string().contains("aside"), "not in the line's: {of_line}");
 

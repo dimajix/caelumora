@@ -38,6 +38,7 @@ use caelumora_domain::scope::Scope;
 use caelumora_domain::security::Grant;
 use caelumora_domain::session::testing::bare_session;
 use caelumora_domain::session::SessionId;
+use caelumora_domain::testing::eventually;
 use caelumora_domain::tool::testing::make_tool_call;
 use caelumora_domain::tool::{ToolCall, ToolCallResult};
 use caelumora_domain::turn::{GivenUpReason, StagedChange, TurnState};
@@ -66,7 +67,7 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::sync::broadcast;
-use tokio::time::{sleep, timeout};
+use tokio::time::timeout;
 
 /// The world with the agents (`AgentsLibrary`) and nothing else.
 pub async fn world() -> World {
@@ -221,13 +222,10 @@ pub async fn asked_for_a_call(
                 .send_message(None, Some("@helper do it".to_string()), None, Vec::new())
                 .await
                 .expect("sent");
-            timeout(Duration::from_secs(5), async {
-                while !done(world.files.path(), &place) {
-                    sleep(Duration::from_millis(10)).await;
-                }
+            eventually(Duration::from_secs(5), "the call reached the workspace", async || {
+                done(world.files.path(), &place).then_some(())
             })
-            .await
-            .expect("the call reached the workspace");
+            .await;
         })
         .await;
     world.kernel.stop_session(&alice, session.id()).await.unwrap();

@@ -257,15 +257,17 @@ mod tests {
     use caelumora_domain::role::RoleId;
     use caelumora_domain::security::SecurityAttributes;
     use caelumora_domain::store::Stored;
+    use caelumora_domain::testing::eventually;
     use caelumora_domain::user::testing::make_user;
     use caelumora_domain::value::language::Language;
     use caelumora_domain::value::name::Name;
-    use caelumora_entity::testing::{eventually, Announced};
+    use caelumora_entity::testing::Announced;
     use caelumora_security::OwnershipPolicy;
     use caelumora_store::testing::ContendedStore;
     use caelumora_store::{EntityStores, Persistence};
     use std::collections::HashMap;
     use std::sync::atomic::Ordering;
+    use std::time::Duration;
 
     /// A manager of `backends`, keeping records in a store of its own.
     fn chain(backends: Vec<Arc<dyn UserBackend>>) -> UserManager {
@@ -634,13 +636,18 @@ mod tests {
         stores.user_profiles.create(&system, &mut profile).await.unwrap();
         let event = GlobalEvent::updated::<UserProfile>(&user.id, &profile);
         bus.publish(event, SecurityAttributes::systems());
-        let taken = || controller.profile().preferred_language == profile.preferred_language;
-        eventually(taken, "the profile is taken over").await;
+        let taken = async || {
+            (controller.profile().preferred_language == profile.preferred_language).then_some(())
+        };
+        eventually(Duration::from_secs(2), "the profile is taken over", taken).await;
 
         user.username = Name::new("alice b.").unwrap();
         stores.users.update(&system, &mut user).await.unwrap();
         let event = GlobalEvent::renamed::<User>(&user.id, &user.username);
         bus.publish(event, SecurityAttributes::systems());
-        eventually(|| controller.username() == "alice b.", "the name is taken over").await;
+        eventually(Duration::from_secs(2), "the name is taken over", async || {
+            (controller.username() == "alice b.").then_some(())
+        })
+        .await;
     }
 }

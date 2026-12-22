@@ -1496,6 +1496,7 @@ mod tests {
     use caelumora_domain::session::testing::make_session;
     use caelumora_domain::session::{Session, SessionUpdateEvent};
     use caelumora_domain::store::StoreError;
+    use caelumora_domain::testing::eventually;
     use caelumora_domain::user::testing::make_user;
     use caelumora_domain::user::{User, UserId};
     use caelumora_events::bus::SubscriptionTopic;
@@ -1729,7 +1730,7 @@ mod tests {
         let unavailable = session.create_channel(&alice, spec).await.unwrap().id();
         let deleted = session.create_channel(&alice, with_carol("deleted")).await.unwrap().id();
         for channel in [unavailable, deleted] {
-            assert!(carol_attending(world, channel, true).await, "her join is recorded");
+            carol_attending(world, channel, true).await;
         }
         assert!(session.delete_channel(&alice, deleted).await.unwrap(), "deleted");
         let unshared = attributes(Some(world.bob), &[]);
@@ -1741,21 +1742,17 @@ mod tests {
         OutOfService { session, unavailable, deleted, withdrawn }
     }
 
-    /// Whether carol takes part in the history of `channel` (`HistoryStore::attending`), once she
-    /// does as `open` says.
-    async fn carol_attending(world: &World, channel: ChannelId, open: bool) -> bool {
+    /// Waits until carol takes part in the history of `channel` (`HistoryStore::attending`) as
+    /// `open` says.
+    async fn carol_attending(world: &World, channel: ChannelId, open: bool) {
         let carol = ActorId::User(world.carol);
         let history = world.kernel.history_store();
-        time::timeout(Duration::from_secs(5), async {
-            loop {
-                if history.attending(channel).await.unwrap().contains_key(&carol) == open {
-                    break;
-                }
-                time::sleep(Duration::from_millis(10)).await;
-            }
-        })
-        .await
-        .is_ok()
+        let attending = async || {
+            let attending = history.attending(channel).await.unwrap().contains_key(&carol);
+            (attending == open).then_some(())
+        };
+        let what = if open { "her join is recorded" } else { "her attendance ends" };
+        eventually(Duration::from_secs(5), what, attending).await;
     }
 
     /// Issue 590: one let go from the session is let go from every channel of it - a running one,
@@ -2094,13 +2091,10 @@ mod tests {
         let main = session.channel(channel).expect("runs");
         assert!(main.participant_ids().contains(&bob), "he takes part");
         // Recorded by the channel's `run` as it starts him.
-        time::timeout(Duration::from_secs(5), async {
-            while history.attending(channel).await.unwrap().get(&bob) != Some(&threads) {
-                time::sleep(Duration::from_millis(10)).await;
-            }
+        eventually(Duration::from_secs(5), "attending the line", async || {
+            (history.attending(channel).await.unwrap().get(&bob) == Some(&threads)).then_some(())
         })
-        .await
-        .expect("attending the line");
+        .await;
         let page = history.page(channel, &Reader::Channel, Position::START, None, 1000, None);
         let page = page.await.unwrap();
         let mut joined_by = page.items.iter().filter_map(|item| match &item.event {
@@ -2141,7 +2135,7 @@ mod tests {
         let history = world.kernel.history_store();
         for (channel, by) in [(unavailable, ActorId::User(world.alice)), (deleted, ActorId::System)]
         {
-            assert!(carol_attending(&world, channel, false).await, "her attendance ends");
+            carol_attending(&world, channel, false).await;
             let page = history.page(channel, &Reader::Channel, Position::START, None, 1000, None);
             let page = page.await.unwrap();
             let left: Vec<ActorId> = page
@@ -2326,14 +2320,10 @@ mod tests {
         channel: &ChannelLoop,
     ) {
         assert!(kernel.agent_manager().delete(ctx, agent).await.expect("deleted"));
-        let stopped = async {
-            while channel.participant_ids().contains(&ActorId::Agent(agent)) {
-                time::sleep(Duration::from_millis(10)).await
-            }
-        };
-        time::timeout(Duration::from_secs(2), stopped)
-            .await
-            .expect("its actor stops: the follower heard of it");
+        let stopped =
+            async || (!channel.participant_ids().contains(&ActorId::Agent(agent))).then_some(());
+        let heard = "its actor stops: the follower heard of it";
+        eventually(Duration::from_secs(2), heard, stopped).await;
     }
 
     #[tokio::test]

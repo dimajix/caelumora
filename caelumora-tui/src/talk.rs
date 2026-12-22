@@ -1065,6 +1065,7 @@ mod tests {
     use caelumora_domain::inquiry::{Answer, Asked, Inquiry};
     use caelumora_domain::question::Choice;
     use caelumora_domain::question::Questions;
+    use caelumora_domain::testing::eventually;
     use caelumora_domain::tool::ToolResultStatus;
     use caelumora_kernel::kernel::Kernel;
     use caelumora_kernel::session::actor::Shown;
@@ -1799,12 +1800,8 @@ mod tests {
         assert_eq!(typed(&mut talk, &line).await, ["The command runs: Ctrl-C ends it"]);
         assert_eq!(typed(&mut talk, "!ls").await, ["A command runs already: Ctrl-C ends it"]);
         assert!(typed(&mut talk, "/channel list").await.concat().contains("main"), "talks on");
-        let starting = async {
-            while !started.exists() {
-                time::sleep(Duration::from_millis(10)).await;
-            }
-        };
-        time::timeout(Duration::from_secs(5), starting).await.expect("started");
+        let starting = async || started.exists().then_some(());
+        eventually(Duration::from_secs(5), "started", starting).await;
         let (stage, printed) = talk.interrupt(None, false).await;
         assert_eq!(
             (stage, lines(&printed)),

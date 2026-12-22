@@ -749,6 +749,7 @@ mod tests {
     use caelumora_domain::session::testing::make_session;
     use caelumora_domain::session::SessionId;
     use caelumora_domain::store::Stored;
+    use caelumora_domain::testing::eventually;
     use caelumora_domain::user::testing::make_user;
     use caelumora_domain::user::UserId;
     use caelumora_security::confidentiality::ConfidentialityRules;
@@ -1153,12 +1154,11 @@ mod tests {
 
     /// Waits until the message `id` of `channel` is classified `classification`.
     async fn classified_as(channel: &ChannelLoop, id: MessageId, classification: &Classification) {
-        for _ in 0..100 {
-            if channel.message(id).await.is_some_and(|m| m.classification == *classification) {
-                return;
-            }
-            time::sleep(Duration::from_millis(10)).await;
-        }
-        panic!("message {id} was never classified {classification}");
+        let classified = async || {
+            let message = channel.message(id).await;
+            message.is_some_and(|m| m.classification == *classification).then_some(())
+        };
+        let what = format!("message {id} classified {classification}");
+        eventually(Duration::from_secs(5), &what, classified).await;
     }
 }
