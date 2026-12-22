@@ -95,3 +95,7 @@ microkernel checks hold for the kernel's own subjects.
 - **2026-12-22** — The maintainer decided that the holders of scopes are one exhaustive `match`
   over `Scope` (issue [703](703-what-goes-with-an-entity-is-one-concept.md)): *Considerations*
   says how the services' cut keeps it.
+- **2026-12-22** — The stores' step is done
+  ([713](713-the-backends-are-gathered-by-the-kernel-not-by-the-services-they-serve.md)): the
+  stores are the service `stores` of `caelumora-store`, holding the policies, and the backends
+  reach the services they serve as plugins of the microkernel.

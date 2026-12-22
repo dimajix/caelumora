@@ -1,6 +1,6 @@
 # 713 — The backends are gathered by the kernel, not by the services they serve
 
-**Status:** open
+**Status:** done
 **Type:** refactoring
 **Priority:** medium
 **Area:** Code structure
@@ -106,3 +106,7 @@ The steps and the interfaces are in the plan, `work/2026-12-22-stores.md`.
   alone names its service by its own name.
 - **2026-12-22** — `KernelBuilder::new` takes the configuration and the wiring, and takes its
   services from the wiring; `kernel_builder`, which handed them to it one by one, goes.
+- **2026-12-22** — Done: the stores register themselves in `caelumora-store`, holding the
+  policies; no crate of a backend links the kernel to register it (`caelumora-store-home` and
+  `caelumora-open-terminal` link it for the traits of the kernel's storages they implement), and
+  `Plugin::backends` is gone.
