@@ -748,6 +748,7 @@ issues are kept is described in [README.md](README.md); those open or in progres
 | [709](709-the-views-of-channels-and-participants-lie-apart-from-their-subject.md) | open | The views of channels and participants lie in `session::view` with the sessions', not in `session::channel` beside the channel they show, as the plan of issue 695 had them; whether they stay one module of the views or follow their subject is undecided. |
 | [713](713-the-backends-are-gathered-by-the-kernel-not-by-the-services-they-serve.md) | done | The kernel gathers the backends of every plugin (`Backends`, `Plugin::backends`), so that the stores cannot register themselves, a plugin that brings a backend of the stores links the kernel, and the stores are opened with whatever policies their opener chooses. |
 | [714](714-the-secrets-into-a-service-of-their-own.md) | done | The service `secrets` is registered by the kernel's plugin, and its own backends, `env` and `file`, lie in the kernel, so that a plugin that uses one of them links the kernel, and the secrets cannot be a service without the kernel. |
+| [715](715-the-texts-into-a-service-of-their-own.md) | open | The catalogue of the texts given to models lies in the domain and is built by the kernel's builder, which the plugins and libraries add their texts to as they register, so that the texts are no service the other services are wired with, and the kernel's builder carries a subject that is not the kernel's. |
 
 ## Integrations
 
