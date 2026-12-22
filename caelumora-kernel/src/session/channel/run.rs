@@ -666,8 +666,10 @@ impl ChannelLoop {
     /// system's word as `context_readers_of` asks it, with the rights as they are now: what it
     /// reads the history with (`Reader::Participant`). On the system's word, unlike a read of the
     /// history (`ChannelView::contexts_read`), which is the viewer's own act: what the inbox is
-    /// delivered the channel decides on its own. None of an agent whose attributes cannot be read -
-    /// a deleted one among them.
+    /// delivered the channel decides on its own. None of an agent whose attributes cannot be read.
+    /// A deleted agent is left out only once no controller of it lives, as
+    /// `AgentManager::controller` hands it out while one does; the read of the history
+    /// (`ChannelView::contexts_read`) leaves it out at once.
     async fn contexts_read_by(
         &self,
         reader: ActorId,

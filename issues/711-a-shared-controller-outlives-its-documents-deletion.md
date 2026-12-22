@@ -24,6 +24,10 @@ So a deleted document goes on in every controller that lives:
   agent they own. Who asks `UserManager::controller` for a deleted user is handed it.
 - An agent's controller outlives its deletion while an actor of it runs; `AgentManager::exists`
   asks the store for that reason, and `ActorDirectory::resolve` asks it first.
+- A user's inbox that fell behind is delivered the context of the agents whose context they may
+  read (`ChannelLoop::contexts_read_by`), asked of the agents' controllers: a deleted agent's
+  context too, while a controller of it lives. The read of the history
+  (`ChannelView::contexts_read`) asks the store and leaves it out at once.
 
 A user's deletion is not even announced: no API deletes a user, an operator deletes the record in
 the store (CHANNELS.md). No controller can follow what nobody announces.
@@ -60,7 +64,10 @@ rights kept by who is gone.
 ## Done when
 
 It is decided how a shared controller follows its document's deletion, for every kind, and the
-checks that ask the store besides the controllers are gone.
+checks that ask the store besides the controllers are gone. A test of the security suite holds,
+through the kernel's public path, that a deleted owner gives what is built in their name
+(`owner_context`: a channel's components, a session's commands) no roles, whether their controller
+is held or loaded anew.
 
 ## History
 
@@ -70,3 +77,8 @@ checks that ask the store besides the controllers are gone.
 - **2026-12-21** — From the merge of issue
   [710](710-the-process-reaper-asks-in-the-name-of-who-no-longer-takes-part.md): its cost, a read
   of the user store at every REST request, is accepted until this issue takes it away.
+- **2026-12-22** — From an open question of the review of issue
+  [710](710-the-process-reaper-asks-in-the-name-of-who-no-longer-takes-part.md): the inbox that
+  fell behind (`ChannelLoop::contexts_read_by`) added to the places the problem names; the
+  maintainer left it to this issue, with the doc comment of `contexts_read_by` saying what holds.
+  A test of `owner_context` with a deleted owner through the public path added to what is done.
