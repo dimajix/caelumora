@@ -316,7 +316,7 @@ mod tests {
         async fn remembered(&self, agent: AgentId) -> Vec<Memory> {
             let system = SecurityContext::system();
             match self.memories.get(&system, AgentMemoryId::of(agent)).await {
-                Ok(memory) => memory.chain.current(),
+                Ok(memory) => memory.ledger.current(),
                 Err(_) => Vec::new(),
             }
         }

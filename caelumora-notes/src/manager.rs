@@ -1,7 +1,8 @@
-//! `NotesManager`: the one keeper of agents' notes (issue 607) - it keeps the lifecycle of notes,
-//! hands out the writer of the notes of an agent in a channel in this instance, one per agent and
-//! channel served (`NotesController`, issue 677), and removes them with their agent and with their
-//! channel.
+//! `NotesManager`: the one keeper of agents' notes.
+//!
+//! It keeps the lifecycle of notes, hands out the writer of the notes of an agent in a channel in
+//! this instance, one per agent and channel served (`NotesController`), and removes them with their
+//! agent and with their channel.
 
 use crate::controller::NotesController;
 use crate::note::{AgentNotes, AgentNotesId, NotesField};
@@ -13,24 +14,23 @@ use caelumora_domain::query::{Filter, Query};
 use caelumora_domain::store::{StoreResult, StoreResultExt};
 use caelumora_entity::dependent::Dependent;
 use caelumora_entity::lifecycle::Lifecycle;
+use caelumora_entity::registry::LiveRegistry;
 use caelumora_events::bus::EventBus;
 use caelumora_security::SecurityContext;
 use caelumora_store::EntityStore;
-use std::collections::HashMap;
+use std::convert::Infallible;
 use std::fmt;
+use std::future;
 use std::sync::Arc;
-use tokio::sync::Mutex;
 
 /// The one keeper of agents' notes.
 pub(crate) struct NotesManager {
     /// The notes made, and purged with their agents and their channels, each made announced.
     notes: Arc<Lifecycle<AgentNotes>>,
-    /// Where a commit is announced.
+    /// Where a write is announced.
     events: Arc<EventBus>,
-    /// The writers of the notes of each agent in each channel served since the process started,
-    /// which hold their numbers and their locks, by agent and channel - so that those of an agent
-    /// or a channel removed go with it, whether it noted anything or not.
-    controllers: Mutex<HashMap<(AgentId, ChannelId), Arc<NotesController>>>,
+    /// The writers of the notes that are in use, by agent and channel.
+    controllers: LiveRegistry<(AgentId, ChannelId), NotesController>,
     /// The agents, whose owners their notes belong to.
     agents: Arc<dyn EntityStore<Agent>>,
 }
@@ -44,7 +44,7 @@ impl fmt::Debug for NotesManager {
 impl NotesManager {
     /// The keeper of the notes `notes` holds, of the agents `agents` holds, announcing what it
     /// stores on `events`.
-    pub(crate) fn new(
+    pub fn new(
         notes: Lifecycle<AgentNotes>,
         agents: &Arc<dyn EntityStore<Agent>>,
         events: Arc<EventBus>,
@@ -52,60 +52,43 @@ impl NotesManager {
         Self {
             notes: Arc::new(notes),
             events,
-            controllers: Mutex::new(HashMap::new()),
+            controllers: LiveRegistry::default(),
             agents: Arc::clone(agents),
         }
     }
 
-    /// The writer of the notes of `agent` in `channel` in this instance, made once it is first
-    /// asked for and kept, as it holds the numbers handed out and the lock of its commits. Handed
-    /// out without reading ahead - there are no notes before the first commit -, each read and
-    /// write asked by the store in the work's name.
-    pub(crate) async fn controller(
-        &self,
-        agent: AgentId,
-        channel: ChannelId,
-    ) -> Arc<NotesController> {
-        let mut controllers = self.controllers.lock().await;
-        let controller = controllers.entry((agent, channel)).or_insert_with(|| {
-            Arc::new(NotesController::new(
-                (agent, channel),
-                &self.notes,
-                &self.agents,
-                &self.events,
-            ))
-        });
-        Arc::clone(controller)
+    /// The writer of the notes of `agent` in `channel` in this instance: the one in use, or one
+    /// made anew.
+    ///
+    /// It is handed out without reading ahead, since there are no notes before the first write.
+    /// The store asks each read and write in the work's name.
+    pub async fn controller(&self, agent: AgentId, channel: ChannelId) -> Arc<NotesController> {
+        let made = || {
+            let of = (agent, channel);
+            let controller = NotesController::new(of, &self.notes, &self.agents, &self.events);
+            future::ready(Ok::<_, Infallible>(controller))
+        };
+        let Ok(controller) = self.controllers.get_or_load((agent, channel), made).await;
+        controller
     }
 
     /// The notes of `agent` in `channel` as they are stored, read in the kernel's name - empty ones
     /// of nobody while it notes nothing: for the views, which decided already whom they are read
     /// for - the channel's board, the private notes its owner reads through the channels, those an
-    /// agent knows of its other channels -, and read the chains alone. Without keeping a writer,
+    /// agent knows of its other channels -, and read the ledgers alone. Without keeping a writer,
     /// as a view reads a channel's state (`ChannelStates::read`).
     ///
     /// # Errors
     /// Whatever the store reports, but that there are none.
-    pub(crate) async fn stored(
-        &self,
-        agent: AgentId,
-        channel: ChannelId,
-    ) -> StoreResult<AgentNotes> {
+    pub async fn stored(&self, agent: AgentId, channel: ChannelId) -> StoreResult<AgentNotes> {
         let id = AgentNotesId::of(agent, channel);
         let stored = self.notes.store().get(&SecurityContext::system(), id).await.optional()?;
         Ok(stored.unwrap_or_else(|| AgentNotes::new(agent, channel, ActorId::None)))
     }
 
-    /// Removes, in the kernel's name, the notes `filter` finds - all of them, no limit asked -,
-    /// also those a purge that failed before marked deleted already, so that it is tried again -,
-    /// and the writers kept of the agents and channels `keep` keeps not, whether they noted
-    /// anything or not.
-    async fn purge_all(
-        &self,
-        filter: Filter<NotesField>,
-        keep: impl Fn(&(AgentId, ChannelId)) -> bool,
-    ) -> StoreResult<()> {
-        self.controllers.lock().await.retain(|of, _| keep(of));
+    /// Removes, in the kernel's name, the notes `filter` finds: all of them, no limit asked, also
+    /// those a purge that failed before marked deleted already, so that it is tried again.
+    async fn purge_all(&self, filter: Filter<NotesField>) -> StoreResult<()> {
         let system = SecurityContext::system();
         let query = Query::filtered(filter);
         let store = self.notes.store();
@@ -124,7 +107,7 @@ impl NotesManager {
 #[async_trait]
 impl Dependent<Agent> for NotesManager {
     async fn purge(&self, agent: &Agent) -> StoreResult<()> {
-        self.purge_all(Filter::eq(NotesField::Agent, agent.id), |(of, _)| *of != agent.id).await
+        self.purge_all(Filter::eq(NotesField::Agent, agent.id)).await
     }
 }
 
@@ -133,38 +116,80 @@ impl Dependent<Agent> for NotesManager {
 #[async_trait]
 impl Dependent<Channel> for NotesManager {
     async fn purge(&self, channel: &Channel) -> StoreResult<()> {
-        let filter = Filter::eq(NotesField::Channel, channel.id);
-        self.purge_all(filter, |(_, of)| *of != channel.id).await
+        self.purge_all(Filter::eq(NotesField::Channel, channel.id)).await
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod testing {
+    use super::*;
+    use caelumora_domain::agent::testing::make_personality;
+    use caelumora_security::Policies;
+    use caelumora_store::testing::stored_agent;
+    use caelumora_store::{EntityStores, Persistence};
+
+    /// The keeper of the notes `notes` holds, of the agents `agents` holds, announcing on `events`,
+    /// by a lifecycle of its own.
+    pub(crate) fn keeper(
+        notes: &Arc<dyn EntityStore<AgentNotes>>,
+        agents: &Arc<dyn EntityStore<Agent>>,
+        events: Arc<EventBus>,
+    ) -> NotesManager {
+        let lifecycle = Lifecycle::permitting(notes, Arc::<EventBus>::clone(&events));
+        NotesManager::new(lifecycle, agents, events)
+    }
+
+    /// The notes and the agents of one store under `policies`, with an agent of `owner` among them.
+    pub(crate) async fn with_agent_of(
+        owner: ActorId,
+        policies: &Policies,
+    ) -> (Arc<dyn EntityStore<AgentNotes>>, Arc<dyn EntityStore<Agent>>, AgentId) {
+        let persistence = Persistence::in_memory();
+        let stores = EntityStores::open(&persistence, policies).unwrap();
+        let agent = stored_agent(&stores, "helper", make_personality("plain"), owner).await;
+        let notes = persistence.entity_store::<AgentNotes>(policies).unwrap();
+        (notes, stores.agents, agent.id)
+    }
+
+    /// The context of the work of `agent`, acting for `owner`.
+    pub(crate) fn work_of(agent: AgentId, owner: ActorId) -> SecurityContext {
+        SecurityContext::new(owner).next(ActorId::Agent(agent), owner, owner)
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use super::testing::{keeper, with_agent_of, work_of};
     use super::*;
+    use crate::note::{NoteId, NoteKind};
     use caelumora_domain::channel::testing::bare_channel;
     use caelumora_domain::session::SessionId;
+    use caelumora_domain::user::UserId;
     use caelumora_security::Policies;
-    use caelumora_store::{EntityStores, Persistence};
 
-    /// Issue 677: the writer of an agent's notes in a channel goes with the channel, also where the
-    /// agent noted nothing there - kept until then, as it holds the numbers handed out.
+    /// The writer of an agent's notes in a channel is shared while it is in use, and made anew once
+    /// nobody holds it, counting on from the numbers it reserved.
     #[tokio::test]
-    async fn the_writer_of_notes_goes_with_its_channel_though_nothing_was_noted() {
+    async fn a_writer_nobody_holds_is_made_anew_and_counts_on() {
         let policies = Policies::permitting_all();
-        let persistence = Persistence::in_memory();
-        let stores = EntityStores::open(&persistence, &policies).unwrap();
-        let notes = persistence.entity_store::<AgentNotes>(&policies).unwrap();
-        let events = Arc::new(EventBus::new(&policies));
-        let lifecycle = Lifecycle::permitting(&notes, Arc::<EventBus>::clone(&events));
-        let manager = NotesManager::new(lifecycle, &stores.agents, events);
-        let (agent, channel) = (AgentId::new(), bare_channel(SessionId::new()));
+        let owner = ActorId::User(UserId::new());
+        let (notes, agents, agent) = with_agent_of(owner, &policies).await;
+        let manager = keeper(&notes, &agents, Arc::new(EventBus::new(&policies)));
+        let channel = bare_channel(SessionId::new()).id;
+        let context = work_of(agent, owner);
+        let public = NoteKind::Public;
 
-        let first = manager.controller(agent, channel.id).await;
-        let again = manager.controller(agent, channel.id).await;
-        manager.purge(&channel).await.unwrap();
-        let after = manager.controller(agent, channel.id).await;
+        let first = manager.controller(agent, channel).await;
+        let again = manager.controller(agent, channel).await;
+        assert!(Arc::ptr_eq(&first, &again), "shared while in use");
+        let reserved = first.reserve_id(&context, public).await.unwrap();
+        assert_eq!(reserved, NoteId(1), "the first number");
+        let gone = Arc::downgrade(&first);
+        drop((first, again));
+        let anew = manager.controller(agent, channel).await;
 
-        assert!(Arc::ptr_eq(&first, &again), "kept while the channel is there");
-        assert!(!Arc::ptr_eq(&first, &after), "gone with it");
+        assert!(gone.upgrade().is_none(), "not kept once nobody holds it");
+        let next = anew.reserve_id(&context, public).await.unwrap();
+        assert_eq!(next, NoteId(2), "counts on");
     }
 }

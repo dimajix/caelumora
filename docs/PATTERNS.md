@@ -123,8 +123,8 @@ fixed when they arise and stored.
 ### Stage, then commit
 
 A turn stages what it changes of a service that keeps changes until the turn completes (notes,
-memory) and commits with the turn, so a failed turn leaves nothing. Every other writer acts as it is
-called.
+memory) and commits with the turn, so a failed turn leaves nothing but the numbers it reserved for
+new entries at once, which are never given again. Every other writer acts as it is called.
 **Not:** a turn writing such a service as it goes.
 [AGENT-TURN.md](AGENT-TURN.md#the-turnunderway)
 

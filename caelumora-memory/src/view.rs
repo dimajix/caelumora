@@ -54,8 +54,8 @@ impl RecalledMemory {
                 return None;
             }
         };
-        let recalled = recallable(session, &here, memory.chain.current()).await;
-        Some(Self { recalled, digest: memory.chain.digest() })
+        let recalled = recallable(session, &here, memory.ledger.current()).await;
+        Some(Self { recalled, digest: memory.ledger.digest() })
     }
 }
 
@@ -149,7 +149,7 @@ impl Committing<MemoryChange> for MemoryUse {
 impl MemoryUse {
     /// Refuses `changes` unless every one is the work's to make on `memory` (see `commit`).
     async fn check(&self, memory: &AgentMemory, changes: &[MemoryChange]) -> CommitResult<()> {
-        let recalled = recallable(&self.session, &self.here, memory.chain.current()).await;
+        let recalled = recallable(&self.session, &self.here, memory.ledger.current()).await;
         let mut changeable: HashSet<MemoryId> = recalled.iter().map(|entry| entry.id).collect();
         let mut added: HashSet<MemoryId> = HashSet::new();
         let changing = |changeable: &HashSet<MemoryId>, id: &MemoryId| {
@@ -161,8 +161,7 @@ impl MemoryUse {
         for MemoryChange(change) in changes {
             match change {
                 Change::Add { id, classification, .. } => {
-                    let reserved = self.memory.is_reserved(*id).await?;
-                    if memory.chain.has_given(*id) || !added.insert(*id) || !reserved {
+                    if !memory.ledger.is_new(*id) || !added.insert(*id) {
                         return Err(CommitError::Invalid(format!("entry #{id} is no new one")));
                     }
                     self.require_within(classification)?;
@@ -189,7 +188,7 @@ impl MemoryUse {
 #[async_trait]
 impl MemoryWriter for MemoryUse {
     async fn reserve_id(&self) -> StoreResult<MemoryId> {
-        self.memory.reserve_id().await
+        self.memory.reserve_id(self.session.views().context()).await
     }
 
     async fn may_reclassify(&self, classification: &Classification) -> bool {

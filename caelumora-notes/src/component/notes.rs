@@ -184,7 +184,7 @@ fn missing(kind: NoteKind, id: NoteId, done: &str) -> ToolError {
     })
 }
 
-/// `write_note(text)`, `write_private_note(text)`: notes `text` in the chain of its `kind`, taken
+/// `write_note(text)`, `write_private_note(text)`: notes `text` in the ledger of its `kind`, taken
 /// over when the turn completes.
 #[derive(Debug)]
 struct WriteNoteTool {
@@ -383,9 +383,9 @@ impl Tool for ReadNotesTool {
     }
 }
 
-/// A note as `read_notes` lists it. Its number only `here`, in the turn's
-/// channel: the tools change notes of that channel only, and a number of
-/// another channel's chain would name a different note here (issue 60).
+/// A note as `read_notes` lists it. Its number only `here`, in the turn's channel: the tools change
+/// notes of that channel only, and a number of another channel's ledger would name a different note
+/// here.
 fn listed_note(by: &str, note: &Note, here: bool) -> Value {
     if here {
         serde_json::json!({ "by": by, "id": note.id.0, "text": note.text })
@@ -437,8 +437,8 @@ impl PromptProvider for NotesComponent {
         }
         others.retain(|p| p.agent != own && !p.notes.is_empty());
         others.sort_by(|l, r| l.name.cmp(&r.name));
-        let own_chain = reader.own(NoteKind::Public);
-        let own_notes = own_chain.current();
+        let own_ledger = reader.own(NoteKind::Public);
+        let own_notes = own_ledger.current();
         let text = render(
             &self.prompts,
             &own_notes,
@@ -456,7 +456,7 @@ impl PromptProvider for NotesComponent {
             knowledge.push(KnowledgeRef {
                 channel: situation.channel_id(),
                 session: situation.session_id(),
-                source: KnowledgeSource::kept_by::<AgentNotes>(own, None, own_chain.digest()),
+                source: KnowledgeSource::kept_by::<AgentNotes>(own, None, own_ledger.digest()),
                 classification,
                 private: false,
             });

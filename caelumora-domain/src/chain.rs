@@ -8,9 +8,9 @@
 //! what it says: the order entries were added - what a range of the chain is
 //! read by. A chain may hold only the entries from a position on
 //! (`Chain::suffix`): what lies before is older, and a store's. `History` is
-//! a chain of messages (issue 06), an agent's notes (issue 17) and memory
-//! (issue 62) chains of changes; a `Transcript` is a tree of the same nodes
-//! with a head per thread (issue 602), and the one that branches.
+//! a chain of messages, the ledgers of an agent's notes and memory are kept
+//! on chains of changes, and a `Transcript` is a tree of the same nodes with
+//! a head per thread, the one that branches.
 //!
 //! What goes into a digest is up to the entry's type, which computes it when
 //! the entry is pushed (see `crate::digest`); the chain keeps it in the

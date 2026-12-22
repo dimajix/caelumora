@@ -10,7 +10,7 @@
 //! `ConfidentialityQuestions::may_copy_information`, issues 133, 264): a note carries the
 //! classification of the channel it was written in, checked when it is read; whoever may read that
 //! channel now does not matter, the notes are the agent's own. It is a part before the turn's input
-//! (`PromptPosition::BeforeTurnInput`) unless its `position` says otherwise, and every chain it
+//! (`PromptPosition::BeforeTurnInput`) unless its `position` says otherwise, and every ledger it
 //! shows is recorded as a `KnowledgeRef`.
 //!
 //! "Private" means private from other agents and other users (issue 54):
@@ -112,7 +112,7 @@ impl PromptProvider for PrivateNotesComponent {
 }
 
 /// What the work in `situation` knows having been given the private notes it recalls - `own` of
-/// this channel, whose chain has the digest `digest`, and those of other channels (`elsewhere`) -:
+/// this channel, whose ledger has the digest `digest`, and those of other channels (`elsewhere`) -:
 /// once for every channel they come from, classified as the join of its notes; the agent's own, so
 /// private. What the prompt part and `/private-notes` record of what they show.
 fn knowledge_of(
@@ -177,11 +177,11 @@ impl Tool for PrivateNotesOperation {
             let reason = "the private notes could not be read".to_string();
             return Err(ToolError::ExecutionFailed(reason));
         };
-        let chain = reader.own(NoteKind::Private);
-        let own = chain.current();
+        let ledger = reader.own(NoteKind::Private);
+        let own = ledger.current();
         let elsewhere = reader.own_private_elsewhere().await;
         let listed = Value::String(listed(turn.agent_name(), &own, &elsewhere));
-        let knowledge = knowledge_of(&turn.situation(), &own, chain.digest(), &elsewhere);
+        let knowledge = knowledge_of(&turn.situation(), &own, ledger.digest(), &elsewhere);
         Ok(ToolOutput::of_knowledge(listed, knowledge, turn))
     }
 }

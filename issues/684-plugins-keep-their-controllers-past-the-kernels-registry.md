@@ -1,6 +1,6 @@
 # 684 — Plugins keep their controllers past the kernel's registry
 
-**Status:** open
+**Status:** done
 **Type:** refactoring
 **Priority:** low
 **Area:** Code structure
@@ -81,3 +81,23 @@ memory and the notes would need no removal of their own as their documents go.
   step 3, from epic [632](632-epic-architecture-of-the-core.md): a refactoring now, its question
   answered. *Considerations* names the option decided, *Done when* that option alone, and the
   *Summary* the reason the second form was kept, in place of its question.
+- **2026-12-22** — Step 1 done, decided with the maintainer: the reservation lies in the ledger.
+  `Ledger<K>` is no longer an alias of the chain but the chain with the highest number handed out
+  (`reserve`, `is_new`), and an entry added counts as handed out. `reserve_id` stores it in the
+  work's name under the controller's lock, making the memory or the notes where not made yet, so
+  that another's work makes none. The controllers hold the lock alone. Step 2 keeps them weakly in
+  a `LiveRegistry` of each manager. Left open: one writer of a stored document for both
+  controllers, and whether a reservation is announced as `Updated`.
+- **2026-12-22** — Step 2 done: the `MemoryManager` and the `NotesManager` keep their controllers
+  weakly in a `LiveRegistry` of their own, and a purge no longer removes one.
+- **2026-12-22** — Decided with the maintainer: the read-change-store loop the memory's and the
+  notes' controllers both write stays in each. A generic writer would have these two users alone,
+  no other kind is made by its first write without access lists, and it would save about 20 lines
+  for a concept more in `caelumora-entity`. AGENTS.md ("No repeated logic") now tells a rule that
+  must agree everywhere, which lives in one place, from code of the same shape, which is moved
+  only where the shared part is a concept of its own.
+- **2026-12-22** — Decided with the maintainer: a reservation stays announced as every write is,
+  `Created` for the document it makes, `Updated` after. Nobody follows the memory's or the notes'
+  announcements but tests, the notes' board follows `NOTES_CHANGED`, and leaving one out would make
+  an exception to "Whoever changes announces". Should a follower need to tell a reservation from a
+  change, the announcement says what changed.

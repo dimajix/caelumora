@@ -4,7 +4,9 @@
 //! each bound by the plugin to every piece of work, which decides what may be read and checks every
 //! change as it commits it.
 
-use crate::note::{NoteChain, NoteChange, NoteId, NoteKind, PrivateNotesElsewhere, PublishedNotes};
+use crate::note::{
+    NoteChange, NoteId, NoteKind, NoteLedger, PrivateNotesElsewhere, PublishedNotes,
+};
 use async_trait::async_trait;
 use caelumora_api::reader::ViewResult;
 use caelumora_api::staging::Committing;
@@ -15,9 +17,9 @@ use caelumora_domain::store::StoreResult;
 /// What a work reads of notes: its agent's own in its channel, and what it may read elsewhere.
 #[async_trait]
 pub trait NotesReader: Send + Sync {
-    /// The agent's chain of `kind` in the work's channel, as it was stored when the reader was
+    /// The agent's ledger of `kind` in the work's channel, as it was stored when the reader was
     /// made: what stands and its digest.
-    fn own(&self, kind: NoteKind) -> &NoteChain;
+    fn own(&self, kind: NoteKind) -> &NoteLedger;
 
     /// What the agents taking part in `channel` of the work's session published, as far as the
     /// work may read it - of a channel read in part, those released to where it reads from.
@@ -42,7 +44,7 @@ pub trait NotesWriter: Committing<NoteChange> {
     /// agent's turns in the channel's other threads note at the same time - as the memory's are.
     ///
     /// # Errors
-    /// If the notes cannot be read to count on from them.
+    /// If it cannot be stored with the notes: the work may not write them, or the store fails.
     async fn reserve_id(&self, kind: NoteKind) -> StoreResult<NoteId>;
 
     /// Whether a note may be reclassified as `classification` here: what a tool answers before the

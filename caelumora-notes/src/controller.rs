@@ -1,19 +1,18 @@
-//! `NotesController`: the one writer of the notes of an agent in a channel in this instance (issue
-//! 677) - it reads them, hands out the numbers of new notes and applies the changes of a turn to
-//! them, one commit after another. Its manager keeps the lifecycle of notes and hands the
-//! controllers out, one per agent and channel served in this instance.
+//! `NotesController`: the one writer of the notes of an agent in a channel in this instance.
+//!
+//! It reads them, hands out the numbers of new notes and applies the changes of a turn to them, one
+//! write after another. Its manager keeps the lifecycle of notes and hands the controllers out.
 //!
 //! One actor of an agent writes its notes in a channel, but its turns in the channel's threads may
-//! run at the same time - one set aside, waiting for a person, while another is taken. The
-//! controller keeps the number the next note of each chain gets and a lock under which one commit
-//! after another is checked and applied to the notes as they are stored then, so that no turn
-//! overwrites another's changes. A number is handed out when a turn notes, not when it completes,
-//! so that two turns never give the same; it begins from the notes as stored, read in the kernel's
-//! name - a number tells nothing of what is noted -, and is raised to what a commit finds stored,
-//! so that it never falls behind what another process wrote. A commit stored is announced, without
-//! what it changed, to whoever may read the document - the agent's owner -, as every writer of a
-//! document announces what it stored, and to whoever reads the channel, as the channel's
-//! `NOTES_CHANGED`, so that whoever shows its board reads it again.
+//! run at the same time: one set aside, waiting for a person, while another is taken. A number is
+//! handed out when a turn notes, not when it completes, so that two turns never give the same. It
+//! is stored in the notes as it is handed out, so that a controller made anew, or one of another
+//! process, counts on from it. Every write is made under the controller's lock on the notes as
+//! stored then, and made again on the notes read again where another process wrote them meanwhile,
+//! so that no turn overwrites another's changes. What is stored is announced, without what changed,
+//! to whoever may read the document: the agent's owner. A commit is announced besides to whoever
+//! reads the channel, as the channel's `NOTES_CHANGED`, so that whoever shows its board reads it
+//! again.
 
 use crate::note::{AgentNotes, AgentNotesId, NoteChange, NoteId, NoteKind};
 use crate::NOTES_CHANGED;
@@ -28,14 +27,13 @@ use caelumora_events::bus::EventBus;
 use caelumora_security::SecurityContext;
 use caelumora_store::EntityStore;
 use std::fmt;
+use std::future;
 use std::future::Future;
-use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Arc;
-use tokio::sync::{Mutex, OnceCell};
+use tokio::sync::Mutex;
 use tracing::debug;
 
-/// The writer of the notes of one agent in one channel in this instance: their numbers and their
-/// lock.
+/// The writer of the notes of one agent in one channel in this instance.
 pub(crate) struct NotesController {
     agent: AgentId,
     channel: ChannelId,
@@ -43,15 +41,9 @@ pub(crate) struct NotesController {
     notes: Arc<Lifecycle<AgentNotes>>,
     /// The agents, whose owners their notes belong to.
     agents: Arc<dyn EntityStore<Agent>>,
-    /// Where a commit is announced.
+    /// Where a write is announced.
     events: Arc<EventBus>,
-    /// The number the next published note gets, once begun.
-    next_public: AtomicU32,
-    /// The number the next private note gets, once begun.
-    next_private: AtomicU32,
-    /// Set once the numbers were begun from the notes as stored.
-    begun: OnceCell<()>,
-    /// Held while a commit is checked, applied and stored.
+    /// Held while a write is made and stored.
     write: Mutex<()>,
 }
 
@@ -66,9 +58,8 @@ impl fmt::Debug for NotesController {
 
 impl NotesController {
     /// The writer of the notes of `agent` in `channel`, kept by `notes`, of the agents `agents`
-    /// holds, announcing what it stores on `events`. Made by the `NotesManager`, one per agent and
-    /// channel.
-    pub(crate) fn new(
+    /// holds, announcing what it stores on `events`.
+    pub fn new(
         (agent, channel): (AgentId, ChannelId),
         notes: &Arc<Lifecycle<AgentNotes>>,
         agents: &Arc<dyn EntityStore<Agent>>,
@@ -80,20 +71,19 @@ impl NotesController {
             notes: Arc::clone(notes),
             agents: Arc::clone(agents),
             events: Arc::clone(events),
-            next_public: AtomicU32::new(0),
-            next_private: AtomicU32::new(0),
-            begun: OnceCell::new(),
             write: Mutex::new(()),
         }
     }
 
-    /// The notes as they are stored, read in `context`; while the agent notes nothing, empty ones
-    /// of its owner, read in the kernel's name (issue 641) - nobody's for an agent that is gone,
-    /// which the store makes for nobody -, as they are made once it notes something (`apply`).
+    /// The notes as they are stored, read in `context`.
+    ///
+    /// While nothing is stored, they are empty ones of the agent's owner, as they are made by the
+    /// first write. The owner is read in the kernel's name; an agent that is gone has none, and the
+    /// store makes notes of nobody for nobody.
     ///
     /// # Errors
     /// Whatever the store reports, but that there are none.
-    pub(crate) async fn read(&self, context: &SecurityContext) -> StoreResult<AgentNotes> {
+    pub async fn read(&self, context: &SecurityContext) -> StoreResult<AgentNotes> {
         let (agent, channel) = (self.agent, self.channel);
         let stored = self.notes.store().get(context, AgentNotesId::of(agent, channel)).await;
         match stored.optional()? {
@@ -107,39 +97,37 @@ impl NotesController {
         }
     }
 
-    /// A number for a new note of `kind`, never handed out before.
+    /// A number for a new note of `kind`, never handed out before, stored in the notes in
+    /// `context`.
     ///
     /// # Errors
-    /// Whatever the store reports as the notes are read to begin the numbers.
-    pub(crate) async fn reserve_id(&self, kind: NoteKind) -> StoreResult<NoteId> {
-        self.begin().await?;
-        Ok(NoteId(self.next(kind).fetch_add(1, Ordering::SeqCst)))
+    /// Whatever the store reports, as for `apply`.
+    pub async fn reserve_id(
+        &self,
+        context: &SecurityContext,
+        kind: NoteKind,
+    ) -> StoreResult<NoteId> {
+        self.change(context, |mut notes| {
+            let id = notes.ledger_mut(kind).reserve();
+            future::ready(Ok((id, Some(notes))))
+        })
+        .await
     }
 
-    /// Whether `id` was handed out for a new note of `kind` (`reserve_id`).
+    /// Has `check` judge a copy of the notes as stored now, and applies and stores the changes it
+    /// answers, made in a turn that ended with message `after`, in `context`.
+    ///
+    /// The notes are read and written as `change` does, and judged again where they are read
+    /// again. Nothing is changed if `check` refuses or storing fails. A commit stored is announced
+    /// besides to the readers of `in_channel`, the channel's document, as its `NOTES_CHANGED`.
     ///
     /// # Errors
-    /// As `reserve_id`.
-    pub(crate) async fn is_reserved(&self, kind: NoteKind, id: NoteId) -> StoreResult<bool> {
-        self.begin().await?;
-        Ok(id.0 < self.next(kind).load(Ordering::SeqCst))
-    }
-
-    /// Has `check` judge the notes as they are stored now - a copy -, read in `context` under their
-    /// lock, and applies the changes it answers, made in a turn that ended with message `after`,
-    /// and stores them, in `context`: one commit after another. Notes not stored yet are made
-    /// (`read`). Changed meanwhile by another process (`StoreError::Outdated`, issue 492) - or
-    /// made, where they were not stored yet -, the notes are read again and judged again, as every
-    /// writer of a document writes. Nothing is changed if `check` refuses or storing fails. What is
-    /// stored is announced: `created` for notes made, `updated` without what changed for notes
-    /// changed, and to the readers of `in_channel` - the channel's document - as its
-    /// `NOTES_CHANGED`.
-    ///
-    /// # Errors
-    /// What `check` answers, or whatever the store reports - `PermissionDenied` for the work of
-    /// another than the agent's owner, which makes them none (issue 641), `Validation` for an agent
-    /// that is gone -; `Conflict` for notes that are stored but cannot be read in `context`.
-    pub(crate) async fn apply<E, Judged>(
+    /// What `check` answers, or whatever the store reports:
+    /// *   `PermissionDenied` for the work of another than the agent's owner, which makes them
+    ///     none;
+    /// *   `Validation` for an agent that is gone;
+    /// *   `Conflict` for notes that are stored but cannot be read in `context`.
+    pub async fn apply<E, Judged>(
         &self,
         context: &SecurityContext,
         after: MessageId,
@@ -150,27 +138,64 @@ impl NotesController {
         E: From<StoreError>,
         Judged: Future<Output = Result<Vec<NoteChange>, E>>,
     {
-        self.begin().await?;
-        let (agent, channel) = (self.agent, self.channel);
+        let count = self
+            .change(context, |mut notes| {
+                let judged = check(notes.clone());
+                async move {
+                    let changes = judged.await?;
+                    let count = changes.len();
+                    for NoteChange { kind, change } in changes {
+                        notes.ledger_mut(kind).push(change, (), after);
+                    }
+                    Ok::<_, E>((count, (count > 0).then_some(notes)))
+                }
+            })
+            .await?;
+        if count > 0 {
+            let (agent, channel) = (self.agent, self.channel);
+            debug!("Applied {} changes to the notes of agent {} in {}", count, agent, channel);
+            let address = (in_channel.session_id, in_channel.id);
+            let changed = GlobalEvent::custom::<Channel>(&address, NOTES_CHANGED, &agent);
+            self.events.announce(changed, in_channel);
+        }
+        Ok(())
+    }
+
+    /// Stores the notes as `change` makes them of the notes as stored now, read in `context` under
+    /// the lock, in `context`, and answers what `change` answers with them.
+    ///
+    /// `change` answers no notes to store nothing. Notes not stored yet are made. Where another
+    /// process changed them meanwhile, or made them where they were not stored yet, the notes are
+    /// read again and `change` asked again, as every writer of a document writes. What is stored is
+    /// announced: `created` for notes made, `updated` without what changed for notes changed.
+    ///
+    /// # Errors
+    /// What `change` answers, or whatever the store reports; `Conflict` for notes that are stored
+    /// but cannot be read in `context`.
+    async fn change<T, E, Changed>(
+        &self,
+        context: &SecurityContext,
+        mut change: impl FnMut(AgentNotes) -> Changed,
+    ) -> Result<T, E>
+    where
+        E: From<StoreError>,
+        Changed: Future<Output = Result<(T, Option<AgentNotes>), E>>,
+    {
+        let agent = self.agent;
         let _writing = self.write.lock().await;
         let mut taken = false;
         loop {
-            let mut notes = self.read(context).await?;
+            let notes = self.read(context).await?;
             // What was never stored carries the revision before the first.
             let made = notes.record.revision() == Default::default();
             if made && taken {
                 let unread = format!("the notes of agent {agent} cannot be read to change them");
                 return Err(StoreError::Conflict(unread).into());
             }
-            self.raise_to(&notes);
-            let changes = check(notes.clone()).await?;
-            if changes.is_empty() {
-                return Ok(());
-            }
-            let count = changes.len();
-            for NoteChange { kind, change } in changes {
-                notes.chain_mut(kind).push(change, (), after);
-            }
+            let (answer, changed) = change(notes).await?;
+            let Some(mut notes) = changed else {
+                return Ok(answer);
+            };
             // Made, they are announced by their lifecycle; changed, here, without what changed.
             let written = if made {
                 self.notes.create(context, &mut notes).await.created()?
@@ -183,50 +208,19 @@ impl NotesController {
                 written
             };
             if written.is_some() {
-                debug!("Applied {} changes to the notes of agent {} in {}", count, agent, channel);
-                let address = (in_channel.session_id, in_channel.id);
-                let changed = GlobalEvent::custom::<Channel>(&address, NOTES_CHANGED, &agent);
-                self.events.announce(changed, in_channel);
-                return Ok(());
+                return Ok(answer);
             }
             taken = made;
         }
-    }
-
-    /// The number the next note of `kind` gets.
-    fn next(&self, kind: NoteKind) -> &AtomicU32 {
-        match kind {
-            NoteKind::Public => &self.next_public,
-            NoteKind::Private => &self.next_private,
-        }
-    }
-
-    /// Raises the numbers to what `notes` gave already.
-    fn raise_to(&self, notes: &AgentNotes) {
-        for kind in [NoteKind::Public, NoteKind::Private] {
-            self.next(kind).fetch_max(notes.chain(kind).next_id().0, Ordering::SeqCst);
-        }
-    }
-
-    /// Begins the numbers from the notes as stored, read in the kernel's name, once.
-    async fn begin(&self) -> StoreResult<()> {
-        self.begun
-            .get_or_try_init(async || {
-                self.raise_to(&self.read(&SecurityContext::system()).await?);
-                Ok::<_, StoreError>(())
-            })
-            .await?;
-        Ok(())
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::manager::NotesManager;
+    use crate::manager::testing::{keeper, with_agent_of, work_of};
     use async_trait::async_trait;
     use caelumora_domain::actor::ActorId;
-    use caelumora_domain::agent::testing::make_personality;
     use caelumora_domain::channel::testing::bare_channel;
     use caelumora_domain::confidentiality::Classification;
     use caelumora_domain::event::EntityChange;
@@ -236,22 +230,9 @@ mod tests {
     use caelumora_events::bus::SubscriptionTopic;
     use caelumora_security::confidentiality::ConfidentialityRules;
     use caelumora_security::{AccessPolicy, ActionType, OwnershipPolicy, Policies, Verb};
-    use caelumora_store::testing::stored_agent;
-    use caelumora_store::{EntityStores, Persistence};
     use serde_json::Value;
     use std::future;
     use std::sync::Mutex as StdMutex;
-
-    /// The keeper of the notes `notes` holds, of the agents `agents` holds, announcing on `events`,
-    /// by a lifecycle of its own.
-    fn keeper(
-        notes: &Arc<dyn EntityStore<AgentNotes>>,
-        agents: &Arc<dyn EntityStore<Agent>>,
-        events: Arc<EventBus>,
-    ) -> NotesManager {
-        let lifecycle = Lifecycle::permitting(notes, Arc::<EventBus>::clone(&events));
-        NotesManager::new(lifecycle, agents, events)
-    }
 
     /// The change that notes `text` publicly as note `id`.
     fn note(id: u32, text: &str) -> NoteChange {
@@ -266,23 +247,6 @@ mod tests {
     }
 
     type Ready = future::Ready<StoreResult<Vec<NoteChange>>>;
-
-    /// The notes and the agents of one store under `policies`, with an agent of `owner` among them.
-    async fn with_agent_of(
-        owner: ActorId,
-        policies: &Policies,
-    ) -> (Arc<dyn EntityStore<AgentNotes>>, Arc<dyn EntityStore<Agent>>, AgentId) {
-        let persistence = Persistence::in_memory();
-        let stores = EntityStores::open(&persistence, policies).unwrap();
-        let agent = stored_agent(&stores, "helper", make_personality("plain"), owner).await;
-        let notes = persistence.entity_store::<AgentNotes>(policies).unwrap();
-        (notes, stores.agents, agent.id)
-    }
-
-    /// The context of the work of `agent`, acting for `owner`.
-    fn work_of(agent: AgentId, owner: ActorId) -> SecurityContext {
-        SecurityContext::new(owner).next(ActorId::Agent(agent), owner, owner)
-    }
 
     /// A commit that finds the notes changed by another process meanwhile reads them again, judges
     /// them again and applies its changes to them, so that neither is lost.
@@ -376,6 +340,53 @@ mod tests {
             .apply(&work_of(agent, owner), MessageId::new(), &channel, again)
             .await;
         assert!(matches!(refused, Err(StoreError::Conflict(_))), "{refused:?}");
+    }
+
+    /// A number reserved is stored, per ledger: whoever hands out the next counts on from it, in
+    /// another process or anew, though no note of it was committed.
+    #[tokio::test]
+    async fn a_number_reserved_is_counted_on_from_by_every_process() {
+        let policies = Policies::permitting_all();
+        let owner = ActorId::User(UserId::new());
+        let (notes, agents, agent) = with_agent_of(owner, &policies).await;
+        let events = Arc::new(EventBus::new(&policies));
+        let channel = bare_channel(SessionId::new()).id;
+        let context = work_of(agent, owner);
+        let here = keeper(&notes, &agents, Arc::clone(&events));
+        let there = keeper(&notes, &agents, Arc::clone(&events));
+
+        let public = NoteKind::Public;
+        let first = here.controller(agent, channel).await.reserve_id(&context, public).await;
+        let second = there.controller(agent, channel).await.reserve_id(&context, public).await;
+        let anew = keeper(&notes, &agents, events);
+        let writer = anew.controller(agent, channel).await;
+        let third = writer.reserve_id(&context, public).await;
+        let private = writer.reserve_id(&context, NoteKind::Private).await;
+
+        let reserved = [first, second, third, private].map(Result::unwrap);
+        assert_eq!(reserved, [NoteId(1), NoteId(2), NoteId(3), NoteId(1)], "counted per ledger");
+        let stored = writer.read(&context).await.unwrap();
+        assert!(stored.public.current().is_empty(), "nothing committed");
+        assert!(stored.ledger(public).is_new(NoteId(3)), "but each number kept");
+    }
+
+    /// Another's work reserves no number: it may not make the notes, as it may not commit to them.
+    #[tokio::test]
+    async fn another_s_work_reserves_no_number() {
+        let access_policy = Arc::new(OwnershipPolicy::new());
+        let policies = Policies::new(access_policy, Arc::new(ConfidentialityRules::default()));
+        let (alice, bob) = (ActorId::User(UserId::new()), ActorId::User(UserId::new()));
+        let (notes, agents, agent) = with_agent_of(alice, &policies).await;
+        let manager = keeper(&notes, &agents, Arc::new(EventBus::new(&policies)));
+        let channel = bare_channel(SessionId::new()).id;
+        let writer = manager.controller(agent, channel).await;
+
+        let refused = writer.reserve_id(&work_of(agent, bob), NoteKind::Public).await;
+
+        assert!(matches!(refused, Err(StoreError::PermissionDenied(_))), "{refused:?}");
+        let id = AgentNotesId::of(agent, channel);
+        let stored = notes.get(&SecurityContext::system(), id).await;
+        assert!(matches!(stored, Err(StoreError::NotFound { .. })), "none made: {stored:?}");
     }
 
     /// Issue 641: notes are made their agent's owner's, which the work of another may not make.

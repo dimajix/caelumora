@@ -75,7 +75,7 @@ async fn with_a_rememberer(world: &World) -> (Arc<SessionLoop>, AgentId) {
 async fn remembered(world: &World, agent: AgentId) -> Vec<Memory> {
     let memories = world.entity_store::<AgentMemory>();
     match memories.get(&World::system(), AgentMemoryId::of(agent)).await {
-        Ok(memory) => memory.chain.current(),
+        Ok(memory) => memory.ledger.current(),
         Err(_) => Vec::new(),
     }
 }
@@ -97,7 +97,9 @@ async fn ask_to_remember(world: &World, session: &SessionLoop, helper: AgentId) 
 
 /// What an agent remembers the plugin commits in the agent's name - with its owner's rights,
 /// asked by whoever asked it - where the agent reads from: the agent's session reached as the agent
-/// reaches it (`GetSession`), and where the entry was made derived by the plugin.
+/// reaches it (`GetSession`), and where the entry was made derived by the plugin. The number of the
+/// entry is reserved in the same name, which makes the memory (`CreateMemory`) before the commit
+/// changes it (`UpdateMemory`).
 #[tokio::test]
 async fn what_an_agent_remembers_is_committed_in_its_owners_name_where_it_reads() {
     let world = world_remembering("bob likes tea").await;
@@ -119,6 +121,16 @@ async fn what_an_agent_remembers_is_committed_in_its_owners_name_where_it_reads(
     assert!(
         helpers.contains(&&"alice as helper, asked by bob: GetSession(alice's) yes".to_string()),
         "its session reached as the agent reaches it: {asked:?}"
+    );
+    let writes: Vec<&str> = helpers
+        .iter()
+        .filter_map(|line| line.strip_prefix("alice as helper, asked by bob: "))
+        .filter(|asked| asked.starts_with("Create") || asked.starts_with("Update"))
+        .collect();
+    assert_eq!(
+        writes,
+        ["CreateMemory(alice's) yes", "UpdateMemory(alice's) yes"],
+        "made by the number reserved, changed by the commit: {asked:?}"
     );
     world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();
 }
