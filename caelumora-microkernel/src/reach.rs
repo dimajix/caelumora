@@ -46,6 +46,9 @@ impl Client {
 pub struct Reach(u8);
 
 impl Reach {
+    /// Reaches the services of the platform.
+    pub const SERVICES: Self = Self::of(Circle::Platform, &[Role::Service]);
+
     /// The roles given, within one circle.
     pub const fn of(circle: Circle, roles: &[Role]) -> Self {
         let mut admitted = 0;

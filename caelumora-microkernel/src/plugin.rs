@@ -4,6 +4,7 @@ use crate::error::WiringError;
 use crate::reach::{Client, Reach};
 use crate::wiring::{Factory, Interface, Provided, Provision, Service, Wiring};
 use std::error::Error;
+use std::sync::Arc;
 
 /// A crate the program lists, which registers what it brings.
 pub trait Plugin {
@@ -43,6 +44,18 @@ impl ServiceDecl {
             needs: Vec::new(),
             factory: Box::new(factory),
         }
+    }
+
+    /// A service of the name that makes nothing: it provides the values it is given (`offers`).
+    pub fn given(name: &'static str) -> Self {
+        Self::new(name, |_| Ok(Provided::new()))
+    }
+
+    /// Provides `value` as `I` to whom `reach` admits, beside what its factory makes.
+    pub fn offers<I: ?Sized + Send + Sync + 'static>(self, value: Arc<I>, reach: Reach) -> Self {
+        let made = self.factory;
+        let factory = move |wiring: &Wiring<'_>| Ok(made(wiring)?.with(Arc::clone(&value)));
+        Self { factory: Box::new(factory), ..self }.provides::<I>(reach)
     }
 
     /// Declares an interface it provides, and whom it reaches.

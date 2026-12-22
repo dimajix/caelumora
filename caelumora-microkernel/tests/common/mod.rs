@@ -9,9 +9,6 @@ use caelumora_microkernel::{
 };
 use std::sync::Arc;
 
-/// Reaches the services alone.
-pub const SERVICES: Reach = Reach::of(Circle::Platform, &[Role::Service]);
-
 /// Reaches the frontends alone.
 pub const FRONTENDS: Reach = Reach::of(Circle::Platform, &[Role::Frontend]);
 

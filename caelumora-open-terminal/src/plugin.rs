@@ -7,9 +7,7 @@ use crate::shared;
 use caelumora_api::error::RegisteredTwice;
 use caelumora_factory::{BackendFactories, Backends};
 use caelumora_kernel::workspace::storage::WorkspaceStorage;
-use caelumora_microkernel::{
-    Circle, Plugin, PluginBuilder, Provided, Reach, Role, ServiceDecl, WiringError,
-};
+use caelumora_microkernel::{Plugin, PluginBuilder, Reach, ServiceDecl, WiringError};
 use std::sync::Arc;
 
 /// The storages `open_terminal_shared` and, with the feature `docker`,
@@ -24,16 +22,10 @@ impl Plugin for OpenTerminalPlugin {
 
     /// Registers the service `open_terminal`, which brings the backends.
     fn register(&self, builder: &mut PluginBuilder<'_>) -> Result<(), WiringError> {
+        let brought = Arc::new(OpenTerminalPlugin);
         builder.service(
-            ServiceDecl::new("open_terminal", |_| {
-                Ok(Provided::new().with::<dyn BackendFactories<dyn WorkspaceStorage>>(Arc::new(
-                    OpenTerminalPlugin,
-                )))
-            })
-            .provides::<dyn BackendFactories<dyn WorkspaceStorage>>(Reach::of(
-                Circle::Platform,
-                &[Role::Service],
-            )),
+            ServiceDecl::given(self.name())
+                .offers::<dyn BackendFactories<dyn WorkspaceStorage>>(brought, Reach::SERVICES),
         )
     }
 }

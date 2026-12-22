@@ -4,9 +4,7 @@
 use crate::model;
 use caelumora_api::error::RegisteredTwice;
 use caelumora_factory::{BackendFactories, Backends};
-use caelumora_microkernel::{
-    Circle, Plugin, PluginBuilder, Provided, Reach, Role, ServiceDecl, WiringError,
-};
+use caelumora_microkernel::{Plugin, PluginBuilder, Reach, ServiceDecl, WiringError};
 use caelumora_model::ImageModelBackend;
 use std::sync::Arc;
 
@@ -21,16 +19,10 @@ impl Plugin for ComfyUiModelPlugin {
 
     /// Registers the service `model_comfyui`, which brings the backend.
     fn register(&self, builder: &mut PluginBuilder<'_>) -> Result<(), WiringError> {
+        let brought = Arc::new(ComfyUiModelPlugin);
         builder.service(
-            ServiceDecl::new("model_comfyui", |_| {
-                Ok(Provided::new().with::<dyn BackendFactories<dyn ImageModelBackend>>(Arc::new(
-                    ComfyUiModelPlugin,
-                )))
-            })
-            .provides::<dyn BackendFactories<dyn ImageModelBackend>>(Reach::of(
-                Circle::Platform,
-                &[Role::Service],
-            )),
+            ServiceDecl::given(self.name())
+                .offers::<dyn BackendFactories<dyn ImageModelBackend>>(brought, Reach::SERVICES),
         )
     }
 }

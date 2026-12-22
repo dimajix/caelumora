@@ -8,9 +8,7 @@ use caelumora_api::error::RegisteredTwice;
 use caelumora_factory::{BackendFactories, Backends};
 use caelumora_kernel::content::ContentStorage;
 use caelumora_locks::SessionLocks;
-use caelumora_microkernel::{
-    Circle, Plugin, PluginBuilder, Provided, Reach, Role, ServiceDecl, WiringError,
-};
+use caelumora_microkernel::{Plugin, PluginBuilder, Reach, ServiceDecl, WiringError};
 use caelumora_store::directories::StoreDirectories;
 use caelumora_store::PersistenceBackend;
 use std::sync::Arc;
@@ -30,26 +28,23 @@ impl Plugin for HomeStorePlugin {
 
     /// Registers the service `store_home`, which brings the backends.
     fn register(&self, builder: &mut PluginBuilder<'_>) -> Result<(), WiringError> {
-        let reach = Reach::of(Circle::Platform, &[Role::Service]);
+        let home = Arc::new(HomeStorePlugin);
+        let reach = Reach::SERVICES;
         builder.service(
-            ServiceDecl::new("store_home", |_| {
-                let home = Arc::new(HomeStorePlugin);
-                Ok(Provided::new()
-                    .with::<dyn BackendFactories<dyn PersistenceBackend>>(
-                        Arc::<HomeStorePlugin>::clone(&home),
-                    )
-                    .with::<dyn BackendFactories<dyn SessionLocks>>(Arc::<HomeStorePlugin>::clone(
-                        &home,
-                    ))
-                    .with::<dyn BackendFactories<dyn StoreDirectories>>(
-                        Arc::<HomeStorePlugin>::clone(&home),
-                    )
-                    .with::<dyn BackendFactories<dyn ContentStorage>>(home))
-            })
-            .provides::<dyn BackendFactories<dyn PersistenceBackend>>(reach)
-            .provides::<dyn BackendFactories<dyn SessionLocks>>(reach)
-            .provides::<dyn BackendFactories<dyn StoreDirectories>>(reach)
-            .provides::<dyn BackendFactories<dyn ContentStorage>>(reach),
+            ServiceDecl::given(self.name())
+                .offers::<dyn BackendFactories<dyn PersistenceBackend>>(
+                    Arc::<HomeStorePlugin>::clone(&home),
+                    reach,
+                )
+                .offers::<dyn BackendFactories<dyn SessionLocks>>(
+                    Arc::<HomeStorePlugin>::clone(&home),
+                    reach,
+                )
+                .offers::<dyn BackendFactories<dyn StoreDirectories>>(
+                    Arc::<HomeStorePlugin>::clone(&home),
+                    reach,
+                )
+                .offers::<dyn BackendFactories<dyn ContentStorage>>(home, reach),
         )
     }
 }

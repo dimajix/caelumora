@@ -6,9 +6,7 @@ use crate::{PostgresStore, PostgresStoreConfig};
 use caelumora_api::component::{service_of, Params};
 use caelumora_api::error::RegisteredTwice;
 use caelumora_factory::{BackendFactories, Backends};
-use caelumora_microkernel::{
-    Circle, Plugin, PluginBuilder, Provided, Reach, Role, ServiceDecl, WiringError,
-};
+use caelumora_microkernel::{Plugin, PluginBuilder, Reach, ServiceDecl, WiringError};
 use caelumora_security::secret::SecretManager;
 use caelumora_store::PersistenceBackend;
 use std::sync::Arc;
@@ -26,16 +24,10 @@ impl Plugin for PostgresStorePlugin {
 
     /// Registers the service `store_postgres`, which brings the backend.
     fn register(&self, builder: &mut PluginBuilder<'_>) -> Result<(), WiringError> {
+        let brought = Arc::new(PostgresStores::default());
         builder.service(
-            ServiceDecl::new("store_postgres", |_| {
-                Ok(Provided::new().with::<dyn BackendFactories<dyn PersistenceBackend>>(Arc::new(
-                    PostgresStores::default(),
-                )))
-            })
-            .provides::<dyn BackendFactories<dyn PersistenceBackend>>(Reach::of(
-                Circle::Platform,
-                &[Role::Service],
-            )),
+            ServiceDecl::given(self.name())
+                .offers::<dyn BackendFactories<dyn PersistenceBackend>>(brought, Reach::SERVICES),
         )
     }
 }

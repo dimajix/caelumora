@@ -39,7 +39,7 @@ pub use builder::KernelBuilder;
 pub(crate) use channel::ChannelRuntime;
 pub use plugin::KernelPlugin;
 #[cfg(any(test, feature = "test-support"))]
-pub(crate) use plugin::{kernel_builder, kernel_service, locks};
+pub(crate) use plugin::{kernel_builder, kernel_service, locks, POLICIES, SECRETS};
 
 use crate::agent::AgentManager;
 use crate::component::BuildContext;

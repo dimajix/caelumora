@@ -99,3 +99,8 @@ The steps and the interfaces are in the plan, `work/2026-12-22-stores.md`.
   out, and `KernelBuilder::new` takes its services from the wiring.
 - **2026-12-22** — `MicrokernelBuilder::with_platform` takes the plugins of the platform, owned
   (`Arc<dyn Plugin>`), and `platform` with the builder's lifetime goes.
+- **2026-12-22** — `Reach::SERVICES` and `ServiceDecl::given`/`offers` take the place of what each
+  plugin spelt out: a service that only hands over values made as it registers, such as a plugin's
+  `BackendFactories`, is declared by `given` and `offers`. The names of the services are constants
+  of their crates, `pub` where another crate names them (`STORES`); a plugin that brings backends
+  alone names its service by its own name.

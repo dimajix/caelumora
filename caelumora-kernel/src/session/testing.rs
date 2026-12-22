@@ -43,9 +43,7 @@ use caelumora_domain::value::name::ScopedName;
 use caelumora_factory::{BackendFactories, Backends};
 use caelumora_locks::testing::SharedLocks;
 use caelumora_locks::SessionLocks;
-use caelumora_microkernel::{
-    Circle, PluginBuilder, Provided, Reach, Role, ServiceDecl, WiringError,
-};
+use caelumora_microkernel::{PluginBuilder, Reach, ServiceDecl, WiringError};
 use caelumora_security::confidentiality::{ConfidentialityPolicy, ConfidentialityRules};
 use caelumora_security::Policies;
 use caelumora_security::SecurityContext;
@@ -266,19 +264,14 @@ impl caelumora_microkernel::Plugin for SharedStore {
     /// Registers the service `shared_store`, which brings its backends.
     fn register(&self, builder: &mut PluginBuilder<'_>) -> Result<(), WiringError> {
         let backends = Arc::new(self.clone());
-        let reach = Reach::of(Circle::Platform, &[Role::Service]);
+        let reach = Reach::SERVICES;
         builder.service(
-            ServiceDecl::new("shared_store", move |_| {
-                Ok(Provided::new()
-                    .with::<dyn BackendFactories<dyn SessionLocks>>(Arc::<SharedStore>::clone(
-                        &backends,
-                    ))
-                    .with::<dyn BackendFactories<dyn StoreDirectories>>(Arc::<SharedStore>::clone(
-                        &backends,
-                    )))
-            })
-            .provides::<dyn BackendFactories<dyn SessionLocks>>(reach)
-            .provides::<dyn BackendFactories<dyn StoreDirectories>>(reach),
+            ServiceDecl::given(self.name())
+                .offers::<dyn BackendFactories<dyn SessionLocks>>(
+                    Arc::<SharedStore>::clone(&backends),
+                    reach,
+                )
+                .offers::<dyn BackendFactories<dyn StoreDirectories>>(backends, reach),
         )
     }
 }

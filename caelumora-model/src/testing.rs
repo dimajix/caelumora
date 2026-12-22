@@ -20,9 +20,7 @@ use caelumora_domain::operation::OperationDescription;
 use caelumora_factory::{BackendFactories, Backends};
 use caelumora_kernel::kernel::Kernel;
 use caelumora_kernel::testing::TestKernel;
-use caelumora_microkernel::{
-    Circle, PluginBuilder, Provided, Reach, Role, ServiceDecl, WiringError,
-};
+use caelumora_microkernel::{PluginBuilder, Reach, ServiceDecl, WiringError};
 use caelumora_security::SecurityContext;
 use futures::stream::{self, BoxStream, StreamExt};
 use serde::Deserialize;
@@ -158,22 +156,19 @@ impl caelumora_microkernel::Plugin for TestModels {
     }
 
     fn register(&self, builder: &mut PluginBuilder<'_>) -> Result<(), WiringError> {
-        let reach = Reach::of(Circle::Platform, &[Role::Service]);
+        let models = Arc::new(TestModels);
+        let reach = Reach::SERVICES;
         builder.service(
-            ServiceDecl::new("test_models", |_| {
-                let models = Arc::new(TestModels);
-                Ok(Provided::new()
-                    .with::<dyn BackendFactories<dyn LanguageModelBackend>>(
-                        Arc::<TestModels>::clone(&models),
-                    )
-                    .with::<dyn BackendFactories<dyn ImageModelBackend>>(Arc::<TestModels>::clone(
-                        &models,
-                    ))
-                    .with::<dyn BackendFactories<dyn DecisionModelBackend>>(models))
-            })
-            .provides::<dyn BackendFactories<dyn LanguageModelBackend>>(reach)
-            .provides::<dyn BackendFactories<dyn ImageModelBackend>>(reach)
-            .provides::<dyn BackendFactories<dyn DecisionModelBackend>>(reach),
+            ServiceDecl::given(self.name())
+                .offers::<dyn BackendFactories<dyn LanguageModelBackend>>(
+                    Arc::<TestModels>::clone(&models),
+                    reach,
+                )
+                .offers::<dyn BackendFactories<dyn ImageModelBackend>>(
+                    Arc::<TestModels>::clone(&models),
+                    reach,
+                )
+                .offers::<dyn BackendFactories<dyn DecisionModelBackend>>(models, reach),
         )
     }
 }

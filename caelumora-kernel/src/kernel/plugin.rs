@@ -28,8 +28,17 @@ use std::fmt;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-/// Reaches the services of the platform.
-const SERVICES: Reach = Reach::of(Circle::Platform, &[Role::Service]);
+/// The name of the service that makes the kernel.
+const KERNEL: &str = "kernel";
+
+/// The name of the service of the policies.
+pub(crate) const POLICIES: &str = "policies";
+
+/// The name of the service of the locks.
+const LOCKS: &str = "locks";
+
+/// The name of the service of the secrets.
+pub(crate) const SECRETS: &str = "secrets";
 
 /// The service `kernel` with those it is made of, as a configuration describes them.
 ///
@@ -111,17 +120,17 @@ impl caelumora_microkernel::Plugin for KernelPlugin {
 /// The service `policies`, which learn who belongs to a group from `memberships`.
 fn policies(composition: &Arc<Composition>, memberships: &Arc<StoreMemberships>) -> ServiceDecl {
     let (composition, memberships) = (Arc::clone(composition), Arc::clone(memberships));
-    ServiceDecl::new("policies", move |_| {
+    ServiceDecl::new(POLICIES, move |_| {
         Ok(Provided::new().with(Arc::new(composition.policies(&memberships))))
     })
-    .provides::<Policies>(SERVICES)
+    .provides::<Policies>(Reach::SERVICES)
 }
 
 /// The service `locks` of the kernel `config` describes: the executor of the procedures, leasing
 /// the sessions they lock by what the plugins bring beside the entity store, where its type has it.
 pub(crate) fn locks(config: &AppConfig) -> ServiceDecl {
     let config = config.clone();
-    ServiceDecl::new("locks", move |wiring| {
+    ServiceDecl::new(LOCKS, move |wiring| {
         let backends = brought::<dyn SessionLocks>(wiring)?;
         let leases = session_leases(&backends, &config);
         let leases = Arc::new(leases.map_err(|e| wiring.failed(e))?);
@@ -129,8 +138,8 @@ pub(crate) fn locks(config: &AppConfig) -> ServiceDecl {
         Ok(Provided::new().with(executor).with(leases))
     })
     .needs::<dyn BackendFactories<dyn SessionLocks>>()
-    .provides::<ProcedureExecutor>(SERVICES)
-    .provides::<SessionLeases>(SERVICES)
+    .provides::<ProcedureExecutor>(Reach::SERVICES)
+    .provides::<SessionLeases>(Reach::SERVICES)
 }
 
 /// The leases of sessions by what `backends` makes beside the entity store `config` names, where
@@ -156,7 +165,7 @@ fn session_leases(
 /// The service `secrets`, its vaults over the kernel's backends of secrets and the plugins'.
 fn secrets(composition: &Arc<Composition>) -> ServiceDecl {
     let composition = Arc::clone(composition);
-    ServiceDecl::new("secrets", move |wiring| {
+    ServiceDecl::new(SECRETS, move |wiring| {
         let backends = gathered(wiring, secret::register_backends)?;
         let policies = wiring.get::<Policies>()?;
         let secrets = composition.secrets(&backends, &policies);
@@ -164,7 +173,7 @@ fn secrets(composition: &Arc<Composition>) -> ServiceDecl {
     })
     .uses::<Policies>()
     .needs::<dyn BackendFactories<dyn SecretBackend>>()
-    .provides::<SecretManager>(SERVICES)
+    .provides::<SecretManager>(Reach::SERVICES)
 }
 
 /// The service `kernel`, which binds `memberships` to its store of groups and loads its seed as it
@@ -191,7 +200,7 @@ pub(crate) fn kernel_service(
     plugins: &[Arc<dyn Plugin>],
     factory: impl Fn(&Wiring<'_>) -> Result<Provided, WiringError> + Send + Sync + 'static,
 ) -> ServiceDecl {
-    let kernel = ServiceDecl::new("kernel", factory)
+    let kernel = ServiceDecl::new(KERNEL, factory)
         .uses::<Persistence>()
         .uses::<SecretManager>()
         .uses::<EventBus>()
@@ -306,7 +315,7 @@ mod tests {
     use caelumora_security::SecurityContext;
     use caelumora_store::documents::{DocumentOf, DocumentStorage};
     use caelumora_store::memory::MemoryStore;
-    use caelumora_store::plugin::StorePlugin;
+    use caelumora_store::plugin::{StorePlugin, STORES};
     use caelumora_store::{PersistenceBackend, StateStore};
     use serde::Deserialize;
     use serde_json::json;
@@ -432,7 +441,7 @@ mod tests {
             .map(drop)
             .unwrap_err();
         let message = format!("{refused:#}");
-        assert!(message.starts_with("the service stores failed: "), "{message}");
+        assert!(message.starts_with(&format!("the service {STORES} failed: ")), "{message}");
         assert!(message.contains("nowhere"), "{message}");
     }
 
@@ -597,8 +606,9 @@ mod tests {
         let refused =
             kernel_of(alone, Vec::new(), ledger()).await.map(drop).expect_err("it keeps no states");
         assert!(
-            format!("{refused:#}")
-                .contains("the service stores failed: backend: the ledger keeps no states"),
+            format!("{refused:#}").contains(&format!(
+                "the service {STORES} failed: backend: the ledger keeps no states"
+            )),
             "{refused:#}"
         );
     }

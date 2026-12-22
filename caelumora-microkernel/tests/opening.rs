@@ -5,8 +5,8 @@
 mod common;
 
 use async_trait::async_trait;
-use caelumora_microkernel::{Opens, Provided, ServiceDecl, WiredMicrokernel};
-use common::{built, Brings, SERVICES};
+use caelumora_microkernel::{Opens, Provided, Reach, ServiceDecl, WiredMicrokernel};
+use common::{built, Brings};
 use std::error::Error;
 use std::mem;
 use std::sync::{Arc, Mutex};
@@ -60,7 +60,7 @@ fn wired(log: &Arc<Log>, fails: bool) -> WiredMicrokernel {
     let services = move || {
         vec![
             declared("shop", false).uses::<u8>(),
-            declared("store", fails).provides::<u8>(SERVICES),
+            declared("store", fails).provides::<u8>(Reach::SERVICES),
         ]
     };
     let town = Brings("town", services);

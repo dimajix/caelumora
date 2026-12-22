@@ -7,9 +7,7 @@ use crate::client::OLLAMA_BACKEND;
 use caelumora_api::error::RegisteredTwice;
 use caelumora_domain::config::{AppConfig, BackendConfig};
 use caelumora_factory::{BackendFactories, Backends};
-use caelumora_microkernel::{
-    Circle, Plugin, PluginBuilder, Provided, Reach, Role, ServiceDecl, WiringError,
-};
+use caelumora_microkernel::{Plugin, PluginBuilder, Reach, ServiceDecl, WiringError};
 use caelumora_model::plugin::with_default_language_model;
 use caelumora_model::LanguageModelBackend;
 use serde_json::Value;
@@ -26,16 +24,10 @@ impl Plugin for OllamaModelPlugin {
 
     /// Registers the service `model_ollama`, which brings the backend.
     fn register(&self, builder: &mut PluginBuilder<'_>) -> Result<(), WiringError> {
+        let brought = Arc::new(OllamaModelPlugin);
         builder.service(
-            ServiceDecl::new("model_ollama", |_| {
-                Ok(Provided::new().with::<dyn BackendFactories<dyn LanguageModelBackend>>(
-                    Arc::new(OllamaModelPlugin),
-                ))
-            })
-            .provides::<dyn BackendFactories<dyn LanguageModelBackend>>(Reach::of(
-                Circle::Platform,
-                &[Role::Service],
-            )),
+            ServiceDecl::given(self.name())
+                .offers::<dyn BackendFactories<dyn LanguageModelBackend>>(brought, Reach::SERVICES),
         )
     }
 }

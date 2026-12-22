@@ -32,7 +32,8 @@ use crate::component::ComponentRegistry;
 use crate::error::refusal;
 use crate::group::GroupManager;
 use crate::kernel::{
-    kernel_builder, kernel_service, locks, Kernel, KernelPlugin, ParticipantRuntime,
+    kernel_builder, kernel_service, locks, Kernel, KernelPlugin, ParticipantRuntime, POLICIES,
+    SECRETS,
 };
 use crate::plugin::Plugin;
 use crate::procedure::project::Move;
@@ -109,8 +110,7 @@ use caelumora_events::plugin::EventsPlugin;
 use caelumora_locks::testing::SharedLocks;
 use caelumora_locks::{Conflict, Locks, Procedure};
 use caelumora_microkernel::{
-    Circle, FrontendDecl, MicrokernelBuilder, PluginBuilder, Provided, Reach, Role, ServiceDecl,
-    WiringError,
+    FrontendDecl, MicrokernelBuilder, PluginBuilder, Provided, Reach, ServiceDecl, WiringError,
 };
 use caelumora_security::confidentiality::{ConfidentialityPolicy, ConfidentialityRules};
 use caelumora_security::secret::SecretManager;
@@ -453,9 +453,6 @@ impl TestKernel {
     }
 }
 
-/// Reaches the services of the platform.
-const SERVICES: Reach = Reach::of(Circle::Platform, &[Role::Service]);
-
 /// The plugin of the microkernel a `TestKernel` is built by: the services it gives, and the service
 /// `kernel`, which puts the kernel it builds, or why it could not, into `built`. It holds the parts
 /// of the `TestKernel` but its stores and its platform, which are plugins of their own.
@@ -477,18 +474,11 @@ impl caelumora_microkernel::Plugin for Parts {
     }
 
     fn register(&self, builder: &mut PluginBuilder<'_>) -> Result<(), WiringError> {
-        let policies = self.policies.clone();
-        let secrets = Arc::new(SecretManager::of_test_vaults(Arc::clone(policies.access_policy())));
-        builder.service(
-            ServiceDecl::new("policies", move |_| {
-                Ok(Provided::new().with(Arc::new(policies.clone())))
-            })
-            .provides::<Policies>(SERVICES),
-        )?;
-        builder.service(
-            ServiceDecl::new("secrets", move |_| Ok(Provided::new().with(Arc::clone(&secrets))))
-                .provides::<SecretManager>(SERVICES),
-        )?;
+        let policies = Arc::new(self.policies.clone());
+        let secrets = SecretManager::of_test_vaults(Arc::clone(policies.access_policy()));
+        builder.service(ServiceDecl::given(POLICIES).offers(policies, Reach::SERVICES))?;
+        let secrets = ServiceDecl::given(SECRETS).offers(Arc::new(secrets), Reach::SERVICES);
+        builder.service(secrets)?;
         builder.service(locks(&self.config))?;
         let config = self.config.clone();
         let (plugins, libraries) = (self.plugins.clone(), self.libraries.clone());

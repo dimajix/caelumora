@@ -8,12 +8,15 @@ use caelumora_domain::config::{BackendConfig, PersistenceConfig};
 use caelumora_factory::type_map::TypeMap;
 use caelumora_factory::{BackendFactories, Backends, NoParams, RegisteredTwice};
 use caelumora_microkernel::{
-    Circle, Opens, Plugin, PluginBuilder, Provided, Reach, Role, ServiceDecl, Wiring, WiringError,
+    Opens, Plugin, PluginBuilder, Provided, Reach, ServiceDecl, Wiring, WiringError,
 };
 use caelumora_security::secret::SecretManager;
 use caelumora_security::Policies;
 use std::error::Error;
 use std::sync::Arc;
+
+/// The name of the service of the stores.
+pub const STORES: &str = "stores";
 
 /// The service `stores`: the stores the configuration names, over the backends the plugins bring,
 /// each store checked by the policies.
@@ -62,21 +65,20 @@ impl Plugin for StorePlugin {
     /// Registers the service `stores`, which gathers the backends of the stores the plugins bring
     /// and opens its stores once every kind is known.
     fn register(&self, builder: &mut PluginBuilder<'_>) -> Result<(), WiringError> {
-        let services = Reach::of(Circle::Platform, &[Role::Service]);
         let service = match self.stores.clone() {
             #[cfg(any(test, feature = "test-support"))]
             Stores::Given(persistence) => {
-                ServiceDecl::new("stores", move |_| Ok(opened(persistence.clone())))
+                ServiceDecl::new(STORES, move |_| Ok(opened(persistence.clone())))
             }
             Stores::Configured(config) => {
-                ServiceDecl::new("stores", move |wiring| Ok(opened(configured(wiring, &config)?)))
+                ServiceDecl::new(STORES, move |wiring| Ok(opened(configured(wiring, &config)?)))
                     .uses::<Policies>()
                     .uses::<SecretManager>()
             }
         };
         // Given stores, too, hold the backends the plugins bring, which they leave unused.
         let service = service.needs::<dyn BackendFactories<dyn PersistenceBackend>>();
-        builder.service(service.provides::<Persistence>(services))
+        builder.service(service.provides::<Persistence>(Reach::SERVICES))
     }
 }
 
@@ -152,32 +154,18 @@ mod tests {
         }
 
         fn register(&self, builder: &mut PluginBuilder<'_>) -> Result<(), WiringError> {
-            let services = Reach::of(Circle::Platform, &[Role::Service]);
-            let policies = self.policies.clone();
-            let secrets =
-                Arc::new(SecretManager::without_vaults(Arc::clone(policies.access_policy())));
-            builder.service(
-                ServiceDecl::new("policies", move |_| {
-                    Ok(Provided::new().with(Arc::new(policies.clone())))
-                })
-                .provides::<Policies>(services),
-            )?;
-            builder.service(
-                ServiceDecl::new(
-                    "secrets",
-                    move |_| Ok(Provided::new().with(Arc::clone(&secrets))),
-                )
-                .provides::<SecretManager>(services),
-            )?;
+            let policies = Arc::new(self.policies.clone());
+            let secrets = SecretManager::without_vaults(Arc::clone(policies.access_policy()));
+            builder.service(ServiceDecl::given("policies").offers(policies, Reach::SERVICES))?;
+            let secrets = ServiceDecl::given("secrets").offers(Arc::new(secrets), Reach::SERVICES);
+            builder.service(secrets)?;
             for name in ["noting", "noted"] {
-                builder.service(
-                    ServiceDecl::new(name, move |_| {
-                        Ok(Provided::new().with::<dyn BackendFactories<dyn PersistenceBackend>>(
-                            Arc::new(Noting(name)),
-                        ))
-                    })
-                    .provides::<dyn BackendFactories<dyn PersistenceBackend>>(services),
-                )?;
+                let noting = Arc::new(Noting(name));
+                let service = ServiceDecl::given(name);
+                builder.service(service.offers::<dyn BackendFactories<dyn PersistenceBackend>>(
+                    noting,
+                    Reach::SERVICES,
+                ))?;
             }
             let used = Arc::clone(&self.used);
             builder.service(

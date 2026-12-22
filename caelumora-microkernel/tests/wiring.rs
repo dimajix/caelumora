@@ -7,7 +7,7 @@ mod common;
 use caelumora_microkernel::{
     FrontendDecl, Plugin, PluginBuilder, Provided, Reach, ServiceDecl, WiringError,
 };
-use common::{built, refused, Brings, FRONTENDS, SERVICES};
+use common::{built, refused, Brings, FRONTENDS};
 use std::error::Error;
 use std::sync::Arc;
 
@@ -31,8 +31,7 @@ struct Room(pub Arc<dyn Lamp>);
 
 /// The service `lamp`, which provides a `Lamp` of the light 7 to whom `reach` admits.
 fn lamp(reach: Reach) -> ServiceDecl {
-    ServiceDecl::new("lamp", |_| Ok(Provided::new().with::<dyn Lamp>(Arc::new(Bulb(7)))))
-        .provides::<dyn Lamp>(reach)
+    ServiceDecl::given("lamp").offers::<dyn Lamp>(Arc::new(Bulb(7)), reach)
 }
 
 /// The service `room`, made of the `Lamp`, which provides a `Room` to the frontends.
@@ -44,7 +43,7 @@ fn room() -> ServiceDecl {
 
 #[tokio::test]
 async fn a_service_is_made_after_those_it_uses() {
-    let house = Brings("house", || vec![room(), lamp(SERVICES)]);
+    let house = Brings("house", || vec![room(), lamp(Reach::SERVICES)]);
     let wired = built(vec![Arc::new(house)]).unwrap();
     let microkernel = wired.open().await.unwrap();
     let terminal = FrontendDecl::new("terminal", |wiring| wiring.get::<Room>()).uses::<Room>();
@@ -52,10 +51,27 @@ async fn a_service_is_made_after_those_it_uses() {
     assert_eq!(room.0.light(), 7, "registered first, made of the lamp all the same");
 }
 
+/// A given service provides what it is offered, and a service with a factory what it is offered
+/// beside what it makes.
+#[tokio::test]
+async fn a_service_provides_what_it_is_offered() {
+    let house = Brings("house", || {
+        let lamp =
+            ServiceDecl::given("lamp").offers::<dyn Lamp>(Arc::new(Bulb(3)), Reach::SERVICES);
+        vec![room().offers(Arc::new(4_u32), FRONTENDS), lamp]
+    });
+    let microkernel = built(vec![Arc::new(house)]).unwrap().open().await.unwrap();
+    let terminal =
+        FrontendDecl::new("terminal", |wiring| Ok((wiring.get::<Room>()?, wiring.get::<u32>()?)));
+    let (room, number) = microkernel.frontend(terminal.uses::<Room>().uses::<u32>()).unwrap();
+    assert_eq!(room.0.light(), 3, "the lamp offered");
+    assert_eq!(*number, 4, "offered beside the room made");
+}
+
 /// A service that would panic if it were made: beside a declaration that is refused, it shows that
 /// no factory runs before every declaration is checked.
 fn untouched() -> ServiceDecl {
-    ServiceDecl::new("untouched", |_| panic!("made")).provides::<u32>(SERVICES)
+    ServiceDecl::new("untouched", |_| panic!("made")).provides::<u32>(Reach::SERVICES)
 }
 
 /// Refuses to register, as a plugin does whose own part cannot be made.
@@ -93,7 +109,7 @@ fn an_interface_that_was_not_declared_is_refused() {
         let room = ServiceDecl::new("room", |wiring| {
             Ok(Provided::new().with(Arc::new(Room(wiring.get()?))))
         });
-        vec![lamp(SERVICES), room.provides::<Room>(FRONTENDS)]
+        vec![lamp(Reach::SERVICES), room.provides::<Room>(FRONTENDS)]
     });
     let error = refused(vec![Arc::new(house)]);
     assert!(
@@ -126,8 +142,8 @@ fn an_interface_that_does_not_reach_its_client_is_refused() {
 
 #[test]
 fn a_service_registered_again_is_refused_with_both_plugins() {
-    let first = Brings("house", || vec![lamp(SERVICES)]);
-    let again = Brings("garden", || vec![lamp(SERVICES)]);
+    let first = Brings("house", || vec![lamp(Reach::SERVICES)]);
+    let again = Brings("garden", || vec![lamp(Reach::SERVICES)]);
     assert_eq!(
         refused(vec![Arc::new(first), Arc::new(again)]).to_string(),
         "the service lamp is registered by the plugin house and again by the plugin garden"
@@ -137,8 +153,8 @@ fn a_service_registered_again_is_refused_with_both_plugins() {
 #[test]
 fn an_interface_two_services_provide_is_refused_with_both() {
     let house = Brings("house", || {
-        let torch = ServiceDecl::new("torch", |_| Ok(Provided::new()));
-        vec![untouched(), lamp(SERVICES), torch.provides::<dyn Lamp>(SERVICES)]
+        let torch = ServiceDecl::given("torch");
+        vec![untouched(), lamp(Reach::SERVICES), torch.provides::<dyn Lamp>(Reach::SERVICES)]
     });
     let error = refused(vec![Arc::new(house)]);
     assert!(
@@ -152,7 +168,7 @@ fn an_interface_two_services_provide_is_refused_with_both() {
 fn an_interface_declared_and_not_made_is_refused() {
     let house = Brings("house", || {
         let dark = ServiceDecl::new("dark", |_| Ok(Provided::new().with(Arc::new(Bulb(0)))));
-        vec![dark.provides::<dyn Lamp>(SERVICES)]
+        vec![dark.provides::<dyn Lamp>(Reach::SERVICES)]
     });
     let error = refused(vec![Arc::new(house)]);
     assert!(
@@ -168,7 +184,7 @@ fn services_that_use_each_other_are_refused_before_any_is_made() {
     let house = Brings("house", || {
         let chicken = ServiceDecl::new("chicken", |_| panic!("made")).uses::<u8>();
         let egg = ServiceDecl::new("egg", |_| panic!("made")).uses::<u16>();
-        vec![chicken.provides::<u16>(SERVICES), egg.provides::<u8>(SERVICES)]
+        vec![chicken.provides::<u16>(Reach::SERVICES), egg.provides::<u8>(Reach::SERVICES)]
     });
     let error = refused(vec![Arc::new(house)]);
     assert!(
@@ -180,7 +196,7 @@ fn services_that_use_each_other_are_refused_before_any_is_made() {
 
 #[tokio::test]
 async fn a_frontend_is_handed_what_it_declared_and_its_reach_admits() {
-    let house = Brings("house", || vec![lamp(SERVICES), room()]);
+    let house = Brings("house", || vec![lamp(Reach::SERVICES), room()]);
     let wired = built(vec![Arc::new(house)]).unwrap();
     let microkernel = wired.open().await.unwrap();
 

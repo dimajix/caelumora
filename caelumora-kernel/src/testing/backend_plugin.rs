@@ -2,9 +2,7 @@
 
 use caelumora_api::error::RegisteredTwice;
 use caelumora_factory::{BackendFactories, Backends};
-use caelumora_microkernel::{
-    Circle, Plugin, PluginBuilder, Provided, Reach, Role, ServiceDecl, WiringError,
-};
+use caelumora_microkernel::{Plugin, PluginBuilder, Reach, ServiceDecl, WiringError};
 use std::sync::Arc;
 
 /// How a `BackendPlugin` registers its backends of `T`, under the origin it is given.
@@ -33,13 +31,8 @@ impl<T: ?Sized + 'static> Plugin for BackendPlugin<T> {
 
     fn register(&self, builder: &mut PluginBuilder<'_>) -> Result<(), WiringError> {
         let brought = Arc::new(Self { name: self.name, register: Arc::clone(&self.register) });
-        builder.service(
-            ServiceDecl::new(self.name, move |_| {
-                let brought = Arc::clone(&brought);
-                Ok(Provided::new().with::<dyn BackendFactories<T>>(brought))
-            })
-            .provides::<dyn BackendFactories<T>>(Reach::of(Circle::Platform, &[Role::Service])),
-        )
+        let service = ServiceDecl::given(self.name);
+        builder.service(service.offers::<dyn BackendFactories<T>>(brought, Reach::SERVICES))
     }
 }
 

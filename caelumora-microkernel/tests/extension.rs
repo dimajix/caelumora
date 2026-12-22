@@ -9,7 +9,7 @@ use caelumora_microkernel::{
     Circle, FrontendDecl, MicrokernelBuilder, Plugin, Provided, Reach, Role, ServiceDecl,
     WiringError,
 };
-use common::{built, refused, Brings, FRONTENDS, SERVICES};
+use common::{built, refused, Brings, FRONTENDS};
 use std::sync::Arc;
 
 /// An extension point: a light a service brings to the hall.
@@ -32,10 +32,7 @@ struct Hall(Vec<(&'static str, u32)>);
 
 /// The service `name`, which brings a light of `brightness` to whom `reach` admits.
 fn candle(name: &'static str, brightness: u32, reach: Reach) -> ServiceDecl {
-    ServiceDecl::new(name, move |_| {
-        Ok(Provided::new().with::<dyn Light>(Arc::new(Candle(brightness))))
-    })
-    .provides::<dyn Light>(reach)
+    ServiceDecl::given(name).offers::<dyn Light>(Arc::new(Candle(brightness)), reach)
 }
 
 /// The service `hall`, the holder of the lights, which provides a `Hall` to whom `reach` admits.
@@ -62,8 +59,8 @@ async fn hall_of(plugins: Vec<Arc<dyn Plugin>>) -> Arc<Hall> {
 
 #[tokio::test]
 async fn an_extension_point_is_gathered_from_every_provider_listed() {
-    let house = Brings("house", || vec![hall(FRONTENDS), candle("wax", 3, SERVICES)]);
-    let garden = Brings("garden", || vec![candle("torch", 5, SERVICES)]);
+    let house = Brings("house", || vec![hall(FRONTENDS), candle("wax", 3, Reach::SERVICES)]);
+    let garden = Brings("garden", || vec![candle("torch", 5, Reach::SERVICES)]);
     let hall = hall_of(vec![Arc::new(house), Arc::new(garden)]).await;
     let gathered = [("house", 3), ("garden", 5)];
     assert_eq!(hall.0, gathered, "registered first, made after both, in the order listed");
@@ -81,14 +78,12 @@ async fn an_extension_point_is_gathered_in_the_order_listed_not_made() {
             wiring.get::<Fuel>()?;
             Ok(Provided::new().with::<dyn Light>(Arc::new(Candle(5))))
         });
-        vec![hall(FRONTENDS), torch.uses::<Fuel>().provides::<dyn Light>(SERVICES)]
+        vec![hall(FRONTENDS), torch.uses::<Fuel>().provides::<dyn Light>(Reach::SERVICES)]
     });
     let garden = Brings("garden", || {
-        let oil = ServiceDecl::new("oil", |_| {
-            let light: Arc<dyn Light> = Arc::new(Candle(2));
-            Ok(Provided::new().with(light).with(Arc::new(Fuel)))
-        });
-        vec![oil.provides::<dyn Light>(SERVICES).provides::<Fuel>(SERVICES)]
+        let oil =
+            ServiceDecl::given("oil").offers::<dyn Light>(Arc::new(Candle(2)), Reach::SERVICES);
+        vec![oil.offers(Arc::new(Fuel), Reach::SERVICES)]
     });
     let hall = hall_of(vec![Arc::new(house), Arc::new(garden)]).await;
     assert_eq!(hall.0, [("house", 5), ("garden", 2)], "the torch first, as its plugin is");
@@ -97,8 +92,8 @@ async fn an_extension_point_is_gathered_in_the_order_listed_not_made() {
 /// Plugins listed by a later call come after those listed before.
 #[tokio::test]
 async fn plugins_listed_later_are_gathered_after() {
-    let house = Brings("house", || vec![hall(FRONTENDS), candle("wax", 5, SERVICES)]);
-    let garden = Brings("garden", || vec![candle("torch", 2, SERVICES)]);
+    let house = Brings("house", || vec![hall(FRONTENDS), candle("wax", 5, Reach::SERVICES)]);
+    let garden = Brings("garden", || vec![candle("torch", 2, Reach::SERVICES)]);
     let first: Vec<Arc<dyn Plugin>> = vec![Arc::new(house)];
     let later: Vec<Arc<dyn Plugin>> = vec![Arc::new(garden)];
     let builder = MicrokernelBuilder::new().with_platform(first).with_platform(later);
@@ -115,8 +110,9 @@ async fn an_extension_point_nobody_provides_is_gathered_empty() {
 
 #[test]
 fn an_extension_point_is_handed_to_its_holder_alone() {
-    let house: Arc<dyn Plugin> =
-        Arc::new(Brings("house", || vec![hall(SERVICES), candle("wax", 3, SERVICES)]));
+    let house: Arc<dyn Plugin> = Arc::new(Brings("house", || {
+        vec![hall(Reach::SERVICES), candle("wax", 3, Reach::SERVICES)]
+    }));
     let second = Brings("garden", || {
         vec![ServiceDecl::new("porch", |_| panic!("made")).needs::<dyn Light>()]
     });
@@ -161,7 +157,7 @@ fn an_extension_point_gathered_and_not_needed_is_refused() {
             wiring.all::<dyn Light>()?;
             Ok(Provided::new())
         });
-        vec![blind, candle("wax", 3, SERVICES)]
+        vec![blind, candle("wax", 3, Reach::SERVICES)]
     });
     let error = refused(vec![Arc::new(house)]);
     assert!(
@@ -179,7 +175,7 @@ fn a_need_is_not_got_and_a_use_not_gathered() {
             wiring.get::<dyn Light>()?;
             Ok(Provided::new())
         });
-        vec![greedy.needs::<dyn Light>(), candle("wax", 3, SERVICES)]
+        vec![greedy.needs::<dyn Light>(), candle("wax", 3, Reach::SERVICES)]
     });
     let error = refused(vec![Arc::new(got)]);
     assert!(
@@ -192,8 +188,8 @@ fn a_need_is_not_got_and_a_use_not_gathered() {
             wiring.all::<Fuel>()?;
             Ok(Provided::new())
         });
-        let fuel = ServiceDecl::new("fuel", |_| Ok(Provided::new().with(Arc::new(Fuel))));
-        vec![porch.uses::<Fuel>(), fuel.provides::<Fuel>(SERVICES)]
+        let fuel = ServiceDecl::given("fuel").offers(Arc::new(Fuel), Reach::SERVICES);
+        vec![porch.uses::<Fuel>(), fuel]
     });
     let error = refused(vec![Arc::new(gathered)]);
     assert!(
@@ -204,7 +200,7 @@ fn a_need_is_not_got_and_a_use_not_gathered() {
 
 #[test]
 fn a_provider_its_reach_keeps_from_the_holder_is_refused() {
-    let house = Brings("house", || vec![hall(SERVICES), candle("wax", 3, FRONTENDS)]);
+    let house = Brings("house", || vec![hall(Reach::SERVICES), candle("wax", 3, FRONTENDS)]);
     let error = refused(vec![Arc::new(house)]);
     assert!(
         matches!(&error, WiringError::Unreachable { client, interface, .. }
@@ -219,7 +215,7 @@ fn a_provider_that_uses_its_holder_is_a_cycle() {
     let house = Brings("house", || {
         let hall = ServiceDecl::new("hall", |_| panic!("made")).needs::<dyn Light>();
         let lantern = ServiceDecl::new("lantern", |_| panic!("made")).uses::<Hall>();
-        vec![hall.provides::<Hall>(SERVICES), lantern.provides::<dyn Light>(SERVICES)]
+        vec![hall.provides::<Hall>(Reach::SERVICES), lantern.provides::<dyn Light>(Reach::SERVICES)]
     });
     let error = refused(vec![Arc::new(house)]);
     assert!(
