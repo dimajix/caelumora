@@ -21,7 +21,7 @@ use caelumora_domain::chain::Position;
 use caelumora_domain::channel::ThreadId;
 use caelumora_domain::history::{Audience, Heard, Reader, Recorded, Takes};
 use caelumora_domain::security::{Refused, SecurityAttributes};
-use caelumora_domain::store::Stored;
+use caelumora_domain::store::{StoreResultExt, Stored};
 use caelumora_domain::user::UserId;
 use caelumora_security::{
     AccessQuestions, ActionType, Enforcement, SecurityContext, Verb, APPROVE, READ_CONTEXT,
@@ -637,9 +637,14 @@ impl ChannelLoop {
         }
         let ActorId::Agent(agent) = sender else { return HashSet::new() };
         let system = SecurityContext::system();
-        let found = self.agents.controller(&system, agent).await;
-        let attributes = match found.map(|agent| agent.security_attributes()) {
-            Ok(attributes) => attributes,
+        let found = self.agents.controller(&system, agent).await.optional();
+        let attributes = match found {
+            Ok(Some(found)) => found.security_attributes(),
+            // Deleted while its messages still arrive, until the channel stops its actor.
+            Ok(None) => {
+                debug!("The agent {agent} is read by no context: it does not exist");
+                return HashSet::new();
+            }
             Err(e) => {
                 warn!("Whose context the agent {agent} is read by could not be asked: {e}");
                 return HashSet::new();
@@ -666,10 +671,8 @@ impl ChannelLoop {
     /// system's word as `context_readers_of` asks it, with the rights as they are now: what it
     /// reads the history with (`Reader::Participant`). On the system's word, unlike a read of the
     /// history (`ChannelView::contexts_read`), which is the viewer's own act: what the inbox is
-    /// delivered the channel decides on its own. None of an agent whose attributes cannot be read.
-    /// A deleted agent is left out only once no controller of it lives, as
-    /// `AgentManager::controller` hands it out while one does; the read of the history
-    /// (`ChannelView::contexts_read`) leaves it out at once.
+    /// delivered the channel decides on its own. None of an agent whose attributes cannot be read,
+    /// a deleted one among them once this instance took its deletion in.
     async fn contexts_read_by(
         &self,
         reader: ActorId,

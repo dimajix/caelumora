@@ -180,8 +180,9 @@ A type is the unit of its interface, as a class is:
     private; never a reach of its own. A method one caller elsewhere needs is part of the
     interface, and named as such, or its work is the owner's.
 *   **A type's `impl` stays in its module**, since what is private is private to the module; a part
-    is a type of its own. Exceptions: the conditions of `Filter` beside each kind's fields, and a
-    type's testing block.
+    is a type of its own. A trait implemented for it only where its parameters are of a trait of
+    another module stays with that trait. Exceptions: the conditions of `Filter` beside each kind's
+    fields, and a type's testing block.
 *   **Types in one module see each other's private parts:** a type with invariants of its own has
     a module of its own.
 *   **Configured, then used:** a value is configured by its maker, in its constructor or by a

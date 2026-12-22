@@ -5,7 +5,7 @@
 use super::directories::WorkDirectories;
 use super::extension::Extensions;
 use super::Kernel;
-use crate::agent::AgentManager;
+use crate::agent::{AgentController, AgentManager};
 use crate::backend::{Backends, NamedBackends};
 use crate::component::{ComponentBuilder, ComponentRegistry};
 use crate::content::ContentStorage;
@@ -14,7 +14,7 @@ use crate::group::{GroupManager, ParticipantGroups};
 use crate::library::ForLibrary;
 use crate::lock;
 use crate::plugin::Plugin;
-use crate::project::{OwnProject, ProjectManager};
+use crate::project::{OwnProject, ProjectController, ProjectManager};
 use crate::registration::{Origin, Registrations};
 use crate::scoped::scope_holders;
 use crate::seed::SeedSection;
@@ -29,7 +29,7 @@ use crate::session::{SessionManager, SessionRegister};
 use crate::user::{UserBackend, UserManager};
 use crate::workspace::reaper::ProcessReaper;
 use crate::workspace::storage::WorkspaceStorage;
-use crate::workspace::{UsableWorkspace, WorkspaceManager, WorkspaceUse};
+use crate::workspace::{UsableWorkspace, WorkspaceController, WorkspaceManager, WorkspaceUse};
 use anyhow::{bail, Context, Result};
 use caelumora_api::actor::{AgentFactory, Threads};
 use caelumora_api::component::Face;
@@ -40,12 +40,12 @@ use caelumora_api::library::Library;
 use caelumora_api::session_operations::{SessionOperationsReader, SessionOperationsWriter};
 use caelumora_api::staging::Committing;
 use caelumora_api::workspace::{WorkspaceReader, WorkspaceWriter};
-use caelumora_domain::agent::{Agent, PersonalityKind};
+use caelumora_domain::agent::{Agent, AgentId, PersonalityKind};
 use caelumora_domain::approval::ApprovalRule;
 use caelumora_domain::channel::Channel;
 use caelumora_domain::component::ComponentConfig;
 use caelumora_domain::config::{AppConfig, BackendConfig};
-use caelumora_domain::project::Project;
+use caelumora_domain::project::{Project, ProjectId};
 use caelumora_domain::prompt_catalogue::{
     PromptCatalogue, DEFAULT_VARIANT, KERNEL, KERNEL_PROMPTS,
 };
@@ -54,10 +54,11 @@ use caelumora_domain::session::Session;
 use caelumora_domain::store::{NoEntity, StoreResult, Stored};
 use caelumora_domain::turn::StagedChange;
 use caelumora_domain::type_map::{ErasedArc, TypeKey};
-use caelumora_domain::workspace::Workspace;
+use caelumora_domain::workspace::{Workspace, WorkspaceId};
 use caelumora_entity::dependent::Dependent;
 use caelumora_entity::document::NamedGroups;
 use caelumora_entity::lifecycle::Lifecycle;
+use caelumora_entity::registry::LiveRegistry;
 use caelumora_entity::scoped::{HeldKind, ScopeHolders, ScopedEntities};
 use caelumora_events::bus::EventBus;
 use caelumora_locks::{ProcedureExecutor, SessionLeases};
@@ -311,17 +312,21 @@ impl KernelBuilder {
         let groups = Arc::new(GroupManager::new(group_lifecycle, users));
         let places: Arc<dyn Dependent<Workspace>> =
             Arc::<NamedBackends<dyn WorkspaceStorage>>::clone(&storages);
+        let workspace_controllers = Arc::new(LiveRegistry::default());
+        let live: Arc<dyn Dependent<Workspace>> =
+            Arc::<LiveRegistry<WorkspaceId, WorkspaceController>>::clone(&workspace_controllers);
         let workspace_lifecycle = Arc::new(
             Lifecycle::new(
                 &entity_stores.workspaces,
                 Arc::<EventBus>::clone(&event_bus),
                 Arc::clone(&access_policy),
             )
-            .with_dependents(vec![places])
+            .with_dependents(vec![places, live])
             .guarded(&scope_holders),
         );
         let workspaces = Arc::new(WorkspaceManager::new(
             Arc::clone(&workspace_lifecycle),
+            workspace_controllers,
             Arc::clone(&storages),
             Arc::<GroupManager>::clone(&groups),
             Arc::clone(&event_bus),
@@ -706,16 +711,28 @@ impl KernelBuilder {
         Arc::new(lifecycle.with_part(Arc::<ParticipantGroups>::clone(&self.participant_groups)))
     }
 
-    /// The lifecycle of projects, with the group of their members as their dependent part.
-    fn project_lifecycle(&self) -> Arc<Lifecycle<Project>> {
-        let lifecycle = self.lifecycle(&self.entity_stores.projects, Vec::new());
+    /// The lifecycle of projects, with the group of their members as their dependent part, and
+    /// `controllers`, where their controllers live, as their dependent.
+    fn project_lifecycle(
+        &self,
+        controllers: &Arc<LiveRegistry<ProjectId, ProjectController>>,
+    ) -> Arc<Lifecycle<Project>> {
+        let live: Arc<dyn Dependent<Project>> =
+            Arc::<LiveRegistry<ProjectId, ProjectController>>::clone(controllers);
+        let lifecycle = self.lifecycle(&self.entity_stores.projects, vec![live]);
         Arc::new(lifecycle.with_part(Arc::<ParticipantGroups>::clone(&self.participant_groups)))
     }
 
-    /// The manager of the agents `agents` keeps, asking the managers of users and groups.
-    fn agent_manager(&self, agents: Arc<Lifecycle<Agent>>) -> AgentManager {
+    /// The manager of the agents `agents` keeps, whose controllers live in `controllers`, asking
+    /// the managers of users and groups.
+    fn agent_manager(
+        &self,
+        agents: Arc<Lifecycle<Agent>>,
+        controllers: Arc<LiveRegistry<AgentId, AgentController>>,
+    ) -> AgentManager {
         AgentManager::new(
             agents,
+            controllers,
             Arc::clone(&self.entity_stores.personalities),
             Arc::clone(&self.user_manager),
             Arc::<GroupManager>::clone(&self.groups),
@@ -724,10 +741,16 @@ impl KernelBuilder {
         )
     }
 
-    /// The manager of the projects `projects` keeps, asking the managers of users and groups.
-    fn project_manager(&self, projects: Arc<Lifecycle<Project>>) -> ProjectManager {
+    /// The manager of the projects `projects` keeps, whose controllers live in `controllers`,
+    /// asking the managers of users and groups.
+    fn project_manager(
+        &self,
+        projects: Arc<Lifecycle<Project>>,
+        controllers: Arc<LiveRegistry<ProjectId, ProjectController>>,
+    ) -> ProjectManager {
         ProjectManager::new(
             projects,
+            controllers,
             Arc::<UserManager>::clone(&self.user_manager),
             Arc::<GroupManager>::clone(&self.groups),
             Arc::clone(&self.event_bus),
@@ -893,11 +916,15 @@ impl KernelBuilder {
         self.component_registry.set_defaults(&self.component_defaults)?;
         let prompts = self.complete_prompts()?;
         let states = Arc::new(States(self.persistence.state_store()));
-        let of_agents: [Arc<dyn Dependent<Agent>>; 1] = [Arc::<States>::clone(&states)];
+        let agent_controllers = Arc::new(LiveRegistry::default());
+        let of_agents: [Arc<dyn Dependent<Agent>>; 2] = [
+            Arc::<States>::clone(&states),
+            Arc::<LiveRegistry<AgentId, AgentController>>::clone(&agent_controllers),
+        ];
         let agent_lifecycle =
             self.lifecycle(&self.entity_stores.agents, self.dependents_of(of_agents));
         let agent_lifecycle = Arc::new(agent_lifecycle.guarded(&self.scope_holders));
-        let agents = Arc::new(self.agent_manager(Arc::clone(&agent_lifecycle)));
+        let agents = Arc::new(self.agent_manager(Arc::clone(&agent_lifecycle), agent_controllers));
         self.provide(Arc::clone(&agents))?;
         let actor_directory = ActorDirectory::new(&self.user_manager, &agents);
         let process_reaper = ProcessReaper::new(
@@ -911,13 +938,14 @@ impl KernelBuilder {
         let of_channels: [Arc<dyn Dependent<Channel>>; 2] =
             [states, Arc::<AttachmentManager>::clone(&self.attachments)];
         let channel_lifecycle = self.channel_lifecycle(self.dependents_of(of_channels));
-        let project_lifecycle = self.project_lifecycle();
+        let project_controllers = Arc::new(LiveRegistry::default());
+        let project_lifecycle = self.project_lifecycle(&project_controllers);
         let own_projects = Arc::new(OwnProject::new(&project_lifecycle));
         let session_lifecycle = self.session_lifecycle(&channel_lifecycle, &own_projects);
         let scoped = Arc::new(ScopedEntities::new(self.held_kinds(agent_lifecycle)));
         let participation = Arc::new(Participation::new(&self.policies));
         let user_channel_states = Arc::new(self.user_channel_states());
-        let projects = Arc::new(self.project_manager(project_lifecycle));
+        let projects = Arc::new(self.project_manager(project_lifecycle, project_controllers));
         let component_builder = Arc::new(ComponentBuilder::new(
             Arc::new(self.component_registry),
             Arc::clone(&self.entity_stores.component_bundles),

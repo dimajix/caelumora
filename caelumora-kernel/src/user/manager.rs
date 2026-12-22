@@ -7,7 +7,7 @@ use super::controller::UserLoader;
 use super::{AuthError, AuthResult, Credential, UserBackend, UserController};
 use async_trait::async_trait;
 use caelumora_domain::event::{Announcing, EventPublisher, GlobalEvent};
-use caelumora_domain::store::{StoreError, StoreResult, StoreResultExt, Stored};
+use caelumora_domain::store::{StoreError, StoreResult, StoreResultExt};
 use caelumora_domain::user::{User, UserId, UserProfile, UserUpdateEvent};
 use caelumora_entity::controller::SharedControllers;
 use caelumora_entity::document::NamedUsers;
@@ -44,7 +44,8 @@ impl UserManager {
     /// `profiles`.
     ///
     /// What changes is announced on `events`, which the controllers follow; each is handed out as
-    /// `policies` let read its profile.
+    /// `policies` let read its profile. They live in a registry of their own: a user is not
+    /// deleted, so no lifecycle has them follow a deletion.
     pub fn new(
         backends: Vec<Arc<dyn UserBackend>>,
         users: Arc<dyn EntityStore<User>>,
@@ -55,7 +56,7 @@ impl UserManager {
         let subscriptions = events.subscriptions();
         let events: Arc<dyn EventPublisher> = events;
         let loader = UserLoader::new(Arc::clone(&users), profiles, Arc::clone(&events));
-        let controllers = SharedControllers::new(loader, policies, subscriptions);
+        let controllers = SharedControllers::new(Arc::default(), loader, policies, subscriptions);
         Self { backends, store: users, events, controllers }
     }
 
@@ -63,21 +64,16 @@ impl UserManager {
     /// user themselves.
     ///
     /// It is the one this instance shares, loaded from the stores if none lives. The kernel reads
-    /// of a user itself, as their name or their roles, in its own name. Whether the user exists is
-    /// asked of the store at every hand-out: a controller lives on while anything holds it, also
-    /// once its user was deleted, and a deletion of a user is announced to nobody.
+    /// of a user itself, as their name or their roles, in its own name.
     ///
     /// # Errors
-    /// `StoreError::NotFound` if the user does not exist, deleted ones included, and equally if
-    /// `ctx` may not read their profile; whatever else the store reports.
+    /// `StoreError::NotFound` if the user does not exist, and equally if `ctx` may not read their
+    /// profile; whatever else the store reports.
     pub async fn controller(
         &self,
         ctx: &SecurityContext,
         id: UserId,
     ) -> StoreResult<Arc<UserController>> {
-        if !self.exists(id).await? {
-            return Err(StoreError::NotFound { entity: User::KIND.name(), id: id.to_string() });
-        }
         self.controllers.controller(ctx, id).await
     }
 
@@ -231,7 +227,8 @@ impl UserManager {
         let profiles = Arc::clone(&stores.user_profiles);
         let loader = UserLoader::new(Arc::clone(&users), profiles, Arc::clone(&events));
         let nothing = || broadcast::channel(1).1;
-        let controllers = SharedControllers::new(loader, &Policies::permitting_all(), nothing);
+        let permitting = Policies::permitting_all();
+        let controllers = SharedControllers::new(Arc::default(), loader, &permitting, nothing);
         Self { backends, store: users, events, controllers }
     }
 }
@@ -259,6 +256,7 @@ mod tests {
     use caelumora_domain::removal::Removal;
     use caelumora_domain::role::RoleId;
     use caelumora_domain::security::SecurityAttributes;
+    use caelumora_domain::store::Stored;
     use caelumora_domain::user::testing::make_user;
     use caelumora_domain::value::language::Language;
     use caelumora_domain::value::name::Name;
@@ -616,24 +614,6 @@ mod tests {
         assert!(matches!(refused, Err(StoreError::NotFound { .. })), "though it lives");
         let again = manager.controller(&SecurityContext::system(), user.id).await.unwrap();
         assert!(Arc::ptr_eq(&theirs, &again), "the one of the instance");
-    }
-
-    /// A deleted user's controller is handed out no more, though it lives, held by whoever had it.
-    #[tokio::test]
-    async fn a_deleted_users_controller_is_handed_out_no_more() {
-        let policies = Policies::permitting_all();
-        let stores = EntityStores::open(&Persistence::in_memory(), &policies).unwrap();
-        let manager =
-            UserManager::in_stores(&stores, &Arc::new(EventBus::new(&policies)), &policies);
-        let user = recorded_in(&stores).await;
-        let system = SecurityContext::system();
-        let held = manager.controller(&system, user.id).await.unwrap();
-
-        stores.users.delete(&system, user.id, &Removal::now(ActorId::System)).await.unwrap();
-
-        let refused = manager.controller(&system, user.id).await;
-        assert!(matches!(refused, Err(StoreError::NotFound { .. })), "though it lives");
-        drop(held);
     }
 
     /// A user's controller takes over a change of their profile and one of their record, each by

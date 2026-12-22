@@ -108,7 +108,8 @@ it registers, a plugin
 *   adds a dependent to agents or channels (`dependent`, a `Dependent` of the kind, which
     `KeepsBehind`), as the agent's memory is: purged by the `Lifecycle` of the kind when the entity
     is purged or discarded, after the kernel's own dependents of it, an agent's whether it is
-    purged alone or with its scope, a channel's as its session is purged;
+    purged alone or with its scope, a channel's as its session is purged; it may follow the
+    entity's deletion and restoring as well (`follow_removal`);
 *   claims its section of the configuration (`config::<C>(name)`), read as `C`, under `plugins`, and
     of the seed files (`seed_section`, a `SeedSection`), at their top level - the seed holds what
     the plugins keep, and no library claims a section of it, so that it has nothing to keep apart;

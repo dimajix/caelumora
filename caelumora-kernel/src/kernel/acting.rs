@@ -64,8 +64,8 @@ impl Acting {
 
 /// The context in which what `owner` owns is built: a channel's components, a session's
 /// commands. Such a context is what an `Acting` is given once (`ActingKind::Given`). A user's as
-/// their controller gives it, with their roles as they are now; a user who no longer exists,
-/// deleted ones included, or an owner that is no user, with none. Read in the kernel's name.
+/// their controller gives it, with their roles as they are now; a user who does not exist, or an
+/// owner that is no user, with none. Read in the kernel's name.
 ///
 /// # Errors
 /// Whatever the store reports, other than that the user is gone.
@@ -86,7 +86,6 @@ pub(crate) async fn owner_context(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use caelumora_domain::removal::Removal;
     use caelumora_domain::role::RoleId;
     use caelumora_domain::user::testing::make_user;
     use caelumora_domain::user::{User, UserId};
@@ -113,25 +112,5 @@ mod tests {
         assert!(gone.roles.is_empty(), "a user who is gone has none");
         let system = owner_context(&users, ActorId::System).await.unwrap();
         assert_eq!(system.principal_id, ActorId::System);
-    }
-
-    /// A deleted owner builds with no roles, though this instance still holds their controller.
-    #[tokio::test]
-    async fn a_deleted_owner_builds_with_no_roles() {
-        let policies = Policies::permitting_all();
-        let stores = EntityStores::open(&Persistence::in_memory(), &policies).unwrap();
-        let events = Arc::new(EventBus::new(&policies));
-        let users = UserManager::in_stores(&stores, &events, &policies);
-        let system = SecurityContext::system();
-        let staff = RoleId::new();
-        let mut alice = User { roles: vec![staff], ..make_user("alice") };
-        stores.users.create(&system, &mut alice).await.unwrap();
-        let held = users.controller(&system, alice.id).await.unwrap();
-
-        stores.users.delete(&system, alice.id, &Removal::now(ActorId::System)).await.unwrap();
-
-        let hers = owner_context(&users, ActorId::User(alice.id)).await.unwrap();
-        assert!(hers.roles.is_empty(), "deleted, she has none: {:?}", hers.roles);
-        drop(held);
     }
 }

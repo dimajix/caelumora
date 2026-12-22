@@ -169,7 +169,7 @@ A process nobody ends is ended by the kernel:
     that can change who may use a workspace in a channel and besides every minute, asks for each
     process whether some current participant of its channel could start it there, of the session
     and the channel as they are stored. It resolves the participants as a starting channel does
-    (`ActorDirectory`): a deleted user or agent counts no longer, nor one that cannot be run, such
+    (`ActorDirectory`): a deleted agent counts no longer, nor one that cannot be run, such
     as an agent whose personality is gone. It asks in each one's context with the kernel as
     initiator. A process whose question cannot be answered for now, the store failing, is kept. It
     also ends the processes of a stopped session.

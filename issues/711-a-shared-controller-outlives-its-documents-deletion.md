@@ -1,6 +1,6 @@
 # 711 — A shared controller outlives its document's deletion
 
-**Status:** open
+**Status:** done
 **Type:** question
 **Priority:** medium
 **Area:** Persistence
@@ -82,3 +82,19 @@ is held or loaded anew.
   fell behind (`ChannelLoop::contexts_read_by`) added to the places the problem names; the
   maintainer left it to this issue, with the doc comment of `contexts_read_by` saying what holds.
   A test of `owner_context` with a deleted owner through the public path added to what is done.
+- **2026-12-22** — Decided with the maintainer and done. A shared controller knows its document
+  deleted (`SharedController::is_deleted`, of its `LiveDocument`) and is handed out to nobody
+  until it is restored. It learns so from the announcement, and from catching up where
+  announcements were lost; a deletion or a restoring made in this instance it takes in before it
+  is announced, since the registry of a kind's controllers is a dependent of its lifecycle
+  (`Dependent::follow_removal`, which every way of the lifecycle to delete or restore calls once
+  stored). Asking the store at every hand-out, or waiting for the event queue at each, was
+  rejected for its cost per hand-out. A user is not deleted: no act deletes one and a record
+  deleted in the store is not supported, so the check of issue
+  [710](710-the-process-reaper-asks-in-the-name-of-who-no-longer-takes-part.md) in
+  `UserManager::controller` goes, with the read of the user store at every REST request, and with
+  it the test of `owner_context` with a deleted owner this issue was to add. What reconciles the
+  participants of a channel with the store asks the store still (`AgentManager::exists` in
+  `ActorDirectory::resolve` and `follow_agents`): of a deletion another process sharing the store
+  made, no controller here hears, until a bus the instances share (issue
+  [122](122-several-instances.md)).

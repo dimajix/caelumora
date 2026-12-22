@@ -109,7 +109,8 @@ impl ChannelLoop {
             let actor = participant.actor_id();
             let runs = self.runs(actor);
             match runs {
-                // Running: only whether it still exists matters.
+                // Running: only whether it still exists matters, asked of the store, since of a
+                // deletion another process sharing the store made, no controller here hears.
                 true => match self.agents.exists(id).await {
                     Ok(true) => {}
                     Ok(false) => {

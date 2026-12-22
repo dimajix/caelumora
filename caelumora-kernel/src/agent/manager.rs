@@ -62,11 +62,14 @@ impl fmt::Debug for AgentManager {
 impl AgentManager {
     /// The manager of the agents `agents` keeps, whose personalities lie in `personalities`.
     ///
-    /// An agent acts with the roles its owner has in `users`, and `groups` tells of the groups the
-    /// access lists name. What changes is announced as `agents` announces, and the controllers
-    /// follow `events`; each is handed out as `policies` let read its agent.
+    /// Their controllers live in `controllers`, a dependent of `agents`, so that they take in a
+    /// deletion or a restoring before it is announced. An agent acts with the roles its owner has
+    /// in `users`, and `groups` tells of the groups the access lists name. What changes is
+    /// announced as `agents` announces, and the controllers follow `events`; each is handed out as
+    /// `policies` let read its agent.
     pub fn new(
         agents: Arc<Lifecycle<Agent>>,
+        controllers: Arc<LiveRegistry<AgentId, AgentController>>,
         personalities: Arc<dyn EntityStore<Personality>>,
         users: Arc<UserManager>,
         groups: Arc<dyn NamedGroups>,
@@ -80,15 +83,16 @@ impl AgentManager {
             agents,
             personalities,
             access_policy,
-            controllers: SharedControllers::new(loader, policies, subscriptions),
+            controllers: SharedControllers::new(controllers, loader, policies, subscriptions),
             live_personalities: LiveRegistry::default(),
         }
     }
 
-    /// Whether agent `id` exists, neither deleted nor purged.
+    /// Whether agent `id` exists, neither deleted nor purged, as stored.
     ///
-    /// Asked of the store rather than of the controllers: this instance keeps an agent's controller
-    /// while an actor of it runs, also once the agent was deleted.
+    /// Asked of the store, not of the controllers: a controller that lives here learns of a
+    /// deletion made in this instance before it is announced, but of one another process sharing
+    /// the store made from nobody.
     ///
     /// # Errors
     /// Whatever the store reports but that there is none.
@@ -106,9 +110,9 @@ impl AgentManager {
     /// name, its attributes or the owner of one it builds an actor of, in its own name.
     ///
     /// # Errors
-    /// `StoreError::NotFound` if the agent was never stored, or is gone with no controller of it
-    /// alive, and equally if `ctx` may not read it; one deleted is handed out while its controller
-    /// lives (`exists` asks the store). Whatever else the store reports.
+    /// `StoreError::NotFound` if the agent does not exist, a deleted one included once this
+    /// instance took its deletion in (`exists` asks the store), and equally if `ctx` may not read
+    /// it; whatever else the store reports.
     pub async fn controller(
         &self,
         ctx: &SecurityContext,
@@ -284,21 +288,26 @@ impl AgentManager {
     ) -> Self {
         use crate::group::GroupManager;
         use crate::scoped::scope_holders;
+        use caelumora_entity::dependent::Dependent;
         let announcing = Arc::<EventBus>::clone(events);
         let policy = Arc::clone(policies.access_policy());
-        let agents = Lifecycle::new(&stores.agents, announcing, policy);
+        let controllers = Arc::new(LiveRegistry::default());
+        let live: Arc<dyn Dependent<Agent>> =
+            Arc::<LiveRegistry<AgentId, AgentController>>::clone(&controllers);
+        let agents = Lifecycle::new(&stores.agents, announcing, policy).with_dependents(vec![live]);
         let agents = Arc::new(agents.guarded(&scope_holders(stores)));
         let users = Arc::new(UserManager::in_stores(stores, events, policies));
         let announcing = Arc::<EventBus>::clone(events);
         let groups = Arc::new(GroupManager::permitting(stores, announcing));
         let personalities = Arc::clone(&stores.personalities);
-        Self::new(agents, personalities, users, groups, Arc::clone(events), policies)
+        Self::new(agents, controllers, personalities, users, groups, Arc::clone(events), policies)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::testing::TestKernel;
     use caelumora_domain::actor::ActorId;
     use caelumora_domain::agent::testing::make_personality;
     use caelumora_domain::event::{EventPublisher, GlobalEvent};
@@ -308,6 +317,7 @@ mod tests {
     use caelumora_domain::user::testing::make_user;
     use caelumora_domain::user::{User, UserId, UserUpdateEvent};
     use caelumora_domain::value::name::Name;
+    use caelumora_entity::controller::SharedController;
     use caelumora_entity::testing::eventually;
     use caelumora_security::OwnershipPolicy;
     use caelumora_store::testing::stored_agent;
@@ -351,7 +361,8 @@ mod tests {
         );
     }
 
-    /// An agent exists until it is deleted, also while this instance holds its controller.
+    /// An agent exists until it is deleted, as stored, also while this instance holds its
+    /// controller.
     #[tokio::test]
     async fn an_agent_exists_until_it_is_deleted() {
         let (stores, _, manager) = manager();
@@ -363,6 +374,27 @@ mod tests {
         assert!(manager.delete(&system, agent.id).await.unwrap());
         assert!(!manager.exists(agent.id).await.unwrap(), "deleted, though {held:?} is held");
         assert!(!manager.exists(AgentId::new()).await.unwrap(), "never made");
+    }
+
+    /// A deleted agent's controller is handed out to nobody as soon as it is deleted, though it is
+    /// held, and knows it is deleted; restored, it is handed out again, the same one. The kernel's
+    /// agents have their controllers follow so.
+    #[tokio::test]
+    async fn a_deleted_agents_controller_is_handed_out_to_nobody_at_once() {
+        let kernel = TestKernel::default().build();
+        let manager = kernel.agent_manager();
+        let agent = agent_in(kernel.entity_stores()).await;
+        let system = SecurityContext::system();
+        let held = manager.controller(&system, agent.id).await.unwrap();
+
+        assert!(manager.delete(&system, agent.id).await.unwrap(), "deleted");
+        let refused = manager.controller(&system, agent.id).await;
+        assert!(matches!(refused, Err(StoreError::NotFound { .. })), "though it is held");
+        assert!(held.is_deleted(), "it knows");
+
+        manager.restore(&system, agent.id).await.unwrap();
+        let again = manager.controller(&system, agent.id).await.unwrap();
+        assert!(Arc::ptr_eq(&again, &held), "the one that lives");
     }
 
     #[tokio::test]
@@ -466,27 +498,6 @@ mod tests {
         bus.publish(given, SecurityAttributes::systems());
 
         eventually(|| agent.security_context(None).roles == alice.roles, "it has her roles").await;
-    }
-
-    /// An agent loaded once its owner is deleted acts with no roles, though their controller lives
-    /// on, held by an agent of theirs loaded before.
-    #[tokio::test]
-    async fn an_agent_loaded_once_its_owner_is_deleted_acts_with_no_roles() {
-        let (stores, _, manager) = manager();
-        let system = SecurityContext::system();
-        let staff = RoleId::new();
-        let mut alice = User { roles: vec![staff], ..make_user("alice") };
-        stores.users.create(&system, &mut alice).await.unwrap();
-        let owner = ActorId::User(alice.id);
-        let before = stored_agent(&stores, "before", make_personality("plain"), owner).await;
-        let after = stored_agent(&stores, "after", make_personality("other"), owner).await;
-        let before = manager.controller(&system, before.id).await.unwrap();
-
-        stores.users.delete(&system, alice.id, &Removal::now(ActorId::System)).await.unwrap();
-
-        let after = manager.controller(&system, after.id).await.unwrap();
-        assert_eq!(after.security_context(None).roles, [], "loaded once she is deleted");
-        drop(before);
     }
 
     /// The actors of a personality's agents answer from one copy of it, which takes in what is

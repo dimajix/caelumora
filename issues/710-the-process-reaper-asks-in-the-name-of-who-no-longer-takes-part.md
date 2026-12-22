@@ -76,3 +76,7 @@ only participant is a deleted user is ended.
 - **2026-12-21** — Accepted by the maintainer and merged into `main`; done. The cost of B, a read
   of the user store at every REST request, is accepted for now; a way without it is sought in
   issue [711](711-a-shared-controller-outlives-its-documents-deletion.md).
+- **2026-12-22** — Issue [711](711-a-shared-controller-outlives-its-documents-deletion.md) takes B
+  back: a user is not deleted, and a record deleted in the store is not supported, so
+  `UserManager::controller` asks the store no more, and the tests of a deleted user (the reaper's,
+  the REST server's, the directory's, the owner's) go with it.
