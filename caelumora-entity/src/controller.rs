@@ -239,7 +239,6 @@ impl<C: SharedController> Dependent<C::Document> for LiveRegistry<IdOf<C>, C> {
 mod tests {
     use super::*;
     use crate::lifecycle::Lifecycle;
-    use crate::testing::eventually;
     use arc_swap::ArcSwap;
     use caelumora_domain::actor::ActorId;
     use caelumora_domain::agent::testing::make_personality;
@@ -249,12 +248,14 @@ mod tests {
     use caelumora_domain::security::SecurityAttributes;
     use caelumora_domain::session::SessionId;
     use caelumora_domain::store::StoreResultExt;
+    use caelumora_domain::testing::eventually;
     use caelumora_domain::user::UserId;
     use caelumora_domain::value::name::Name;
     use caelumora_security::OwnershipPolicy;
     use caelumora_store::testing::stored_agent;
     use caelumora_store::{EntityStore, EntityStores, Persistence};
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+    use std::time::Duration;
     use tokio::sync::broadcast::{self, Sender};
     use tokio::task;
     use uuid::Uuid;
@@ -407,7 +408,10 @@ mod tests {
         // Read in order: once the last is read again, so is everything before it.
         renamed(&events, last.id());
 
-        eventually(|| last.reloads() == 1, "the last change is read").await;
+        eventually(Duration::from_secs(2), "the last change is read", async || {
+            (last.reloads() == 1).then_some(())
+        })
+        .await;
         assert_eq!(helper.reloads(), 1, "for the one change announced about it");
     }
 
@@ -438,7 +442,10 @@ mod tests {
         renamed(&agent_events, helper.id());
 
         // Caught up, then read again for the last: everything of the lag is done.
-        eventually(|| helper.reloads() == 2, "read anew, and for its own change").await;
+        eventually(Duration::from_secs(2), "read anew, and for its own change", async || {
+            (helper.reloads() == 2).then_some(())
+        })
+        .await;
         assert_eq!(other.reloads(), 1, "every live one of the kind read anew");
         assert_eq!(project.reloads(), 0, "none of another kind");
     }
@@ -459,7 +466,10 @@ mod tests {
         stores.agents.delete(&system, helper.id, &Removal::now(owner)).await.unwrap();
         events.send(Arc::new(GlobalEvent::deleted::<Agent>(&helper.address()))).unwrap();
 
-        eventually(|| held.is_deleted(), "it learns of its deletion").await;
+        eventually(Duration::from_secs(2), "it learns of its deletion", async || {
+            held.is_deleted().then_some(())
+        })
+        .await;
         let refused = controllers.controller(&system, helper.id).await;
         assert!(matches!(refused, Err(StoreError::NotFound { .. })), "though it lives");
         assert_eq!(held.shown().name, helper.name, "it shows the document as it last stood");
@@ -467,7 +477,10 @@ mod tests {
         stores.agents.restore(&system, helper.id).await.unwrap();
         events.send(Arc::new(GlobalEvent::restored::<Agent>(&helper.address()))).unwrap();
 
-        eventually(|| !held.is_deleted(), "it learns of its restoring").await;
+        eventually(Duration::from_secs(2), "it learns of its restoring", async || {
+            (!held.is_deleted()).then_some(())
+        })
+        .await;
         let again = controllers.controller(&system, helper.id).await.unwrap();
         assert!(Arc::ptr_eq(&again, &held), "the one that lives");
         assert_eq!(loads.load(Ordering::SeqCst), 1, "made once");
@@ -522,7 +535,10 @@ mod tests {
         renamed(&events, AgentId::new());
         renamed(&events, AgentId::new());
 
-        eventually(|| held.is_deleted(), "found deleted as it is read again").await;
+        eventually(Duration::from_secs(2), "found deleted as it is read again", async || {
+            held.is_deleted().then_some(())
+        })
+        .await;
         let refused = controllers.controller(&system, helper.id).await;
         assert!(matches!(refused, Err(StoreError::NotFound { .. })), "handed out to nobody");
     }

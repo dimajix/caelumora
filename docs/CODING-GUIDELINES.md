@@ -443,5 +443,7 @@ is a [finding](../AGENTS.md#findings), and no visibility is widened for it.
 *   **Agents in kernel tests** are scripted (`testing::ScriptedAgents`); an actor put straight
     into a channel is a `testing::StandIn`. No other test implements `Actor` unless it needs what
     no kernel actor can do, and names it so.
+*   **Waiting** for what another task brings about is `caelumora_domain::testing::eventually`'s,
+    with its deadline; a test polls by no loop of its own.
 *   **Names** are the statement the test checks, in at most about ten words. Async tests use
     `#[tokio::test]`; assertions carry messages.

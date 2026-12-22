@@ -154,9 +154,10 @@ mod tests {
     use caelumora_domain::actor::ActorId;
     use caelumora_domain::event::{EventPublisher, GlobalEvent};
     use caelumora_domain::security::{AclEntry, Grant, SecurityAttributes, Subject};
+    use caelumora_domain::testing::eventually;
     use caelumora_domain::user::UserId;
     use caelumora_domain::value::name::Name;
-    use caelumora_entity::testing::eventually;
+    use std::time::Duration;
 
     /// A project is found by its name where it is asked for, or made there: whoever asks twice, or
     /// two at once, get the one project, made once.
@@ -202,12 +203,13 @@ mod tests {
         let announced = GlobalEvent::access_changed::<Project>(&project.id);
         kernel.event_bus().publish(announced, SecurityAttributes::systems());
 
-        let taken_over = || {
+        let taken_over = async || {
             let live = controller.load();
-            live.name.name == changed.name.name
-                && live.security_attributes.acl == changed.security_attributes.acl
+            let taken = live.name.name == changed.name.name
+                && live.security_attributes.acl == changed.security_attributes.acl;
+            taken.then_some(())
         };
-        eventually(taken_over, "what was changed is taken over").await;
+        eventually(Duration::from_secs(2), "what was changed is taken over", taken_over).await;
         let gone = projects.controller(&system, ProjectId::new()).await;
         assert!(
             matches!(gone, Err(StoreError::NotFound { .. })),

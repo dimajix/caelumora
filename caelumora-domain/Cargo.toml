@@ -35,6 +35,8 @@ chrono-tz.workspace = true
 # The content of an attachment, on the copy of a message a model is given
 # (issue 282).
 bytes.workspace = true
+# What `testing` waits by.
+tokio = { workspace = true, optional = true, features = ["time"] }
 
 [features]
 # What the tests of other crates read of a history held in memory
@@ -45,13 +47,14 @@ bytes.workspace = true
 # the classifications and compartments they write (`confidentiality::testing`),
 # the approvals and questions agents ask (`approval::testing`, `question::testing`),
 # the commands of a workspace's shell (`workspace::testing`)
-# and the actors and attributes they share an entity with (`security::testing`).
-test-support = []
+# the actors and attributes they share an entity with (`security::testing`)
+# and the waiting for what a task of its own brings about (`testing`).
+test-support = ["dep:tokio"]
 
 [dev-dependencies]
 tempfile.workspace = true
 # What reads a part of a state from a store is asynchronous (issue 657).
-tokio = { workspace = true, features = ["macros", "rt"] }
+tokio = { workspace = true, features = ["macros", "rt", "time"] }
 
 [lints]
 workspace = true

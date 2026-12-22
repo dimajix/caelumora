@@ -1390,7 +1390,7 @@ mod tests {
     #[expect(clippy::too_many_lines, reason = "to be split, longer since rustfmt (issue 490)")]
     async fn a_deleted_agent_rests_in_its_channels_keeps_its_name_and_comes_back_restored() {
         use caelumora_domain::channel::Participant;
-        use caelumora_entity::testing::eventually;
+        use caelumora_domain::testing::eventually;
         let kernel = test_kernel();
         // Followed as the programs follow them (issue 593).
         let _followed = SessionFollower::spawn(&kernel);
@@ -1416,10 +1416,9 @@ mod tests {
         let stopped = persist(&kernel, &system, stopped, &mut channels).await;
 
         assert!(agents.delete(&ctx, helper.id).await.expect("deleted"));
-        eventually(
-            || !talk.participant_ids().contains(&actor),
-            "its actor stops in the running channel",
-        )
+        eventually(Duration::from_secs(2), "its actor stops in the running channel", async || {
+            (!talk.participant_ids().contains(&actor)).then_some(())
+        })
         .await;
         let rests = |channel: &Channel| {
             channel.participants.iter().any(|p| p.actor_id() == actor)
@@ -1456,13 +1455,14 @@ mod tests {
         assert!(!main.participant_ids().contains(&actor), "not run where it rests");
 
         agents.restore(&ctx, helper.id).await.expect("restored");
-        eventually(
-            || talk.participant_ids().contains(&actor),
-            "it runs again in the running channel",
-        )
+        eventually(Duration::from_secs(2), "it runs again in the running channel", async || {
+            talk.participant_ids().contains(&actor).then_some(())
+        })
         .await;
-        eventually(|| main.participant_ids().contains(&actor), "and in the one started meanwhile")
-            .await;
+        eventually(Duration::from_secs(2), "and in the one started meanwhile", async || {
+            main.participant_ids().contains(&actor).then_some(())
+        })
+        .await;
         let reached = views.channel_of(running.id(), talk.id()).await.unwrap().there().unwrap();
         assert!(!reached.participant(actor).await.unwrap().former(), "a participant again");
         assert!(agents.restore(&ctx, helper.id).await.is_err(), "not deleted");
@@ -1470,7 +1470,10 @@ mod tests {
 
         // Removed from a channel while it rests: restored, it is not back there.
         assert!(agents.delete(&ctx, helper.id).await.unwrap());
-        eventually(|| !main.participant_ids().contains(&actor), "its actor stops").await;
+        eventually(Duration::from_secs(2), "its actor stops", async || {
+            (!main.participant_ids().contains(&actor)).then_some(())
+        })
+        .await;
         let resting = main.leave(&ctx, actor).await.expect_err("its owner cannot take it out");
         assert!(is_forbidden(&resting), "it cannot be resolved (issue 562): {resting}");
         main.remove_participant(&ctx, actor).await.expect("removed while it rests");

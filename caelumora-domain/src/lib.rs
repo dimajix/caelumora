@@ -44,6 +44,8 @@ pub mod session;
 pub mod snapshot;
 pub mod store;
 pub mod template;
+#[cfg(any(test, feature = "test-support"))]
+pub mod testing;
 pub mod text;
 pub mod tool;
 pub mod transcript;
