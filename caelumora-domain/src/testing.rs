@@ -4,8 +4,7 @@
 use std::time::Duration;
 use tokio::time;
 
-/// What `found` finds once it finds something, for what a task of its own brings about, such as a
-/// controller that follows a change.
+/// What `found` finds once it finds something, for what a task of its own brings about.
 ///
 /// It asks every 5 ms. A condition that finds nothing but whether it holds answers
 /// `….then_some(())`.

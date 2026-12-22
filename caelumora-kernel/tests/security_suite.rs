@@ -4981,7 +4981,7 @@ async fn listing_and_describing_a_channel_read_in_part_tell_nothing_beyond_what_
 
     let listed = async || {
         let reply = bob.execute_command(None, "channel list").await.unwrap();
-        reply.output.filter(|listed| listed.contains("- main"))
+        Some(reply.output.unwrap()).filter(|listed| listed.contains("- main"))
     };
     let listed = eventually(Duration::from_secs(5), "listed once released", listed).await;
     assert!(listed.contains("- main, read in part\n"), "without its summary: {listed}");

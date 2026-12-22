@@ -46,7 +46,7 @@ tokio = { workspace = true, optional = true, features = ["time"] }
 # `session::testing`, `user::testing`, `template::testing`, `agent::testing`),
 # the classifications and compartments they write (`confidentiality::testing`),
 # the approvals and questions agents ask (`approval::testing`, `question::testing`),
-# the commands of a workspace's shell (`workspace::testing`)
+# the commands of a workspace's shell (`workspace::testing`),
 # the actors and attributes they share an entity with (`security::testing`)
 # and the waiting for what a task of its own brings about (`testing`).
 test-support = ["dep:tokio"]
