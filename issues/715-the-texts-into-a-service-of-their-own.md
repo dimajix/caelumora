@@ -30,15 +30,16 @@ kernel's making, and no other service can be wired with it.
 
 ## Considerations
 
-- The design (section 8) cuts the texts into two crates: `caelumora-prompts`, the service, the
-  catalogue built of the texts and variants the plugins bring; `caelumora-prompts-domain`, the
-  catalogue and its rendering, which the domain and the agent side use.
-- The domain uses the catalogue (`ContextResolver`, `ModelProfile::prompt_texts`): it links the
-  texts' domain, which the rule that the domain links no crate of Caelumora but the factory has to
-  admit (CRATES.md, `scripts/library-deps.sh`).
+- The catalogue stays in the domain (decided 2026-12-22, [the plan](../work/2026-12-22-texts.md)):
+  it is built on the domain's `Identifier`, `intern` and `parse_yaml`, and the domain's context
+  renders it (`ContextResolver`, `ModelProfile`), so a crate of the texts' domain beneath the
+  domain, as the design's section 8 has it, would be both above and beneath it. The service,
+  `caelumora-prompts`, is the texts' own subject.
 - The service is made before the kernel, which uses the catalogue: the texts of the kernel's
-  plugins and libraries reach it before they register. How they are declared is the plan's to
-  decide.
+  plugins and libraries reach it only once those are plugins of the microkernel themselves, each
+  offering its texts as an extension point, as a backend is offered. This issue waits for that
+  step (696, *Considerations*). Rejected: a method `prompts()` on `Plugin` and `Library`, which
+  would put one subject on the interface every extension is joined by.
 - The pattern is that of the stores and the secrets
   ([713](713-the-backends-are-gathered-by-the-kernel-not-by-the-services-they-serve.md),
   [714](714-the-secrets-into-a-service-of-their-own.md)): a plugin of the microkernel registers the
@@ -46,8 +47,8 @@ kernel's making, and no other service can be wired with it.
 
 ## Done when
 
-- `caelumora-prompts` registers the service of the texts by a plugin of its own, and
-  `caelumora-prompts-domain` holds the catalogue; the domain has no module `prompt_catalogue`.
+- `caelumora-prompts` registers the service of the texts by a plugin of its own, which gathers the
+  texts the plugins bring and reads the variants the configuration names.
 - The kernel's builder makes no catalogue and is handed it by the wiring.
 - CRATES.md, ARCHITECTURE.md, PLUGINS.md and CONFIGURATION.md say where the texts lie.
 
@@ -56,3 +57,11 @@ kernel's making, and no other service can be wired with it.
 - **2026-12-22** — Opened as the texts' step of
   [696](696-the-subjects-into-crates-of-their-own.md), after the secrets'
   ([714](714-the-secrets-into-a-service-of-their-own.md)).
+- **2026-12-22** — The maintainer decided that this issue moves the types into
+  `caelumora-prompts-domain` alone, and the service follows once the plugins and libraries are
+  plugins of the microkernel: a method `prompts()` on `Plugin` and `Library` would put one
+  subject on the interface every extension is joined by. *Considerations* and *Done when* say so.
+- **2026-12-22** — The maintainer decided that the catalogue stays in the domain, which it is built
+  on and which renders it, so that no crate of the texts' domain comes: this issue is the
+  service's step alone, after the plugins and libraries became plugins of the microkernel.
+  *Considerations* and *Done when* are aligned.
