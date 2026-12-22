@@ -90,3 +90,14 @@ memory and the notes would need no removal of their own as their documents go.
   controllers, and whether a reservation is announced as `Updated`.
 - **2026-12-22** — Step 2 done: the `MemoryManager` and the `NotesManager` keep their controllers
   weakly in a `LiveRegistry` of their own, and a purge no longer removes one.
+- **2026-12-22** — Decided with the maintainer: the read-change-store loop the memory's and the
+  notes' controllers both write stays in each. A generic writer would have these two users alone,
+  no other kind is made by its first write without access lists, and it would save about 20 lines
+  for a concept more in `caelumora-entity`. AGENTS.md ("No repeated logic") now tells a rule that
+  must agree everywhere, which lives in one place, from code of the same shape, which is moved
+  only where the shared part is a concept of its own.
+- **2026-12-22** — Decided with the maintainer: a reservation stays announced as every write is,
+  `Created` for the document it makes, `Updated` after. Nobody follows the memory's or the notes'
+  announcements but tests, the notes' board follows `NOTES_CHANGED`, and leaving one out would make
+  an exception to "Whoever changes announces". Should a follower need to tell a reservation from a
+  change, the announcement says what changed.

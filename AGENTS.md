@@ -116,8 +116,11 @@ rewritten; what happened goes under `## History`. Numbers are never reused.
     type. A `…Spec` is no such bundle: it is the entity as asked for. Before adding a trait, a
     family of types, a parameter, a field or a facet, check whether an existing one generalises. A
     narrower interface already composed beats a more powerful one that needs wiring of its own.
-*   **No repeated logic.** Code that resembles existing code (a second `match` over the same
-    kinds, a check copied, a conversion done again) moves to one place before the second use.
+*   **No repeated logic.** A rule, check, derivation or conversion that must agree everywhere (a
+    second `match` over the same kinds, a check copied) lives in one place before its second use.
+    Code of the same shape over different types (a loop, a sequence of calls) is moved only where
+    the shared part is a concept of its own and its callers become simpler; otherwise the copies
+    stay, aligned.
 *   **Nothing without a user.** No parameter, option, method or trait without a caller today; a
     generic mechanism is welcome, a setting nobody sets is not. A test is no user: a public method
     only tests call either belongs to its concept's API (generic, what a reader of the type expects
