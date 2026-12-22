@@ -184,9 +184,9 @@ A type is the unit of its interface, as a class is:
     type's testing block.
 *   **Types in one module see each other's private parts:** a type with invariants of its own has
     a module of its own.
-*   **Configured, then used:** what a value is configured with is given by its maker, to its
-    constructor or by a consuming `with_…` that adds, before the value is handed out. Whoever is
-    handed it can set or replace none of it (the parts a `Lifecycle` gives its documents).
+*   **Configured, then used:** a value is configured by its maker, in its constructor or by a
+    consuming `with_…`, before it is handed out, and is not changed in place once handed out. A new
+    value made of it (`SecurityContext::with_roles`) is no change: the one handed out stays as made.
 *   **What the agent side is given** (`caelumora-api`) is kept in a snapshot of its public API: a
     change of it is a change of the grants, made with `scripts/public-api.sh --update` and
     reviewed as such. The script needs a nightly toolchain and `cargo-public-api`.
