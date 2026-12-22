@@ -48,22 +48,23 @@ impl Opens for Noting {
 /// The services `shop`, which uses the `u8` of `store`, and `store`, registered in this order. Both
 /// note in `log` that they are made and opened; `store` fails to open where `fails`.
 fn wired(log: &Arc<Log>, fails: bool) -> WiredMicrokernel {
-    let declared = |service: &'static str, fails: bool| {
-        let log = Arc::clone(log);
+    let log = Arc::clone(log);
+    let declared = move |service: &'static str, fails: bool| {
+        let log = Arc::clone(&log);
         ServiceDecl::new(service, move |_| {
             log.note(service, "made");
             let opening = Arc::new(Noting { log: Arc::clone(&log), service, fails });
             Ok(Provided::new().with(Arc::new(1_u8)).opens(opening))
         })
     };
-    let services = || {
+    let services = move || {
         vec![
             declared("shop", false).uses::<u8>(),
             declared("store", fails).provides::<u8>(SERVICES),
         ]
     };
     let town = Brings("town", services);
-    built(&[&town]).expect("the composition is right")
+    built(vec![Arc::new(town)]).expect("the composition is right")
 }
 
 #[tokio::test]
@@ -101,7 +102,7 @@ async fn a_service_that_provides_nothing_is_made_and_opened() {
         }
     };
     let town = Brings("town", services);
-    let wired = built(&[&town]).unwrap();
+    let wired = built(vec![Arc::new(town)]).unwrap();
     wired.open().await.unwrap();
     assert_eq!(log.taken(), ["watch made", "watch opened"], "used by nobody, made all the same");
 }

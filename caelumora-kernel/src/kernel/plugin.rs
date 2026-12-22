@@ -390,21 +390,23 @@ mod tests {
         let log = Arc::new(Log::default());
         let notes: Arc<dyn Plugin> = Arc::new(Notes(Arc::clone(&log)));
         let config = AppConfig::from_yaml(&yaml).unwrap();
-        let stores = StorePlugin::new(config.persistence.clone());
-        let plugin = KernelPlugin::new(config, vec![notes], vec![]);
+        let stores = Arc::new(StorePlugin::new(config.persistence.clone()));
+        let plugin = Arc::new(KernelPlugin::new(config, vec![notes], vec![]));
         let noted = Arc::clone(&log);
-        let noting =
-            BackendPlugin::<dyn PersistenceBackend>::new("noting", move |origin, backends| {
+        let noting = Arc::new(BackendPlugin::<dyn PersistenceBackend>::new(
+            "noting",
+            move |origin, backends| {
                 let log = Arc::clone(&noted);
                 backends.register(origin, "noting", move |_, _: NoParams, _| {
                     let memory = Arc::new(MemoryStore::new());
                     Ok(Arc::new(Noting { log: Arc::clone(&log), memory }))
                 })
-            });
+            },
+        ));
 
-        let microkernel =
-            MicrokernelBuilder::new().platform(&EventsPlugin).platform(&noting).platform(&stores);
-        let wired = microkernel.platform(&plugin).build().unwrap();
+        let platform: Vec<Arc<dyn caelumora_microkernel::Plugin>> =
+            vec![Arc::new(EventsPlugin), noting, stores, plugin];
+        let wired = MicrokernelBuilder::new().with_platform(platform).build().unwrap();
         let made = log.noted();
         assert!(made.iter().all(|what| what.starts_with("kind ")), "nothing opened: {made:?}");
         for kind in ["kind group", "kind session"] {
@@ -444,10 +446,13 @@ mod tests {
         SharedStore::configure(&mut config);
         let stores = Persistence::in_memory(Policies::permitting_all());
         let policies = stores.policies().clone();
-        let stores = StorePlugin::over(stores);
-        let plugin = KernelPlugin::over(config, Vec::new(), Vec::new(), policies);
-        let microkernel = MicrokernelBuilder::new().platform(&EventsPlugin).platform(&stores);
-        let wired = microkernel.platform(shared.as_ref()).platform(&plugin).build().unwrap();
+        let platform: Vec<Arc<dyn caelumora_microkernel::Plugin>> = vec![
+            Arc::new(EventsPlugin),
+            Arc::new(StorePlugin::over(stores)),
+            Arc::<SharedStore>::clone(&shared),
+            Arc::new(KernelPlugin::over(config, Vec::new(), Vec::new(), policies)),
+        ];
+        let wired = MicrokernelBuilder::new().with_platform(platform).build().unwrap();
         let frontend = FrontendDecl::new("test", |wiring| wiring.get::<Kernel>());
         let microkernel = wired.open().await.unwrap();
         let kernel = microkernel.frontend(frontend.uses::<Kernel>()).unwrap();

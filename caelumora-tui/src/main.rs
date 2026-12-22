@@ -248,13 +248,10 @@ fn libraries(log: LogTarget) -> Vec<Arc<dyn Library>> {
 async fn kernel_of(config: &AppConfig, log: LogTarget) -> Result<Arc<Kernel>> {
     let stores = StorePlugin::new(config.persistence.clone());
     let plugin = KernelPlugin::new(config.clone(), plugins(), libraries(log));
-    let platform = platform();
-    let microkernel = platform
-        .iter()
-        .fold(MicrokernelBuilder::new().platform(&EventsPlugin), |microkernel, plugin| {
-            microkernel.platform(plugin.as_ref())
-        });
-    let wired = microkernel.platform(&stores).platform(&plugin).build()?;
+    let events: Arc<dyn microkernel::Plugin> = Arc::new(EventsPlugin);
+    let kernel: Vec<Arc<dyn microkernel::Plugin>> = vec![Arc::new(stores), Arc::new(plugin)];
+    let microkernel = MicrokernelBuilder::new().with_platform([events]).with_platform(platform());
+    let wired = microkernel.with_platform(kernel).build()?;
     let terminal = FrontendDecl::new("terminal", |wiring| wiring.get::<Kernel>());
     Ok(wired.open().await?.frontend(terminal.uses::<Kernel>())?)
 }

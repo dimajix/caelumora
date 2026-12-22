@@ -205,11 +205,12 @@ mod tests {
 
     /// The stores `stores` provide beside the platform, checked by `policies`, or why they could
     /// not be made.
-    async fn provided(stores: &StorePlugin, policies: &Policies) -> Result<Persistence, String> {
+    async fn provided(stores: StorePlugin, policies: &Policies) -> Result<Persistence, String> {
         let used = Arc::new(Mutex::new(None));
         let platform = Platform { policies: policies.clone(), used: Arc::clone(&used) };
-        let microkernel = MicrokernelBuilder::new().platform(&platform).platform(stores);
-        let wired = microkernel.build().map_err(|e| told(&e))?;
+        let plugins: Vec<Arc<dyn Plugin>> = vec![Arc::new(platform), Arc::new(stores)];
+        let wired = MicrokernelBuilder::new().with_platform(plugins).build();
+        let wired = wired.map_err(|e| told(&e))?;
         wired.open().await.map_err(|e| told(&e))?;
         let persistence = used.lock().unwrap().take();
         Ok(persistence.expect("the stores are used once the services are made"))
@@ -238,7 +239,7 @@ mod tests {
     async fn the_stores_configured_are_made_of_the_backends_brought_checked_by_the_policies() {
         let policies = Policies::permitting_all();
         for kind in ["memory", "noting", "noted"] {
-            let stores = provided(&configured_as(kind, json!(null)), &policies).await.unwrap();
+            let stores = provided(configured_as(kind, json!(null)), &policies).await.unwrap();
             assert!(
                 Arc::ptr_eq(stores.policies().access_policy(), policies.access_policy()),
                 "checked by the policies handed"
@@ -252,13 +253,13 @@ mod tests {
     #[tokio::test]
     async fn a_store_that_cannot_be_made_is_refused_naming_it() {
         let policies = Policies::permitting_all();
-        let refused = provided(&configured_as("memory", json!({ "path": "x" })), &policies).await;
+        let refused = provided(configured_as("memory", json!({ "path": "x" })), &policies).await;
         let refused = refused.expect_err("memory takes no parameter");
         assert!(
             refused.contains("the entity store (memory)") && refused.contains("path"),
             "{refused}"
         );
-        let refused = provided(&configured_as("json", json!({ "path": "x" })), &policies).await;
+        let refused = provided(configured_as("json", json!({ "path": "x" })), &policies).await;
         let refused = refused.expect_err("nobody brings json");
         assert!(
             refused.contains("the entity store (json)") && refused.contains("known are: memory"),
@@ -275,7 +276,7 @@ mod tests {
         let mut user = make_user("alice");
         let users = given.entity_store::<User>().unwrap();
         users.create(&SecurityContext::system(), &mut user).await.unwrap();
-        let stores = provided(&StorePlugin::over(given), &policies).await.unwrap();
+        let stores = provided(StorePlugin::over(given), &policies).await.unwrap();
         let system = SecurityContext::system();
         assert!(
             stores.entity_store::<User>().unwrap().get(&system, user.id).await.is_ok(),

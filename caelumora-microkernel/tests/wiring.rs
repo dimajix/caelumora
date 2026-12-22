@@ -45,7 +45,7 @@ fn room() -> ServiceDecl {
 #[tokio::test]
 async fn a_service_is_made_after_those_it_uses() {
     let house = Brings("house", || vec![room(), lamp(SERVICES)]);
-    let wired = built(&[&house]).unwrap();
+    let wired = built(vec![Arc::new(house)]).unwrap();
     let microkernel = wired.open().await.unwrap();
     let terminal = FrontendDecl::new("terminal", |wiring| wiring.get::<Room>()).uses::<Room>();
     let room = microkernel.frontend(terminal).unwrap();
@@ -74,7 +74,7 @@ impl Plugin for Refuses {
 #[test]
 fn a_plugin_that_cannot_register_ends_the_build() {
     let house = Brings("house", || vec![untouched()]);
-    let error = refused(&[&house, &Refuses]);
+    let error = refused(vec![Arc::new(house), Arc::new(Refuses)]);
     assert_eq!(error.to_string(), "the plugin refuses failed", "named by its builder");
 }
 
@@ -82,7 +82,7 @@ fn a_plugin_that_cannot_register_ends_the_build() {
 fn a_factory_that_fails_is_named_with_its_cause() {
     let silent =
         Brings("silent", || vec![ServiceDecl::new("silent", |wiring| Err(wiring.failed("dark")))]);
-    let error = refused(&[&silent]);
+    let error = refused(vec![Arc::new(silent)]);
     assert_eq!(error.to_string(), "the service silent failed", "named by its wiring");
     assert_eq!(error.source().unwrap().to_string(), "dark", "its cause is kept");
 }
@@ -95,7 +95,7 @@ fn an_interface_that_was_not_declared_is_refused() {
         });
         vec![lamp(SERVICES), room.provides::<Room>(FRONTENDS)]
     });
-    let error = refused(&[&house]);
+    let error = refused(vec![Arc::new(house)]);
     assert!(
         matches!(&error, WiringError::Undeclared { client, interface }
         if client == "the service room" && interface.contains("Lamp")),
@@ -105,7 +105,7 @@ fn an_interface_that_was_not_declared_is_refused() {
 
 #[test]
 fn an_interface_nobody_provides_is_refused() {
-    let error = refused(&[&Brings("house", || vec![untouched(), room()])]);
+    let error = refused(vec![Arc::new(Brings("house", || vec![untouched(), room()]))]);
     assert!(
         matches!(&error, WiringError::Missing { client, interface }
         if client == "the service room" && interface.contains("Lamp")),
@@ -115,7 +115,8 @@ fn an_interface_nobody_provides_is_refused() {
 
 #[test]
 fn an_interface_that_does_not_reach_its_client_is_refused() {
-    let error = refused(&[&Brings("house", || vec![untouched(), lamp(FRONTENDS), room()])]);
+    let error =
+        refused(vec![Arc::new(Brings("house", || vec![untouched(), lamp(FRONTENDS), room()]))]);
     let message = error.to_string();
     for named in ["the service room", "Lamp", "Service", "Platform"] {
         assert!(message.contains(named), "{named} is not named in: {message}");
@@ -128,7 +129,7 @@ fn a_service_registered_again_is_refused_with_both_plugins() {
     let first = Brings("house", || vec![lamp(SERVICES)]);
     let again = Brings("garden", || vec![lamp(SERVICES)]);
     assert_eq!(
-        refused(&[&first, &again]).to_string(),
+        refused(vec![Arc::new(first), Arc::new(again)]).to_string(),
         "the service lamp is registered by the plugin house and again by the plugin garden"
     );
 }
@@ -139,7 +140,7 @@ fn an_interface_two_services_provide_is_refused_with_both() {
         let torch = ServiceDecl::new("torch", |_| Ok(Provided::new()));
         vec![untouched(), lamp(SERVICES), torch.provides::<dyn Lamp>(SERVICES)]
     });
-    let error = refused(&[&house]);
+    let error = refused(vec![Arc::new(house)]);
     assert!(
         matches!(&error, WiringError::RegisteredTwice { what, first, again }
         if what.contains("Lamp") && first == "the service lamp" && again == "the service torch"),
@@ -153,7 +154,7 @@ fn an_interface_declared_and_not_made_is_refused() {
         let dark = ServiceDecl::new("dark", |_| Ok(Provided::new().with(Arc::new(Bulb(0)))));
         vec![dark.provides::<dyn Lamp>(SERVICES)]
     });
-    let error = refused(&[&house]);
+    let error = refused(vec![Arc::new(house)]);
     assert!(
         matches!(&error, WiringError::NotProvided { service, interface }
         if service == "the service dark" && interface.contains("dyn")),
@@ -169,7 +170,7 @@ fn services_that_use_each_other_are_refused_before_any_is_made() {
         let egg = ServiceDecl::new("egg", |_| panic!("made")).uses::<u16>();
         vec![chicken.provides::<u16>(SERVICES), egg.provides::<u8>(SERVICES)]
     });
-    let error = refused(&[&house]);
+    let error = refused(vec![Arc::new(house)]);
     assert!(
         matches!(&error, WiringError::Cycle { first, second }
         if first == "the service egg" && second == "the service chicken"),
@@ -180,7 +181,7 @@ fn services_that_use_each_other_are_refused_before_any_is_made() {
 #[tokio::test]
 async fn a_frontend_is_handed_what_it_declared_and_its_reach_admits() {
     let house = Brings("house", || vec![lamp(SERVICES), room()]);
-    let wired = built(&[&house]).unwrap();
+    let wired = built(vec![Arc::new(house)]).unwrap();
     let microkernel = wired.open().await.unwrap();
 
     let undeclared = FrontendDecl::new("terminal", |wiring| wiring.get::<Room>());

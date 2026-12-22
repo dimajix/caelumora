@@ -7,6 +7,7 @@ use caelumora_microkernel::{
     Circle, MicrokernelBuilder, Plugin, PluginBuilder, Reach, Role, ServiceDecl, WiredMicrokernel,
     WiringError,
 };
+use std::sync::Arc;
 
 /// Reaches the services alone.
 pub const SERVICES: Reach = Reach::of(Circle::Platform, &[Role::Service]);
@@ -31,12 +32,11 @@ impl<F: Fn() -> Vec<ServiceDecl>> Plugin for Brings<F> {
 }
 
 /// The services of a program of these plugins of the platform, in the order listed, made.
-pub fn built(plugins: &[&dyn Plugin]) -> Result<WiredMicrokernel, WiringError> {
-    let builder = plugins.iter().fold(MicrokernelBuilder::new(), |b, plugin| b.platform(*plugin));
-    builder.build()
+pub fn built(plugins: Vec<Arc<dyn Plugin>>) -> Result<WiredMicrokernel, WiringError> {
+    MicrokernelBuilder::new().with_platform(plugins).build()
 }
 
 /// Why a program of these plugins cannot be built.
-pub fn refused(plugins: &[&dyn Plugin]) -> WiringError {
+pub fn refused(plugins: Vec<Arc<dyn Plugin>>) -> WiringError {
     built(plugins).map(drop).expect_err("the composition is wrong")
 }

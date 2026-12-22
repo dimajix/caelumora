@@ -97,3 +97,5 @@ The steps and the interfaces are in the plan, `work/2026-12-22-stores.md`.
   each a step of its own: `MicrokernelBuilder::with_platform` takes the plugins of the platform,
   `Reach::SERVICES` and `ServiceDecl::given`/`offers` take the place of what each plugin spells
   out, and `KernelBuilder::new` takes its services from the wiring.
+- **2026-12-22** — `MicrokernelBuilder::with_platform` takes the plugins of the platform, owned
+  (`Arc<dyn Plugin>`), and `platform` with the builder's lifetime goes.

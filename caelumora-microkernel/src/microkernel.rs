@@ -10,19 +10,21 @@ use std::sync::Arc;
 
 /// The composition of a program: its plugins, each with the circle and role the program gives it.
 #[derive(Default)]
-pub struct MicrokernelBuilder<'m> {
-    plugins: Vec<(&'m dyn Plugin, Client)>,
+pub struct MicrokernelBuilder {
+    plugins: Vec<(Arc<dyn Plugin>, Client)>,
 }
 
-impl<'m> MicrokernelBuilder<'m> {
+impl MicrokernelBuilder {
     /// A composition of no plugin yet.
     pub fn new() -> Self {
         Self::default()
     }
 
-    /// Lists a plugin of the platform: what it registers is a `Service` of the platform.
-    pub fn platform(mut self, plugin: &'m dyn Plugin) -> Self {
-        self.plugins.push((plugin, Client::SERVICE));
+    /// Lists `plugins` as plugins of the platform, after those listed before, in their order: what
+    /// each registers is a `Service` of the platform.
+    #[must_use]
+    pub fn with_platform(mut self, plugins: impl IntoIterator<Item = Arc<dyn Plugin>>) -> Self {
+        self.plugins.extend(plugins.into_iter().map(|plugin| (plugin, Client::SERVICE)));
         self
     }
 
@@ -45,7 +47,7 @@ impl<'m> MicrokernelBuilder<'m> {
     pub fn build(self) -> Result<WiredMicrokernel, WiringError> {
         let mut services = Vec::new();
         for (plugin, client) in self.plugins {
-            register(plugin, client, &mut services)?;
+            register(plugin.as_ref(), client, &mut services)?;
         }
         let providers = Providers::of(&services)?;
         let mut made = Made::default();

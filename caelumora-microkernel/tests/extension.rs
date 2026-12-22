@@ -6,7 +6,8 @@
 mod common;
 
 use caelumora_microkernel::{
-    Circle, FrontendDecl, Plugin, Provided, Reach, Role, ServiceDecl, WiringError,
+    Circle, FrontendDecl, MicrokernelBuilder, Plugin, Provided, Reach, Role, ServiceDecl,
+    WiringError,
 };
 use common::{built, refused, Brings, FRONTENDS, SERVICES};
 use std::sync::Arc;
@@ -54,7 +55,7 @@ fn visitor() -> FrontendDecl<Arc<Hall>> {
 }
 
 /// The hall a program of these plugins is made of.
-async fn hall_of(plugins: &[&dyn Plugin]) -> Arc<Hall> {
+async fn hall_of(plugins: Vec<Arc<dyn Plugin>>) -> Arc<Hall> {
     let microkernel = built(plugins).expect("wired").open().await.expect("opened");
     microkernel.frontend(visitor()).expect("the hall reaches the frontends")
 }
@@ -63,7 +64,7 @@ async fn hall_of(plugins: &[&dyn Plugin]) -> Arc<Hall> {
 async fn an_extension_point_is_gathered_from_every_provider_listed() {
     let house = Brings("house", || vec![hall(FRONTENDS), candle("wax", 3, SERVICES)]);
     let garden = Brings("garden", || vec![candle("torch", 5, SERVICES)]);
-    let hall = hall_of(&[&house, &garden]).await;
+    let hall = hall_of(vec![Arc::new(house), Arc::new(garden)]).await;
     let gathered = [("house", 3), ("garden", 5)];
     assert_eq!(hall.0, gathered, "registered first, made after both, in the order listed");
 }
@@ -89,23 +90,37 @@ async fn an_extension_point_is_gathered_in_the_order_listed_not_made() {
         });
         vec![oil.provides::<dyn Light>(SERVICES).provides::<Fuel>(SERVICES)]
     });
-    let hall = hall_of(&[&house, &garden]).await;
+    let hall = hall_of(vec![Arc::new(house), Arc::new(garden)]).await;
     assert_eq!(hall.0, [("house", 5), ("garden", 2)], "the torch first, as its plugin is");
+}
+
+/// Plugins listed by a later call come after those listed before.
+#[tokio::test]
+async fn plugins_listed_later_are_gathered_after() {
+    let house = Brings("house", || vec![hall(FRONTENDS), candle("wax", 5, SERVICES)]);
+    let garden = Brings("garden", || vec![candle("torch", 2, SERVICES)]);
+    let first: Vec<Arc<dyn Plugin>> = vec![Arc::new(house)];
+    let later: Vec<Arc<dyn Plugin>> = vec![Arc::new(garden)];
+    let builder = MicrokernelBuilder::new().with_platform(first).with_platform(later);
+    let microkernel = builder.build().expect("wired").open().await.expect("opened");
+    let hall = microkernel.frontend(visitor()).expect("the hall reaches the frontends");
+    assert_eq!(hall.0, [("house", 5), ("garden", 2)], "the garden after the house");
 }
 
 #[tokio::test]
 async fn an_extension_point_nobody_provides_is_gathered_empty() {
     let house = Brings("house", || vec![hall(FRONTENDS)]);
-    assert!(hall_of(&[&house]).await.0.is_empty(), "no light, and no error");
+    assert!(hall_of(vec![Arc::new(house)]).await.0.is_empty(), "no light, and no error");
 }
 
 #[test]
 fn an_extension_point_is_handed_to_its_holder_alone() {
-    let house = Brings("house", || vec![hall(SERVICES), candle("wax", 3, SERVICES)]);
+    let house: Arc<dyn Plugin> =
+        Arc::new(Brings("house", || vec![hall(SERVICES), candle("wax", 3, SERVICES)]));
     let second = Brings("garden", || {
         vec![ServiceDecl::new("porch", |_| panic!("made")).needs::<dyn Light>()]
     });
-    let error = refused(&[&house, &second]);
+    let error = refused(vec![Arc::clone(&house), Arc::new(second)]);
     assert!(
         matches!(&error, WiringError::NotTheHolder { client, interface, holder }
         if client == "the service porch" && interface.contains("Light")
@@ -118,7 +133,7 @@ fn an_extension_point_is_handed_to_its_holder_alone() {
             "garden",
             || vec![ServiceDecl::new("porch", |_| panic!("made")).uses::<dyn Light>()],
         );
-    let error = refused(&[&house, &user]);
+    let error = refused(vec![house, Arc::new(user)]);
     assert!(
         matches!(&error, WiringError::NotTheHolder { client, .. } if client == "the service porch"),
         "one that uses it: {error}"
@@ -129,7 +144,7 @@ fn an_extension_point_is_handed_to_its_holder_alone() {
 async fn a_frontend_reaches_no_extension_point() {
     let both = Reach::of(Circle::Platform, &[Role::Service, Role::Frontend]);
     let house = Brings("house", move || vec![hall(FRONTENDS), candle("wax", 3, both)]);
-    let microkernel = built(&[&house]).expect("wired").open().await.expect("opened");
+    let microkernel = built(vec![Arc::new(house)]).expect("wired").open().await.expect("opened");
     let looking = FrontendDecl::<()>::new("visitor", |_| panic!("built")).uses::<dyn Light>();
     let error = microkernel.frontend(looking).unwrap_err();
     assert!(
@@ -148,7 +163,7 @@ fn an_extension_point_gathered_and_not_needed_is_refused() {
         });
         vec![blind, candle("wax", 3, SERVICES)]
     });
-    let error = refused(&[&house]);
+    let error = refused(vec![Arc::new(house)]);
     assert!(
         matches!(&error, WiringError::Unneeded { client, interface }
         if client == "the service blind" && interface.contains("Light")),
@@ -166,7 +181,7 @@ fn a_need_is_not_got_and_a_use_not_gathered() {
         });
         vec![greedy.needs::<dyn Light>(), candle("wax", 3, SERVICES)]
     });
-    let error = refused(&[&got]);
+    let error = refused(vec![Arc::new(got)]);
     assert!(
         matches!(&error, WiringError::Undeclared { client, .. } if client == "the service hall"),
         "a need got: {error}"
@@ -180,7 +195,7 @@ fn a_need_is_not_got_and_a_use_not_gathered() {
         let fuel = ServiceDecl::new("fuel", |_| Ok(Provided::new().with(Arc::new(Fuel))));
         vec![porch.uses::<Fuel>(), fuel.provides::<Fuel>(SERVICES)]
     });
-    let error = refused(&[&gathered]);
+    let error = refused(vec![Arc::new(gathered)]);
     assert!(
         matches!(&error, WiringError::Unneeded { client, .. } if client == "the service porch"),
         "a use gathered: {error}"
@@ -190,7 +205,7 @@ fn a_need_is_not_got_and_a_use_not_gathered() {
 #[test]
 fn a_provider_its_reach_keeps_from_the_holder_is_refused() {
     let house = Brings("house", || vec![hall(SERVICES), candle("wax", 3, FRONTENDS)]);
-    let error = refused(&[&house]);
+    let error = refused(vec![Arc::new(house)]);
     assert!(
         matches!(&error, WiringError::Unreachable { client, interface, .. }
         if client == "the service hall" && interface.contains("Light")),
@@ -206,7 +221,7 @@ fn a_provider_that_uses_its_holder_is_a_cycle() {
         let lantern = ServiceDecl::new("lantern", |_| panic!("made")).uses::<Hall>();
         vec![hall.provides::<Hall>(SERVICES), lantern.provides::<dyn Light>(SERVICES)]
     });
-    let error = refused(&[&house]);
+    let error = refused(vec![Arc::new(house)]);
     assert!(
         matches!(&error, WiringError::Cycle { first, second }
         if first == "the service lantern" && second == "the service hall"),

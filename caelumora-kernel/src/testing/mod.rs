@@ -433,12 +433,22 @@ impl TestKernel {
     /// # Errors
     /// As `MicrokernelBuilder::build`, `KernelBuilder::new`, `plugin`, `library` and `build`.
     pub fn try_build(self) -> Result<Arc<Kernel>> {
-        let mut platform = self.platform.clone();
-        platform.push(Arc::new(StorePlugin::over(self.store.clone())));
-        let parts = Parts { kernel: Mutex::new(Some(self)), built: Arc::new(Mutex::new(None)) };
-        let microkernel = microkernel_with(&platform);
-        drop(microkernel.platform(&parts).build()?);
-        let built = parts.built.lock().unwrap().take();
+        let Self { store, memberships, config, components, plugins, mut platform, libraries } =
+            self;
+        let built = Arc::new(Mutex::new(None));
+        let policies = store.policies().clone();
+        platform.push(Arc::new(StorePlugin::over(store)));
+        platform.push(Arc::new(Parts {
+            policies,
+            memberships,
+            config,
+            components: Arc::new(Mutex::new(Some(components))),
+            plugins,
+            libraries,
+            built: Arc::clone(&built),
+        }));
+        drop(microkernel_with(platform).build()?);
+        let built = built.lock().unwrap().take();
         built.expect("the service kernel is made once the microkernel is built")
     }
 }
@@ -446,11 +456,18 @@ impl TestKernel {
 /// Reaches the services of the platform.
 const SERVICES: Reach = Reach::of(Circle::Platform, &[Role::Service]);
 
-/// The plugin of the microkernel a `TestKernel` is built by: the services it gives, and the
-/// service `kernel`, which puts the kernel it builds, or why it could not, into `built`.
+/// The plugin of the microkernel a `TestKernel` is built by: the services it gives, and the service
+/// `kernel`, which puts the kernel it builds, or why it could not, into `built`. It holds the parts
+/// of the `TestKernel` but its stores and its platform, which are plugins of their own.
 struct Parts {
-    /// The kernel of the test, taken as it registers.
-    kernel: Mutex<Option<TestKernel>>,
+    /// The policies of the stores, which the services `policies` and `secrets` give.
+    policies: Policies,
+    memberships: Arc<StoreMemberships>,
+    config: AppConfig,
+    /// Taken as the service `kernel` is made.
+    components: Arc<Mutex<Option<Registering>>>,
+    plugins: Vec<Arc<dyn Plugin>>,
+    libraries: Vec<Arc<dyn Library>>,
     built: Arc<Mutex<Option<Result<Arc<Kernel>>>>>,
 }
 
@@ -460,8 +477,7 @@ impl caelumora_microkernel::Plugin for Parts {
     }
 
     fn register(&self, builder: &mut PluginBuilder<'_>) -> Result<(), WiringError> {
-        let test = self.kernel.lock().unwrap().take().expect("the test's parts register once");
-        let policies = test.store.policies().clone();
+        let policies = self.policies.clone();
         let secrets = Arc::new(SecretManager::of_test_vaults(Arc::clone(policies.access_policy())));
         builder.service(
             ServiceDecl::new("policies", move |_| {
@@ -473,12 +489,12 @@ impl caelumora_microkernel::Plugin for Parts {
             ServiceDecl::new("secrets", move |_| Ok(Provided::new().with(Arc::clone(&secrets))))
                 .provides::<SecretManager>(SERVICES),
         )?;
-        builder.service(locks(&test.config))?;
-        let (config, plugins, libraries) = (test.config, test.plugins, test.libraries);
-        let memberships = test.memberships;
-        let components = Mutex::new(Some(test.components));
-        let built = Arc::clone(&self.built);
-        builder.service(kernel_service(&plugins.clone(), move |wiring| {
+        builder.service(locks(&self.config))?;
+        let config = self.config.clone();
+        let (plugins, libraries) = (self.plugins.clone(), self.libraries.clone());
+        let (memberships, built) = (Arc::clone(&self.memberships), Arc::clone(&self.built));
+        let components = Arc::clone(&self.components);
+        builder.service(kernel_service(&self.plugins, move |wiring| {
             let components = components.lock().unwrap().take();
             let components = components.expect("the service kernel is made once");
             let kernel = kernel_builder(wiring, &config).and_then(|mut builder| {
@@ -509,23 +525,19 @@ impl caelumora_microkernel::Plugin for Parts {
 pub async fn kernel_of(
     config: AppConfig,
     plugins: Vec<Arc<dyn Plugin>>,
-    platform: Vec<Arc<dyn caelumora_microkernel::Plugin>>,
+    mut platform: Vec<Arc<dyn caelumora_microkernel::Plugin>>,
 ) -> Result<Arc<Kernel>> {
-    let stores = StorePlugin::new(config.persistence.clone());
-    let plugin = KernelPlugin::new(config, plugins, Vec::new());
-    let microkernel = microkernel_with(&platform);
-    let wired = microkernel.platform(&stores).platform(&plugin).build()?;
+    platform.push(Arc::new(StorePlugin::new(config.persistence.clone())));
+    platform.push(Arc::new(KernelPlugin::new(config, plugins, Vec::new())));
+    let wired = microkernel_with(platform).build()?;
     let test = FrontendDecl::new("test", |wiring| wiring.get::<Kernel>());
     Ok(wired.open().await?.frontend(test.uses::<Kernel>())?)
 }
 
 /// The microkernel of a test, with the event bus and the plugins of `platform`.
-fn microkernel_with(platform: &[Arc<dyn caelumora_microkernel::Plugin>]) -> MicrokernelBuilder<'_> {
-    platform
-        .iter()
-        .fold(MicrokernelBuilder::new().platform(&EventsPlugin), |microkernel, plugin| {
-            microkernel.platform(plugin.as_ref())
-        })
+fn microkernel_with(platform: Vec<Arc<dyn caelumora_microkernel::Plugin>>) -> MicrokernelBuilder {
+    let events: Arc<dyn caelumora_microkernel::Plugin> = Arc::new(EventsPlugin);
+    MicrokernelBuilder::new().with_platform([events]).with_platform(platform)
 }
 
 /// The role every user of the world holds.

@@ -83,14 +83,11 @@ struct Args {
 ///
 /// # Errors
 /// As `MicrokernelBuilder::build` and `WiredMicrokernel::open`.
-async fn kernel_of(stores: &StorePlugin, plugin: &KernelPlugin) -> Result<Arc<Kernel>> {
-    let platform = platform();
-    let microkernel = platform
-        .iter()
-        .fold(MicrokernelBuilder::new().platform(&EventsPlugin), |microkernel, plugin| {
-            microkernel.platform(plugin.as_ref())
-        });
-    let wired = microkernel.platform(stores).platform(plugin).build()?;
+async fn kernel_of(stores: StorePlugin, plugin: KernelPlugin) -> Result<Arc<Kernel>> {
+    let events: Arc<dyn microkernel::Plugin> = Arc::new(EventsPlugin);
+    let kernel: Vec<Arc<dyn microkernel::Plugin>> = vec![Arc::new(stores), Arc::new(plugin)];
+    let microkernel = MicrokernelBuilder::new().with_platform([events]).with_platform(platform());
+    let wired = microkernel.with_platform(kernel).build()?;
     let server = FrontendDecl::new("rest server", |wiring| wiring.get::<Kernel>());
     Ok(wired.open().await?.frontend(server.uses::<Kernel>())?)
 }
@@ -110,7 +107,7 @@ async fn main() -> Result<()> {
     let rest_plugins = rest_plugins();
     let stores = StorePlugin::new(config.persistence.clone());
     let plugin = KernelPlugin::new(config.clone(), plugins(&rest_plugins), libraries());
-    let kernel = kernel_of(&stores, &plugin).await?;
+    let kernel = kernel_of(stores, plugin).await?;
     // Whether the agents of the running sessions exist, and the delegations let go in them,
     // followed as long as the server runs.
     let _followed = SessionFollower::spawn(&kernel);
@@ -391,7 +388,7 @@ mod tests {
         let store = Persistence::in_memory(policies.clone());
         let (plugins, libraries) = (plugins(&rest_plugins()), libraries());
         let plugin = KernelPlugin::over(config, plugins, libraries, policies);
-        (kernel_of(&StorePlugin::over(store.clone()), &plugin).await.unwrap(), store)
+        (kernel_of(StorePlugin::over(store.clone()), plugin).await.unwrap(), store)
     }
 
     /// Every component kind of the program refuses a parameter it does not
@@ -690,7 +687,7 @@ mod tests {
             );
             let (plugins, libraries) = (plugins(&rest_plugins()), libraries());
             let stores = StorePlugin::over(Persistence::in_memory(policies.clone()));
-            kernel_of(&stores, &KernelPlugin::over(config, plugins, libraries, policies)).await
+            kernel_of(stores, KernelPlugin::over(config, plugins, libraries, policies)).await
         };
         let example = AppConfig::load(example("config.yaml")).unwrap();
         let kernel = kernel_with(example.workspaces).await.expect("every type is known");
