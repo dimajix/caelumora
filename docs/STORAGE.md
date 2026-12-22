@@ -990,10 +990,10 @@ controllers of documents.
     on purpose: their commit is a protocol of their own, which `Writing` does not know. The numbers
     of new entries are handed out and stored before a turn completes, and a turn's changes are
     checked on the document as stored under a lock (see
-    [above](#an-agents-memory-has-one-writer-per-process)). Their managers keep them per document
-    for the process, since they hold that lock, and drop them as their documents are removed. They
-    hand them out without reading ahead, since there is no document before the first number
-    reserved, so that each read and write of theirs is asked by the store in the work's name.
+    [above](#an-agents-memory-has-one-writer-per-process)). Their managers keep them in a
+    `LiveRegistry` as every controller per instance (below). They hand them out without reading
+    ahead, since there is no document before the first number reserved, so that each read and
+    write of theirs is asked by the store in the work's name.
 *   **States.** A channel's state and a user's in a channel have controllers of their own, the
     `ChannelStateController` and the `UserChannelStateController` (issue 658), which hold it as a
     `LiveState`: loaded once, changed under its lock and stored with what changed of it, and what
@@ -1020,10 +1020,11 @@ controllers of documents.
 ### Controllers per instance
 
 There is **one controller per session, per channel, per agent, per user, per workspace and per
-project, one per channel's state and per user's state in a channel, and one `LivePersonality` per
-personality, in the instance**, each kind in a `LiveRegistry`: made or loaded once when the first
-one needs it, however many ask at the same time, shared by all that use it, and held only as long as
-one of them holds it. Each is kept where its kind is:
+project, one per channel's state and per user's state in a channel, one per agent's memory and per
+agent's notes in a channel, and one `LivePersonality` per personality, in the instance**, each
+kind in a `LiveRegistry`: made or loaded once when the first one needs it, however many ask at the
+same time, shared by all that use it, and held only as long as one of them holds it. Each is kept
+where its kind is:
 
 | Of | kept by |
 |---|---|
@@ -1032,6 +1033,7 @@ one of them holds it. Each is kept where its kind is:
 | a session, a channel | the `SessionManager` (`session_controller`, `channel_controller`) |
 | a channel's state | the `ChannelStates` |
 | a user's state in a channel | the `UserChannelStates` |
+| an agent's memory, its notes in a channel | the `MemoryManager`, the `NotesManager` (`controller`) |
 
 A session runs once, and its loop and its channels' hold
 their controllers while it runs; an agent or a user takes part in any number of sessions, and a
@@ -1045,8 +1047,10 @@ with the agent, and another one could make it another kind of agent, which only 
 What an actor is called, an entity's current name or the fixed name of an actor that is none, the
 `ActorDirectory` answers, which resolves the participants of a session to what they are here.
 
-A controller lives on while anything holds it, also once its document was deleted. It then knows so
-(`SharedController::is_deleted`) and is handed out to nobody until its document is restored. A
+A shared controller lives on while anything holds it, also once its document was deleted. It then
+knows so (`SharedController::is_deleted`) and is handed out to nobody until its document is
+restored. The writers of an agent's memory and notes hold no document: one held as its document is
+purged writes to none, and makes a new one only as the store admits it. A
 deletion or a restoring made in this instance is taken in before it is announced: the registry of a
 kind's controllers is a dependent of its lifecycle (`Dependent::follow_removal`), so that whoever
 learns of it finds the controllers in step. One whose announcement was lost is taken in as the

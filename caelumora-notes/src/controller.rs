@@ -218,10 +218,9 @@ impl NotesController {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::manager::NotesManager;
+    use crate::manager::testing::{keeper, with_agent_of, work_of};
     use async_trait::async_trait;
     use caelumora_domain::actor::ActorId;
-    use caelumora_domain::agent::testing::make_personality;
     use caelumora_domain::channel::testing::bare_channel;
     use caelumora_domain::confidentiality::Classification;
     use caelumora_domain::event::EntityChange;
@@ -231,22 +230,9 @@ mod tests {
     use caelumora_events::bus::SubscriptionTopic;
     use caelumora_security::confidentiality::ConfidentialityRules;
     use caelumora_security::{AccessPolicy, ActionType, OwnershipPolicy, Policies, Verb};
-    use caelumora_store::testing::stored_agent;
-    use caelumora_store::{EntityStores, Persistence};
     use serde_json::Value;
     use std::future;
     use std::sync::Mutex as StdMutex;
-
-    /// The keeper of the notes `notes` holds, of the agents `agents` holds, announcing on `events`,
-    /// by a lifecycle of its own.
-    fn keeper(
-        notes: &Arc<dyn EntityStore<AgentNotes>>,
-        agents: &Arc<dyn EntityStore<Agent>>,
-        events: Arc<EventBus>,
-    ) -> NotesManager {
-        let lifecycle = Lifecycle::permitting(notes, Arc::<EventBus>::clone(&events));
-        NotesManager::new(lifecycle, agents, events)
-    }
 
     /// The change that notes `text` publicly as note `id`.
     fn note(id: u32, text: &str) -> NoteChange {
@@ -261,23 +247,6 @@ mod tests {
     }
 
     type Ready = future::Ready<StoreResult<Vec<NoteChange>>>;
-
-    /// The notes and the agents of one store under `policies`, with an agent of `owner` among them.
-    async fn with_agent_of(
-        owner: ActorId,
-        policies: &Policies,
-    ) -> (Arc<dyn EntityStore<AgentNotes>>, Arc<dyn EntityStore<Agent>>, AgentId) {
-        let persistence = Persistence::in_memory();
-        let stores = EntityStores::open(&persistence, policies).unwrap();
-        let agent = stored_agent(&stores, "helper", make_personality("plain"), owner).await;
-        let notes = persistence.entity_store::<AgentNotes>(policies).unwrap();
-        (notes, stores.agents, agent.id)
-    }
-
-    /// The context of the work of `agent`, acting for `owner`.
-    fn work_of(agent: AgentId, owner: ActorId) -> SecurityContext {
-        SecurityContext::new(owner).next(ActorId::Agent(agent), owner, owner)
-    }
 
     /// A commit that finds the notes changed by another process meanwhile reads them again, judges
     /// them again and applies its changes to them, so that neither is lost.

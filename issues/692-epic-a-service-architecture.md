@@ -119,3 +119,6 @@ it stays with epic 632.
   first owner (`KernelExecutor`); issue 682 takes the `Kernel` out of the last.
 - **2026-12-21** — The locks lie in `caelumora-locks`, a service that `KernelPlugin` registers
   (707, its first step); `Key` lies in the domain.
+- **2026-12-22** — [684](684-plugins-keep-their-controllers-past-the-kernels-registry.md) done:
+  the memory's and the notes' reservations are stored in their ledgers, and their managers keep
+  their controllers weakly in a `LiveRegistry`.

@@ -1,6 +1,6 @@
 # 684 — Plugins keep their controllers past the kernel's registry
 
-**Status:** in progress
+**Status:** done
 **Type:** refactoring
 **Priority:** low
 **Area:** Code structure
@@ -88,3 +88,5 @@ memory and the notes would need no removal of their own as their documents go.
   that another's work makes none. The controllers hold the lock alone. Step 2 keeps them weakly in
   a `LiveRegistry` of each manager. Left open: one writer of a stored document for both
   controllers, and whether a reservation is announced as `Updated`.
+- **2026-12-22** — Step 2 done: the `MemoryManager` and the `NotesManager` keep their controllers
+  weakly in a `LiveRegistry` of their own, and a purge no longer removes one.

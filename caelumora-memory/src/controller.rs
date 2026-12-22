@@ -202,10 +202,9 @@ impl MemoryController {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::manager::MemoryManager;
+    use crate::manager::testing::{keeper, with_agent_of, work_of};
     use async_trait::async_trait;
     use caelumora_domain::actor::ActorId;
-    use caelumora_domain::agent::testing::make_personality;
     use caelumora_domain::confidentiality::Classification;
     use caelumora_domain::event::EntityChange;
     use caelumora_domain::ledger::Change;
@@ -213,22 +212,9 @@ mod tests {
     use caelumora_events::bus::SubscriptionTopic;
     use caelumora_security::confidentiality::ConfidentialityRules;
     use caelumora_security::{AccessPolicy, ActionType, OwnershipPolicy, Policies, Verb};
-    use caelumora_store::testing::stored_agent;
-    use caelumora_store::{EntityStores, Persistence};
     use serde_json::Value;
     use std::future;
     use std::sync::Mutex as StdMutex;
-
-    /// The keeper of the memories `memories` holds, of the agents `agents` holds, announcing on
-    /// `events`, by a lifecycle of its own.
-    fn keeper(
-        memories: &Arc<dyn EntityStore<AgentMemory>>,
-        agents: &Arc<dyn EntityStore<Agent>>,
-        events: Arc<EventBus>,
-    ) -> MemoryManager {
-        let lifecycle = Lifecycle::permitting(memories, Arc::<EventBus>::clone(&events));
-        MemoryManager::new(lifecycle, agents, events)
-    }
 
     /// The change that remembers `text` as entry `id`.
     fn remember(id: MemoryId, text: &str) -> MemoryChange {
@@ -243,19 +229,6 @@ mod tests {
 
     type Ready = future::Ready<StoreResult<Vec<MemoryChange>>>;
 
-    /// The memories and the agents of one store under `policies`, with an agent of `owner` among
-    /// them.
-    async fn with_agent_of(
-        owner: ActorId,
-        policies: &Policies,
-    ) -> (Arc<dyn EntityStore<AgentMemory>>, Arc<dyn EntityStore<Agent>>, AgentId) {
-        let persistence = Persistence::in_memory();
-        let stores = EntityStores::open(&persistence, policies).unwrap();
-        let agent = stored_agent(&stores, "helper", make_personality("plain"), owner).await;
-        let memories = persistence.entity_store::<AgentMemory>(policies).unwrap();
-        (memories, stores.agents, agent.id)
-    }
-
     /// Issue 518: a commit that finds the memory changed by another process meanwhile reads it
     /// again, judges it again and applies its changes to it, so that neither is lost.
     #[tokio::test]
@@ -267,7 +240,7 @@ mod tests {
         // Two processes, each with a keeper of its own, on one store.
         let here = keeper(&memories, &agents, Arc::clone(&events));
         let there = keeper(&memories, &agents, events);
-        let context = SecurityContext::new(owner).next(ActorId::Agent(agent), owner, owner);
+        let context = work_of(agent, owner);
         let origin = MemoryOrigin::default();
         let first = vec![remember(MemoryId(1), "first")];
         here.controller(agent)
@@ -319,7 +292,7 @@ mod tests {
         let owner = ActorId::User(UserId::new());
         let (memories, agents, agent) = with_agent_of(owner, &policies).await;
         let events = Arc::new(EventBus::new(&policies));
-        let context = SecurityContext::new(owner).next(ActorId::Agent(agent), owner, owner);
+        let context = work_of(agent, owner);
         let here = keeper(&memories, &agents, Arc::clone(&events));
         let there = keeper(&memories, &agents, Arc::clone(&events));
 
@@ -355,7 +328,7 @@ mod tests {
         let owner = ActorId::User(UserId::new());
         let (memories, agents, agent) = with_agent_of(owner, &policies).await;
         let manager = keeper(&memories, &agents, Arc::new(EventBus::new(&policies)));
-        let context = SecurityContext::new(owner).next(ActorId::Agent(agent), owner, owner);
+        let context = work_of(agent, owner);
         let origin = MemoryOrigin::default();
         let first = judged(vec![remember(MemoryId(1), "first")]);
         manager
@@ -379,11 +352,9 @@ mod tests {
         let (alice, bob) = (ActorId::User(UserId::new()), ActorId::User(UserId::new()));
         let (memories, agents, agent) = with_agent_of(alice, &policies).await;
         let manager = keeper(&memories, &agents, Arc::new(EventBus::new(&policies)));
-        let in_the_name_of =
-            |owner: ActorId| SecurityContext::new(owner).next(ActorId::Agent(agent), owner, owner);
         let origin = MemoryOrigin::default();
         let hers = judged(vec![remember(MemoryId(1), "hers")]);
-        let as_alice = in_the_name_of(alice);
+        let as_alice = work_of(agent, alice);
         manager
             .controller(agent)
             .await
@@ -395,7 +366,7 @@ mod tests {
         let refused = manager
             .controller(agent)
             .await
-            .apply(&in_the_name_of(bob), origin, MessageId::new(), his)
+            .apply(&work_of(agent, bob), origin, MessageId::new(), his)
             .await;
         assert!(matches!(refused, Err(StoreError::PermissionDenied(_))), "{refused:?}");
     }
@@ -408,7 +379,7 @@ mod tests {
         let (alice, bob) = (ActorId::User(UserId::new()), ActorId::User(UserId::new()));
         let (memories, agents, agent) = with_agent_of(alice, &policies).await;
         let manager = keeper(&memories, &agents, Arc::new(EventBus::new(&policies)));
-        let his = SecurityContext::new(bob).next(ActorId::Agent(agent), bob, bob);
+        let his = work_of(agent, bob);
 
         let refused = manager.controller(agent).await.reserve_id(&his).await;
 
@@ -431,7 +402,7 @@ mod tests {
         let mut hers = events.subscribe(as_user(alice), vec![SubscriptionTopic::All]);
         let mut his = events.subscribe(as_user(bob), vec![SubscriptionTopic::All]);
         let owner = ActorId::User(alice);
-        let context = SecurityContext::new(owner).next(ActorId::Agent(agent), owner, owner);
+        let context = work_of(agent, owner);
         let origin = MemoryOrigin::default();
         for (id, text) in [(1, "first"), (2, "second")] {
             let changes = judged(vec![remember(MemoryId(id), text)]);
