@@ -86,7 +86,8 @@ mod tests {
     use caelumora_api::library::{Library, LibraryBuilder};
     use caelumora_api::operation;
     use caelumora_domain::command::{CommandVisibility, HELP_KIND};
-    use caelumora_domain::component::{ComponentConfig, ComponentDescriptor};
+    use caelumora_domain::component::testing::make_components;
+    use caelumora_domain::component::ComponentDescriptor;
     use caelumora_domain::config::AppConfig;
     use caelumora_domain::operation::{Invokers, Parameter, Parameters, ValueSchema};
     use caelumora_domain::value::operation_name::OperationName;
@@ -201,12 +202,7 @@ mod tests {
     async fn functions_and_commands_stand_as_they_are_configured() {
         let kernel = TestKernel { libraries: vec![&Doubling], ..Default::default() }.build();
         let context = BuildContext::new(SecurityContext::system(), kernel.services().clone());
-        let config = ComponentConfig {
-            component_nodes: vec![
-                ComponentDescriptor::new("doubling", "doubling"),
-                ComponentDescriptor::new("help", HELP_KIND),
-            ],
-        };
+        let config = make_components(&[("doubling", "doubling"), ("help", HELP_KIND)]);
         let built = kernel
             .component_builder()
             .build(&config, CommandExecutor::COMPONENT_FACETS, &context)
@@ -224,9 +220,7 @@ mod tests {
     async fn a_function_a_person_may_not_give_takes_its_name_among_the_commands() {
         let kernel = TestKernel { libraries: vec![&Doubling], ..Default::default() }.build();
         let context = BuildContext::new(SecurityContext::system(), kernel.services().clone());
-        let config = ComponentConfig {
-            component_nodes: vec![ComponentDescriptor::new("doubling", "doubling")],
-        };
+        let config = make_components(&[("doubling", "doubling")]);
         let built = kernel
             .component_builder()
             .build(&config, CommandExecutor::COMPONENT_FACETS, &context)

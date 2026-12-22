@@ -921,7 +921,8 @@ controllers of documents.
     that a change of its own document asks, in the caller's name, whoever calls it: the verb of its
     kind, asked by the store as it stores - and ahead by the `Writing`, of the access policy its
     document holds, where the change answers or asks of others before it stores: an access change,
-    the members set (`reached_to_change`, issue 677) -, and a verb or a rule of its own by itself -
+    the members set (`reached_to_change`, issue 677) -, a verb of its own of its document, of the
+    access policy it holds (`StoredDocument::require`), and a rule of its own by itself -
     reclassifying a channel (`ChannelController::require_reclassifying`), the classification a
     workspace's storage holds. A procedure asks the same ahead where it must know it before it asks
     or changes anything of others - reclassifying a channel asks its participants' clearance after
@@ -942,8 +943,9 @@ controllers of documents.
     [Following changes](#following-changes)), while a session's and a channel's are the one writer
     of their document in the one instance where the session runs.
 *   **One shape.** Every controller of a document holds it as a `LiveDocument` (issue 358), or,
-    of a kind nobody holds live, as a `StoredDocument` (issue 677), which begins each change from
-    the document as stored and keeps no copy - a `LiveDocument` is a `StoredDocument` held live.
+    of a kind nobody holds live, as a `StoredDocument` (issue 677), each made by its kind's
+    `Lifecycle` (`live`, `stored`). A `StoredDocument` begins each change from the document as
+    stored and keeps no copy - a `LiveDocument` is a `StoredDocument` held live.
     A change of either is a `Writing`, begun on behalf of whom it is for (`write(ctx)`), whose
     reach and permissions it asks; a `StoredDocument`'s begins from the document as stored, read in
     the kernel's name, as a `LiveDocument`'s from its live copy - whether they reach it was asked
@@ -964,9 +966,9 @@ controllers of documents.
     whether they may be changed before whether each exists, and told to who left besides, as the
     kind's own change. What follows every change of a document once it is stored and before it is
     announced, such as the group of the participants of a session, a channel or a project, is a
-    dependent part of its lifecycle, made once by the `GroupManager`
-    (`GroupManager::participant_groups`). The document is built following it
-    (`StoredDocument::following`, `DependentPart::follow`), whichever setter makes the change.
+    dependent part of its lifecycle, made once of the lifecycle of groups (`ParticipantGroups`).
+    The lifecycle makes the document following it (`Lifecycle::live`, `DependentPart::follow`),
+    whichever setter makes the change.
     One a session's or a channel's controller removes, the group lets go first, and puts back where
     the removal fails (`ParticipantGroups::removing`, issue 679).
     What a controller does besides - an event of its own, the
@@ -979,7 +981,9 @@ controllers of documents.
     `UserController` holds no `LiveDocument`: the user's record belongs to the system and is only
     kept current, and their profile is created with its first change and announced as it stands, to
     its user and the kernel alone. The `WorkspaceController` also holds the storage its workspace
-    lies in and the confidentiality policy, which a new classification is asked of. A personality
+    lies in and the confidentiality policy, which a new classification is asked of; the
+    `ChannelController` holds the confidentiality policy, asked whether a new classification may be
+    given at all. A personality
     has no controller (issue 406): personalities are changed in the store, and its `LivePersonality`
     only holds the one copy every running agent of a personality answers from (see below).
 *   **The memory and the notes.** The writers of an agent's memory and of its notes in a channel

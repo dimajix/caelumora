@@ -24,7 +24,6 @@ use caelumora_domain::channel::Channel;
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::config::DEFAULT_MAX_FILE_BYTES;
 use caelumora_domain::content::ContentId;
-use caelumora_domain::event::EventPublisher;
 use caelumora_domain::group::GroupId;
 use caelumora_domain::project::{Project, ProjectId};
 use caelumora_domain::removal::Removal;
@@ -34,9 +33,8 @@ use caelumora_domain::store::{Address, StoreError, StoreResult, StoreResultExt, 
 use caelumora_domain::value::name::ScopedName;
 use caelumora_domain::value::text::Description;
 use caelumora_entity::dependent::Dependent;
-use caelumora_entity::document::{NamedGroups, StoredDocument};
+use caelumora_entity::document::NamedGroups;
 use caelumora_entity::lifecycle::Lifecycle;
-use caelumora_events::bus::EventBus;
 use caelumora_kernel::backend::NamedBackends;
 use caelumora_kernel::content::{keep_digested, ContentStorage};
 use caelumora_kernel::kernel::KernelBuilder;
@@ -101,9 +99,8 @@ pub struct ArtifactManager {
     /// The groups the artifacts' lists name: the controllers prune their lists of those gone and
     /// ask of a list that names one.
     groups: Arc<dyn NamedGroups>,
-    events: Arc<EventBus>,
-    /// Who may create and write an artifact, and what may flow where (issue 304): into a storage
-    /// that keeps it.
+    /// Who may create an artifact, and what may flow where: into a storage that keeps it. Who may
+    /// add a version is asked of its document.
     policies: Policies,
     storages: Arc<NamedBackends<dyn ContentStorage>>,
     /// The storage new artifacts are made in, with its name.
@@ -143,12 +140,10 @@ impl ArtifactManager {
                 ComponentError::InvalidConfig(format!("plugins.artifacts.keep_in {why}"))
             })?
             .map(|(name, storage)| (name.to_string(), Arc::clone(storage)));
-        let events = Arc::clone(kernel.event_bus());
         Ok(Self {
             artifacts: kernel.scoped_lifecycle(&artifacts, vec![content]),
             projects: Arc::clone(&kernel.entity_stores().projects),
             groups: kernel.named_groups(),
-            events,
             policies: kernel.policies().clone(),
             storages,
             keep_in,
@@ -184,12 +179,8 @@ impl ArtifactManager {
 
     /// The controller of `artifact`, read already by whoever asks for it.
     fn controller_of(&self, artifact: &Artifact) -> ArtifactController {
-        let groups = Arc::clone(&self.groups);
-        let events: Arc<dyn EventPublisher> = Arc::<EventBus>::clone(&self.events);
-        let store = Arc::clone(self.artifacts.store());
-        let policy = Arc::clone(self.policies.access_policy());
-        let document = StoredDocument::new(artifact, store, groups, policy, events);
-        ArtifactController::new(document, Arc::clone(self.policies.access_policy()))
+        let document = self.artifacts.stored(artifact, Arc::clone(&self.groups));
+        ArtifactController::new(document)
     }
 
     /// Publishes `content` - its size and its bytes, as a file of a workspace is read -, classified

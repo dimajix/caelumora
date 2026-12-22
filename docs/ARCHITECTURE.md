@@ -190,7 +190,8 @@ What changes an entity is split by what it changes:
 *   **Its lifecycle is its manager's**: making, deleting, restoring and purging. The manager adds
     what is its kind's own (the document made from its spec, the rules of its verbs, its error
     type). The rest is the kind's `Lifecycle`, which it holds: it stores and announces, asks ahead,
-    guards the holder of the scope, purges the dependents, and takes the dependent parts along.
+    guards the holder of the scope, purges the dependents, takes the dependent parts along, and
+    makes a controller's document (`live`, `stored`).
 *   **Its attributes are its controller's**: name, description, rules, participants. A controller
     holds its document live where running sessions hold it and as stored elsewhere, and the kind's
     manager hands it out ([STORAGE.md](STORAGE.md#controllers)). The kinds of the configuration

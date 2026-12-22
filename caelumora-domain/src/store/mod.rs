@@ -51,8 +51,7 @@ pub enum StoreError {
     /// (issue 248): what the field is called and why.
     #[error("{0}")]
     Invalid(#[from] ValueError),
-    /// A failure of what serves the store, or of how the server is composed, such as a scope whose
-    /// holder no kind holds: nothing the caller asked for is wrong.
+    /// A failure of what serves the store: nothing the caller asked for is wrong.
     #[error("backend: {0}")]
     Backend(String),
     /// What a store keeps that cannot be read as what it is to be - a state's document or journal,

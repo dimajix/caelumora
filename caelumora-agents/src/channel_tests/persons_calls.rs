@@ -6,6 +6,7 @@ use super::*;
 use crate::tool::turn_end::TURN_END_KIND;
 use caelumora_api::command::CommandError;
 use caelumora_domain::channel::ThreadId;
+use caelumora_domain::component::testing::make_components;
 use caelumora_domain::component::ComponentDescriptor;
 use caelumora_domain::message::testing::make_message;
 use caelumora_domain::tool::testing::make_tool_call;
@@ -21,7 +22,6 @@ async fn with_a_marking_agent(asleep: bool) -> Stuck {
 
 /// `with_a_marking_agent`, under `access_policy`.
 async fn with_a_marking_agent_under(access_policy: Arc<dyn AccessPolicy>, asleep: bool) -> Stuck {
-    use caelumora_domain::component::ComponentConfig;
     use caelumora_domain::message::MessageRole;
     use caelumora_domain::tool::ToolCall;
     let stop = ToolCall {
@@ -35,12 +35,7 @@ async fn with_a_marking_agent_under(access_policy: Arc<dyn AccessPolicy>, asleep
         tool_calls: if asleep { vec![stop] } else { Vec::new() },
         ..make_message(MessageId::new())
     };
-    let components = ComponentConfig {
-        component_nodes: vec![
-            ComponentDescriptor::new("marking", "test_marking"),
-            ComponentDescriptor::new("stop", TURN_END_KIND),
-        ],
-    };
+    let components = make_components(&[("marking", "test_marking"), ("stop", TURN_END_KIND)]);
     let mut stuck =
         with_an_agent_under(access_policy, Arc::new(Scripted::new([hi])), components).await;
     answered(&mut stuck.events, stuck.agent).await;

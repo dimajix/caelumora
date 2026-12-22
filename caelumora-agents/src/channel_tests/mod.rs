@@ -31,7 +31,8 @@ use caelumora_domain::agent::testing::make_personality;
 use caelumora_domain::agent::{AgentId, Branch, HearsDuringTurn, Personality};
 use caelumora_domain::approval::Approval;
 use caelumora_domain::channel::{Channel, Participant};
-use caelumora_domain::component::{ComponentConfig, ComponentDescriptor, ComponentFailPolicy};
+use caelumora_domain::component::testing::make_components;
+use caelumora_domain::component::{ComponentConfig, ComponentFailPolicy};
 use caelumora_domain::config::AppConfig;
 use caelumora_domain::context::ModelProfile;
 use caelumora_domain::history::Takes;
@@ -254,14 +255,7 @@ pub(super) fn agent_kernel(
         register_shelf_tools(registry)?;
         Ok(())
     };
-    let defaults = ComponentConfig {
-        component_nodes: vec![ComponentDescriptor {
-            id: "model".to_string(),
-            kind: "test_model".to_string(),
-            params: Value::Null,
-            fail_policy: Default::default(),
-        }],
-    };
+    let defaults = make_components(&[("model", "test_model")]);
     let config = AppConfig { component_defaults: defaults, ..Default::default() };
     TestKernel {
         store,

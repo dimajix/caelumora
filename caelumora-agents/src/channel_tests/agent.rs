@@ -17,6 +17,7 @@ use caelumora_domain::agent::{
 };
 use caelumora_domain::approval::{ApprovalStatus, ApprovalStrategy};
 use caelumora_domain::channel::{HistoryAccess, ThreadId, ThreadOrigin};
+use caelumora_domain::component::testing::make_components;
 use caelumora_domain::component::{ComponentConfig, ComponentDescriptor};
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::context::ModelProfile;
@@ -525,12 +526,9 @@ async fn what_a_user_says_during_a_turn_is_answered_after_it() {
 /// stands, and carries the command out where it came.
 #[tokio::test]
 async fn an_agent_whose_turn_outlasts_its_inbox_hears_all_of_it_afterwards() {
-    use caelumora_domain::component::ComponentDescriptor;
     const SAID: usize = 200;
     let model = Arc::new(Gated::saying(&["first", "second"], 0));
-    let components = ComponentConfig {
-        component_nodes: vec![ComponentDescriptor::new("marking", "test_marking")],
-    };
+    let components = make_components(&[("marking", "test_marking")]);
     // What the channel takes in is not watched: more than a watcher holds.
     let Stuck { channel, context, agent, running, .. } =
         with_an_agent(Arc::<Gated>::clone(&model), components).await;
@@ -1691,9 +1689,10 @@ async fn a_step_whose_message_is_dropped_ends_and_the_plan_goes_on() {
         said("second done"),
         said("all done"),
     ];
-    let component_nodes =
-        [PLANNING_KIND, "test_dropping_calls"].map(|kind| ComponentDescriptor::new(kind, kind));
-    let components = ComponentConfig { component_nodes: component_nodes.into() };
+    let components = make_components(&[
+        (PLANNING_KIND, PLANNING_KIND),
+        ("test_dropping_calls", "test_dropping_calls"),
+    ]);
     let Stuck { channel, agent, mut events, running, .. } =
         with_an_agent(Arc::new(Scripted::new(script)), components).await;
     let line = ThreadId::line(channel.id());
@@ -1759,9 +1758,10 @@ async fn a_call_an_emit_processor_changes_runs_as_it_changed_it() {
         content: Some("Done.".to_string()),
         ..make_message(MessageId::new())
     };
-    let component_nodes = ["test_whispering_tool", "test_renaming_calls"]
-        .map(|kind| ComponentDescriptor::new(kind, kind));
-    let components = ComponentConfig { component_nodes: component_nodes.into() };
+    let components = make_components(&[
+        ("test_whispering_tool", "test_whispering_tool"),
+        ("test_renaming_calls", "test_renaming_calls"),
+    ]);
     let model = Scripted::new([drafted, answer]);
     let Stuck { channel, agent, mut events, running, .. } =
         with_an_agent(Arc::new(model), components).await;
@@ -1809,9 +1809,7 @@ async fn a_call_reads_the_message_that_carries_it_as_its_calling_message() {
         content: Some("Done.".to_string()),
         ..make_message(MessageId::new())
     };
-    let components = ComponentConfig {
-        component_nodes: vec![ComponentDescriptor::new("calling", "test_calling_tool")],
-    };
+    let components = make_components(&[("calling", "test_calling_tool")]);
     let model = Scripted::new([calling.clone(), answer]);
     let Stuck { channel, agent, mut events, running, .. } =
         with_an_agent(Arc::new(model), components).await;
@@ -1853,9 +1851,7 @@ async fn calls_that_do_not_conflict_run_at_once_and_one_that_does_after_them() {
         content: Some("Done.".to_string()),
         ..make_message(MessageId::new())
     };
-    let components = ComponentConfig {
-        component_nodes: vec![ComponentDescriptor::new("shelf", "test_shelf_tools")],
-    };
+    let components = make_components(&[("shelf", "test_shelf_tools")]);
     let model = Scripted::new([calling, answer]);
     let Stuck { channel, agent, mut events, running, .. } =
         with_an_agent(Arc::new(model), components).await;
@@ -4352,9 +4348,7 @@ async fn an_agent_hears_another_agents_heard_call_with_its_result() {
 #[tokio::test]
 async fn an_agent_that_starts_takes_in_what_it_missed_as_what_it_hears() {
     use caelumora_domain::message::MessageId;
-    let components = ComponentConfig {
-        component_nodes: vec![ComponentDescriptor::new("filter", "test_no_secrets")],
-    };
+    let components = make_components(&[("filter", "test_no_secrets")]);
     let (channel, context, agent, _) =
         agent_channel(Arc::new(AllowAllPolicy::new()), Arc::new(NeverAnswers), components).await;
     let line = ThreadId::line(channel.id());
@@ -4390,9 +4384,7 @@ async fn all_an_agent_was_offered_is_in_its_channels_history_and_what_passes_its
         content: Some("Hi.".to_string()),
         ..make_message(MessageId::new())
     };
-    let components = ComponentConfig {
-        component_nodes: vec![ComponentDescriptor::new("filter", "test_no_secrets")],
-    };
+    let components = make_components(&[("filter", "test_no_secrets")]);
     let Stuck { channel, context, agent, helper, mut events, running } =
         with_an_agent(Arc::new(Scripted::new([hi])), components).await;
     let line = ThreadId::line(channel.id());
@@ -4489,9 +4481,7 @@ async fn an_agent_carries_out_each_activity_due_once_before_each_call_one_after_
 
 #[tokio::test]
 async fn an_activity_cut_short_by_a_stop_is_carried_out_again_as_the_turn_resumes() {
-    let components = ComponentConfig {
-        component_nodes: vec![ComponentDescriptor::new("hanging", "test_hanging")],
-    };
+    let components = make_components(&[("hanging", "test_hanging")]);
     let Stuck { channel, agent, mut events, running, .. } =
         with_an_agent(Arc::new(NeverAnswers), components).await;
     activity_started(&mut events, agent).await;

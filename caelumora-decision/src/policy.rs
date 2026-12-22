@@ -425,7 +425,7 @@ mod tests {
     use caelumora_api::model::ModelResult;
     use caelumora_domain::actor::{ActorEvent, EventContext};
     use caelumora_domain::agent::AgentId;
-    use caelumora_domain::component::{ComponentConfig, ComponentDescriptor};
+    use caelumora_domain::component::testing::make_components;
     use caelumora_domain::confidentiality::Confidentiality;
     use caelumora_domain::message::testing::make_message;
     use caelumora_domain::message::{MessageId, MessageRole};
@@ -890,9 +890,7 @@ mod tests {
     async fn a_request_writes_it_as_any_other_policy() {
         let mut registry = test_registry();
         register(&mut registry).unwrap();
-        let config = ComponentConfig {
-            component_nodes: vec![ComponentDescriptor::new("responders", DECISION_POLICY_KIND)],
-        };
+        let config = make_components(&[("responders", DECISION_POLICY_KIND)]);
         builder_of(registry)
             .require_acceptable(&config, ChannelLoop::COMPONENT_FACETS, &SecurityContext::default())
             .await

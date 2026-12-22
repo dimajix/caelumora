@@ -13,7 +13,7 @@ use caelumora_agents::testing::{agent_runtime, calling, register_scripted, work_
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::agent::{AgentId, Personality};
 use caelumora_domain::approval::{ApprovalRule, Reach, RuleDecision, ToolMatcher};
-use caelumora_domain::component::{ComponentConfig, ComponentDescriptor};
+use caelumora_domain::component::testing::make_components;
 use caelumora_domain::confidentiality::{Classification, Confidentiality};
 use caelumora_domain::inquiry::InquiryReply;
 use caelumora_domain::ledger::Change;
@@ -55,12 +55,7 @@ async fn world_remembering(text: &str) -> World {
 /// with bob and he opened.
 async fn with_a_rememberer(world: &World) -> (Arc<SessionLoop>, AgentId) {
     let mut remembering = Personality {
-        components: ComponentConfig {
-            component_nodes: vec![
-                ComponentDescriptor::new("model", "remembering"),
-                ComponentDescriptor::new("memory", AGENT_MEMORY_KIND),
-            ],
-        },
+        components: make_components(&[("model", "remembering"), ("memory", AGENT_MEMORY_KIND)]),
         ..world.personality("remembering", None, &[]).await
     };
     world

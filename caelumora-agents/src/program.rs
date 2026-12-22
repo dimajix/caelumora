@@ -115,7 +115,7 @@ mod tests {
     use caelumora_domain::agent::AgentId;
     use caelumora_domain::channel::ChannelId;
     use caelumora_domain::channel::ThreadId;
-    use caelumora_domain::component::{ComponentConfig, ComponentDescriptor};
+    use caelumora_domain::component::testing::make_components;
     use caelumora_domain::session::SessionId;
     use caelumora_domain::type_map::TypeKey;
     use caelumora_domain::work::Work;
@@ -131,9 +131,7 @@ mod tests {
         let program = ProgramLibrary::new(PathBuf::from("/var/log/caelumora/tui.log"));
         let kernel =
             TestKernel { libraries: vec![&AgentsLibrary, &program], ..Default::default() }.build();
-        let wired = ComponentConfig {
-            component_nodes: vec![ComponentDescriptor::new("log", PROGRAM_LOG_KIND)],
-        };
+        let wired = make_components(&[("log", PROGRAM_LOG_KIND)]);
         let context = BuildContext::new(SecurityContext::default(), kernel.services().clone());
         let container = kernel
             .component_builder()

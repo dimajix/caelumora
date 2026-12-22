@@ -75,9 +75,9 @@ not among what lies there: they belong to the session or channel itself, and its
 it by them (issue 348). They are its dependent parts (`ParticipantGroups`, issue 639), as a
 session's own project is the session's: made, deleted, restored and purged with it by its lifecycle,
 in the kernel's name, whoever deletes or restores it - all of them or none -, each announced as a
-team is; the controllers of the session, the channel or the project keep them following the
-participants by the same lifecycle of groups, and who joins and leaves is announced as they do, not
-as a change of the group. They are made and restored before what they go with, so that its
+team is; every document of the session, the channel or the project its lifecycle makes keeps them
+following the participants (`Lifecycle::live`), and who joins and leaves is announced as they do,
+not as a change of the group. They are made and restored before what they go with, so that its
 participants hear it made or restored, and deleted at once after its mark, before what lies in its
 scope is gone through: if something of the scope is left, the mark is taken away again with them. If
 they cannot come back, the session or channel stays deleted as it was - with them, so that a

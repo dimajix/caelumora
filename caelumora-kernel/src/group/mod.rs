@@ -136,10 +136,9 @@ mod tests {
     use caelumora_domain::session::{Session, SessionId};
     use caelumora_domain::store::Stored;
     use caelumora_domain::value::name::ScopedName;
-    use caelumora_entity::document::LiveDocument;
     use caelumora_entity::lifecycle::DependentPart;
     use caelumora_entity::lifecycle::Lifecycle;
-    use caelumora_security::{AllowAllPolicy, Policies};
+    use caelumora_security::Policies;
     use caelumora_store::testing::ContendedStore;
     use caelumora_store::{Deleted, EntityStore, EntityStores, Persistence};
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -350,10 +349,11 @@ mod tests {
         groups: &Arc<dyn EntityStore<Group>>,
     ) -> SessionController {
         let named = Arc::new(GroupManager::permitting(stores, Arc::new(())));
-        let policy = Arc::new(AllowAllPolicy::new());
-        let store = Arc::clone(&stores.sessions);
-        let document = LiveDocument::new(session, store, named, policy, Arc::new(()));
-        SessionController::new(document, participant_groups(groups))
+        let participants = participant_groups(groups);
+        let sessions =
+            Lifecycle::permitting(&stores.sessions, Arc::new(()))
+                .with_part(Arc::<ParticipantGroups>::clone(&participants));
+        SessionController::new(sessions.live(session, named), participants)
     }
 
     /// The groups of participants kept in `groups`.
@@ -447,14 +447,14 @@ mod tests {
         let mut channel = bare_channel(SessionId::new());
         stores.channels.create(&system, &mut channel).await.unwrap();
         let policies = Policies::permitting_all();
-        let document = LiveDocument::new(
-            channel.clone(),
-            Arc::clone(&stores.channels),
-            Arc::new(GroupManager::permitting(&stores, Arc::new(()))),
-            Arc::clone(policies.access_policy()),
-            Arc::new(()),
-        );
-        let controller = ChannelController::new(document, policies, participant_groups(&groups));
+        let named = Arc::new(GroupManager::permitting(&stores, Arc::new(())));
+        let participants = participant_groups(&groups);
+        let channels =
+            Lifecycle::permitting(&stores.channels, Arc::new(()))
+                .with_part(Arc::<ParticipantGroups>::clone(&participants));
+        let document = channels.live(channel.clone(), named);
+        let confidentiality = Arc::clone(policies.confidentiality());
+        let controller = ChannelController::new(document, confidentiality, participants);
         let bob = ActorId::User(UserId::new());
         controller.add_participant(&system, Participant::of(bob).unwrap()).await.unwrap();
         let listed_before = controller.add_participant(&system, Participant::of(bob).unwrap());

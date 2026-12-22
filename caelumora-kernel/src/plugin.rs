@@ -45,7 +45,7 @@ mod tests {
     use caelumora_api::component::service_of;
     use caelumora_api::component::{ComponentFacets, ComponentKind};
     use caelumora_api::component::{NoParams, Params};
-    use caelumora_domain::component::{ComponentConfig, ComponentDescriptor};
+    use caelumora_domain::component::testing::make_components;
     use caelumora_domain::config::AppConfig;
     use caelumora_domain::define_id;
     use caelumora_domain::group::Group;
@@ -264,9 +264,7 @@ mod tests {
 
         // Its component kind, given the manager it uses.
         let context = BuildContext::new(SecurityContext::system(), kernel.services().clone());
-        let config = ComponentConfig {
-            component_nodes: vec![ComponentDescriptor::new("notebook", "notebook")],
-        };
+        let config = make_components(&[("notebook", "notebook")]);
         kernel
             .component_builder()
             .build(&config, &[TypeKey::of::<Notebook>()], &context)

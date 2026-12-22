@@ -32,8 +32,7 @@ impl Plugin for SkillsPlugin {
         let manager = Arc::new(SkillManager::new(
             kernel.scoped_lifecycle(&skills, Vec::new()),
             kernel.named_groups(),
-            Arc::clone(kernel.event_bus()),
-            kernel.policies(),
+            Arc::clone(kernel.confidentiality()),
         ));
         kernel.provide(manager)?;
         kernel.extend_readers::<dyn SkillReader, _, _>(|session| async move {

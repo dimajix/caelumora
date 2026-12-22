@@ -184,6 +184,9 @@ A type is the unit of its interface, as a class is:
     type's testing block.
 *   **Types in one module see each other's private parts:** a type with invariants of its own has
     a module of its own.
+*   **Configured, then used:** a value is configured by its maker, in its constructor or by a
+    consuming `with_…`, before it is handed out, and is not changed in place once handed out. A new
+    value made of it (`SecurityContext::with_roles`) is no change: the one handed out stays as made.
 *   **What the agent side is given** (`caelumora-api`) is kept in a snapshot of its public API: a
     change of it is a change of the grants, made with `scripts/public-api.sh --update` and
     reviewed as such. The script needs a nightly toolchain and `cargo-public-api`.
@@ -301,7 +304,8 @@ A running object (`SessionLoop`, `ChannelLoop`, `ParticipantRuntime`) and the en
     `channel_reading`); who hands them out lends `policies()` beside `access_policy()` and
     `confidentiality()`. A kernel component takes each policy from its
     `ComponentContext`; a library's component holds none.
-*   No service is passed beside the object that holds it: the function becomes its method.
+*   No service is held or passed beside the object that holds it: the function becomes its method
+    (a controller asks its kind's own verbs of its document, `StoredDocument::require`).
 *   Accessors lend (`&Arc<dyn …>`, `&dyn …`); a keeper clones with `Arc::clone`.
 *   A check reads as its question (`views.access_policy().may::<Agent>(…)`). A type asked often in
     someone's name holds that name with the services, as `Views` holds its viewer.
@@ -411,14 +415,14 @@ is a [finding](../AGENTS.md#findings), and no visibility is widened for it.
 *   **Shared fixtures** live in a `testing` module of the module they build, never loose in
     `lib.rs`: `#[cfg(test)] mod testing` with `pub(super)` items for its own subtree,
     `#[cfg(test)] pub(crate)` for the crate, `#[cfg(any(test, feature = "test-support"))] pub`
-    once another crate's tests use it.
+    once another crate's tests use it, which enables the feature itself, not through a third.
 *   **What a type offers tests** stands in an `impl` block of its own, guarded like a `testing`
     module, with a doc comment saying what tests do past the type's API; in the nearest `testing`
     module that reaches what it needs, else after the type's own `impl`. No method of the type's
     own `impl` is guarded for tests.
 *   **Documents** start from the domain's makers (`make_personality`, `make_session`, `make_user`,
-    `make_template`, `make_channel`, `make_message`) and write what differs:
-    `Personality { kind, ..make_personality("remote") }`. An empty message is
+    `make_template`, `make_channel`, `make_message`, `make_bundle`, `make_components`) and write
+    what differs: `Personality { kind, ..make_personality("remote") }`. An empty message is
     `Message::new(classification)`. Stand-ins (`testing::ScriptedAgents`, test models) build
     messages as what they stand in for. A history written by hand has a context
     (`actor::testing::context_in`, or `EventContext::new`), never `EventContext::default()`.

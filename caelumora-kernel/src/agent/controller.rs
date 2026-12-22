@@ -3,14 +3,13 @@
 use crate::user::{UserController, UserManager};
 use async_trait::async_trait;
 use caelumora_domain::agent::{Agent, AgentId, PersonalityId};
-use caelumora_domain::event::EventPublisher;
 use caelumora_domain::role::RoleId;
 use caelumora_domain::security::{Secured, SecurityAttributes};
 use caelumora_domain::store::{StoreResult, StoreResultExt};
 use caelumora_entity::controller::{ControllerLoader, SharedController};
 use caelumora_entity::document::{LiveDocument, NamedGroups};
-use caelumora_security::{AccessPolicy, SecurityContext};
-use caelumora_store::EntityStore;
+use caelumora_entity::lifecycle::Lifecycle;
+use caelumora_security::SecurityContext;
 use std::sync::Arc;
 
 /// The one writer of an agent's document in this instance, shared by all
@@ -96,33 +95,27 @@ impl SharedController for AgentController {
     }
 }
 
-/// What the agents' controllers are made of: their store, where their changes are announced, the
-/// access policy a change asks ahead of the store, the groups their access lists name, and their
-/// owners' controllers.
+/// What the agents' controllers are made of: their lifecycle, whose documents they are, the groups
+/// their access lists name, and their owners' controllers.
 ///
 /// An agent acts with its owner's roles, and an owner who is gone leaves it none.
 pub(super) struct AgentLoader {
-    agents: Arc<dyn EntityStore<Agent>>,
-    event_publisher: Arc<dyn EventPublisher>,
-    access_policy: Arc<dyn AccessPolicy>,
+    agents: Arc<Lifecycle<Agent>>,
     groups: Arc<dyn NamedGroups>,
     users: Arc<UserManager>,
 }
 
 impl AgentLoader {
-    /// The loader of the agents in `agents`, announced through `event_publisher`, asking
-    /// `access_policy` ahead of the store.
+    /// The loader of the agents of `agents`, whose live documents it makes.
     ///
     /// `groups` tells of the groups their lists name; their owners' controllers are those of
     /// `users`.
     pub fn new(
-        agents: Arc<dyn EntityStore<Agent>>,
-        event_publisher: Arc<dyn EventPublisher>,
-        access_policy: Arc<dyn AccessPolicy>,
+        agents: Arc<Lifecycle<Agent>>,
         groups: Arc<dyn NamedGroups>,
         users: Arc<UserManager>,
     ) -> Self {
-        Self { agents, event_publisher, access_policy, groups, users }
+        Self { agents, groups, users }
     }
 }
 
@@ -130,19 +123,13 @@ impl AgentLoader {
 impl ControllerLoader<AgentController> for AgentLoader {
     async fn load(&self, id: AgentId) -> StoreResult<AgentController> {
         let system = SecurityContext::system();
-        let agent = self.agents.get(&system, id).await?;
+        let agent = self.agents.store().get(&system, id).await?;
         // Its owner's roles are what it acts with: an owner who is gone leaves it none.
         let owner = match agent.owner() {
             Some(owner) => self.users.controller(&system, owner).await.optional()?,
             None => None,
         };
-        let document = LiveDocument::new(
-            agent,
-            Arc::clone(&self.agents),
-            Arc::clone(&self.groups),
-            Arc::clone(&self.access_policy),
-            Arc::clone(&self.event_publisher),
-        );
+        let document = self.agents.live(agent, Arc::clone(&self.groups));
         Ok(AgentController::new(document, owner))
     }
 }
@@ -160,11 +147,9 @@ impl AgentController {
         stores: &caelumora_store::EntityStores,
     ) -> Self {
         use crate::group::GroupManager;
-        use caelumora_security::AllowAllPolicy;
         let groups = Arc::new(GroupManager::permitting(stores, Arc::new(())));
-        let policy = Arc::new(AllowAllPolicy::new());
-        let store = Arc::clone(&stores.agents);
-        Self::new(LiveDocument::new(agent, store, groups, policy, Arc::new(())), owner)
+        let agents = Lifecycle::permitting(&stores.agents, Arc::new(()));
+        Self::new(agents.live(agent, groups), owner)
     }
 }
 

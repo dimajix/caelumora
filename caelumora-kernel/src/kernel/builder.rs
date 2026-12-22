@@ -129,7 +129,7 @@ pub struct KernelBuilder {
     /// with their holders after the kernel's.
     scoped_lifecycles: Vec<Arc<dyn HeldKind>>,
     /// The holders of scopes, which guard the lifecycles of the kinds with a scope (issue 458).
-    scope_holders: Arc<ScopeHolders>,
+    scope_holders: Arc<dyn ScopeHolders>,
     /// The services offered to the component kinds that use them, to the views and to the routes.
     services: Registrations<TypeKey, ErasedArc>,
     /// What the plugins and the kernel bind to an agent's work (issue 516).
@@ -307,12 +307,8 @@ impl KernelBuilder {
             Arc::clone(&access_policy),
         ));
         let participant_groups = Arc::new(ParticipantGroups::new(&group_lifecycle));
-        let groups = Arc::new(GroupManager::new(
-            group_lifecycle,
-            Arc::<UserManager>::clone(&user_manager),
-            Arc::<EventBus>::clone(&event_bus),
-            &policies,
-        ));
+        let users = Arc::<UserManager>::clone(&user_manager);
+        let groups = Arc::new(GroupManager::new(group_lifecycle, users));
         let places: Arc<dyn Dependent<Workspace>> =
             Arc::<NamedBackends<dyn WorkspaceStorage>>::clone(&storages);
         let workspace_lifecycle = Arc::new(
@@ -732,7 +728,6 @@ impl KernelBuilder {
     fn project_manager(&self, projects: Arc<Lifecycle<Project>>) -> ProjectManager {
         ProjectManager::new(
             projects,
-            Arc::clone(&self.participant_groups),
             Arc::<UserManager>::clone(&self.user_manager),
             Arc::<GroupManager>::clone(&self.groups),
             Arc::clone(&self.event_bus),
@@ -946,8 +941,7 @@ impl KernelBuilder {
                 own_projects,
                 Arc::clone(&self.participant_groups),
                 Arc::<GroupManager>::clone(&self.groups),
-                Arc::clone(&self.event_bus),
-                &self.policies,
+                Arc::clone(self.policies.confidentiality()),
             ));
             Kernel {
                 policies: self.policies,

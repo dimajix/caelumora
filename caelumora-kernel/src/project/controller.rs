@@ -1,9 +1,7 @@
 //! `ProjectController`: the one writer of a live project in this instance (issue 467).
 
 use super::{ProjectError, ProjectResult};
-use crate::group::ParticipantGroups;
 use async_trait::async_trait;
-use caelumora_domain::event::EventPublisher;
 use caelumora_domain::lock::Key;
 use caelumora_domain::project::{Project, ProjectId, ProjectUpdateEvent};
 use caelumora_domain::scope::Scope;
@@ -12,9 +10,9 @@ use caelumora_domain::store::StoreResult;
 use caelumora_domain::user::UserId;
 use caelumora_entity::controller::{ControllerLoader, SharedController};
 use caelumora_entity::document::{LiveDocument, NamedGroups, NamedUsers};
+use caelumora_entity::lifecycle::Lifecycle;
 use caelumora_locks::Locked;
-use caelumora_security::{AccessPolicy, SecurityContext};
-use caelumora_store::EntityStore;
+use caelumora_security::SecurityContext;
 use std::sync::Arc;
 
 /// The live project in this instance (issue 467), shared by everything that uses it - the
@@ -194,48 +192,33 @@ impl SharedController for ProjectController {
     }
 }
 
-/// What the projects' controllers are made of: their store, where their changes are announced, the
-/// access policy a change asks ahead of the store, the groups their access lists name, the users
-/// their members are, and the groups of their participants, which follow them.
+/// What the projects' controllers are made of: their lifecycle, whose documents they are and
+/// whose part the groups of their participants are, the groups their access lists name, and the
+/// users their members are.
 pub(super) struct ProjectLoader {
-    projects: Arc<dyn EntityStore<Project>>,
-    event_publisher: Arc<dyn EventPublisher>,
-    access_policy: Arc<dyn AccessPolicy>,
+    projects: Arc<Lifecycle<Project>>,
     groups: Arc<dyn NamedGroups>,
     users: Arc<dyn NamedUsers>,
-    participants: Arc<ParticipantGroups>,
 }
 
 impl ProjectLoader {
-    /// The loader of the projects in `projects`, announced through `event_publisher`, asking
-    /// `access_policy` ahead of the store.
+    /// The loader of the projects of `projects`, whose live documents it makes.
     ///
-    /// `groups` tells of the groups their lists name, `users` of the users their members are, and
-    /// `participants` are the groups of their participants, which follow them.
+    /// `groups` tells of the groups their lists name, `users` of the users their members are.
     pub fn new(
-        projects: Arc<dyn EntityStore<Project>>,
-        event_publisher: Arc<dyn EventPublisher>,
-        access_policy: Arc<dyn AccessPolicy>,
+        projects: Arc<Lifecycle<Project>>,
         groups: Arc<dyn NamedGroups>,
         users: Arc<dyn NamedUsers>,
-        participants: Arc<ParticipantGroups>,
     ) -> Self {
-        Self { projects, event_publisher, access_policy, groups, users, participants }
+        Self { projects, groups, users }
     }
 }
 
 #[async_trait]
 impl ControllerLoader<ProjectController> for ProjectLoader {
     async fn load(&self, id: ProjectId) -> StoreResult<ProjectController> {
-        let project = self.projects.get(&SecurityContext::system(), id).await?;
-        let document = LiveDocument::new(
-            project,
-            Arc::clone(&self.projects),
-            Arc::clone(&self.groups),
-            Arc::clone(&self.access_policy),
-            Arc::clone(&self.event_publisher),
-        )
-        .following(vec![Arc::<ParticipantGroups>::clone(&self.participants)]);
+        let project = self.projects.store().get(&SecurityContext::system(), id).await?;
+        let document = self.projects.live(project, Arc::clone(&self.groups));
         Ok(ProjectController::new(document, Arc::clone(&self.users)))
     }
 }

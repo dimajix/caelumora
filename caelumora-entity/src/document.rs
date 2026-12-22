@@ -21,14 +21,14 @@ use async_trait::async_trait;
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::event::{Announcing, EventPublisher, GlobalEvent};
 use caelumora_domain::group::{GroupId, Membered};
-use caelumora_domain::security::{AclEntry, Grant, SecuredMut, Subject};
+use caelumora_domain::security::{AclEntry, Grant, Refused, SecuredMut, Subject};
 use caelumora_domain::store::{
     Address, StoreError, StoreResult, StoreResultExt, Stored, Updatable,
 };
 use caelumora_domain::user::UserId;
 use caelumora_domain::value::name::{Name, Named};
 use caelumora_domain::value::text::{Described, Description};
-use caelumora_security::{AccessPolicy, ActionType, Enforcement, SecurityContext};
+use caelumora_security::{AccessPolicy, ActionType, CustomVerb, Enforcement, SecurityContext};
 use caelumora_store::EntityStore;
 use std::fmt::{self, Debug};
 use std::sync::Arc;
@@ -38,18 +38,20 @@ use tracing::{debug, info, warn};
 /// A document as its controller writes it, read as stored.
 ///
 /// It holds where the document lies, the store it is written to, the groups its access lists name
-/// and are pruned of once gone, the access policy a change asks ahead of the store, where its
-/// changes are announced, and the dependent parts that follow each change. A controller of a kind
-/// nobody holds live, such as a team, holds it as it is. Each change begins from the document as
-/// stored, and is changed, stored and announced by a `Writing`. Nothing orders two changes in this
-/// instance but their revisions: each is stored on the one it read. A `LiveDocument` holds it live.
+/// and are pruned of once gone, the access policy a change asks ahead of the store and a verb of
+/// the kind's own is asked of (`require`), where its changes are announced, and the dependent parts
+/// that follow each change. A controller of a kind nobody holds live, such as a team, holds it as
+/// it is. Each change begins from the document as stored, and is changed, stored and announced by a
+/// `Writing`. Nothing orders two changes in this instance but their revisions: each is stored on
+/// the one it read. A `LiveDocument` holds it live.
 pub struct StoredDocument<T: Stored> {
     id: T::Id,
     address: Address<T>,
     store: Arc<dyn EntityStore<T>>,
     groups: Arc<dyn NamedGroups>,
     /// Asked, before the store asks, whether whoever a change is for may make it, where the change
-    /// answers or asks of others (`Writing::reached_to_change`).
+    /// answers or asks of others (`Writing::reached_to_change`), and whether someone may do one of
+    /// the kind's own actions to it (`require`).
     access_policy: Arc<dyn AccessPolicy>,
     event_publisher: Arc<dyn EventPublisher>,
     /// What follows every change of it, once stored and before it is announced
@@ -65,27 +67,23 @@ impl<T: Stored> Debug for StoredDocument<T> {
 }
 
 impl<T: Stored + SecuredMut> StoredDocument<T> {
-    /// The stored `document`, written to `store`, announced through `event_publisher`.
+    /// The stored `document`, written to `store`, announced through `event_publisher`, followed by
+    /// `parts` at every change, once it is stored and before it is announced
+    /// (`DependentPart::follow`).
     ///
-    /// A change is asked of `access_policy` where the writer asks ahead of the store. `groups`
-    /// tells whether a group its access lists name is gone, or may be named.
+    /// A change is asked of `access_policy` where the writer asks ahead of the store, and so is a
+    /// verb of the kind's own (`require`). `groups` tells whether a group its access lists name is
+    /// gone, or may be named.
     pub fn new(
         document: &T,
         store: Arc<dyn EntityStore<T>>,
         groups: Arc<dyn NamedGroups>,
         access_policy: Arc<dyn AccessPolicy>,
         event_publisher: Arc<dyn EventPublisher>,
+        parts: Vec<Arc<dyn DependentPart<T>>>,
     ) -> Self {
         let (id, address) = (document.id(), document.address());
-        let parts = Vec::new();
         Self { id, address, store, groups, access_policy, event_publisher, parts }
-    }
-
-    /// The document, followed by `parts` at every change, once it is stored and before it is
-    /// announced (`DependentPart::follow`).
-    fn following(mut self, parts: Vec<Arc<dyn DependentPart<T>>>) -> Self {
-        self.parts = parts;
-        self
     }
 
     /// Begins a change of the document on behalf of `ctx`, from the document as stored, read in the
@@ -100,6 +98,22 @@ impl<T: Stored + SecuredMut> StoredDocument<T> {
     pub async fn write<'a>(&'a self, ctx: &'a SecurityContext) -> StoreResult<Writing<'a, T>> {
         let document = self.reached(&SecurityContext::system()).await?;
         Ok(Writing::new(self, ctx, Arc::new(document), None))
+    }
+
+    /// Requires that `ctx` may do the kind's own `verb` to `document`, this document as read
+    /// (`ActionType::custom`), refused as `refusal` makes it.
+    ///
+    /// # Errors
+    /// What `refusal` makes of the refusal if they may not.
+    pub async fn require<E: Send>(
+        &self,
+        ctx: &SecurityContext,
+        verb: &'static CustomVerb,
+        document: &T,
+        refusal: impl FnOnce(Refused) -> E + Send,
+    ) -> Result<(), E> {
+        let action = ActionType::custom(T::KIND, verb, document.security_attributes());
+        self.access_policy.require(ctx, action, refusal).await
     }
 
     /// The document as `ctx` reaches it in the store, read and cleared for as the views reach it.
@@ -118,7 +132,7 @@ impl<T: Stored + SecuredMut> StoredDocument<T> {
 /// live and announced. The revision keeps a change from overwriting another. The lock held
 /// meanwhile keeps the live copy and the announcements in the order the changes were stored. Every
 /// change drops from its access lists the entries naming a group that is gone, and is followed by
-/// the dependent parts it was built following (`StoredDocument::following`). What a controller
+/// the dependent parts it was made with. What a controller
 /// does besides, such as an event of its own, it does between the steps of a `Writing`.
 pub struct LiveDocument<T: Stored> {
     stored: StoredDocument<T>,
@@ -133,29 +147,26 @@ impl<T: Stored + Debug> Debug for LiveDocument<T> {
 }
 
 impl<T: Stored + SecuredMut> LiveDocument<T> {
-    /// `document`, written to `store`, announced through `event_publisher`.
+    /// `document`, written to `store`, announced through `event_publisher`, followed by `parts`
+    /// at every change, as a `StoredDocument` is.
     ///
-    /// A change is asked of `access_policy` where the writer asks ahead of the store. `groups`
-    /// tells whether a group its access lists name is gone, or may be named.
+    /// A change is asked of `access_policy` where the writer asks ahead of the store, and so is a
+    /// verb of the kind's own (`require`). `groups` tells whether a group its access lists name is
+    /// gone, or may be named.
     pub fn new(
         document: T,
         store: Arc<dyn EntityStore<T>>,
         groups: Arc<dyn NamedGroups>,
         access_policy: Arc<dyn AccessPolicy>,
         event_publisher: Arc<dyn EventPublisher>,
+        parts: Vec<Arc<dyn DependentPart<T>>>,
     ) -> Self {
+        let events = event_publisher;
         Self {
-            stored: StoredDocument::new(&document, store, groups, access_policy, event_publisher),
+            stored: StoredDocument::new(&document, store, groups, access_policy, events, parts),
             current: ArcSwap::from_pointee(document),
             write_lock: Mutex::new(()),
         }
-    }
-
-    /// The document, followed by `parts` at every change, as a `StoredDocument` is
-    /// (`StoredDocument::following`).
-    pub fn following(mut self, parts: Vec<Arc<dyn DependentPart<T>>>) -> Self {
-        self.stored = self.stored.following(parts);
-        self
     }
 
     /// Where it lies: its id, or the id of the entity it lies in and its own.
@@ -238,6 +249,21 @@ impl<T: Stored + SecuredMut> LiveDocument<T> {
     /// (`Announcing::announce`).
     pub fn announce(&self, event: GlobalEvent) {
         self.stored.event_publisher.announce(event, &**self.current.load());
+    }
+
+    /// Requires that `ctx` may do the kind's own `verb` to `document`, as a `StoredDocument`
+    /// requires it (`StoredDocument::require`).
+    ///
+    /// # Errors
+    /// What `refusal` makes of the refusal if they may not.
+    pub async fn require<E: Send>(
+        &self,
+        ctx: &SecurityContext,
+        verb: &'static CustomVerb,
+        document: &T,
+        refusal: impl FnOnce(Refused) -> E + Send,
+    ) -> Result<(), E> {
+        self.stored.require(ctx, verb, document, refusal).await
     }
 }
 
@@ -754,6 +780,7 @@ async fn prune_gone_groups<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::lifecycle::Lifecycle;
     use crate::testing::Announced;
     use caelumora_domain::actor::ActorId;
     use caelumora_domain::agent::{Agent, PersonalityId};
@@ -769,7 +796,7 @@ mod tests {
     use caelumora_domain::user::UserId;
     use caelumora_domain::value::name::ScopedName;
     use caelumora_domain::workspace::Workspace;
-    use caelumora_security::{OwnershipPolicy, Policies};
+    use caelumora_security::{OwnershipPolicy, Policies, WRITE};
     use caelumora_store::{EntityStores, Persistence};
     use std::sync::Mutex;
     use std::time::Duration;
@@ -810,6 +837,7 @@ mod tests {
             Arc::new(groups),
             Arc::clone(policies.access_policy()),
             Arc::new(()),
+            Vec::new(),
         );
 
         let ((), changed) = document.write(&system).await.change(|_| Ok(())).await.unwrap();
@@ -838,6 +866,7 @@ mod tests {
             known(&[]),
             Arc::clone(policies.access_policy()),
             Arc::<Announced>::clone(&announced),
+            Vec::new(),
         );
         let reader = Subject::Actor(ActorId::User(UserId::new()));
         let nobody = Subject::Actor(ActorId::User(UserId::new()));
@@ -873,6 +902,7 @@ mod tests {
             known(&[]),
             Arc::clone(policies.access_policy()),
             Arc::<Announced>::clone(&announced),
+            Vec::new(),
         );
         let writer =
             AclEntry { subject: Subject::Actor(ActorId::User(UserId::new())), grant: Grant::Write };
@@ -892,10 +922,10 @@ mod tests {
         assert_eq!(changes, [EntityChange::AccessChanged], "once, as the lists' change");
     }
 
-    /// The parts a document is built following follow each change of it, once it is stored and
-    /// before it is announced, given the document as it was and as it is.
+    /// The parts of a lifecycle follow each change of a document it made, live or as stored, once
+    /// the change is stored and before it is announced, given the document as it was and as it is.
     #[tokio::test]
-    async fn a_documents_parts_follow_each_change_before_it_is_announced() {
+    async fn a_lifecycles_parts_follow_each_change_before_it_is_announced() {
         let policies = Policies::permitting_all();
         let stores = EntityStores::open(&Persistence::in_memory(), &policies).unwrap();
         let system = SecurityContext::system();
@@ -904,19 +934,17 @@ mod tests {
         let log = Arc::new(Logged::default());
         let part: Arc<dyn DependentPart<Agent>> = Arc::<Logged>::clone(&log);
         let publisher: Arc<dyn EventPublisher> = Arc::<Logged>::clone(&log);
-        let document = LiveDocument::new(
-            agent,
-            Arc::clone(&stores.agents),
-            known(&[]),
-            Arc::clone(policies.access_policy()),
-            publisher,
-        )
-        .following(vec![part]);
+        let agents = Lifecycle::permitting(&stores.agents, publisher).with_part(part);
 
-        document.write(&system).await.rename("helper").await.unwrap();
+        let live = agents.live(agent, known(&[]));
+        live.write(&system).await.rename("helper").await.unwrap();
+        let stored = agents.stored(&live.load(), known(&[]));
+        stored.write(&system).await.unwrap().rename("aide").await.unwrap();
 
         let logged = log.0.lock().unwrap().clone();
-        assert_eq!(logged, ["followed assistant to helper", "announced"], "followed, then told");
+        let told =
+            ["followed assistant to helper", "announced", "followed helper to aide", "announced"];
+        assert_eq!(logged, told, "followed, then told, each time");
     }
 
     /// Records, in order, what it followed as a part and what was announced.
@@ -976,6 +1004,7 @@ mod tests {
             known(&[]),
             Arc::clone(policies.access_policy()),
             Arc::<Announced>::clone(&announced),
+            Vec::new(),
         );
 
         document.write(&system).await.rename("helper").await.unwrap();
@@ -1006,6 +1035,7 @@ mod tests {
             known(&[]),
             Arc::clone(policies.access_policy()),
             Arc::<Announced>::clone(&announced),
+            Vec::new(),
         );
 
         document.write(&system).await.describe(Some("The figures")).await.unwrap();
@@ -1042,6 +1072,7 @@ mod tests {
             known(&[]),
             Arc::clone(policies.access_policy()),
             Arc::new(()),
+            Vec::new(),
         );
 
         let system = SecurityContext::system();
@@ -1075,6 +1106,7 @@ mod tests {
             known(&[]),
             Arc::clone(policies.access_policy()),
             Arc::<Announced>::clone(&announced),
+            Vec::new(),
         );
 
         let mut writing = document.write(&system).await.unwrap();
@@ -1114,6 +1146,7 @@ mod tests {
             known(&[]),
             Arc::clone(policies.access_policy()),
             Arc::new(()),
+            Vec::new(),
         );
         let stranger = SecurityContext::new(ActorId::User(UserId::new()));
 
@@ -1131,6 +1164,35 @@ mod tests {
             (stored.name, stored.security_attributes),
             (agent.name, agent.security_attributes)
         );
+    }
+
+    /// A kind's own verb is asked of the document's policy on the document as read: its owner may
+    /// do it, and whoever else is refused as the caller makes the refusal.
+    #[tokio::test]
+    async fn a_kinds_own_verb_is_asked_of_the_documents_policy() {
+        let policy = Arc::new(OwnershipPolicy::new());
+        let stores = EntityStores::open(&Persistence::in_memory(), &Policies::permitting_all());
+        let stores = stores.unwrap();
+        let owner = UserId::new();
+        let mut workspace = Workspace::new(
+            ScopedName::new("docs", Scope::GlobalScope).unwrap(),
+            "main",
+            Classification::PUBLIC,
+            ActorId::User(owner),
+        );
+        stores.workspaces.create(&SecurityContext::system(), &mut workspace).await.unwrap();
+        let workspaces = Lifecycle::new(&stores.workspaces, Arc::new(()), policy);
+        let document = workspaces.stored(&workspace, known(&[]));
+        let (theirs, stranger) = (ActorId::User(owner), ActorId::User(UserId::new()));
+        let asked = |actor| {
+            let ctx = SecurityContext::new(actor);
+            let workspace = &workspace;
+            let document = &document;
+            async move { document.require(&ctx, &WRITE, workspace, |_| "refused").await }
+        };
+
+        assert_eq!(asked(theirs).await, Ok(()), "its owner may");
+        assert_eq!(asked(stranger).await, Err("refused"), "as the caller makes it");
     }
 
     /// A change is announced as the document was classified as the change began and as it is, also
@@ -1156,6 +1218,7 @@ mod tests {
             known(&[]),
             Arc::clone(policies.access_policy()),
             publisher,
+            Vec::new(),
         );
         let internal = Classification::general(Confidentiality::Internal);
         let confidential = Classification::general(Confidentiality::Confidential);
@@ -1263,6 +1326,7 @@ mod tests {
             Arc::new(groups),
             Arc::clone(policies.access_policy()),
             Arc::new(()),
+            Vec::new(),
         );
         let ctx = SecurityContext::new(ActorId::User(UserId::new()));
 

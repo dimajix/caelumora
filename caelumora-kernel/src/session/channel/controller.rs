@@ -16,11 +16,12 @@ use caelumora_domain::event::GlobalEvent;
 use caelumora_domain::group::GroupId;
 use caelumora_domain::removal::Removal;
 use caelumora_domain::security::Subject;
-use caelumora_domain::store::{StoreError, StoreResult, Stored};
+use caelumora_domain::store::{StoreError, StoreResult};
 use caelumora_domain::value::name::Name;
 use caelumora_entity::document::LiveDocument;
 use caelumora_entity::registry::LiveRegistry;
-use caelumora_security::{ActionType, Enforcement, Policies, SecurityContext, RECLASSIFY};
+use caelumora_security::confidentiality::ConfidentialityPolicy;
+use caelumora_security::{SecurityContext, RECLASSIFY};
 use std::convert::Infallible;
 use std::future;
 use std::sync::Arc;
@@ -32,25 +33,26 @@ use std::sync::Arc;
 #[derive(Debug)]
 pub struct ChannelController {
     channel: LiveDocument<Channel>,
-    /// What a change of its own that the store does not ask is asked of: its reclassifying.
-    policies: Policies,
+    /// Whether a classification the channel is given may be given at all (`require_classifiable`).
+    /// Who may reclassify it is asked of its document.
+    confidentiality: Arc<dyn ConfidentialityPolicy>,
     /// The groups of participants, which follow the channel's document, and which taking someone
     /// out of it takes them out of first (`ParticipantGroups::removing`, issue 679).
     participants: Arc<ParticipantGroups>,
 }
 
 impl ChannelController {
-    /// The writer of the live `channel`, followed by the groups of its participants, asking
-    /// `policies` what the store does not.
+    /// The writer of the live `channel`, made by the lifecycle of channels, whose part
+    /// `participants` is, asking `confidentiality` whether a classification may be given at all.
     ///
-    /// It has `participants` follow the document itself, as `SessionController::new` does.
+    /// It takes a participant out of `participants` before the document, as
+    /// `SessionController::new` does.
     pub fn new(
         channel: LiveDocument<Channel>,
-        policies: Policies,
+        confidentiality: Arc<dyn ConfidentialityPolicy>,
         participants: Arc<ParticipantGroups>,
     ) -> Self {
-        let channel = channel.following(vec![Arc::<ParticipantGroups>::clone(&participants)]);
-        Self { channel, policies, participants }
+        Self { channel, confidentiality, participants }
     }
 
     /// The one controller of `channel` that `registry` holds, with `channel` taken over as it now
@@ -147,12 +149,10 @@ impl ChannelController {
         classification: &Classification,
     ) -> Result<()> {
         let id = channel.id;
-        let attributes = &channel.security_attributes;
-        let reclassifying = ActionType::custom(Channel::KIND, &RECLASSIFY, attributes);
         let forbidden =
             |refused| ChannelError::Forbidden { action: "reclassifying", channel: id, refused };
-        self.policies.access_policy().require(ctx, reclassifying, forbidden).await?;
-        require_classification(self.policies.confidentiality().as_ref(), classification)
+        self.channel.require(ctx, &RECLASSIFY, channel, forbidden).await?;
+        require_classification(self.confidentiality.as_ref(), classification)
     }
 
     /// Has the channel's conversation held in `language` - or in none in
@@ -402,6 +402,7 @@ mod tests {
     use caelumora_domain::session::SessionId;
     use caelumora_domain::user::testing::make_user;
     use caelumora_domain::user::UserId;
+    use caelumora_security::ActionType;
     use caelumora_security::Verb;
     use caelumora_store::testing::record_users;
 

@@ -274,10 +274,6 @@ impl Holder for Project {
     fn holds(&self) -> Scope {
         Scope::ProjectScope { project_id: self.id }
     }
-
-    fn holder_id(scope: &Scope) -> Option<ProjectId> {
-        scope.project()
-    }
 }
 
 impl Scoped for Project {

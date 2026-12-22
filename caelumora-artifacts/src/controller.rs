@@ -7,28 +7,24 @@ use crate::artifact::{Artifact, ArtifactUpdateEvent, ArtifactVersion, VersionAcc
 use crate::extension::ArtifactResult;
 use caelumora_domain::event::GlobalEvent;
 use caelumora_domain::security::AclEntry;
-use caelumora_domain::store::{StoreError, Stored};
+use caelumora_domain::store::StoreError;
 use caelumora_entity::document::StoredDocument;
-use caelumora_security::{AccessPolicy, ActionType, Enforcement, SecurityContext, WRITE};
+use caelumora_security::{SecurityContext, WRITE};
 use std::sync::Arc;
 
 /// The writer of one artifact, as stored: each change begun from the artifact as stored, then
 /// stored - which is where the store asks its verb -, and announced.
 #[derive(Debug)]
 pub struct ArtifactController {
+    /// The artifact as stored, which asks who may add a version (`WriteArtifact`), since the
+    /// controller adds it in the kernel's name.
     document: StoredDocument<Artifact>,
-    /// Who may add a version (`WriteArtifact`), asked by the controller itself, since it adds it
-    /// in the kernel's name.
-    access_policy: Arc<dyn AccessPolicy>,
 }
 
 impl ArtifactController {
-    /// The writer of `document`, whose versions are added as `access_policy` lets.
-    pub(crate) fn new(
-        document: StoredDocument<Artifact>,
-        access_policy: Arc<dyn AccessPolicy>,
-    ) -> Self {
-        Self { document, access_policy }
+    /// The writer of `document`, whose versions are added as its policy lets.
+    pub fn new(document: StoredDocument<Artifact>) -> Self {
+        Self { document }
     }
 
     /// Says what the artifact is; `None` or empty takes it away (`UpdateArtifact`, its owner's
@@ -80,8 +76,7 @@ impl ArtifactController {
         ctx: &SecurityContext,
         artifact: &Artifact,
     ) -> ArtifactResult<()> {
-        let adding = ActionType::custom(Artifact::KIND, &WRITE, &artifact.security_attributes);
-        self.access_policy.require(ctx, adding, StoreError::PermissionDenied).await?;
+        self.document.require(ctx, &WRITE, artifact, StoreError::PermissionDenied).await?;
         Ok(())
     }
 
