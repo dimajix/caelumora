@@ -1,0 +1,22 @@
+[package]
+name = "caelumora-secrets"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+caelumora-domain.workspace = true
+caelumora-security.workspace = true
+async-trait.workspace = true
+
+[features]
+# The managers the tests of other crates read secrets by (`SecretManager::of_test_vaults`).
+test-support = []
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt", "sync"] }
+serde_json.workspace = true
+caelumora-domain = { workspace = true, features = ["test-support"] }
+
+[lints]
+workspace = true

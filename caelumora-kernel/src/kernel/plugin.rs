@@ -18,7 +18,7 @@ use caelumora_locks::{ProcedureExecutor, SessionLeases, SessionLocks};
 use caelumora_microkernel::{
     Circle, Opens, PluginBuilder, Provided, Reach, Role, ServiceDecl, Wiring, WiringError,
 };
-use caelumora_security::secret::{SecretBackend, SecretManager};
+use caelumora_secrets::{SecretBackend, SecretManager};
 use caelumora_security::Policies;
 use caelumora_store::directories::StoreDirectories;
 use caelumora_store::memberships::StoreMemberships;

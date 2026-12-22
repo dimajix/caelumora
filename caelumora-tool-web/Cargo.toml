@@ -24,7 +24,8 @@ url.workspace = true
 caelumora-agents = { workspace = true, features = ["test-support"] }
 caelumora-domain = { workspace = true, features = ["test-support"] }
 caelumora-kernel = { workspace = true, features = ["test-support"] }
-caelumora-security = { workspace = true, features = ["test-support"] }
+caelumora-security.workspace = true
+caelumora-secrets = { workspace = true, features = ["test-support"] }
 caelumora-tool-attachment.workspace = true
 axum.workspace = true
 tokio = { workspace = true, features = ["full"] }

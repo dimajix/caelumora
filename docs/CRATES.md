@@ -59,6 +59,7 @@ flowchart TD
     microkernel["caelumora-microkernel"]
     rest_api["caelumora-rest-api"]
     rest_server["caelumora-rest-server"]
+    secrets["caelumora-secrets"]
     security["caelumora-security"]
     store["caelumora-store"]
 
@@ -79,7 +80,7 @@ flowchart TD
     decision & model & open_terminal & rest_server & store_home & subagents --> kernel
     events & kernel & model_comfyui & model_ollama & model_systemone & open_terminal & store & store_home & store_json & store_postgres --> microkernel
     decision & model_comfyui & model_ollama & model_systemone --> model
-    decision & entity & events & kernel & model & model_systemone & open_terminal & rest_server & store & store_json & store_postgres & subagents --> security
+    decision & entity & events & kernel & model & model_systemone & open_terminal & rest_server & secrets & store & store_json & store_postgres & subagents --> security
     store_home --> store_json
     a2a & compaction & tool_attachment & tool_image & tool_mcp & tool_openapi & tool_web & tool_workspace --> agents
     libraries --> api
@@ -87,12 +88,13 @@ flowchart TD
     libraries --> domain
     agents -. "test-support" .-> kernel
     agents -. "test-support" .-> store
-    api & entity & kernel & locks & logging & rest_api & rest_server & security & store --> domain
+    api & entity & kernel & locks & logging & rest_api & rest_server & secrets & security & store --> domain
     api & domain & kernel & model_comfyui & model_ollama & model_systemone & open_terminal & store & store_home & store_json & store_postgres --> factory
     entity & kernel & rest_server & store_home & store_json & store_postgres --> store
     kernel & locks & subagents --> entity
     kernel & rest_server --> events
     kernel & store_home & subagents --> locks
+    kernel & model_systemone & open_terminal & rest_server & store & store_postgres --> secrets
 ```
 <!-- crate-graph.sh: end -->
 
@@ -106,8 +108,8 @@ those it takes with other features than their default ones.
 <!-- crate-graph.sh: programs -->
 | Program | Depends on |
 |---|---|
-| `caelumora-app` | every crate of the graph but `caelumora-entity`, `caelumora-factory`, `caelumora-locks`, `caelumora-rest-api`, `caelumora-security` and `caelumora-store-home` |
-| `caelumora-tui` | every crate of the graph but `caelumora-entity`, `caelumora-factory`, `caelumora-locks`, `caelumora-rest-api` and `caelumora-rest-server`; `caelumora-artifacts`, `caelumora-memory`, `caelumora-notes` and `caelumora-skills` with `kernel` and `library` alone |
+| `caelumora-app` | every crate of the graph but `caelumora-entity`, `caelumora-factory`, `caelumora-locks`, `caelumora-rest-api`, `caelumora-secrets`, `caelumora-security` and `caelumora-store-home` |
+| `caelumora-tui` | every crate of the graph but `caelumora-entity`, `caelumora-factory`, `caelumora-locks`, `caelumora-rest-api`, `caelumora-rest-server` and `caelumora-secrets`; `caelumora-artifacts`, `caelumora-memory`, `caelumora-notes` and `caelumora-skills` with `kernel` and `library` alone |
 <!-- crate-graph.sh: end -->
 
 Until issue [522](../issues/522-two-crates-named-model.md), `caelumora-domain` was named
@@ -147,8 +149,8 @@ The graph is not only what has grown, but holds rules of the design:
     register with it: one that brings backends links the factory, whose `BackendFactories` it
     provides, and the kernel only for the storages of workspaces and of content and what they are
     built on, which lie there (`caelumora-open-terminal`, `caelumora-store-home`). A crate of a
-    service that the kernel's plugin registers, as `caelumora-locks`, links what the service uses
-    and neither: it lies beneath the kernel.
+    service that the kernel's plugin registers, as `caelumora-locks` and `caelumora-secrets`, links
+    what the service uses and neither: it lies beneath the kernel.
 *   Nothing but the programs depends on a plugin - but a crate whose code names the interface of a
     service of the microkernel, which links the plugin of that service until it is handed the
     interface by the wiring (`caelumora-events`, linked by the kernel, the kernel side of the crates

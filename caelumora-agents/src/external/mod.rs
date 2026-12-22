@@ -181,7 +181,7 @@ pub mod testing {
     use caelumora_domain::value::secret_ref::SecretRef;
     use caelumora_kernel::component::ComponentRegistry;
     #[cfg(test)]
-    use caelumora_security::secret::USE;
+    use caelumora_secrets::USE;
     #[cfg(test)]
     use caelumora_security::{AccessPolicy, ActionType, SecurityContext, Verb};
     use futures::stream;
@@ -435,7 +435,7 @@ mod tests {
     use super::testing::ScriptedExternalAgent;
     use super::*;
     use caelumora_domain::value::secret_ref::SecretRef;
-    use caelumora_security::secret::SecretManager;
+    use caelumora_secrets::SecretManager;
     use caelumora_security::{AllowAllPolicy, SecurityContext};
     use futures::StreamExt;
     use std::time::Duration;

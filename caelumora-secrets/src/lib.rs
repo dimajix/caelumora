@@ -1,11 +1,11 @@
-//! The secrets of a process (issues 310, 516): its named vaults (`Vault`), each a source of secrets
-//! (`SecretBackend`) with what the configuration gives it, and the `SecretManager` that asks the
-//! policy whether a vault may be used (`USE`) before it is read, in the name it is asked in. What
-//! is read, what names it and how reading fails are the domain's (`caelumora_domain::secret`).
+//! The secrets of a process: its named vaults (`Vault`), each a source of secrets (`SecretBackend`)
+//! with what the configuration gives it, and the `SecretManager` that asks the policy whether a
+//! vault may be used (`USE`) before it is read, in the name it is asked in. What is read, what
+//! names it and how reading fails are the domain's (`caelumora_domain::secret`).
 
-use crate::{
-    AccessPolicy, ActionType, CustomVerb, Enforcement, Entitlement, Grantee, SecurityContext,
-};
+#[cfg(any(test, feature = "test-support"))]
+mod testing;
+
 use async_trait::async_trait;
 use caelumora_domain::config::{ConfigError, ConfigResult, VaultConfig};
 use caelumora_domain::secret::{SecretError, SecretResult, Secrets};
@@ -13,6 +13,9 @@ use caelumora_domain::security::{Grant, SecurityAttributes};
 use caelumora_domain::value::identifier::Identifier;
 use caelumora_domain::value::origin::Origin;
 use caelumora_domain::value::secret_ref::SecretRef;
+use caelumora_security::{
+    AccessPolicy, ActionType, CustomVerb, Enforcement, Entitlement, Grantee, SecurityContext,
+};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Debug;
 use std::sync::Arc;
@@ -23,10 +26,11 @@ use std::sync::Arc;
 /// backend itself malfunctioned (e.g. a corrupt secrets file), which fails the lookup.
 #[async_trait]
 pub trait SecretBackend: Debug + Sync + Send {
+    /// The secret of `key`, `None` where this backend has none.
     async fn get_secret(&self, key: &str) -> SecretResult<Option<String>>;
 }
 
-/// Using a secret (issue 310), asked of the attributes of the vault it is read of
+/// Using a secret, asked of the attributes of the vault it is read of
 /// (`SecretRef::KIND`): granted by an entry of the vault's access list as reading is. Unlike
 /// reading, it is the principal's own right (`Grantee::Principal`): what the system owns is not
 /// everyone's, and a vault the configuration grants nobody is the system's alone.
@@ -35,7 +39,7 @@ pub const USE: CustomVerb = CustomVerb {
     requires: Entitlement::Granted { grant: Grant::Read, to: Grantee::Principal },
 };
 
-/// A vault of secrets (issue 310): a backend, and beside it what the configuration gives it - the
+/// A vault of secrets: a backend, and beside it what the configuration gives it - the
 /// system's attributes with whom it grants the use of its secrets, the origins they may be sent to,
 /// and the vault asked for a key it does not have. The backend knows nothing of them.
 #[derive(Debug)]
@@ -72,6 +76,8 @@ impl Vault {
     }
 }
 
+/// The vaults of a process by their names, each read asked of the access policy in the name it is
+/// read in.
 #[derive(Debug)]
 pub struct SecretManager {
     vaults: BTreeMap<Identifier, Vault>,
@@ -115,7 +121,7 @@ impl SecretManager {
         Ok(Self { vaults, access_policy })
     }
 
-    /// The secrets that may be read in the name of `context` (issue 516), each read asked of the
+    /// The secrets that may be read in the name of `context`, each read asked of the
     /// policy then.
     pub fn for_context(self: &Arc<Self>, context: SecurityContext) -> SecretsFor {
         SecretsFor { manager: Arc::clone(self), context }
@@ -155,7 +161,7 @@ impl SecretManager {
     /// Whether `secret` may be used in the name of `context` and sent to `sent_to`, the URL of a
     /// request, as resolving it asks of its vault - before any backend is asked, so that it is
     /// decided by the configuration alone: for a configuration that names it, where it is written
-    /// and where it is built (issue 310). Its fallbacks are asked as it is resolved.
+    /// and where it is built. Its fallbacks are asked as it is resolved.
     ///
     /// # Errors
     /// As `resolve`, but for what a backend answers: `PermissionDenied`, `NotSentTo`,
@@ -196,80 +202,6 @@ impl SecretManager {
     }
 }
 
-/// The managers the tests of other crates read secrets by, past its own API.
-#[cfg(any(test, feature = "test-support"))]
-impl SecretManager {
-    /// The vault a test keeps its secrets in, granted to everyone: a test names them `test/KEY`.
-    const TEST_VAULT: &'static str = "test";
-
-    /// The vault the kernel's tests keep from everybody but the system (`of_test_vaults`).
-    const WITHHELD_VAULT: &'static str = "withheld";
-
-    /// The vault of the kernel's tests whose secrets go to `BOUND_ORIGIN` alone (`of_test_vaults`).
-    const BOUND_VAULT: &'static str = "bound";
-
-    /// Where the secrets of `BOUND_VAULT` may be sent.
-    const BOUND_ORIGIN: &'static str = "https://bound.example";
-
-    /// A manager of no vaults, asking `access_policy`: every secret is unknown - for a test that
-    /// reads none.
-    pub fn without_vaults(access_policy: Arc<dyn AccessPolicy>) -> Self {
-        Self { vaults: BTreeMap::new(), access_policy }
-    }
-
-    /// A manager of the one vault `test`, of `backend` and granted to everyone, asking
-    /// `access_policy` - for a test of what resolves a secret, which names it `test/KEY`.
-    pub fn of_test_vault(
-        backend: Arc<dyn SecretBackend>,
-        access_policy: Arc<dyn AccessPolicy>,
-    ) -> Self {
-        let vaults = BTreeMap::from([Self::test_vault(Self::TEST_VAULT, backend, Self::granted())]);
-        Self { vaults, access_policy }
-    }
-
-    /// A manager of the vaults the kernel's tests use secrets of, asking `access_policy`: `test`,
-    /// granted to everyone, `withheld`, the system's alone, and `bound`, granted to everyone but
-    /// sent to `https://bound.example` alone, none of which has a key - for a test of in whose
-    /// name a secret is used, whether it may be, and where it may go.
-    #[expect(clippy::expect_used, reason = "test code: the origin is a literal")]
-    pub fn of_test_vaults(access_policy: Arc<dyn AccessPolicy>) -> Self {
-        use crate::testing::NoSecrets;
-        let origin = Origin::new(Self::BOUND_ORIGIN).expect("an origin");
-        let bound = VaultConfig { origins: Some(vec![origin]), ..Self::granted() };
-        let vaults = BTreeMap::from([
-            Self::test_vault(Self::TEST_VAULT, Arc::new(NoSecrets), Self::granted()),
-            Self::test_vault(Self::WITHHELD_VAULT, Arc::new(NoSecrets), Self::withheld()),
-            Self::test_vault(Self::BOUND_VAULT, Arc::new(NoSecrets), bound),
-        ]);
-        Self { vaults, access_policy }
-    }
-
-    /// What configures a vault of the tests besides its backend: the system's alone, its secrets
-    /// sent anywhere.
-    fn withheld() -> VaultConfig {
-        use caelumora_domain::config::BackendConfig;
-        VaultConfig::new(BackendConfig { kind: "test".to_string(), params: Default::default() })
-    }
-
-    /// What configures a vault of the tests granted to everyone.
-    fn granted() -> VaultConfig {
-        use caelumora_domain::security::{AclEntry, Subject};
-        let everyone = AclEntry { subject: Subject::Everyone, grant: Grant::Read };
-        VaultConfig { acl: vec![everyone], ..Self::withheld() }
-    }
-
-    /// The vault `name` of `backend`, configured as `config`.
-    #[expect(clippy::expect_used, reason = "test code: the names of the vaults are literals")]
-    fn test_vault(
-        name: &str,
-        backend: Arc<dyn SecretBackend>,
-        config: VaultConfig,
-    ) -> (Identifier, Vault) {
-        let name = Identifier::new(name).expect("the name of a vault of the tests");
-        (name, Vault::new(backend, &config))
-    }
-}
-
 /// The secrets of a `SecretManager` that may be read in one name (`SecretManager::for_context`).
 #[derive(Debug, Clone)]
 pub struct SecretsFor {
@@ -291,12 +223,13 @@ impl Secrets for SecretsFor {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testing::{context, user};
-    use crate::{AllowAllPolicy, OwnershipPolicy};
     use caelumora_domain::actor::ActorId;
+    use caelumora_domain::agent::AgentId;
     use caelumora_domain::config::BackendConfig;
     use caelumora_domain::remote::{RemoteAuthConfig, RemoteEndpoint};
+    use caelumora_domain::security::testing::{shared, user};
     use caelumora_domain::security::{AclEntry, Subject};
+    use caelumora_security::{AllowAllPolicy, OwnershipPolicy};
     use serde_json::Value;
     use std::collections::HashMap;
 
@@ -410,7 +343,7 @@ mod tests {
         let unknown = manager.resolve(&context, &secret("dev/KEY"), None).await.unwrap_err();
         assert!(matches!(unknown, SecretError::UnknownVault(s) if s.vault() == "dev"));
         let user = manager.resolve(&context, &secret("user/KEY"), None).await.unwrap_err();
-        assert!(matches!(user, SecretError::UnknownVault(_)), "found nowhere until issue 343");
+        assert!(matches!(user, SecretError::UnknownVault(_)), "no vault of whoever acts yet");
     }
 
     #[tokio::test]
@@ -590,5 +523,34 @@ mod tests {
             .await
             .unwrap_err();
         assert!(matches!(err, SecretError::PermissionDenied { .. }));
+    }
+
+    /// Using a secret keeps what the system owns from everyone, which a verb that requires reading
+    /// grants them, and an agent is granted it by its owner alone.
+    #[tokio::test]
+    async fn what_the_system_owns_is_not_everyones_to_use_as_a_secret() {
+        let (alice, bob, carol) = (user(), user(), user());
+        let using = |attributes| ActionType::custom(SecretRef::KIND, &USE, attributes);
+        let allows = |actor, action| async move {
+            OwnershipPolicy::new().check(&context(actor), action).await
+        };
+        let systems = SecurityAttributes::systems();
+        let granted = SecurityAttributes::systems().granting(Subject::Actor(bob), Grant::Read);
+        assert!(!allows(carol, using(&systems)).await, "the system's, nobody else");
+        assert!(allows(bob, using(&granted)).await, "granted");
+        assert!(!allows(carol, using(&granted)).await, "not granted");
+        let hers = shared(alice, &[]);
+        assert!(allows(alice, using(&hers)).await, "its owner");
+        let agent = ActorId::Agent(AgentId::new());
+        let to_the_agent =
+            SecurityAttributes::systems().granting(Subject::Actor(agent), Grant::Read);
+        let as_agent = SecurityContext { caller_id: agent, ..context(carol) };
+        let policy = OwnershipPolicy::new();
+        assert!(!policy.check(&as_agent, using(&to_the_agent)).await, "not as the caller");
+    }
+
+    /// The context `actor` acts in, for itself.
+    fn context(actor: ActorId) -> SecurityContext {
+        SecurityContext::new(actor)
     }
 }

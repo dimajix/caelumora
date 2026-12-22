@@ -404,6 +404,7 @@ dependencies = [
  "caelumora-agents",
  "caelumora-api",
  "caelumora-domain",
+ "caelumora-secrets",
  "caelumora-security",
  "futures",
  "reqwest",
@@ -426,6 +427,7 @@ dependencies = [
  "caelumora-domain",
  "caelumora-functions",
  "caelumora-kernel",
+ "caelumora-secrets",
  "caelumora-security",
  "caelumora-store",
  "chrono",
@@ -672,6 +674,7 @@ dependencies = [
  "caelumora-kernel",
  "caelumora-locks",
  "caelumora-microkernel",
+ "caelumora-secrets",
  "caelumora-security",
  "caelumora-store",
  "chrono",
@@ -831,6 +834,7 @@ dependencies = [
  "caelumora-factory",
  "caelumora-microkernel",
  "caelumora-model",
+ "caelumora-secrets",
  "caelumora-security",
  "reqwest",
  "serde",
@@ -877,6 +881,7 @@ dependencies = [
  "caelumora-factory",
  "caelumora-kernel",
  "caelumora-microkernel",
+ "caelumora-secrets",
  "caelumora-security",
  "chrono",
  "futures",
@@ -914,6 +919,7 @@ dependencies = [
  "caelumora-events",
  "caelumora-kernel",
  "caelumora-rest-api",
+ "caelumora-secrets",
  "caelumora-security",
  "caelumora-store",
  "chrono",
@@ -930,6 +936,17 @@ dependencies = [
  "tower",
  "tracing",
  "uuid",
+]
+
+[[package]]
+name = "caelumora-secrets"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "caelumora-domain",
+ "caelumora-security",
+ "serde_json",
+ "tokio",
 ]
 
 [[package]]
@@ -979,6 +996,7 @@ dependencies = [
  "caelumora-domain",
  "caelumora-factory",
  "caelumora-microkernel",
+ "caelumora-secrets",
  "caelumora-security",
  "chrono",
  "serde",
@@ -1044,6 +1062,7 @@ dependencies = [
  "caelumora-factory",
  "caelumora-kernel",
  "caelumora-microkernel",
+ "caelumora-secrets",
  "caelumora-security",
  "caelumora-store",
  "chrono",
@@ -1144,6 +1163,7 @@ dependencies = [
  "caelumora-api",
  "caelumora-domain",
  "caelumora-kernel",
+ "caelumora-secrets",
  "caelumora-security",
  "caelumora-store",
  "reqwest",
@@ -1165,6 +1185,7 @@ dependencies = [
  "caelumora-api",
  "caelumora-domain",
  "caelumora-kernel",
+ "caelumora-secrets",
  "caelumora-security",
  "caelumora-tool-attachment",
  "encoding_rs",

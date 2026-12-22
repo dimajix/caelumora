@@ -5,7 +5,7 @@ use caelumora_api::component::Params;
 use caelumora_api::error::RegisteredTwice;
 use caelumora_domain::secret::{SecretError, SecretResult};
 use caelumora_factory::Backends;
-use caelumora_security::secret::SecretBackend;
+use caelumora_secrets::SecretBackend;
 use serde::Deserialize;
 use std::collections::HashMap;
 use std::fs;

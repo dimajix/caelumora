@@ -41,7 +41,7 @@ use caelumora_domain::work::Work;
 use caelumora_factory::{BackendFactories, Backends};
 use caelumora_kernel::secret::env::EnvSecretBackend;
 use caelumora_kernel::testing::kernel_of;
-use caelumora_security::secret::SecretManager;
+use caelumora_secrets::SecretManager;
 use caelumora_security::{Admission, AllowAllPolicy, OwnershipPolicy, Policies, SecurityContext};
 use caelumora_store::documents::Document;
 use caelumora_store::memory::MemoryStore;

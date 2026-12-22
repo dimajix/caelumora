@@ -11,8 +11,8 @@ use caelumora_domain::config::SecretsConfig;
 use caelumora_domain::value::identifier::Identifier;
 use caelumora_factory::BackendError;
 use caelumora_factory::Backends;
-use caelumora_security::secret::SecretBackend;
-use caelumora_security::secret::Vault;
+use caelumora_secrets::SecretBackend;
+use caelumora_secrets::Vault;
 use std::collections::BTreeMap;
 
 /// Registers the secret backends the kernel brings with `backends`: `file` and `env`.
@@ -54,7 +54,7 @@ mod tests {
     use super::*;
     use caelumora_domain::config::{BackendConfig, VaultConfig};
     use caelumora_domain::value::secret_ref::SecretRef;
-    use caelumora_security::secret::SecretManager;
+    use caelumora_secrets::SecretManager;
     use caelumora_security::{AllowAllPolicy, SecurityContext};
     use serde_json::json;
     use std::env;

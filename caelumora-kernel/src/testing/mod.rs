@@ -113,8 +113,8 @@ use caelumora_locks::{Conflict, Locks, Procedure};
 use caelumora_microkernel::{
     FrontendDecl, MicrokernelBuilder, PluginBuilder, Provided, Reach, ServiceDecl, WiringError,
 };
+use caelumora_secrets::SecretManager;
 use caelumora_security::confidentiality::{ConfidentialityPolicy, ConfidentialityRules};
-use caelumora_security::secret::SecretManager;
 use caelumora_security::{
     AccessPolicy, ActionType, Admission, Enforcement, OwnershipPolicy, Policies, SecurityContext,
     Verb,

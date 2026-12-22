@@ -5,7 +5,7 @@ use caelumora_api::component::NoParams;
 use caelumora_api::error::RegisteredTwice;
 use caelumora_domain::secret::SecretResult;
 use caelumora_factory::Backends;
-use caelumora_security::secret::SecretBackend;
+use caelumora_secrets::SecretBackend;
 use std::env;
 use std::sync::Arc;
 

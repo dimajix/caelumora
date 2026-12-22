@@ -7,7 +7,7 @@ use caelumora_api::component::{service_of, Params};
 use caelumora_api::error::RegisteredTwice;
 use caelumora_factory::{BackendFactories, Backends};
 use caelumora_microkernel::{Plugin, PluginBuilder, Reach, ServiceDecl, WiringError};
-use caelumora_security::secret::SecretManager;
+use caelumora_secrets::SecretManager;
 use caelumora_store::PersistenceBackend;
 use std::sync::Arc;
 
