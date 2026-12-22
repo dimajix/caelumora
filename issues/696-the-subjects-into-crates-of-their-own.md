@@ -38,6 +38,11 @@ microkernel checks hold for the kernel's own subjects.
   the procedures take it: `lift` and the lifecycle of projects, and those of the 18 methods of
   issue [706](706-a-members-reach-is-its-types.md) that are such steps. With it they may be public,
   since nobody outside a procedure has a proof to call them with.
+- The sessions service takes three things out of the kernel's interface with it:
+  `ParticipantGroups`, public while the kernel's builder makes it and hands it to the managers,
+  becomes the service's own and private; `Kernel::actor_directory` and `channel_states`, and their
+  likes on `ChannelRuntime`, go. The components' step takes with it that
+  `ComponentRegistry::built_in` uses `session::command` and `session::moderator`.
 - Each step names the behaviour it changes, if any - the scope's deletion made whole by the
   holder's procedure is one (design, section 7).
 
@@ -74,3 +79,6 @@ microkernel checks hold for the kernel's own subjects.
 - **2026-12-21** — [707](707-the-locks-into-a-service-of-their-own.md) done and merged: the locks
   are the service `locks`, a procedure's steps take the proof of its lock, and a subject's error
   names what its caller may learn. The stores' step comes next.
+- **2026-12-22** — The maintainer decided that three things the kernel's interface still shows
+  stay until the step that takes them: *Considerations* names them with the sessions service and
+  the components.
