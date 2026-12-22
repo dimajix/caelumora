@@ -225,14 +225,12 @@ impl fmt::Debug for KernelBuilder<'_> {
 }
 
 impl<'w> KernelBuilder<'w> {
-    /// The builder of the kernel everything in a process shares, with the kernel's services and
-    /// managers made. `persistence` keeps the entities of every kind, the kernel's and the
-    /// plugins', and the states, and holds the policies the whole process was configured with,
-    /// which the kernel checks by, so that its stores and it check by nothing else: the access
-    /// policy decides tool calls and what may be done to a channel, the confidentiality policy what
-    /// may flow where. `event_bus`, made of the same policies, carries what is announced.
-    /// `procedures` carries out the procedures, leasing the sessions they lock by `leases`, which
-    /// the sessions that run here share.
+    /// The builder of the kernel `config` describes, of the services `wiring` hands the service
+    /// `kernel`.
+    ///
+    /// Of `wiring` it takes the stores (`Persistence`), the `SecretManager`, the `EventBus`, the
+    /// `ProcedureExecutor` and the `SessionLeases`. The kernel checks by the policies of its
+    /// stores, and by no others. The procedures and the sessions that run here share the leases.
     ///
     /// Of `config`, the kernel takes what it runs by itself, so that a binary cannot drop a
     /// configured part for a default: the global user commands (`commands`), the components that
@@ -249,19 +247,18 @@ impl<'w> KernelBuilder<'w> {
     /// services of the plugins are served by (`make_named`).
     ///
     /// # Errors
-    /// If a store of the kernel's kinds cannot be opened, or a storage of workspaces or of content,
-    /// a user backend, or what tells the directories cannot be made; if a plugin of the platform
+    /// `Undeclared` or `Unneeded` if `wiring` is not of a service that declares it uses these
+    /// services and needs the factories of the backends it makes, as the service `kernel` does; if
+    /// a store of the kernel's kinds cannot be opened, or a storage of workspaces or of content, a
+    /// user backend, or what tells the directories cannot be made; if a plugin of the platform
     /// brings a type of backend registered already.
     #[expect(clippy::too_many_lines, reason = "to be split, longer since rustfmt (issue 490)")]
-    pub fn new(
-        persistence: Persistence,
-        secret_manager: Arc<SecretManager>,
-        event_bus: Arc<EventBus>,
-        procedures: Arc<ProcedureExecutor>,
-        leases: Arc<SessionLeases>,
-        config: &AppConfig,
-        wiring: &'w Wiring<'w>,
-    ) -> Result<Self> {
+    pub fn new(config: &AppConfig, wiring: &'w Wiring<'w>) -> Result<Self> {
+        let persistence = wiring.get::<Persistence>()?.as_ref().clone();
+        let secret_manager = wiring.get::<SecretManager>()?;
+        let event_bus = wiring.get::<EventBus>()?;
+        let procedures = wiring.get::<ProcedureExecutor>()?;
+        let leases = wiring.get::<SessionLeases>()?;
         let policies = persistence.policies().clone();
         let access_policy = Arc::clone(policies.access_policy());
         let confidentiality = Arc::clone(policies.confidentiality());

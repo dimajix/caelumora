@@ -104,3 +104,5 @@ The steps and the interfaces are in the plan, `work/2026-12-22-stores.md`.
   `BackendFactories`, is declared by `given` and `offers`. The names of the services are constants
   of their crates, `pub` where another crate names them (`STORES`); a plugin that brings backends
   alone names its service by its own name.
+- **2026-12-22** — `KernelBuilder::new` takes the configuration and the wiring, and takes its
+  services from the wiring; `kernel_builder`, which handed them to it one by one, goes.

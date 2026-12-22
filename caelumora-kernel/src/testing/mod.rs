@@ -32,7 +32,7 @@ use crate::component::ComponentRegistry;
 use crate::error::refusal;
 use crate::group::GroupManager;
 use crate::kernel::{
-    kernel_builder, kernel_service, locks, Kernel, KernelPlugin, ParticipantRuntime, POLICIES,
+    kernel_service, locks, Kernel, KernelBuilder, KernelPlugin, ParticipantRuntime, POLICIES,
     SECRETS,
 };
 use crate::plugin::Plugin;
@@ -487,7 +487,7 @@ impl caelumora_microkernel::Plugin for Parts {
         builder.service(kernel_service(&self.plugins, move |wiring| {
             let components = components.lock().unwrap().take();
             let components = components.expect("the service kernel is made once");
-            let kernel = kernel_builder(wiring, &config).and_then(|mut builder| {
+            let kernel = KernelBuilder::new(&config, wiring).and_then(|mut builder| {
                 memberships.bind(&builder.entity_stores().groups);
                 builder.registering_as(Origin::Test, |builder| components(builder.components()))?;
                 for plugin in &plugins {

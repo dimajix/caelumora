@@ -182,7 +182,7 @@ fn kernel(composition: &Arc<Composition>, memberships: &Arc<StoreMemberships>) -
     let plugins = composition.plugins.clone();
     let (composition, memberships) = (Arc::clone(composition), Arc::clone(memberships));
     kernel_service(&plugins, move |wiring| {
-        let kernel = kernel_builder(wiring, &composition.config).and_then(|builder| {
+        let kernel = KernelBuilder::new(&composition.config, wiring).and_then(|builder| {
             memberships.bind(&builder.entity_stores().groups);
             composition.kernel(builder)
         });
@@ -211,26 +211,6 @@ pub(crate) fn kernel_service(
         .needs::<dyn BackendFactories<dyn UserBackend>>()
         .needs::<dyn BackendFactories<dyn StoreDirectories>>();
     plugins.iter().fold(kernel, |kernel, plugin| plugin.wired(kernel))
-}
-
-/// The builder of the kernel `config` describes, of the services `wiring` hands the service
-/// `kernel`.
-///
-/// # Errors
-/// As `Wiring::get` and `KernelBuilder::new`.
-pub(crate) fn kernel_builder<'w>(
-    wiring: &'w Wiring<'w>,
-    config: &AppConfig,
-) -> Result<KernelBuilder<'w>> {
-    KernelBuilder::new(
-        wiring.get::<Persistence>()?.as_ref().clone(),
-        wiring.get::<SecretManager>()?,
-        wiring.get::<EventBus>()?,
-        wiring.get::<ProcedureExecutor>()?,
-        wiring.get::<SessionLeases>()?,
-        config,
-        wiring,
-    )
 }
 
 impl Composition {
