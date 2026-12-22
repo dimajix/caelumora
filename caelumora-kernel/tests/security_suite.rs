@@ -43,6 +43,7 @@ use caelumora_domain::session::testing::make_session;
 use caelumora_domain::session::{Session, SessionId};
 use caelumora_domain::snapshot::Detail;
 use caelumora_domain::store::{EntityKind, StoreError, StoreResult, Stored};
+use caelumora_domain::testing::eventually;
 use caelumora_domain::tool::testing::make_tool_call;
 use caelumora_domain::tool::ToolResultStatus;
 use caelumora_domain::user::testing::make_user;
@@ -1068,13 +1069,10 @@ async fn a_thread_draws_in_whom_its_messages_concern_and_asks_nothing_of_its_own
         }
     };
     let until_in = |who: ActorId, thread: ThreadId| async move {
-        time::timeout(Duration::from_secs(5), async {
-            while !taking_part(who, thread).await {
-                time::sleep(Duration::from_millis(10)).await;
-            }
+        eventually(Duration::from_secs(5), "drawn in", async || {
+            taking_part(who, thread).await.then_some(())
         })
-        .await
-        .expect("drawn in");
+        .await;
     };
 
     // Bob may not change the channel, and takes nobody in by hand; writing, he draws in.
@@ -4837,17 +4835,8 @@ async fn a_person_not_cleared_for_a_channel_reads_what_was_released_and_acts_now
     assert_eq!(asked.permissions(), permissions(&[]), "her reach alone: {asked:#?}");
 
     let released = say_classified(&main, world.alice, "for everyone", Classification::PUBLIC).await;
-    let listed = time::timeout(Duration::from_secs(5), async {
-        loop {
-            let listed = in_session().await.channels().await;
-            if !listed.is_empty() {
-                break listed;
-            }
-            time::sleep(Duration::from_millis(10)).await;
-        }
-    })
-    .await
-    .expect("listed once released");
+    let listed = async || Some(in_session().await.channels().await).filter(|l| !l.is_empty());
+    let listed = eventually(Duration::from_secs(5), "listed once released", listed).await;
     let [read] = listed.as_slice() else { panic!("listed once: {}", listed.len()) };
     assert!(matches!(read.reading(), Reading::Released(_)), "entry by entry");
     assert!(in_session().await.channel(main.id()).await.is_ok(), "found by its id");
@@ -4947,13 +4936,10 @@ async fn a_deleted_channel_read_in_part_is_gone_where_something_was_released() {
     kept.say_as(world.alice, "internal", Vec::new()).await;
     let uncleared = SecurityContext::new(ActorId::User(world.alice));
     let views = world.kernel.views(Viewer::new(uncleared));
-    time::timeout(Duration::from_secs(5), async {
-        while views.channel(session.id(), released.id()).await.is_err() {
-            time::sleep(Duration::from_millis(10)).await;
-        }
+    eventually(Duration::from_secs(5), "reached once released", async || {
+        views.channel(session.id(), released.id()).await.is_ok().then_some(())
     })
-    .await
-    .expect("reached once released");
+    .await;
     let (released, kept) = (released.id(), kept.id());
     assert!(session.delete_channel(&alice, released).await.unwrap());
     assert!(session.delete_channel(&alice, kept).await.unwrap());
@@ -4993,18 +4979,11 @@ async fn listing_and_describing_a_channel_read_in_part_tell_nothing_beyond_what_
     world.take_roles(world.bob).await;
     let bob = lobby.user_actor(world.bob).unwrap();
 
-    let listed = time::timeout(Duration::from_secs(5), async {
-        loop {
-            let reply = bob.execute_command(None, "channel list").await.unwrap();
-            let listed = reply.output.unwrap();
-            if listed.contains("- main") {
-                break listed;
-            }
-            time::sleep(Duration::from_millis(10)).await;
-        }
-    })
-    .await
-    .expect("listed once released");
+    let listed = async || {
+        let reply = bob.execute_command(None, "channel list").await.unwrap();
+        reply.output.filter(|listed| listed.contains("- main"))
+    };
+    let listed = eventually(Duration::from_secs(5), "listed once released", listed).await;
     assert!(listed.contains("- main, read in part\n"), "without its summary: {listed}");
     assert!(listed.contains("- lobby (here), taking part"), "{listed}");
     let described = bob.execute_command(None, "channel describe main").await.unwrap();
@@ -5526,9 +5505,11 @@ async fn a_process_runs_on_only_while_some_participant_could_start_it_in_its_cha
     let (_, asked) = world
         .recorded(async {
             workspace(&world, docs.id).await.set_description(&alice, Some("Drafts")).await.unwrap();
-            while !world.access_policy.lines().iter().any(|line| line.contains("WriteWorkspace")) {
-                time::sleep(Duration::from_millis(20)).await;
-            }
+            let asked = async || {
+                let lines = world.access_policy.lines();
+                lines.iter().any(|line| line.contains("WriteWorkspace")).then_some(())
+            };
+            eventually(Duration::from_secs(5), "asked again", asked).await;
         })
         .await;
     let asked = asked.lines();

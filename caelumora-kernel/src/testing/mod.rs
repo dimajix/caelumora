@@ -92,6 +92,7 @@ use caelumora_domain::template::{
     ChannelTemplate, InternalActorTemplate, ParticipantTemplate, ScopeTemplate, SessionTemplate,
     SessionTemplateId,
 };
+use caelumora_domain::testing::eventually;
 use caelumora_domain::tool::ToolCallResult;
 use caelumora_domain::user::testing::make_user;
 use caelumora_domain::user::{User, UserId, UserUpdateEvent};
@@ -127,7 +128,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Duration;
 use tempfile::TempDir;
-use tokio::time::{sleep, timeout};
+use tokio::time::timeout;
 
 /// The ownership policy, recording every question it is asked to decide
 /// (`check`; not the admission a list is narrowed by) - who acted
@@ -662,12 +663,8 @@ impl World {
         users.update(&system, &mut stored).await.unwrap();
         let taken = GlobalEvent::updated::<User>(&user, &UserUpdateEvent::RolesChanged(Vec::new()));
         self.kernel.event_bus().publish(taken, SecurityAttributes::systems());
-        let read = async {
-            while !controller.load().roles.is_empty() {
-                sleep(Duration::from_millis(10)).await;
-            }
-        };
-        timeout(Duration::from_secs(5), read).await.expect("read anew by their controller");
+        let read = async || controller.load().roles.is_empty().then_some(());
+        eventually(Duration::from_secs(5), "read anew by their controller", read).await;
     }
 
     /// What the policy was asked in someone's name while `action` ran - a user's, or an agent's on
@@ -961,13 +958,10 @@ pub fn participant_runtime_in(channel: &Arc<ChannelLoop>, actor: ActorId) -> Par
 
 /// Waits until `line` is asked, as `Recorder::lines` names it.
 pub async fn asked_for(world: &World, line: &str) {
-    timeout(Duration::from_secs(5), async {
-        while !world.access_policy.lines().iter().any(|l| l == line) {
-            sleep(Duration::from_millis(10)).await;
-        }
+    eventually(Duration::from_secs(5), "asked", async || {
+        world.access_policy.lines().iter().any(|l| l == line).then_some(())
     })
-    .await
-    .expect("asked");
+    .await;
 }
 
 /// What `found` finds first of what `watch` is shown from now on: what a test waits for, `what`

@@ -40,6 +40,7 @@ use caelumora_domain::session::testing::make_session;
 use caelumora_domain::session::Session;
 use caelumora_domain::store::state::{ChainReader, Fold, PartKey, StateKey, StateKind};
 use caelumora_domain::store::{EntityKind, Revision, StoreError, StoreResult};
+use caelumora_domain::testing::eventually;
 use caelumora_domain::user::testing::make_user;
 use caelumora_domain::value::name::ScopedName;
 use caelumora_locks::testing::SharedLocks;
@@ -179,15 +180,10 @@ pub async fn ended(watch: &mut ChannelWatch, within: Duration) -> bool {
         .is_ok()
 }
 
+/// The history of `channel` once it holds at least `count` messages.
 pub async fn history_of(channel: &ChannelLoop, count: usize) -> Vec<Message> {
-    for _ in 0..100 {
-        let history = channel.history().await;
-        if history.len() >= count {
-            return history;
-        }
-        time::sleep(Duration::from_millis(10)).await;
-    }
-    panic!("the channel's history never reached {count} messages");
+    let reached = async || Some(channel.history().await).filter(|history| history.len() >= count);
+    eventually(Duration::from_secs(5), &format!("{count} messages in the history"), reached).await
 }
 
 /// A kernel whose entities are kept in memory, and whose documents of `kind` fail to be replaced -

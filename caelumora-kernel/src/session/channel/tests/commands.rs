@@ -16,6 +16,7 @@ use caelumora_domain::command::CommandVisibility;
 use caelumora_domain::message::TokenUsage;
 use caelumora_domain::query::Query;
 use caelumora_domain::scope::Scope;
+use caelumora_domain::testing::eventually;
 use caelumora_domain::user::testing::make_user;
 use caelumora_domain::value::name::ScopedName;
 use caelumora_domain::value::operation_name::OperationName;
@@ -632,17 +633,15 @@ async fn a_user_says_and_nudges_in_the_thread_they_name() {
         matches!(e.event, ActorEvent::ResponseRequested { .. }) && e.context.thread_id == thread
     };
     let helper = &helper;
-    let asked = |times| async move {
-        while scripted(helper).heard().iter().filter(asked_there).count() < times {
-            time::sleep(Duration::from_millis(10)).await;
+    let asked = |times| {
+        async move || {
+            (scripted(helper).heard().iter().filter(asked_there).count() >= times).then_some(())
         }
     };
-    let timeout = Duration::from_secs(5);
-    time::timeout(timeout, asked(1)).await.expect("the helper is asked what is said there");
+    let within = Duration::from_secs(5);
+    eventually(within, "the helper is asked what is said there", asked(1)).await;
     actor.request_response(helper_id, Some(thread)).await.expect("on its way");
-    time::timeout(timeout, asked(2))
-        .await
-        .expect("the helper is asked in the thread it takes part in");
+    eventually(within, "the helper is asked in the thread it takes part in", asked(2)).await;
 
     let mut hers = actor.watch();
     actor.request_response(helper_id, Some(elsewhere)).await.expect("on its way");
@@ -711,13 +710,10 @@ async fn a_nudge_ends_the_quiet_of_its_thread_and_a_turn_is_asked_again_where_it
 
     let actor = channel.user_actor(alice).unwrap();
     actor.request_response(helper_id, Some(thread)).await.expect("on its way");
-    time::timeout(Duration::from_secs(5), async {
-        while quiet(thread) {
-            time::sleep(Duration::from_millis(10)).await;
-        }
+    eventually(Duration::from_secs(5), "the thread named is quiet no longer", async || {
+        (!quiet(thread)).then_some(())
     })
-    .await
-    .expect("the thread named is quiet no longer");
+    .await;
     assert!(quiet(line), "the line stays quiet");
     running.abort();
 

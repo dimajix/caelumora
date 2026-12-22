@@ -519,12 +519,12 @@ mod tests {
     use caelumora_domain::lock::Key;
     use caelumora_domain::message::MessageId;
     use caelumora_domain::store::StoreError;
+    use caelumora_domain::testing::eventually;
     use caelumora_domain::work::TurnId;
     use caelumora_events::bus::EventSubscription;
     use std::collections::BTreeSet;
     use std::sync::Arc;
     use std::time::Duration;
-    use tokio::time;
 
     /// Issue 659: a thread is opened and closed in a session that does not run without starting
     /// it, its opening, its founders' joins and the join of the author of the message it hangs at
@@ -1802,17 +1802,11 @@ mod tests {
         let main = Arc::clone(&session.channels()[0]);
         let his = main.user_actor(world.bob).expect("bob's actor");
         his.send_message(None, Some("look".to_string()), None, Vec::new()).await.expect("said");
-        let message = time::timeout(Duration::from_secs(5), async {
-            loop {
-                let said = main.history().await;
-                if let Some(look) = said.iter().find(|m| m.content.as_deref() == Some("look")) {
-                    break look.id;
-                }
-                time::sleep(Duration::from_millis(10)).await;
-            }
-        })
-        .await
-        .expect("recorded");
+        let look = async || {
+            let said = main.history().await;
+            said.iter().find(|m| m.content.as_deref() == Some("look")).map(|m| m.id)
+        };
+        let message = eventually(Duration::from_secs(5), "recorded", look).await;
         let at_his = ThreadOrigin { thread: ThreadId::line(main.id()), message };
 
         let thread =

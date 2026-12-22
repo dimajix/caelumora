@@ -474,6 +474,7 @@ mod tests {
     use caelumora_domain::security::{Grant, Subject};
     use caelumora_domain::session::testing::make_session;
     use caelumora_domain::store::StoreError;
+    use caelumora_domain::testing::eventually;
     use caelumora_domain::user::testing::make_user;
     use caelumora_domain::user::UserId;
     use caelumora_domain::value::name::Name;
@@ -706,13 +707,10 @@ mod tests {
                 })
                 .count()
         };
-        time::timeout(Duration::from_secs(5), async {
-            while joins(channel.history_entries().await) == 0 {
-                time::sleep(Duration::from_millis(10)).await;
-            }
+        eventually(Duration::from_secs(5), "a join is recorded", async || {
+            (joins(channel.history_entries().await) != 0).then_some(())
         })
-        .await
-        .expect("a join is recorded");
+        .await;
         time::sleep(Duration::from_millis(50)).await;
         joins(channel.history_entries().await)
     }
@@ -783,18 +781,12 @@ mod tests {
         let shared = |e: &ActorEvent| {
             matches!(e, ActorEvent::HistoryShared { .. } | ActorEvent::ParticipantJoined { .. })
         };
-        let recorded: Vec<_> = time::timeout(Duration::from_secs(5), async {
-            loop {
-                let entries = channel.history_entries().await.into_iter();
-                let recorded: Vec<_> = entries.map(|e| e.event).filter(shared).collect();
-                if recorded.len() == 3 {
-                    break recorded;
-                }
-                time::sleep(Duration::from_millis(10)).await;
-            }
+        let recorded = eventually(Duration::from_secs(5), "recorded", async || {
+            let entries = channel.history_entries().await.into_iter();
+            let recorded: Vec<_> = entries.map(|e| e.event).filter(shared).collect();
+            (recorded.len() == 3).then_some(recorded)
         })
-        .await
-        .expect("recorded");
+        .await;
         let from = channel
             .attendance(other)
             .await
@@ -1145,18 +1137,16 @@ mod tests {
         let former =
             stored.unwrap().former.into_iter().find(|f| f.participant.actor_id() == bob_id);
         assert_eq!(former.expect("a former participant").left.by, bob_id, "removed by himself");
-        let left = time::timeout(Duration::from_secs(5), async {
-            loop {
-                let entries = channel.history_entries().await;
-                if let Some(left) = entries.last() {
-                    if let ActorEvent::ParticipantLeft { participant, .. } = left.event {
-                        break (participant, left.context.sender_id);
-                    }
+        let left = eventually(Duration::from_secs(5), "recorded", async || {
+            let left = channel.history_entries().await.pop()?;
+            match left.event {
+                ActorEvent::ParticipantLeft { participant, .. } => {
+                    Some((participant, left.context.sender_id))
                 }
-                time::sleep(Duration::from_millis(10)).await;
+                _ => None,
             }
         });
-        assert_eq!(left.await.expect("recorded"), (bob_id, bob_id), "in his name");
+        assert_eq!(left.await, (bob_id, bob_id), "in his name");
 
         channel.leave(&as_user(alice_id), alice_id).await.expect("the owner as anyone");
         channel.leave(&as_user(carol_id), carol_id).await.expect("the last one too");
@@ -1167,17 +1157,14 @@ mod tests {
             .expect("she keeps the channel, and comes back");
         let back = channel.user_actor(alice.id).expect("her actor");
         back.send_message(None, Some("back".to_string()), None, Vec::new()).await.expect("said");
-        let heard = time::timeout(Duration::from_secs(5), async {
-            loop {
-                let entries = channel.history_entries().await;
-                let mut said = entries.iter().filter_map(|e| e.event.said());
-                if said.any(|m| m.sender_id == alice_id && m.content.as_deref() == Some("back")) {
-                    break;
-                }
-                time::sleep(Duration::from_millis(10)).await;
-            }
-        });
-        heard.await.expect("the empty channel ran on, and her actor in it (issue 593)");
+        let heard = async || {
+            let entries = channel.history_entries().await;
+            let mut said = entries.iter().filter_map(|e| e.event.said());
+            said.any(|m| m.sender_id == alice_id && m.content.as_deref() == Some("back"))
+                .then_some(())
+        };
+        let ran_on = "the empty channel ran on, and her actor in it (issue 593)";
+        eventually(Duration::from_secs(5), ran_on, heard).await;
         kernel.stop_session(&SecurityContext::system(), running.id()).await.unwrap();
     }
 
@@ -1245,16 +1232,8 @@ mod tests {
                 _ => None,
             })
         };
-        time::timeout(Duration::from_secs(5), async {
-            loop {
-                if let Some(until) = until(channel.history_entries().await) {
-                    break until;
-                }
-                time::sleep(Duration::from_millis(10)).await;
-            }
-        })
-        .await
-        .expect("the leave is recorded")
+        let left = async || until(channel.history_entries().await);
+        eventually(Duration::from_secs(5), "the leave is recorded", left).await
     }
 
     /// Issues 568, 659: an agent taken into a channel again while its range of attendance is still
@@ -1309,13 +1288,8 @@ mod tests {
                 // The session follows the agent as it learns of the restore.
                 Again::Restored => {}
             }
-            time::timeout(Duration::from_secs(5), async {
-                while !main.participant_ids().contains(&actor) {
-                    time::sleep(Duration::from_millis(10)).await;
-                }
-            })
-            .await
-            .unwrap_or_else(|_| panic!("{again:?}: it runs again"));
+            let runs = async || main.participant_ids().contains(&actor).then_some(());
+            eventually(Duration::from_secs(5), &format!("{again:?}: it runs again"), runs).await;
             assert_eq!(joins_recorded(&main, actor).await, 1, "{again:?}: no join recorded again");
 
             main.remove_participant(&alice, actor).await.unwrap();
@@ -1384,13 +1358,10 @@ mod tests {
                 entries.iter().rposition(|e| matches!(e.event, ActorEvent::TurnFinished { .. }));
             said.is_some() && ended > said
         };
-        time::timeout(Duration::from_secs(5), async {
-            while !turn_ended_last(main.history_entries().await) {
-                time::sleep(Duration::from_millis(10)).await;
-            }
+        eventually(Duration::from_secs(5), "an answer, and its turn's end after it", async || {
+            turn_ended_last(main.history_entries().await).then_some(())
         })
-        .await
-        .expect("an answer, and its turn's end after it");
+        .await;
         main.add_participant(&alice, ActorId::Agent(second), HistoryAccess::None).await.unwrap();
         given_nothing_before_its_join(&main, ActorId::Agent(second), "after a turn ended").await;
         world.kernel.stop_session(&alice, session.id()).await.unwrap();
@@ -1469,13 +1440,10 @@ mod tests {
             let attended = history.attendance(main, helper).await.unwrap();
             attended.iter().any(|at| at.range.end == Position::MAX)
         };
-        time::timeout(Duration::from_secs(5), async {
-            while !open().await {
-                time::sleep(Duration::from_millis(10)).await;
-            }
+        eventually(Duration::from_secs(5), "its join is recorded", async || {
+            open().await.then_some(())
         })
-        .await
-        .expect("its join is recorded");
+        .await;
         let personalities = &world.kernel.entity_stores().personalities;
         let bob = World::as_user(world.bob);
         let attributes_withdrawn = attributes(Some(world.bob), &[]);
@@ -1528,13 +1496,10 @@ mod tests {
             let attended = history.attendance(main, helper).await.unwrap();
             attended.iter().any(|at| at.range.end == Position::MAX)
         };
-        time::timeout(Duration::from_secs(5), async {
-            while !open().await {
-                time::sleep(Duration::from_millis(10)).await;
-            }
+        eventually(Duration::from_secs(5), "its join is recorded", async || {
+            open().await.then_some(())
         })
-        .await
-        .expect("its join is recorded");
+        .await;
         let attributes = attributes(Some(world.bob), &[]);
         let mut withdrawn = Personality { security_attributes: attributes, ..shared };
         let personalities = &world.kernel.entity_stores().personalities;
@@ -1548,13 +1513,10 @@ mod tests {
 
         main.remove_participant(&alice, helper).await.expect("hers to remove");
 
-        time::timeout(Duration::from_secs(5), async {
-            while open().await {
-                time::sleep(Duration::from_millis(10)).await;
-            }
+        eventually(Duration::from_secs(5), "its leave is recorded", async || {
+            (!open().await).then_some(())
         })
-        .await
-        .expect("its leave is recorded");
+        .await;
         let leaves = async || {
             let page = history.page(main.id(), &Reader::Channel, Position::START, None, 1000, None);
             let page = page.await.unwrap();
@@ -1581,16 +1543,11 @@ mod tests {
         let hers = main.user_actor(alice).expect("her actor");
         let asked = Some("@helper, look".to_string());
         hers.send_message(None, asked, None, Vec::new()).await.expect("said");
-        let answered = time::timeout(Duration::from_secs(5), async {
-            loop {
-                let history = main.history().await;
-                if let Some(said) = history.iter().find(|said| said.sender_id == helper) {
-                    break said.id;
-                }
-                time::sleep(Duration::from_millis(10)).await;
-            }
-        });
-        answered.await.expect("the helper answers")
+        let answered = async || {
+            let history = main.history().await;
+            history.iter().find(|said| said.sender_id == helper).map(|said| said.id)
+        };
+        eventually(Duration::from_secs(5), "the helper answers", answered).await
     }
 
     /// Issue 659: one listed in a running session whose actor does not run - left out as it

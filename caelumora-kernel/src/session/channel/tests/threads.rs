@@ -7,6 +7,7 @@ use crate::session::channel::testing::given_from;
 use caelumora_domain::channel::{Delegation, Word};
 use caelumora_domain::lock::Key;
 use caelumora_domain::message::{Message, MessageId};
+use caelumora_domain::testing::eventually;
 use caelumora_locks::testing::TestLocks;
 use caelumora_locks::Uncovered;
 use std::collections::VecDeque;
@@ -166,13 +167,12 @@ async fn a_thread_someone_came_into_since_closing_it_was_asked_stays_open() {
             channel.close_thread(&locks.locked(key)?, &context, thread).await
         }
     });
-    time::timeout(Duration::from_secs(5), async {
-        while waiting() == before {
-            time::sleep(Duration::from_millis(1)).await;
-        }
-    })
-    .await
-    .expect("the closing handed to `run`, behind the join");
+    eventually(
+        Duration::from_secs(5),
+        "the closing handed to `run`, behind the join",
+        async || (waiting() != before).then_some(()),
+    )
+    .await;
     let mut events = channel.observe();
     let running = tokio::spawn({
         let channel = Arc::clone(&channel);
