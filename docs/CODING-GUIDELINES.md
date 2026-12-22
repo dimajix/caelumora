@@ -415,7 +415,7 @@ is a [finding](../AGENTS.md#findings), and no visibility is widened for it.
 *   **Shared fixtures** live in a `testing` module of the module they build, never loose in
     `lib.rs`: `#[cfg(test)] mod testing` with `pub(super)` items for its own subtree,
     `#[cfg(test)] pub(crate)` for the crate, `#[cfg(any(test, feature = "test-support"))] pub`
-    once another crate's tests use it.
+    once another crate's tests use it, which enables the feature itself, not through a third.
 *   **What a type offers tests** stands in an `impl` block of its own, guarded like a `testing`
     module, with a doc comment saying what tests do past the type's API; in the nearest `testing`
     module that reaches what it needs, else after the type's own `impl`. No method of the type's
