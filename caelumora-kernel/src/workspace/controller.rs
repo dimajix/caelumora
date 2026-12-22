@@ -407,6 +407,10 @@ impl SharedController for WorkspaceController {
         self.load()
     }
 
+    fn is_deleted(&self) -> bool {
+        self.workspace.is_deleted()
+    }
+
     async fn reload(&self) -> StoreResult<()> {
         self.workspace.take_stored().await
     }

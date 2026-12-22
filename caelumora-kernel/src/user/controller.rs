@@ -13,6 +13,7 @@ use caelumora_entity::document::log_changed;
 use caelumora_security::SecurityContext;
 use caelumora_store::EntityStore;
 use chrono::Utc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use tokio::sync::Mutex;
 
@@ -34,6 +35,8 @@ pub struct UserController {
     /// What the user says about themselves, as stored - an empty one of theirs, never stored,
     /// while they never wrote one (issue 500).
     profile: ArcSwap<UserProfile>,
+    /// Whether the user was gone as they were last read anew.
+    deleted: AtomicBool,
     event_publisher: Arc<dyn EventPublisher>,
     /// Where the user and their profile are read anew, on a change announced
     /// about either and where announcements were lost (issue 502).
@@ -61,6 +64,7 @@ impl UserController {
             id,
             user: ArcSwap::from_pointee(user),
             profile: ArcSwap::from_pointee(profile),
+            deleted: AtomicBool::new(false),
             event_publisher,
             users,
             profiles,
@@ -88,11 +92,15 @@ impl UserController {
         self.user.load().username.to_string()
     }
 
-    /// The context of the user acting for themselves, with their roles as they are now (issue
-    /// 304): what the `UserManager` stored and announced last (issue 306).
+    /// The context of the user acting for themselves, with their roles as they are now: what the
+    /// `UserManager` stored and announced last. Without roles for a user found gone
+    /// (`SharedController::is_deleted`), whose roles are theirs no longer.
     pub fn security_context(&self) -> SecurityContext {
-        SecurityContext::new(ActorId::User(self.id))
-            .with_roles(self.user.load().roles.clone(), None)
+        let context = SecurityContext::new(ActorId::User(self.id));
+        match self.is_deleted() {
+            true => context,
+            false => context.with_roles(self.user.load().roles.clone(), None),
+        }
     }
 
     /// Sets how the user introduces themselves and the language they prefer (issues 176, 56), on
@@ -258,12 +266,21 @@ impl SharedController for UserController {
         self.profile()
     }
 
+    fn is_deleted(&self) -> bool {
+        self.deleted.load(Ordering::Acquire)
+    }
+
     async fn reload(&self) -> StoreResult<()> {
         let _lock = self.write_lock.lock().await;
-        let (user, profile) =
-            Self::load_stored(self.users.as_ref(), self.profiles.as_ref(), self.id).await?;
-        self.user.store(Arc::new(user));
-        self.profile.store(Arc::new(profile));
+        let stored = Self::load_stored(self.users.as_ref(), self.profiles.as_ref(), self.id).await;
+        match stored.optional()? {
+            Some((user, profile)) => {
+                self.user.store(Arc::new(user));
+                self.profile.store(Arc::new(profile));
+                self.deleted.store(false, Ordering::Release);
+            }
+            None => self.deleted.store(true, Ordering::Release),
+        }
         Ok(())
     }
 }
@@ -303,6 +320,7 @@ impl ControllerLoader<UserController> for UserLoader {
 mod tests {
     use super::*;
     use caelumora_domain::approval::{Reach, RuleDecision, ToolMatcher};
+    use caelumora_domain::removal::Removal;
     use caelumora_domain::role::RoleId;
     use caelumora_domain::user::testing::make_user;
     use caelumora_domain::user::UserUpdateEvent;
@@ -440,6 +458,30 @@ mod tests {
         users.update(&system, &mut user).await.unwrap();
         controller.reload().await.unwrap();
         assert!(controller.load().roles.is_empty(), "and taken");
+    }
+
+    /// A user found gone as their record is read anew acts with no roles, which are theirs again
+    /// once it is restored.
+    #[tokio::test]
+    async fn a_user_found_gone_acts_with_no_roles() {
+        let store = Persistence::in_memory();
+        let policies = Policies::permitting_all();
+        let users = EntityStores::open(&store, &policies).unwrap().users;
+        let system = SecurityContext::system();
+        let staff = RoleId::new();
+        let mut user = User { roles: vec![staff], ..make_user("alice") };
+        users.create(&system, &mut user).await.unwrap();
+        let controller = controller_in(&store, &policies, &user, Arc::new(()));
+
+        users.delete(&system, user.id, &Removal::now(ActorId::System)).await.unwrap();
+        controller.reload().await.unwrap();
+        assert!(controller.is_deleted(), "found gone");
+        assert!(controller.security_context().roles.is_empty(), "no roles of theirs");
+
+        users.restore(&system, user.id).await.unwrap();
+        controller.reload().await.unwrap();
+        assert!(!controller.is_deleted(), "there again");
+        assert_eq!(controller.security_context().roles, [staff], "their roles again");
     }
 
     #[tokio::test]

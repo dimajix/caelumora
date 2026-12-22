@@ -50,7 +50,8 @@ impl ActorDirectory {
             Participant::User(id) => {
                 self.users.controller(&system, *id).await.optional()?.map(ResolvedKind::User)
             }
-            // An agent's controller outlives its deletion while a channel holds it.
+            // Asked of the store: of a deletion another process sharing the store made, the
+            // controller that lives here hears from nobody.
             Participant::Agent(id) if !self.agents.exists(*id).await? => None,
             Participant::Agent(id) => {
                 match self.agents.controller(&system, *id).await.optional()? {

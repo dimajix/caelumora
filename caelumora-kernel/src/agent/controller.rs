@@ -18,8 +18,8 @@ use std::sync::Arc;
 pub struct AgentController {
     agent: LiveDocument<Agent>,
     /// The live user who owns the agent, whose roles it acts with; none for an owner that is no
-    /// user, or was gone as it was loaded. An owner deleted after the agent was loaded stays held,
-    /// with their roles, while this controller lives.
+    /// user, or was gone as it was loaded. An owner found gone after it was loaded stays held, and
+    /// gives it no roles (`UserController::security_context`).
     owner: Option<Arc<UserController>>,
 }
 
@@ -60,7 +60,8 @@ impl AgentController {
     /// they are now, limited to `limiting_roles` - its personality's
     /// (`Personality::limiting_roles`, issues 179, 304).
     pub fn security_context(&self, limiting_roles: Option<&[RoleId]>) -> SecurityContext {
-        let roles = self.owner.as_ref().map(|owner| owner.load().roles.clone()).unwrap_or_default();
+        let roles = self.owner.as_ref().map(|owner| owner.security_context().roles);
+        let roles = roles.unwrap_or_default();
         SecurityContext::of_agent(&self.agent.load())
             .with_roles(roles, limiting_roles.map(<[_]>::to_vec))
     }
@@ -88,6 +89,10 @@ impl SharedController for AgentController {
 
     fn shown(&self) -> Arc<Agent> {
         self.load()
+    }
+
+    fn is_deleted(&self) -> bool {
+        self.agent.is_deleted()
     }
 
     async fn reload(&self) -> StoreResult<()> {

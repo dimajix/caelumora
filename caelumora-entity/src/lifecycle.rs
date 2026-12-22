@@ -4,7 +4,8 @@
 //! announced as it is stored. What goes with a document goes with it:
 //!
 //! - its dependent parts, all or none (`DependentPart`);
-//! - its dependents, purged with it (`Dependent`);
+//! - its dependents, which follow its deletion and restoring and are purged with it
+//!   (`Dependent`);
 //! - where the kind is guarded, the document is put into a scope only while the holder of the
 //!   scope is there.
 //!
@@ -45,7 +46,8 @@ use tracing::info;
 /// Each document is made, marked deleted, its mark taken away or purged in the store, which asks
 /// whether the caller may. Each change but a purge is announced as it is stored, so that whoever
 /// makes a change announces it, an undo as much as the change it undoes. Its dependent parts go and
-/// come back with a document. Its dependents are purged as the document is purged or discarded.
+/// come back with a document. Its dependents follow each deletion and restoring before it is
+/// announced, and are purged as the document is purged or discarded.
 /// Where the kind is guarded (`guarded`), a document is put into a scope only while the holder of
 /// the scope is there. A controller's document is made by it, live or as stored (`live`,
 /// `stored`), so that its changes are stored, asked and announced as the lifecycle's are.
@@ -55,7 +57,8 @@ pub struct Lifecycle<T: Stored> {
     /// Asked what a caller may make before anything else is read (`require_creatable`), and by its
     /// controllers' documents ahead of the store (`live`, `stored`).
     policy: Arc<dyn AccessPolicy>,
-    /// The dependents of each document, purged in this order before the document is purged.
+    /// The dependents of each document, which follow its deletion and restoring, and are purged in
+    /// this order before the document is purged.
     dependents: Vec<Arc<dyn Dependent<T>>>,
     /// The holders of scopes, and where a document of the kind lies, for a kind with a scope
     /// (`guarded`).
@@ -157,8 +160,9 @@ impl<T: Stored> Lifecycle<T> {
         self
     }
 
-    /// The same lifecycle, purging `dependents` with each document, in their order, as it is purged
-    /// or discarded, after the dependents it has.
+    /// The same lifecycle, having `dependents` follow each document's deletion and restoring, and
+    /// purging them with it, in their order, as it is purged or discarded, after the dependents it
+    /// has.
     #[must_use]
     pub fn with_dependents(mut self, dependents: Vec<Arc<dyn Dependent<T>>>) -> Self {
         self.dependents.extend(dependents);
@@ -311,15 +315,18 @@ impl<T: Stored> Lifecycle<T> {
         if !self.store.delete(ctx, document.id(), removal).await? {
             return Ok(false);
         }
+        Self::follow_removal(&self.dependents, &document.id()).await;
         self.events.announce(GlobalEvent::deleted::<T>(&document.address()), document);
         if self.parts.is_empty() {
             return Ok(true);
         }
         all_or_nothing("deleting a document with its parts", async |log| {
             let (store, events) = (Arc::clone(&self.store), Arc::clone(&self.events));
+            let dependents = self.dependents.clone();
             let id = document.id();
             log.record("marking a document deleted", async move {
                 let restored = store.restore(&SecurityContext::system(), id).await?;
+                Self::follow_removal(&dependents, &restored.id()).await;
                 events.announce(GlobalEvent::restored::<T>(&restored.address()), &restored);
                 Ok(())
             });
@@ -430,6 +437,7 @@ impl<T: Stored> Lifecycle<T> {
             self.store.restore(ctx, id).await
         })
         .await?;
+        Self::follow_removal(&self.dependents, &document.id()).await;
         self.events.announce(GlobalEvent::restored::<T>(&document.address()), &document);
         let (Some(guard), Some(Deleted { removal, .. })) = (&self.guard, &deleted) else {
             return Ok(document);
@@ -512,8 +520,9 @@ impl<T: Stored> Lifecycle<T> {
     /// Removes `id` for good in the kernel's name, with its dependents and its parts, whether it
     /// was deleted or not.
     ///
-    /// It marks the document deleted first if it is not, since only what was deleted is purged; its
-    /// parts are not marked. It announces nothing. `false` if there is none.
+    /// It marks the document deleted first if it is not, since only what was deleted is purged,
+    /// followed by its dependents; its parts are not marked. It announces nothing. `false` if there
+    /// is none.
     ///
     /// # Errors
     /// What a dependent fails with, or whatever else the store reports; the document stays deleted
@@ -524,6 +533,7 @@ impl<T: Stored> Lifecycle<T> {
         if self.store.delete(&system, id.clone(), &removal).await.optional()?.is_none() {
             return Ok(false);
         }
+        Self::follow_removal(&self.dependents, &id).await;
         self.purge(&system, id).await
     }
 
@@ -540,6 +550,14 @@ impl<T: Stored> Lifecycle<T> {
             dependent.purge(document).await?;
         }
         Ok(())
+    }
+
+    /// Has each of `dependents` follow that document `id` was marked deleted or its mark taken
+    /// away, as stored, before it is announced (`Dependent::follow_removal`).
+    async fn follow_removal(dependents: &[Arc<dyn Dependent<T>>], id: &T::Id) {
+        for dependent in dependents {
+            dependent.follow_removal(id).await;
+        }
     }
 }
 
@@ -569,10 +587,12 @@ struct Guard<T> {
 mod tests {
     use super::{DependentPart, Lifecycle};
     use crate::dependent::Dependent;
+    use crate::testing::Announced;
     use async_trait::async_trait;
     use caelumora_domain::actor::ActorId;
     use caelumora_domain::component::testing::make_bundle;
     use caelumora_domain::component::{ComponentBundle, ComponentBundleId};
+    use caelumora_domain::event::EventPublisher;
     use caelumora_domain::removal::Removal;
     use caelumora_domain::scope::Scope;
     use caelumora_domain::security::SecurityAttributes;
@@ -602,6 +622,58 @@ mod tests {
             self.purged.lock().unwrap().push(bundle.id);
             Ok(())
         }
+    }
+
+    /// A dependent that records, as it follows a deletion or a restoring, whether the document is
+    /// there as stored and how many announcements were made by then.
+    struct Following {
+        store: Arc<dyn EntityStore<ComponentBundle>>,
+        announced: Arc<Announced>,
+        seen: Mutex<Vec<(bool, usize)>>,
+    }
+
+    #[async_trait]
+    impl Dependent<ComponentBundle> for Following {
+        async fn purge(&self, _bundle: &ComponentBundle) -> StoreResult<()> {
+            Ok(())
+        }
+
+        async fn follow_removal(&self, bundle: &ComponentBundleId) {
+            let there = self.store.get(&SecurityContext::system(), *bundle).await.is_ok();
+            self.seen.lock().unwrap().push((there, self.announced.taken().len()));
+        }
+    }
+
+    /// Each deletion and restoring is followed by the dependents once it is stored, and before it
+    /// is announced.
+    #[tokio::test]
+    async fn dependents_follow_a_deletion_and_a_restoring_before_it_is_announced() {
+        let stores =
+            EntityStores::open(&Persistence::in_memory(), &Policies::permitting_all()).unwrap();
+        let announced = Arc::new(Announced::default());
+        let following = Arc::new(Following {
+            store: Arc::clone(&stores.component_bundles),
+            announced: Arc::clone(&announced),
+            seen: Mutex::default(),
+        });
+        let dependent: Arc<dyn Dependent<ComponentBundle>> = Arc::<Following>::clone(&following);
+        let publisher: Arc<dyn EventPublisher> = Arc::<Announced>::clone(&announced);
+        let lifecycle = Lifecycle::permitting(&stores.component_bundles, publisher)
+            .with_dependents(vec![dependent]);
+        let system = SecurityContext::system();
+        let mut bundle = make_bundle("tools", &Scope::GlobalScope);
+        lifecycle.create(&system, &mut bundle).await.unwrap();
+        announced.taken();
+
+        let removal = Removal::now(ActorId::System);
+        assert!(lifecycle.delete(&system, &bundle, &removal).await.unwrap(), "deleted");
+        let deleted = announced.taken();
+        lifecycle.restore(&system, bundle.id).await.unwrap();
+        let restored = announced.taken();
+
+        let seen = following.seen.lock().unwrap().clone();
+        assert_eq!(seen, [(false, 0), (true, 0)], "as stored, with nothing announced yet");
+        assert_eq!((deleted.len(), restored.len()), (1, 1), "each announced after");
     }
 
     /// The lifecycle of bundles in a store of their own, with `recorder` as the dependent of each,
@@ -667,11 +739,11 @@ mod tests {
     }
 
     impl Told {
-        async fn tell(&self, what: &str, bundle: &ComponentBundle) {
+        async fn tell(&self, what: &str, bundle: ComponentBundleId) {
             let system = SecurityContext::system();
-            let stood = if self.store.get(&system, bundle.id).await.is_ok() {
+            let stood = if self.store.get(&system, bundle).await.is_ok() {
                 "live"
-            } else if self.store.get_deleted(&system, bundle.id).await.is_ok() {
+            } else if self.store.get_deleted(&system, bundle).await.is_ok() {
                 "deleted"
             } else {
                 "gone"
@@ -687,22 +759,22 @@ mod tests {
     #[async_trait]
     impl DependentPart<ComponentBundle> for Told {
         async fn make(&self, bundle: &ComponentBundle) -> StoreResult<()> {
-            self.tell("made", bundle).await;
+            self.tell("made", bundle.id).await;
             Ok(())
         }
         async fn delete(&self, bundle: &ComponentBundle, _: &Removal) -> StoreResult<()> {
             if self.failing.load(Ordering::SeqCst) {
                 return Err(StoreError::Backend("not now".to_string()));
             }
-            self.tell("deleted", bundle).await;
+            self.tell("deleted", bundle.id).await;
             Ok(())
         }
         async fn restore(&self, bundle: &ComponentBundle, _: &Removal) -> StoreResult<()> {
-            self.tell("restored", bundle).await;
+            self.tell("restored", bundle.id).await;
             Ok(())
         }
         async fn purge(&self, bundle: &ComponentBundle) -> StoreResult<()> {
-            self.tell("purged", bundle).await;
+            self.tell("purged", bundle.id).await;
             Ok(())
         }
     }
@@ -710,8 +782,12 @@ mod tests {
     #[async_trait]
     impl Dependent<ComponentBundle> for Told {
         async fn purge(&self, bundle: &ComponentBundle) -> StoreResult<()> {
-            self.tell("dependent purged", bundle).await;
+            self.tell("dependent purged", bundle.id).await;
             Ok(())
+        }
+
+        async fn follow_removal(&self, bundle: &ComponentBundleId) {
+            self.tell("followed", *bundle).await;
         }
     }
 
@@ -742,8 +818,8 @@ mod tests {
         (lifecycle, told)
     }
 
-    /// A part is made and restored before the document, deleted at once after its mark, and
-    /// purged after its dependents, before the document goes.
+    /// A part is made and restored before the document, deleted once its mark is followed by the
+    /// dependents, and purged after its dependents, before the document goes.
     #[tokio::test]
     async fn a_part_goes_in_the_one_order() {
         let (lifecycle, told) = lifecycle(Arc::new(AllowAllPolicy::new()));
@@ -754,12 +830,15 @@ mod tests {
         assert_eq!(told.taken(), ["made, it gone"], "made before it is stored");
         let mark = Removal::now(ActorId::System);
         assert!(lifecycle.delete(&system, &made, &mark).await.unwrap());
-        assert_eq!(told.taken(), ["deleted, it deleted"], "deleted once it is marked");
+        let deleted = ["followed, it deleted", "deleted, it deleted"];
+        assert_eq!(told.taken(), deleted, "deleted once it is marked and followed");
         lifecycle.restore(&system, made.id).await.unwrap();
-        assert_eq!(told.taken(), ["restored, it deleted"], "restored before its mark goes");
+        let restored = ["restored, it deleted", "followed, it live"];
+        assert_eq!(told.taken(), restored, "restored before its mark goes");
         lifecycle.delete(&system, &made, &mark).await.unwrap();
+        told.taken();
         assert!(lifecycle.purge(&system, made.id).await.unwrap());
-        let purged = ["deleted, it deleted", "dependent purged, it deleted", "purged, it deleted"];
+        let purged = ["dependent purged, it deleted", "purged, it deleted"];
         assert_eq!(told.taken(), purged, "after its dependents, before it goes");
     }
 
@@ -780,7 +859,8 @@ mod tests {
     }
 
     /// A document that cannot be stored takes back what was made of its part, marked deleted,
-    /// then purged; a part that cannot go keeps the document, its mark taken away again.
+    /// then purged; a part that cannot go keeps the document, its mark taken away again, which
+    /// the dependents follow.
     #[tokio::test]
     async fn a_document_and_its_part_go_all_or_none() {
         let (lifecycle, told) = lifecycle(Arc::new(AllowAllPolicy::new()));
@@ -799,5 +879,7 @@ mod tests {
         let deleted = lifecycle.delete(&system, &first, &Removal::now(ActorId::System)).await;
         assert!(deleted.is_err(), "its part cannot go");
         assert!(lifecycle.store().get(&system, first.id()).await.is_ok(), "it is kept");
+        let followed = ["followed, it deleted", "followed, it live"];
+        assert_eq!(told.taken(), followed, "its dependents follow its mark and its mark gone");
     }
 }

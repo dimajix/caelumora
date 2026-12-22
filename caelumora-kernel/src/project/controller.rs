@@ -187,6 +187,10 @@ impl SharedController for ProjectController {
         self.load()
     }
 
+    fn is_deleted(&self) -> bool {
+        self.project.is_deleted()
+    }
+
     async fn reload(&self) -> StoreResult<()> {
         self.project.take_stored().await
     }

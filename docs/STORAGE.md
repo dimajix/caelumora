@@ -1046,11 +1046,15 @@ with the agent, and another one could make it another kind of agent, which only 
 What an actor is called, an entity's current name or the fixed name of an actor that is none, the
 `ActorDirectory` answers, which resolves the participants of a session to what they are here.
 
-A controller lives on while anything holds it, also once its document was deleted. So whether a
-user or an agent exists is asked of the store, not of the controllers: a user's controller is
-handed out only while the user is stored (`UserManager::controller`), and whoever needs to know of
-an agent asks `AgentManager::exists`. How a controller follows its document's deletion, for every
-kind, is issue 711.
+A controller lives on while anything holds it, also once its document was deleted. It then knows so
+(`SharedController::is_deleted`) and is handed out to nobody until its document is restored. A
+deletion or a restoring made in this instance is taken in before it is announced: the registry of a
+kind's controllers is a dependent of its lifecycle (`Dependent::follow_removal`), so that whoever
+learns of it finds the controllers in step. One whose announcement was lost is taken in as the
+controllers catch up; one another process sharing the store made is announced here to nobody. So
+what reconciles the participants of a channel with the store asks the store whether an agent
+exists (`AgentManager::exists`, `ActorDirectory::resolve`, `follow_agents`). A user is not deleted:
+no act deletes one, and a record deleted in the store is not supported.
 
 A missing record is `StoreError::NotFound`, which a lookup that expects it may be gone turns into
 `None`; a channel then leaves that participant out (see [CHANNELS.md](CHANNELS.md)). What a store

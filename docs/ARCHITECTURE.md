@@ -190,7 +190,7 @@ What changes an entity is split by what it changes:
 *   **Its lifecycle is its manager's**: making, deleting, restoring and purging. The manager adds
     what is its kind's own (the document made from its spec, the rules of its verbs, its error
     type). The rest is the kind's `Lifecycle`, which it holds: it stores and announces, asks ahead,
-    guards the holder of the scope, purges the dependents, takes the dependent parts along, and
+    guards the holder of the scope, has the dependents follow, takes the dependent parts along, and
     makes a controller's document (`live`, `stored`).
 *   **Its attributes are its controller's**: name, description, rules, participants. A controller
     holds its document live where running sessions hold it and as stored elsewhere, and the kind's
@@ -207,17 +207,18 @@ What changes an entity is split by what it changes:
     announces what balances what it undoes, so its states in between show. A purge announces
     nothing. No procedure announces anything.
 
-What goes with an entity is said by two families of words. What goes with it unconditionally, in the
-kernel's name, through its `Lifecycle`, has two forms. Its **dependents** (`Dependent`) are what an
-owner keeps for it, such as an agent's states, a workspace's place or a plugin's documents, and are
-purged with it. Its **dependent parts** (`DependentPart`), such as the group of its participants or
-members and a session's own project, go and come back with it whole: they are made and restored
-before it, deleted right after its mark, purged last, and follow every change of it. **What a holder
-holds** goes with the holder (a session, a channel, a project) in the caller's name, as far as the
-caller may. The domain says what it holds (`Holding`). What lies in the scopes it holds is deleted
-and restored by its kind (`HeldKind`), and what lies within it apart from its scopes, a project's
-sessions, through `Within`. What is left keeps the holder (`ScopeNotEmpty`), and a purge removes all
-of it in the kernel's name.
+What goes with an entity is said by two families of words. What goes with it unconditionally, in
+the kernel's name, through its `Lifecycle`, has two forms. Its **dependents** (`Dependent`) are what
+an owner keeps for it, such as an agent's states, a workspace's place, a plugin's documents or the
+registry of its live controllers: they follow its deletion and restoring before it is announced
+(`follow_removal`), and are purged with it. Its **dependent parts** (`DependentPart`), such as the
+group of its participants or members and a session's own project, go and come back with it whole:
+they are made and restored before it, deleted right after its mark, purged last, and follow every
+change of it. **What a holder holds** goes with the holder (a session, a channel, a project) in the
+caller's name, as far as the caller may. The domain says what it holds (`Holding`). What lies in the
+scopes it holds is deleted and restored by its kind (`HeldKind`), and what lies within it apart from
+its scopes, a project's sessions, through `Within`. What is left keeps the holder (`ScopeNotEmpty`),
+and a purge removes all of it in the kernel's name.
 
 `Lifecycle` does what goes with a document unconditionally: its dependent parts, its dependents,
 and the guard of the holder of its scope, which asks before and after a write. Each of its changes

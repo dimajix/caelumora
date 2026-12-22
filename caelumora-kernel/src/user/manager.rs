@@ -44,7 +44,8 @@ impl UserManager {
     /// `profiles`.
     ///
     /// What changes is announced on `events`, which the controllers follow; each is handed out as
-    /// `policies` let read its profile.
+    /// `policies` let read its profile. They live in a registry of their own: a user is not
+    /// deleted, so no lifecycle has them follow a deletion.
     pub fn new(
         backends: Vec<Arc<dyn UserBackend>>,
         users: Arc<dyn EntityStore<User>>,
@@ -55,7 +56,7 @@ impl UserManager {
         let subscriptions = events.subscriptions();
         let events: Arc<dyn EventPublisher> = events;
         let loader = UserLoader::new(Arc::clone(&users), profiles, Arc::clone(&events));
-        let controllers = SharedControllers::new(loader, policies, subscriptions);
+        let controllers = SharedControllers::new(Arc::default(), loader, policies, subscriptions);
         Self { backends, store: users, events, controllers }
     }
 
@@ -231,7 +232,8 @@ impl UserManager {
         let profiles = Arc::clone(&stores.user_profiles);
         let loader = UserLoader::new(Arc::clone(&users), profiles, Arc::clone(&events));
         let nothing = || broadcast::channel(1).1;
-        let controllers = SharedControllers::new(loader, &Policies::permitting_all(), nothing);
+        let permitting = Policies::permitting_all();
+        let controllers = SharedControllers::new(Arc::default(), loader, &permitting, nothing);
         Self { backends, store: users, events, controllers }
     }
 }

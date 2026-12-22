@@ -1,13 +1,15 @@
 //! The controllers this instance shares of one kind (`SharedControllers`).
 //!
 //! They are made by their kind's loader, held while they are used, and handed out to whom may read
-//! what they show. Each reads its document again on every change announced about it on the event
-//! bus, and all of them do where the announcements were lost.
+//! what they show while their document is there. Each reads its document again on every change
+//! announced about it on the event bus, its deletion and restoring among them, and all of them do
+//! where the announcements were lost.
 
+use crate::dependent::Dependent;
 use crate::registry::LiveRegistry;
 use async_trait::async_trait;
-use caelumora_domain::event::GlobalEvent;
-use caelumora_domain::store::{NoEntity, StoreResult, Stored};
+use caelumora_domain::event::{EntityChange, GlobalEvent};
+use caelumora_domain::store::{NoEntity, StoreError, StoreResult, Stored};
 use caelumora_security::{Policies, SecurityContext};
 use std::fmt::{self, Debug};
 use std::sync::{Arc, OnceLock};
@@ -19,7 +21,10 @@ use tracing::warn;
 pub type IdOf<C> = <<C as SharedController>::Document as Stored>::Id;
 
 /// A controller this instance shares among all that use it, of any kind, which follows the changes
-/// of its document made elsewhere.
+/// of its document made elsewhere, its deletion among them.
+///
+/// One whose document is deleted lives on while anything holds it, and answers as its kind says
+/// of a deleted one; it is handed out to nobody until the document is restored.
 ///
 /// What is shared but follows nothing, such as a personality of which no change is announced, is
 /// kept in a `LiveRegistry` alone.
@@ -32,7 +37,8 @@ pub trait SharedController: Send + Sync + 'static {
     /// user's profile.
     type Shown: Stored;
 
-    /// The id of the document whose change `event` announces, if it is one this kind follows.
+    /// The id of the document whose change `event` announces, if it is one this kind follows
+    /// besides its deletion and restoring, which every kind follows.
     ///
     /// By default it is an update of its document.
     fn changed(event: &GlobalEvent) -> Option<IdOf<Self>> {
@@ -48,14 +54,18 @@ pub trait SharedController: Send + Sync + 'static {
     /// What it shows as it stands, which whoever it is handed to must be able to read.
     fn shown(&self) -> Arc<Self::Shown>;
 
+    /// Whether its document was gone as it was last read again (`reload`).
+    fn is_deleted(&self) -> bool;
+
     /// Reads the document again as stored, in the kernel's name and under the lock of its changes.
     ///
     /// The lock keeps a change of this instance under way from being set back. An announcement need
     /// not carry what it changed, as a new access list does not, and one of this instance's own
-    /// changes coming back changes nothing.
+    /// changes coming back changes nothing. A document that is gone marks it deleted
+    /// (`is_deleted`), and one that is there again no longer.
     ///
     /// # Errors
-    /// Whatever the store reports; it is then unchanged.
+    /// Whatever else the store reports; it is then unchanged.
     async fn reload(&self) -> StoreResult<()>;
 }
 
@@ -74,7 +84,8 @@ pub trait ControllerLoader<C: SharedController>: Send + Sync {
 ///
 /// They are held weakly in their registry and made by their kind's loader once, however many ask at
 /// the same time. They follow the kind's events from the first hand-out on (`follow`). Each is
-/// handed out only to a context that may read what it shows, as its store asks it (`controller`).
+/// handed out only while its document is there, to a context that may read what it shows, as its
+/// store asks it (`controller`).
 pub struct SharedControllers<C: SharedController> {
     registry: Arc<LiveRegistry<IdOf<C>, C>>,
     loader: Box<dyn ControllerLoader<C>>,
@@ -94,17 +105,22 @@ impl<C: SharedController> Debug for SharedControllers<C> {
 }
 
 impl<C: SharedController> SharedControllers<C> {
-    /// An empty set, following what `events` subscribes to from its first hand-out on.
+    /// A set held in `registry`, following what `events` subscribes to from its first hand-out on.
     ///
+    /// `registry` is a dependent of the kind's lifecycle, so that the controllers that live take in
+    /// a deletion or a restoring made in this instance before it is announced
+    /// (`Dependent::follow_removal`). Of a kind no lifecycle deletes, as users, it is a registry of
+    /// its own that no lifecycle holds.
     /// Each controller is made by `loader` as it is first asked for, and handed out as `policies`
     /// let read what it shows. `events` is asked once, within a Tokio runtime.
     pub fn new(
+        registry: Arc<LiveRegistry<IdOf<C>, C>>,
         loader: impl ControllerLoader<C> + 'static,
         policies: &Policies,
         events: impl Fn() -> Receiver<Arc<GlobalEvent>> + Send + Sync + 'static,
     ) -> Self {
         Self {
-            registry: Arc::default(),
+            registry,
             loader: Box::new(loader),
             policies: policies.clone(),
             events: Box::new(events),
@@ -115,25 +131,31 @@ impl<C: SharedController> SharedControllers<C> {
     /// The controller of `id`, handed to `ctx` only if it may read what it shows.
     ///
     /// The controller is the one that lives, or made once by the loader however many ask at the
-    /// same time. Whether `ctx` may read is asked at every hand-out, also of one that lives
-    /// already, as the store asks it (`caelumora_store::require_readable`). This is the one way a
-    /// controller leaves the set: a read in the kernel's own name says so with
+    /// same time. One that lives is handed out while its document is there, as it last read it
+    /// (`SharedController::is_deleted`). Whether `ctx` may read is asked at every hand-out, also of
+    /// one that lives already, as the store asks it (`caelumora_store::require_readable`). This is
+    /// the one way a controller leaves the set: a read in the kernel's own name says so with
     /// `SecurityContext::system()`.
     ///
     /// # Errors
-    /// `StoreError::NotFound` if the document does not exist, and equally if `ctx` may not read
-    /// what it shows; whatever else the store reports.
+    /// `StoreError::NotFound` if the document does not exist, deleted ones included, and equally if
+    /// `ctx` may not read what it shows; whatever else the store reports.
     pub async fn controller(&self, ctx: &SecurityContext, id: IdOf<C>) -> StoreResult<Arc<C>> {
         self.follow();
         let controller = self.registry.get_or_load(id.clone(), || self.loader.load(id)).await?;
+        if controller.is_deleted() {
+            let entity = <C::Document as Stored>::KIND.name();
+            return Err(StoreError::NotFound { entity, id: controller.id().to_string() });
+        }
         caelumora_store::require_readable(&self.policies, ctx, &*controller.shown()).await?;
         Ok(controller)
     }
 
     /// Has the live controllers follow their events, in a task of its own, until the bus closes.
     ///
-    /// The live controller an event is about (`SharedController::changed`) reads its document
-    /// again. Where the receiver fell behind, every live controller reads its document again.
+    /// The live controller an event is about reads its document again: a change its kind follows
+    /// (`SharedController::changed`), or that its document was deleted or restored. Where the
+    /// receiver fell behind, every live controller reads its document again.
     ///
     /// They follow once, before any controller is loaded, so that nothing announced after a load is
     /// missed. An event that arrives while a controller is loaded waits for it, since the registry
@@ -163,16 +185,15 @@ impl<C: SharedController> SharedControllers<C> {
     }
 
     /// Has the live controller whose change `event` announces read its document again, if one
-    /// lives.
+    /// lives: a change its kind follows (`SharedController::changed`), or that its document was
+    /// deleted or restored.
     async fn reload_changed(registry: &LiveRegistry<IdOf<C>, C>, event: &GlobalEvent) {
-        let Some(id) = C::changed(event) else { return };
-        // Read without holding the registry.
-        if let Some(controller) = registry.live(&id).await {
-            if let Err(e) = controller.reload().await {
-                let kind = <C::Document as Stored>::KIND;
-                warn!(%kind, %id, "A change made elsewhere could not be taken over: {e}");
-            }
-        }
+        let presence = event
+            .about::<C::Document>()
+            .filter(|(_, change)| matches!(change, EntityChange::Deleted | EntityChange::Restored))
+            .map(|(id, _)| id);
+        let Some(id) = C::changed(event).or(presence) else { return };
+        reload_live(registry, &id).await;
     }
 
     /// Has every live controller read its document again as stored.
@@ -188,33 +209,62 @@ impl<C: SharedController> SharedControllers<C> {
     }
 }
 
+/// Has the controller of `id` that lives, if one does, read its document again, without holding
+/// `registry`; one that cannot be read is logged and stays as it was.
+async fn reload_live<C: SharedController>(registry: &LiveRegistry<IdOf<C>, C>, id: &IdOf<C>) {
+    if let Some(controller) = registry.live(id).await {
+        if let Err(e) = controller.reload().await {
+            let kind = <C::Document as Stored>::KIND;
+            warn!(%kind, %id, "Its document could not be read again: {e}");
+        }
+    }
+}
+
+/// The controllers that live of a kind follow, as a dependent of its lifecycle, each deletion and
+/// restoring made in this instance before it is announced: whoever learns of it is handed out no
+/// controller of a deleted document, and finds the one held knowing it (`is_deleted`). They keep
+/// nothing to purge.
+#[async_trait]
+impl<C: SharedController> Dependent<C::Document> for LiveRegistry<IdOf<C>, C> {
+    async fn purge(&self, _entity: &C::Document) -> StoreResult<()> {
+        Ok(())
+    }
+
+    async fn follow_removal(&self, entity: &IdOf<C>) {
+        reload_live(self, entity).await;
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::lifecycle::Lifecycle;
     use crate::testing::eventually;
     use arc_swap::ArcSwap;
     use caelumora_domain::actor::ActorId;
     use caelumora_domain::agent::testing::make_personality;
     use caelumora_domain::agent::{Agent, AgentId};
     use caelumora_domain::project::{Project, ProjectId};
+    use caelumora_domain::removal::Removal;
     use caelumora_domain::security::SecurityAttributes;
     use caelumora_domain::session::SessionId;
-    use caelumora_domain::store::StoreError;
+    use caelumora_domain::store::StoreResultExt;
     use caelumora_domain::user::UserId;
     use caelumora_domain::value::name::Name;
     use caelumora_security::OwnershipPolicy;
     use caelumora_store::testing::stored_agent;
     use caelumora_store::{EntityStore, EntityStores, Persistence};
-    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
     use tokio::sync::broadcast::{self, Sender};
     use tokio::task;
     use uuid::Uuid;
 
-    /// A controller of a document of kind `T` as a test holds it: the document as last read, and
-    /// how often it was read again.
+    /// A controller of a document of kind `T` as a test holds it: the document as last read,
+    /// whether it was gone, and how often it was read again.
     struct Held<T> {
         document: ArcSwap<T>,
         store: Arc<dyn EntityStore<T>>,
+        deleted: AtomicBool,
         reloads: AtomicUsize,
     }
 
@@ -238,9 +288,16 @@ mod tests {
             self.document.load_full()
         }
 
+        fn is_deleted(&self) -> bool {
+            self.deleted.load(Ordering::SeqCst)
+        }
+
         async fn reload(&self) -> StoreResult<()> {
-            let read = self.store.get(&SecurityContext::system(), self.id()).await?;
-            self.document.store(Arc::new(read));
+            let read = self.store.get(&SecurityContext::system(), self.id()).await.optional()?;
+            self.deleted.store(read.is_none(), Ordering::SeqCst);
+            if let Some(read) = read {
+                self.document.store(Arc::new(read));
+            }
             self.reloads.fetch_add(1, Ordering::SeqCst);
             Ok(())
         }
@@ -261,6 +318,7 @@ mod tests {
             Ok(Held {
                 document: ArcSwap::from_pointee(document),
                 store: Arc::clone(&self.store),
+                deleted: AtomicBool::new(false),
                 reloads: AtomicUsize::new(0),
             })
         }
@@ -276,7 +334,10 @@ mod tests {
         let loads = Arc::new(AtomicUsize::new(0));
         let loader = Loader { store: Arc::clone(store), loads: Arc::clone(&loads) };
         let events = events.clone();
-        (SharedControllers::new(loader, policies, move || events.subscribe()), loads)
+        (
+            SharedControllers::new(Arc::default(), loader, policies, move || events.subscribe()),
+            loads,
+        )
     }
 
     /// The agent `name` of `owner`, stored in `stores`.
@@ -380,5 +441,89 @@ mod tests {
         eventually(|| helper.reloads() == 2, "read anew, and for its own change").await;
         assert_eq!(other.reloads(), 1, "every live one of the kind read anew");
         assert_eq!(project.reloads(), 0, "none of another kind");
+    }
+
+    /// A controller whose document is deleted lives on for whoever holds it, knows it is deleted,
+    /// and is handed out to nobody; restored, it is handed out again, the same one.
+    #[tokio::test]
+    async fn a_deleted_document_is_handed_out_to_nobody_until_it_is_restored() {
+        let policies = Policies::permitting_all();
+        let stores = EntityStores::open(&Persistence::in_memory(), &policies).unwrap();
+        let owner = ActorId::User(UserId::new());
+        let (events, _) = broadcast::channel(16);
+        let (controllers, loads) = shared(&stores.agents, &policies, &events);
+        let system = SecurityContext::system();
+        let helper = agent(&stores, "helper", owner).await;
+        let held = controllers.controller(&system, helper.id).await.unwrap();
+
+        stores.agents.delete(&system, helper.id, &Removal::now(owner)).await.unwrap();
+        events.send(Arc::new(GlobalEvent::deleted::<Agent>(&helper.address()))).unwrap();
+
+        eventually(|| held.is_deleted(), "it learns of its deletion").await;
+        let refused = controllers.controller(&system, helper.id).await;
+        assert!(matches!(refused, Err(StoreError::NotFound { .. })), "though it lives");
+        assert_eq!(held.shown().name, helper.name, "it shows the document as it last stood");
+
+        stores.agents.restore(&system, helper.id).await.unwrap();
+        events.send(Arc::new(GlobalEvent::restored::<Agent>(&helper.address()))).unwrap();
+
+        eventually(|| !held.is_deleted(), "it learns of its restoring").await;
+        let again = controllers.controller(&system, helper.id).await.unwrap();
+        assert!(Arc::ptr_eq(&again, &held), "the one that lives");
+        assert_eq!(loads.load(Ordering::SeqCst), 1, "made once");
+    }
+
+    /// A deletion and a restoring made through the kind's lifecycle are taken in by the controller
+    /// that lives as they are made, with no announcement read: its registry is a dependent of the
+    /// lifecycle.
+    #[tokio::test]
+    async fn a_deletion_through_the_lifecycle_is_taken_in_as_it_is_made() {
+        let policies = Policies::permitting_all();
+        let stores = EntityStores::open(&Persistence::in_memory(), &policies).unwrap();
+        let owner = ActorId::User(UserId::new());
+        let registry = Arc::new(LiveRegistry::default());
+        let dependent: Arc<dyn Dependent<Agent>> =
+            Arc::<LiveRegistry<AgentId, Held<Agent>>>::clone(&registry);
+        let agents =
+            Lifecycle::permitting(&stores.agents, Arc::new(())).with_dependents(vec![dependent]);
+        let loader = Loader { store: Arc::clone(&stores.agents), loads: Arc::default() };
+        let (events, _) = broadcast::channel(16);
+        let subscribe = move || events.subscribe();
+        let controllers = SharedControllers::new(registry, loader, &policies, subscribe);
+        let system = SecurityContext::system();
+        let helper = agent(&stores, "helper", owner).await;
+        let held = controllers.controller(&system, helper.id).await.unwrap();
+
+        let deleted = agents.delete(&system, &helper, &Removal::now(owner)).await.unwrap();
+        assert!(deleted, "deleted");
+        assert!(held.is_deleted(), "taken in as it is deleted");
+        let refused = controllers.controller(&system, helper.id).await;
+        assert!(matches!(refused, Err(StoreError::NotFound { .. })), "handed out to nobody");
+
+        agents.restore(&system, helper.id).await.unwrap();
+        assert!(!held.is_deleted(), "taken in as it is restored");
+        let again = controllers.controller(&system, helper.id).await.unwrap();
+        assert!(Arc::ptr_eq(&again, &held), "the one that lives");
+    }
+
+    /// A deletion whose announcement was lost is found as the kind's controllers catch up.
+    #[tokio::test]
+    async fn a_deletion_whose_announcement_was_lost_is_found_by_catching_up() {
+        let policies = Policies::permitting_all();
+        let stores = EntityStores::open(&Persistence::in_memory(), &policies).unwrap();
+        let owner = ActorId::User(UserId::new());
+        let (events, _) = broadcast::channel(1);
+        let (controllers, _) = shared(&stores.agents, &policies, &events);
+        let system = SecurityContext::system();
+        let helper = agent(&stores, "helper", owner).await;
+        let held = controllers.controller(&system, helper.id).await.unwrap();
+
+        stores.agents.delete(&system, helper.id, &Removal::now(owner)).await.unwrap();
+        renamed(&events, AgentId::new());
+        renamed(&events, AgentId::new());
+
+        eventually(|| held.is_deleted(), "found deleted as it is read again").await;
+        let refused = controllers.controller(&system, helper.id).await;
+        assert!(matches!(refused, Err(StoreError::NotFound { .. })), "handed out to nobody");
     }
 }

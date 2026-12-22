@@ -15,6 +15,7 @@ use caelumora_domain::value::text::Description;
 use caelumora_entity::controller::SharedControllers;
 use caelumora_entity::document::{NamedGroups, NamedUsers};
 use caelumora_entity::lifecycle::Lifecycle;
+use caelumora_entity::registry::LiveRegistry;
 use caelumora_entity::scoped::found_or_made;
 use caelumora_events::bus::EventBus;
 use caelumora_security::{Policies, SecurityContext};
@@ -44,12 +45,15 @@ impl fmt::Debug for ProjectManager {
 impl ProjectManager {
     /// The manager of the projects `projects` keeps.
     ///
-    /// The groups of their members follow them as a dependent part of `projects`. `users` tells
-    /// of the users their members are, and `groups` of the groups the access lists name. What
-    /// changes is announced as `projects` announces, and the controllers follow `events`; each is
-    /// handed out as `policies` let read its project.
+    /// The groups of their members follow them as a dependent part of `projects`. Their controllers
+    /// live in `controllers`, a dependent of `projects`, so that they take in a deletion or a
+    /// restoring before it is announced. `users` tells of the users their members are, and
+    /// `groups` of the groups the access lists name. What changes is announced as `projects`
+    /// announces, and the controllers follow `events`; each is handed out as `policies` let read
+    /// its project.
     pub fn new(
         projects: Arc<Lifecycle<Project>>,
+        controllers: Arc<LiveRegistry<ProjectId, ProjectController>>,
         users: Arc<dyn NamedUsers>,
         groups: Arc<dyn NamedGroups>,
         events: Arc<EventBus>,
@@ -57,7 +61,8 @@ impl ProjectManager {
     ) -> Self {
         let subscriptions = events.subscriptions();
         let loader = ProjectLoader::new(Arc::clone(&projects), groups, users);
-        Self { projects, controllers: SharedControllers::new(loader, policies, subscriptions) }
+        let controllers = SharedControllers::new(controllers, loader, policies, subscriptions);
+        Self { projects, controllers }
     }
 
     /// The controller of project `id` in this instance, shared by all that use it.

@@ -31,6 +31,7 @@ use caelumora_domain::value::text::{Described, Description};
 use caelumora_security::{AccessPolicy, ActionType, CustomVerb, Enforcement, SecurityContext};
 use caelumora_store::EntityStore;
 use std::fmt::{self, Debug};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use tokio::sync::{Mutex, MutexGuard};
 use tracing::{debug, info, warn};
@@ -134,9 +135,15 @@ impl<T: Stored + SecuredMut> StoredDocument<T> {
 /// change drops from its access lists the entries naming a group that is gone, and is followed by
 /// the dependent parts it was made with. What a controller
 /// does besides, such as an event of its own, it does between the steps of a `Writing`.
+///
+/// It knows whether its document was deleted as it last read it (`is_deleted`), which is how its
+/// controller follows a deletion and a restoring, made through the kind's lifecycle in this
+/// instance or announced from elsewhere.
 pub struct LiveDocument<T: Stored> {
     stored: StoredDocument<T>,
     current: ArcSwap<T>,
+    /// Whether the document was gone as it was last read as stored (`take_stored`).
+    deleted: AtomicBool,
     write_lock: Mutex<()>,
 }
 
@@ -165,6 +172,7 @@ impl<T: Stored + SecuredMut> LiveDocument<T> {
         Self {
             stored: StoredDocument::new(&document, store, groups, access_policy, events, parts),
             current: ArcSwap::from_pointee(document),
+            deleted: AtomicBool::new(false),
             write_lock: Mutex::new(()),
         }
     }
@@ -223,18 +231,33 @@ impl<T: Stored + SecuredMut> LiveDocument<T> {
         }
     }
 
-    /// Takes the document over as it is stored, read in the kernel's name, under the lock.
+    /// Takes the document over as it is stored, read in the kernel's name, under the lock, or
+    /// that it is gone.
     ///
-    /// It is for a change made elsewhere, announced or lost; the lock keeps a change of this
-    /// instance under way from being set back by it.
+    /// It is for a change not made through it: one made elsewhere, announced or lost, and a
+    /// deletion or a restoring, also one the kind's lifecycle makes in this instance; the lock
+    /// keeps a change of this instance under way from being set back by it. A document that is
+    /// gone is marked deleted (`is_deleted`), with the live copy as it last stood, and one read
+    /// again is no longer.
     ///
     /// # Errors
-    /// Whatever the store reports; the live copy is then unchanged.
+    /// Whatever else the store reports; the live copy is then unchanged.
     pub async fn take_stored(&self) -> StoreResult<()> {
         let _lock = self.write_lock.lock().await;
-        let document = self.stored.reached(&SecurityContext::system()).await?;
-        self.current.store(Arc::new(document));
+        match self.stored.reached(&SecurityContext::system()).await.optional()? {
+            Some(document) => {
+                self.current.store(Arc::new(document));
+                self.deleted.store(false, Ordering::Release);
+            }
+            None => self.deleted.store(true, Ordering::Release),
+        }
         Ok(())
+    }
+
+    /// Whether the document was gone as it was last read as stored (`take_stored`): deleted, or
+    /// purged.
+    pub fn is_deleted(&self) -> bool {
+        self.deleted.load(Ordering::Acquire)
     }
 
     /// Begins a change of the live copy on behalf of `ctx`, under the lock until the `Writing` is
@@ -1085,6 +1108,36 @@ mod tests {
         );
         drop(writing);
         taking.await.expect("taken over once it is done");
+    }
+
+    /// Taking a document over as stored finds it deleted, with the live copy as it last stood, and
+    /// restored again.
+    #[tokio::test]
+    async fn taking_over_what_is_stored_finds_it_deleted_and_restored() {
+        let mut agent = assistant();
+        let policies = Policies::permitting_all();
+        let stores = EntityStores::open(&Persistence::in_memory(), &policies).unwrap();
+        let system = SecurityContext::system();
+        stores.agents.create(&system, &mut agent).await.unwrap();
+        let id = agent.id;
+        let document = LiveDocument::new(
+            agent,
+            Arc::clone(&stores.agents),
+            known(&[]),
+            Arc::clone(policies.access_policy()),
+            Arc::new(()),
+            Vec::new(),
+        );
+        assert!(!document.is_deleted(), "there as it is made");
+
+        stores.agents.delete(&system, id, &Removal::now(ActorId::System)).await.unwrap();
+        document.take_stored().await.expect("that it is gone is no failure");
+        assert!(document.is_deleted(), "deleted");
+        assert_eq!(document.load().id, id, "the live copy as it last stood");
+
+        stores.agents.restore(&system, id).await.unwrap();
+        document.take_stored().await.unwrap();
+        assert!(!document.is_deleted(), "restored");
     }
 
     /// A document nobody holds live is changed from the document as stored, read again and changed

@@ -15,6 +15,7 @@ use caelumora_entity::compensation::all_or_nothing;
 use caelumora_entity::controller::SharedControllers;
 use caelumora_entity::document::NamedGroups;
 use caelumora_entity::lifecycle::Lifecycle;
+use caelumora_entity::registry::LiveRegistry;
 use caelumora_entity::scoped::found_or_made;
 use caelumora_events::bus::EventBus;
 use caelumora_security::confidentiality::ConfidentialityPolicy;
@@ -53,11 +54,14 @@ impl WorkspaceManager {
     /// The manager of the workspaces `workspaces` keeps, whose files lie in `storages`, by their
     /// names: the ones that remove the places as the workspaces' lifecycle purges them.
     ///
-    /// `groups` tells of the groups the access lists name. What changes is announced as
-    /// `workspaces` announces, and the controllers follow `events`; what `policies` let is asked of
-    /// a new one's classification, of each hand-out of a controller and of what is done through it.
+    /// Their controllers live in `controllers`, a dependent of `workspaces`, so that they take in a
+    /// deletion or a restoring before it is announced. `groups` tells of the groups the access
+    /// lists name. What changes is announced as `workspaces` announces, and the controllers follow
+    /// `events`; what `policies` let is asked of a new one's classification, of each hand-out of a
+    /// controller and of what is done through it.
     pub fn new(
         workspaces: Arc<Lifecycle<Workspace>>,
+        controllers: Arc<LiveRegistry<WorkspaceId, WorkspaceController>>,
         storages: Arc<NamedBackends<dyn WorkspaceStorage>>,
         groups: Arc<dyn NamedGroups>,
         events: Arc<EventBus>,
@@ -70,7 +74,7 @@ impl WorkspaceManager {
             workspaces,
             confidentiality: Arc::clone(policies.confidentiality()),
             storages,
-            controllers: SharedControllers::new(loader, policies, subscriptions),
+            controllers: SharedControllers::new(controllers, loader, policies, subscriptions),
         }
     }
 
@@ -348,6 +352,24 @@ mod tests {
             matches!(gone, Err(StoreError::NotFound { .. })),
             "a workspace that does not exist has none, got {gone:?}"
         );
+    }
+
+    /// A deleted workspace's controller is handed out to nobody as soon as it is deleted, though it
+    /// is held; restored, it is handed out again, the same one.
+    #[tokio::test]
+    async fn a_deleted_workspaces_controller_is_handed_out_to_nobody_at_once() {
+        let kernel = TestKernel::default().build();
+        let (workspaces, system) = (kernel.workspace_manager(), SecurityContext::system());
+        let workspace = stored_in(&kernel, "main").await;
+        let held = workspaces.controller(&system, workspace.id).await.unwrap();
+
+        assert!(workspaces.delete(&system, workspace.id).await.unwrap(), "deleted");
+        let refused = workspaces.controller(&system, workspace.id).await;
+        assert!(matches!(refused, Err(StoreError::NotFound { .. })), "though {held:?} is held");
+
+        workspaces.restore(&system, workspace.id).await.unwrap();
+        let again = workspaces.controller(&system, workspace.id).await.unwrap();
+        assert!(Arc::ptr_eq(&again, &held), "the one that lives");
     }
 
     /// A workspace whose storage was removed from the configuration has its controller, but no

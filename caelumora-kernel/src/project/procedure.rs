@@ -593,6 +593,26 @@ mod tests {
         assert!(waits_for(held, &executor, purging).await.unwrap(), "purged once let go");
     }
 
+    /// A deleted project's controller is handed out to nobody as soon as it is deleted, though it
+    /// is held; restored, it is handed out again, the same one.
+    #[tokio::test]
+    async fn a_deleted_projects_controller_is_handed_out_to_nobody_at_once() {
+        let world = World::new().await;
+        let (projects, executor) = (world.kernel.project_manager(), world.kernel.procedures());
+        let alice = World::as_user(world.alice);
+        let spec = ProjectSpec::new("report", Scope::UserScope { user_id: world.alice });
+        let project = projects.create(&alice, spec).await.unwrap().id;
+        let held = projects.controller(&alice, project).await.unwrap();
+
+        assert!(executor.run(Delete::new(&alice, project)).await.unwrap(), "deleted");
+        let refused = projects.controller(&alice, project).await;
+        assert!(matches!(refused, Err(StoreError::NotFound { .. })), "though {held:?} is held");
+
+        executor.run(Restore::new(&alice, project)).await.unwrap();
+        let again = projects.controller(&alice, project).await.unwrap();
+        assert!(Arc::ptr_eq(&again, &held), "the one that lives");
+    }
+
     /// Lifting a session's own project holds the project and the session: neither the procedures
     /// of the session, which hold the project it lies in, nor moving it meet it half lifted.
     #[tokio::test]

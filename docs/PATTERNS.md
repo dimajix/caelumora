@@ -89,7 +89,7 @@ as stored otherwise (`StoredDocument`). Every setter enforces what a change of i
 asks, stores, takes it over and announces it. Its document is made by its kind's `Lifecycle`
 (`live`, `stored`), so that it writes, asks and announces as the lifecycle does. Shared controllers
 (agent, user, workspace, project) are made by their kind's loader and handed out by its
-`SharedControllers`, only to who may read what they show.
+`SharedControllers`, only to who may read what they show, while their document is there.
 **Not:** asking what concerns other objects (that is the procedure's); a frontend keeping one
 beyond its act.
 [STORAGE.md](STORAGE.md#controllers)
