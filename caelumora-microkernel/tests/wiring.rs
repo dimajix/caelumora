@@ -5,15 +5,11 @@
 mod common;
 
 use caelumora_microkernel::{
-    Circle, FrontendDecl, MicrokernelBuilder, Plugin, PluginBuilder, Provided, Reach, Role,
-    ServiceDecl, WiringError,
+    FrontendDecl, Plugin, PluginBuilder, Provided, Reach, ServiceDecl, WiringError,
 };
-use common::{Brings, SERVICES};
+use common::{built, refused, Brings, FRONTENDS, SERVICES};
 use std::error::Error;
 use std::sync::Arc;
-
-/// Reaches the frontends alone.
-const FRONTENDS: Reach = Reach::of(Circle::Platform, &[Role::Frontend]);
 
 /// An interface of one service, which another is made of.
 trait Lamp: Send + Sync {
@@ -46,16 +42,10 @@ fn room() -> ServiceDecl {
         .provides::<Room>(FRONTENDS)
 }
 
-/// Why a program of these plugins cannot be built.
-fn refused(plugins: &[&dyn Plugin]) -> WiringError {
-    let builder = plugins.iter().fold(MicrokernelBuilder::new(), |b, plugin| b.platform(*plugin));
-    builder.build().map(drop).expect_err("the composition is wrong")
-}
-
 #[tokio::test]
 async fn a_service_is_made_after_those_it_uses() {
     let house = Brings("house", || vec![room(), lamp(SERVICES)]);
-    let wired = MicrokernelBuilder::new().platform(&house).build().unwrap();
+    let wired = built(&[&house]).unwrap();
     let microkernel = wired.open().await.unwrap();
     let terminal = FrontendDecl::new("terminal", |wiring| wiring.get::<Room>()).uses::<Room>();
     let room = microkernel.frontend(terminal).unwrap();
@@ -190,7 +180,7 @@ fn services_that_use_each_other_are_refused_before_any_is_made() {
 #[tokio::test]
 async fn a_frontend_is_handed_what_it_declared_and_its_reach_admits() {
     let house = Brings("house", || vec![lamp(SERVICES), room()]);
-    let wired = MicrokernelBuilder::new().platform(&house).build().unwrap();
+    let wired = built(&[&house]).unwrap();
     let microkernel = wired.open().await.unwrap();
 
     let undeclared = FrontendDecl::new("terminal", |wiring| wiring.get::<Room>());

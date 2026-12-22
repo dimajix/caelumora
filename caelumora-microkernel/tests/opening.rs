@@ -5,8 +5,8 @@
 mod common;
 
 use async_trait::async_trait;
-use caelumora_microkernel::{MicrokernelBuilder, Opens, Provided, ServiceDecl, WiredMicrokernel};
-use common::{Brings, SERVICES};
+use caelumora_microkernel::{Opens, Provided, ServiceDecl, WiredMicrokernel};
+use common::{built, Brings, SERVICES};
 use std::error::Error;
 use std::mem;
 use std::sync::{Arc, Mutex};
@@ -63,7 +63,7 @@ fn wired(log: &Arc<Log>, fails: bool) -> WiredMicrokernel {
         ]
     };
     let town = Brings("town", services);
-    MicrokernelBuilder::new().platform(&town).build().expect("the composition is right")
+    built(&[&town]).expect("the composition is right")
 }
 
 #[tokio::test]
@@ -101,7 +101,7 @@ async fn a_service_that_provides_nothing_is_made_and_opened() {
         }
     };
     let town = Brings("town", services);
-    let wired = MicrokernelBuilder::new().platform(&town).build().unwrap();
+    let wired = built(&[&town]).unwrap();
     wired.open().await.unwrap();
     assert_eq!(log.taken(), ["watch made", "watch opened"], "used by nobody, made all the same");
 }

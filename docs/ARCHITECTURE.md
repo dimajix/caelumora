@@ -54,11 +54,14 @@ A plugin's crate is cut the same way for its kind.
 A program starts by the **microkernel**: it lists its plugins of the microkernel, each of which
 registers **services**. A service declares the interfaces it provides, each with the **reach** of
 the clients it may be handed to (a role, `Service` or `Frontend`, within a circle of trust), and
-those it uses. `build` refuses a use no service provides, one whose reach does not admit its client,
-and services that use each other, before any is made; then it makes each after those it uses,
-without waiting, and refuses a factory that asks for what it did not declare. `open` opens what the
-services open (`Opens`), in the same order, and only the running `Microkernel` builds a
-**frontend**, which declares what it uses as a service does.
+those it uses. An interface a service **needs** is an extension point: any number of services
+provide it, and it is handed to that service alone, its holder (`Wiring::all`). `build` refuses a
+use no service provides, one whose reach does not admit its client, an extension point another
+service uses or needs too, and services that use each other, before any is made; then it makes each
+after those it uses and the providers of what it needs, without waiting, and refuses a factory that
+asks for what it did not declare. `open` opens what the services open (`Opens`), in the same order,
+and only the running `Microkernel` builds a **frontend**, which declares what it uses as a service
+does.
 
 The services of today are the policies, the event bus (`EventsPlugin`), the locks, the secrets,
 the stores, which open their backends, and the kernel, which loads its seed as it opens

@@ -12,11 +12,18 @@ pub enum WiringError {
     /// The client asked for an interface it did not declare it uses.
     #[error("{client} did not declare that it uses {interface}")]
     Undeclared { client: String, interface: &'static str },
+    /// The client gathered an extension point it did not declare it needs.
+    #[error("{client} did not declare that it needs {interface}")]
+    Unneeded { client: String, interface: &'static str },
+    /// The client uses, or needs too, an extension point its holder alone is handed.
+    #[error("{client} may not reach {interface}, an extension point of {holder}")]
+    NotTheHolder { client: String, interface: &'static str, holder: String },
     /// No service provides the interface.
     #[error("no service provides {interface}, which {client} uses")]
     Missing { client: String, interface: &'static str },
-    /// The first uses the second, which cannot be made without the first.
-    #[error("{first} uses {second}, which cannot be made without it")]
+    /// The first is made of the second, by a use or a need, which cannot be made without the
+    /// first.
+    #[error("{first} is made of {second}, which cannot be made without it")]
     Cycle { first: String, second: String },
     /// The same thing was registered before.
     #[error("{what} is registered by {first} and again by {again}")]
