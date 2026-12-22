@@ -303,9 +303,8 @@ A running object (`SessionLoop`, `ChannelLoop`, `ParticipantRuntime`) and the en
     undo holds what the undo touches, but an undo that is itself such an action holds the kernel
     (`session::procedure::record_creation`).
 *   A type or function that asks both policies takes and holds `Policies` (`may_reach`,
-    `channel_reading`); who hands them out lends `policies()` beside `access_policy()` and
-    `confidentiality()`. A kernel component takes each policy from its
-    `ComponentContext`; a library's component holds none.
+    `channel_reading`). A kernel component takes each policy from its `ComponentContext`; a
+    library's component holds none.
 *   No service is held or passed beside the object that holds it: the function becomes its method
     (a controller asks its kind's own verbs of its document, `StoredDocument::require`).
 *   Accessors lend (`&Arc<dyn …>`, `&dyn …`); a keeper clones with `Arc::clone`.
