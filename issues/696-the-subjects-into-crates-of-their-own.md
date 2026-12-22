@@ -47,6 +47,10 @@ microkernel checks hold for the kernel's own subjects.
   sessions and channels in one, each with a lifecycle and a registry of its own: each manager holds
   one, and offers `lifecycle()` and `controller_of` (the controller of a document as read, as the
   `ArtifactManager`'s), in place of `session_controller` and `channel_controller`.
+- The holders of scopes are answered by one exhaustive `match` over `Scope` (`ScopeHolders`,
+  issue [703](703-what-goes-with-an-entity-is-one-concept.md)), one kind each. Once sessions and
+  projects lie in services of their own, the composition that answers it is handed the holders of
+  each by the wiring; no service registers its kind into a list, which would let one be left out.
 - Each step names the behaviour it changes, if any - the scope's deletion made whole by the
   holder's procedure is one (design, section 7).
 
@@ -88,3 +92,6 @@ microkernel checks hold for the kernel's own subjects.
   the components.
 - **2026-12-22** — The maintainer decided that the sessions service cuts a `ChannelManager` out of
   the `SessionManager`, with the callers it moves anyway, not before: *Considerations* says how.
+- **2026-12-22** — The maintainer decided that the holders of scopes are one exhaustive `match`
+  over `Scope` (issue [703](703-what-goes-with-an-entity-is-one-concept.md)): *Considerations*
+  says how the services' cut keeps it.
