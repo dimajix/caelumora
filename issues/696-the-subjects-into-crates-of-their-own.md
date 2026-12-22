@@ -61,6 +61,10 @@ microkernel checks hold for the kernel's own subjects.
   `caelumora-prompts`, is made before the kernel, which uses it, so the texts of the kernel's
   plugins and libraries reach it only once those are plugins of the microkernel: it comes after
   the step that makes them so, each offering its texts as an extension point.
+- The seed waits likewise: a plugin's section (`SeedSection`, the skills') is registered as the
+  plugin registers with the kernel, after a service of the seed would be made. The subjects that
+  are cut clearly go first, the users next; the seed and the texts are taken up once the cuts
+  around them show how they fit.
 - Each step names the behaviour it changes, if any - the scope's deletion made whole by the
   holder's procedure is one (design, section 7).
 
@@ -119,3 +123,5 @@ microkernel checks hold for the kernel's own subjects.
   plugins and libraries to be plugins of the microkernel: *Considerations* says how.
 - **2026-12-22** — The maintainer decided that the catalogue of the texts stays in the domain, and
   no `caelumora-prompts-domain` comes: *Considerations* says so.
+- **2026-12-22** — The maintainer decided that the subjects that are cut clearly go first, the
+  seed waiting as the texts do: *Considerations* says why.
