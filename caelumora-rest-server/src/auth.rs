@@ -7,9 +7,7 @@
 //!
 //! - tokens are short-lived and renewed by `require_auth` once past half their
 //!   lifetime, and only then are the backends asked whether they still know
-//!   the user, so a disabled user is out after at most one lifetime; a user
-//!   whose record was deleted is out at their next request, since the
-//!   `UserManager` hands out no controller of a user who is not stored;
+//!   the user, so a disabled user is out after at most one lifetime;
 //! - `auth_time` is carried over on renewal, so a login ends after
 //!   `max_session_secs` however active the user is.
 //!
@@ -485,7 +483,6 @@ mod tests {
     use super::*;
     use axum::body;
     use axum::body::Body;
-    use caelumora_domain::removal::Removal;
     use caelumora_domain::value::secret_ref::SecretRef;
     use caelumora_events::bus::EventBus;
     use caelumora_kernel::user::accept_any::AcceptAnyUserBackend;
@@ -718,33 +715,6 @@ mod tests {
             Some(""),
             "the cookie of an ended session is cleared"
         );
-    }
-
-    /// A user whose record was deleted is shut out at their next request, not only as their token
-    /// is renewed, though this instance still holds their controller.
-    #[tokio::test]
-    async fn a_deleted_user_is_shut_out_at_their_next_request() {
-        let store = Persistence::in_memory();
-        let stores = EntityStores::open(&store, &Policies::permitting_all()).unwrap();
-        let backend = AcceptAnyUserBackend::new(Arc::clone(&stores.users));
-        let auth = auth(store, vec![Arc::new(backend)]);
-        let alice = auth.users.authenticate("alice", &Credential::Password("x")).await.unwrap();
-        let system = SecurityContext::system();
-        let held = auth.users.controller(&system, alice.id).await.unwrap();
-        let removal = Removal::now(ActorId::System);
-        stores.users.delete(&system, alice.id, &removal).await.unwrap();
-        let now = Utc::now().timestamp();
-        // A fresh token, so that no renewal asks about the user first.
-        let token = auth.tokens.issue(alice.id, now, now).unwrap();
-        let refresh = Request::post("/auth/refresh")
-            .header(COOKIE, format!("{SESSION_COOKIE}={token}"))
-            .body(Body::empty())
-            .unwrap();
-
-        let response = router(auth).oneshot(refresh).await.unwrap();
-
-        assert_eq!(response.status(), StatusCode::UNAUTHORIZED, "her record is deleted");
-        drop(held);
     }
 
     #[tokio::test]

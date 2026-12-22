@@ -5,12 +5,8 @@
 //! with its kernel: without it, a deleted agent keeps running in the channels of a
 //! running session until the session starts again, and a sub-agent nobody ends stays.
 //!
-//! A user's deletion is not followed (issue 649): a user acts only through a frontend, which shuts
-//! a deleted record out - the REST server at the latest as it renews the user's token, the terminal
-//! as it starts -, while an agent acts on its own in every channel it takes part in. One thing of a
-//! deleted user goes on in a running channel until it starts again: its actor answers approvals by
-//! the user's standing rules (`UserActor::answer_by_rule`). That is accepted: no API deletes a
-//! user, only an operator in the store, and rarely while a session of theirs runs.
+//! A user's deletion is not followed: a user is not deleted. No act deletes one, and a record
+//! deleted in the store is not supported.
 
 use super::participant::Follow;
 use super::thread::Close;

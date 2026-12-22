@@ -884,10 +884,9 @@ same user keeps the same id, across restarts included.
 about the user on renewing a token, the manager compares with the record stored, stores what changed
 and announces it, in the system's name. Every `UserController` follows these announcements, in every
 instance, so that it holds the roles as they are stored - a role given or taken takes effect at the
-next login or renewal, within half a token's lifetime. A user whose record was deleted is shut out
-sooner than one no backend knows: their login is refused as a wrong password is, and their next
-request ends their session, since the `UserManager` hands out no controller of a user who is not
-stored; one no backend knows is out at the next renewal. Their record is left as it is. A backend
+next login or renewal, within half a token's lifetime. A user whose record was deleted, which no act
+does and which is not supported, is shut out as one no backend knows: their login is refused as a
+wrong password is, and the next renewal ends their session. Their record is left as it is. A backend
 that finds its users by name in the store, as `accept_any` does, finds none under a name whose
 record was deleted, and answers a new user under it.
 

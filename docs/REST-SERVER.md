@@ -238,9 +238,8 @@ renewal is due.
 A JWT cannot be revoked, so its validity is bounded instead:
 
 *   Tokens are short-lived (`auth.token_lifetime_secs`) and renewed once past half their lifetime.
-*   Only on renewal are the backends asked whether they still know the user. Whether the user's
-    record is still stored is asked at every request, streams included: a deleted user is out at
-    their next one. That costs a read of the user store per request.
+*   Only on renewal are the backends asked whether they still know the user, and the record
+    whether it was deleted (`UserManager::get_user`).
 *   The `auth_time` claim survives renewal, so a login ends after `auth.max_session_secs`
     regardless.
 *   The event streams end with the token they were opened with, so the bound holds for them too.

@@ -500,27 +500,6 @@ mod tests {
         eventually(|| agent.security_context(None).roles == alice.roles, "it has her roles").await;
     }
 
-    /// An agent loaded once its owner is deleted acts with no roles, though their controller lives
-    /// on, held by an agent of theirs loaded before.
-    #[tokio::test]
-    async fn an_agent_loaded_once_its_owner_is_deleted_acts_with_no_roles() {
-        let (stores, _, manager) = manager();
-        let system = SecurityContext::system();
-        let staff = RoleId::new();
-        let mut alice = User { roles: vec![staff], ..make_user("alice") };
-        stores.users.create(&system, &mut alice).await.unwrap();
-        let owner = ActorId::User(alice.id);
-        let before = stored_agent(&stores, "before", make_personality("plain"), owner).await;
-        let after = stored_agent(&stores, "after", make_personality("other"), owner).await;
-        let before = manager.controller(&system, before.id).await.unwrap();
-
-        stores.users.delete(&system, alice.id, &Removal::now(ActorId::System)).await.unwrap();
-
-        let after = manager.controller(&system, after.id).await.unwrap();
-        assert_eq!(after.security_context(None).roles, [], "loaded once she is deleted");
-        drop(before);
-    }
-
     /// The actors of a personality's agents answer from one copy of it, which takes in what is
     /// stored whenever it is asked for.
     #[tokio::test]

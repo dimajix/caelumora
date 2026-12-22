@@ -536,7 +536,7 @@ it.
     channels listed but none of them running, until it is stopped - which announces them stopped
     only then (`SessionLoop::run`). It is rare, and documented rather than handled.
 *   A participant that cannot be run is left out when the channel starts, with a warning, and the
-    channel runs with everyone else: a user or agent deleted since it joined, or an agent whose
+    channel runs with everyone else: an agent deleted since it joined, or an agent whose
     personality or components were withdrawn or deleted. A third party - the owner of a personality
     or a component - must not keep someone's channel from starting. Such an agent is still a
     participant; adding it to another channel is refused.
@@ -1012,25 +1012,19 @@ channel it takes part in until it is restored. The channels follow its mark inst
     in the kernel's name, by a procedure that holds the agent there
     (`participant::Follow`), and announces it as a leave (`channel::LEFT`);
 *   a channel that starts leaves it out, as any participant that no longer exists -
-    a user's controller is handed out only while the user is stored (`UserManager::controller`),
-    and `ActorDirectory::resolve` asks the store whether an agent exists, not the controllers,
-    which keep an agent's controller while anything holds it;
+    `ActorDirectory::resolve` asks the store whether an agent exists, since of a deletion another
+    process made the controllers here never hear;
 *   the views show it as a former participant, removed as its mark says, and keep its name, so that
     what it said keeps its sender.
 
 The follower follows every agent's deletion and restoring, and after it lost events looks at the
 agents of every running session again; a session looks at all its agents as it starts, as opening it
 does (`session::procedure::started`), so that a deletion or a restore while its channels were built
-is not missed. A user's deletion is not followed: a user acts only through a frontend, which shuts a
-deleted record out, while an agent acts on its own in every channel it takes part in. The REST
-server shuts it out at their next request, since the `UserManager` hands out no controller of a user
-who is not stored; the terminal as it starts. Two things of a deleted user go on: in a running
-channel until it starts again, their actor answers approvals by their standing rules, which is
-accepted; and an agent of theirs loaded before the deletion acts with their roles while its
-controller lives, until issue 711. No API deletes a user, only an operator in the store, rarely
-while a session of theirs runs. A session subscribes to the events of its participants as it is
-made, and follows each one it takes in as it takes them in, for their renames (see
-[`@`-Mentions](#-mentions)).
+is not missed. A user's deletion is not followed: a user is not deleted. No act deletes one, and a
+record deleted in the store is not supported; deleting users would be an act of its own, made
+through a lifecycle and announced as every kind's deletion is. A session subscribes to the events of
+its participants as it is made, and follows each one it takes in as it takes them in, for their
+renames (see [`@`-Mentions](#-mentions)).
 
 Restoring the agent is refused if another agent took its name in its scope meanwhile. Otherwise it
 takes part again in every channel it rested in: the follower has its actor built anew, given the

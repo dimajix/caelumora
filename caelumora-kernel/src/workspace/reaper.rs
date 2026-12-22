@@ -348,33 +348,6 @@ mod tests {
         );
     }
 
-    /// A participant whose user is deleted takes part no longer: a process that only they could
-    /// still start in its channel, the workspace being theirs, is ended, as the channel resolves
-    /// them.
-    #[tokio::test]
-    async fn a_process_whose_only_participant_is_a_deleted_user_is_ended() {
-        let w = session_with_workspace().await;
-        let reaper = w.kernel.process_reaper();
-        let (shell, id) = running(&w).await;
-        let system = SecurityContext::system();
-        let stores = w.kernel.entity_stores();
-        let mut channel = stores.channels.get(&system, w.session.channels()[0].id()).await.unwrap();
-        channel.participants.retain(|participant| !matches!(participant, Participant::Agent(_)));
-        stores.channels.update(&system, &mut channel).await.unwrap();
-        let Some(Participant::User(owner)) = channel.participants.first().cloned() else {
-            panic!("the owner takes part: {:?}", channel.participants)
-        };
-
-        stores.users.delete(&system, owner, &Removal::now(ActorId::System)).await.unwrap();
-        reaper.end_unusable_processes().await;
-
-        assert_eq!(
-            shell.output(&id, 0, Duration::ZERO).await.unwrap().status,
-            ProcessStatus::Killed,
-            "the owner is deleted, nobody left who could start it"
-        );
-    }
-
     /// An agent whose personality is gone cannot be run and is left out, as a starting channel
     /// leaves it out: a process that only it could start is ended, not kept for a question that
     /// cannot be answered.
