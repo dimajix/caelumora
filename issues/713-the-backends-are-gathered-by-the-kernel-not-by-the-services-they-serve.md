@@ -1,0 +1,70 @@
+# 713 — The backends are gathered by the kernel, not by the services they serve
+
+**Status:** open
+**Type:** refactoring
+**Priority:** medium
+**Area:** Code structure
+**Epic:** [692](692-epic-a-service-architecture.md)
+**Summary:** The kernel gathers the backends of every plugin (`Backends`, `Plugin::backends`), so that the stores cannot register themselves, a plugin that brings a backend of the stores links the kernel, and the stores are opened with whatever policies their opener chooses.
+
+## The problem
+
+Issue [696](696-the-subjects-into-crates-of-their-own.md) has the stores take their registration
+into `caelumora-store` once the backends the plugins bring are no longer gathered by the kernel,
+and has their service hold the policies before a second service uses them. Today:
+
+- `Backends` lies in `caelumora-kernel`, gathered from the kernel's `Plugin::backends` by
+  `KernelPlugin`, and its `built_in` names the kernel's kinds of backend (the local storages, the
+  users' backends, the secrets', the stores' memory). `secrets`, `stores`, `locks` and `kernel`
+  make theirs of the one gathered.
+- `caelumora-store-json`, `-home` and `-postgres` link the kernel for `Backends`, `Plugin` and
+  `KernelBuilder` alone; so do the plugins of the models and of the terminal.
+- The microkernel gathers nothing that many plugins bring: it wires one provider per interface.
+- Whoever has a `Persistence` opens a store with policies of its choice
+  (`Persistence::entity_store(&policies)`, `EntityStores::open(&persistence, &policies)`).
+- `Params`, `NoParams` and `RegisteredTwice` lie in `caelumora-api`, the interface of the agent
+  side, and `TypeMap` in the domain, which does not use it; all are generic.
+
+## Why it matters
+
+As long as the kernel gathers the backends, no service of the platform can be served by a plugin's
+backend without the kernel: the stores, then the secrets, whose vaults are backends too, then the
+users, the storages and the models.
+
+## Considerations
+
+Decided with the maintainer on 2026-12-22:
+
+- **The services gather their backends by the microkernel's `ServiceDecl::needs`**, the extension
+  point of the design (section 3, 7): a plugin that brings backends registers a service providing
+  their factories (`dyn BackendFactories<T>`), the service served by `T` gathers them
+  (`Wiring::all`), handed to it alone. Rejected: the program building one `Backends` for a service
+  `backends` that every service of the platform reaches, which no service owns.
+- **The generic machinery is a crate of its own, `caelumora-factory`**, linking nothing of the
+  workspace: `Params`, `NoParams`, `RegisteredTwice`, `TypeMap`, `TypeKey`, `Backends<T>`,
+  `BackendFactories<T>` and a factory's error. Rejected: `caelumora-api`, the domain-specific
+  interface of the agent side; the microkernel, which every library of the agent side would then
+  link for `Params`, and with it the wiring of the platform.
+- **Named after the factory, not "kinds"**, of which the code has many: the components keep
+  `ComponentKind`, the declaration of a kind, `ComponentKinds` and `ComponentFactory`; their
+  generic part follows with step 7 of epic 692.
+- **A plugin's backends share their state** as today: one service of a plugin makes it once and
+  provides the factories of every service it serves, as `home` the stores' and the leases'
+  (`SessionLocks`).
+- **The stores' service holds the policies**: `Persistence` is made with them and opens each
+  store by them, no new type.
+
+The steps and the interfaces are in the plan, `work/2026-12-22-stores.md`.
+
+## Done when
+
+- `caelumora-store` registers the service `stores` by a plugin of its own, holding the policies.
+- No crate of a backend links the kernel for registering it, and the kernel's `Plugin::backends`
+  is gone.
+- CRATES.md, PLUGINS.md, STORAGE.md and CONFIGURATION.md say how a backend reaches its service.
+
+## History
+
+- **2026-12-22** — Opened as the stores' step of
+  [696](696-the-subjects-into-crates-of-their-own.md), with what the maintainer decided on the way
+  the backends reach their services, the crate of the generic machinery and its name.
