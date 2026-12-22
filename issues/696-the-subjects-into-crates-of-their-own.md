@@ -43,6 +43,10 @@ microkernel checks hold for the kernel's own subjects.
   becomes the service's own and private; `Kernel::actor_directory` and `channel_states`, and their
   likes on `ChannelRuntime`, go. The components' step takes with it that
   `ComponentRegistry::built_in` uses `session::command` and `session::moderator`.
+- The sessions service cuts a `ChannelManager` out of the `SessionManager`, which manages
+  sessions and channels in one, each with a lifecycle and a registry of its own: each manager holds
+  one, and offers `lifecycle()` and `controller_of` (the controller of a document as read, as the
+  `ArtifactManager`'s), in place of `session_controller` and `channel_controller`.
 - Each step names the behaviour it changes, if any - the scope's deletion made whole by the
   holder's procedure is one (design, section 7).
 
@@ -82,3 +86,5 @@ microkernel checks hold for the kernel's own subjects.
 - **2026-12-22** — The maintainer decided that three things the kernel's interface still shows
   stay until the step that takes them: *Considerations* names them with the sessions service and
   the components.
+- **2026-12-22** — The maintainer decided that the sessions service cuts a `ChannelManager` out of
+  the `SessionManager`, with the callers it moves anyway, not before: *Considerations* says how.
