@@ -17,8 +17,6 @@
 //!   the session read from has to permit it as well (`PrivacyPolicy`, `privacy`).
 //! - `Policies` (`policies`) are the `AccessPolicy` and the `ConfidentialityPolicy` of a process as
 //!   one pair, which whatever asks both holds (issue 449), as the configuration chooses them.
-//! - The `SecretManager` (`secret`) reads the secrets of the process from its `SecretBackend`s,
-//!   each read asked of the policy.
 //!
 //! What an entity carries of who may reach it (`SecurityAttributes`) and what a refusal says
 //! (`Refused`) are the domain's (`caelumora_domain::security`).
@@ -32,7 +30,6 @@ mod memberships;
 mod ownership;
 mod policies;
 mod privacy;
-pub mod secret;
 #[cfg(any(test, feature = "test-support"))]
 pub mod testing;
 

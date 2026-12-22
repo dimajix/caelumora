@@ -169,7 +169,7 @@ mod tests {
     use caelumora_domain::remote::RemoteEndpoint;
     use caelumora_domain::secret::SecretResult;
     use caelumora_domain::work::Work;
-    use caelumora_security::secret::{SecretBackend, SecretManager};
+    use caelumora_secrets::{SecretBackend, SecretManager};
     use caelumora_security::{AllowAllPolicy, SecurityContext};
     use reqwest::Client as HttpClient;
     use serde_json::Value;

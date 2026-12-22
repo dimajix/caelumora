@@ -44,12 +44,12 @@ workspaces:
       root: "local/workspaces/files"
 ```
 
-The type names the factory registered for it, the kernel's or a plugin's, which reads the
-parameters. So a type nobody
-registers, a parameter its backend does not know or one that does not fit are not refused when the
-file is read but when the kernel is built - still at start-up, before anything runs, with a message
-naming the backend: `the storage of workspaces 'files' (local)`, or for a chain its position,
-`the user backend 2 (ldap)`. An unknown type is answered with the types there are.
+The type names the factory registered for it, the service's own or a plugin's, which reads the
+parameters. So a type nobody registers, a parameter its backend does not know or one that does not
+fit are not refused when the file is read but as the services are made - still at start-up, before
+anything runs, with a message naming the backend: `the storage of workspaces 'files' (local)`, or
+for a chain its position, `the user backend 2 (ldap)`. An unknown type is answered with the types
+there are.
 
 How backends are made:
 
@@ -59,12 +59,12 @@ How backends are made:
     the program lists them. A type is registered once per service; nothing registered is
     replaced. A new backend is a crate linked into the program, no edit of the kernel. A factory
     fails with `FactoryError`, which the backends answer as a `BackendError` naming the backend.
-*   The backends are made once, as the services are made (`KernelPlugin`, `StorePlugin`), in this
-    order: what holds the sessions against the other processes, which needs nothing; the vaults of
-    secrets, which need only the policies; the stores, which may ask for a secret; the storages
-    and user backends, as the kernel is built. The stores' backends are opened once every service
-    is made, so after the plugins opened the stores of their kinds (`PersistenceBackend::open`),
-    and one that cannot be made ready fails the start.
+*   The backends are made once, as the services are made (`KernelPlugin`, `SecretsPlugin`,
+    `StorePlugin`), in this order: what holds the sessions against the other processes, which
+    needs nothing; the vaults of secrets, which need only the policies; the stores, which may ask
+    for a secret; the storages and user backends, as the kernel is built. The stores' backends are
+    opened once every service is made, so after the plugins opened the stores of their kinds
+    (`PersistenceBackend::open`), and one that cannot be made ready fails the start.
 *   The backends a section names by name reach their owner as one `NamedBackends`. The owner uses
     the one named, or the one there is; among several, one has to be named
     (`NamedBackends::chosen`). What is kept names the backend it lies in and finds it by that name

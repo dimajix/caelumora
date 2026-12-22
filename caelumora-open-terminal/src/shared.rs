@@ -21,7 +21,7 @@ use caelumora_kernel::workspace::storage::{
     check_max_file_bytes, check_max_run_secs, default_max_file_bytes, default_max_run_secs,
     ProcessKey, WorkspaceStorage,
 };
-use caelumora_security::secret::SecretManager;
+use caelumora_secrets::SecretManager;
 use reqwest::{Method, StatusCode};
 use serde::Deserialize;
 use std::sync::Arc;
@@ -235,9 +235,9 @@ mod tests {
     use caelumora_domain::secret::SecretResult;
     use caelumora_domain::value::secret_ref::SecretRef;
     use caelumora_domain::workspace::ProcessStatus;
-    use caelumora_kernel::secret::file::FileSecretBackend;
     use caelumora_kernel::workspace::storage::DEFAULT_MAX_RUN_SECS;
-    use caelumora_security::secret::SecretBackend;
+    use caelumora_secrets::file::FileSecretBackend;
+    use caelumora_secrets::SecretBackend;
     use caelumora_security::AllowAllPolicy;
     use futures::stream;
     use futures::StreamExt;

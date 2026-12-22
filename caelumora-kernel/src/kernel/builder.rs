@@ -64,8 +64,8 @@ use caelumora_events::bus::EventBus;
 use caelumora_factory::NamedBackends;
 use caelumora_locks::{ProcedureExecutor, SessionLeases};
 use caelumora_microkernel::Wiring;
+use caelumora_secrets::SecretManager;
 use caelumora_security::confidentiality::ConfidentialityPolicy;
-use caelumora_security::secret::SecretManager;
 use caelumora_security::{AccessPolicy, Policies};
 use caelumora_store::directories::StoreDirectories;
 use caelumora_store::{EntityStore, EntityStores, Persistence};
@@ -1087,14 +1087,6 @@ mod tests {
             (
                 "users:\n  backends:\n    - type: accept_any\n      default_roles: [staff]\n",
                 ["the user backend 1 (accept_any)", "staff"],
-            ),
-            (
-                "secrets:\n  vaults:\n    team:\n      type: vault\n",
-                ["the vault of secrets 'team' (vault)", "known are: env, file"],
-            ),
-            (
-                "secrets:\n  vaults:\n    local:\n      type: env\n      fallback: team\n",
-                ["vaults of secrets", "falls back to 'team'"],
             ),
         ] {
             let refused = kernel_of(AppConfig::from_yaml(yaml).unwrap(), Vec::new(), Vec::new())

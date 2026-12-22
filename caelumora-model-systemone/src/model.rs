@@ -21,7 +21,7 @@ use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::remote::RemoteEndpoint;
 use caelumora_factory::Backends;
 use caelumora_model::DecisionModelBackend;
-use caelumora_security::secret::SecretManager;
+use caelumora_secrets::SecretManager;
 use caelumora_security::SecurityContext;
 use reqwest::{Client, Error};
 use serde::{Deserialize, Serialize};
@@ -235,7 +235,7 @@ mod tests {
     use axum::routing::post;
     use axum::{Json, Router};
     use caelumora_domain::secret::SecretResult;
-    use caelumora_security::secret::SecretBackend;
+    use caelumora_secrets::SecretBackend;
     use caelumora_security::AllowAllPolicy;
     use serde_json::{json, Value};
     use std::sync::Mutex;

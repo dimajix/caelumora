@@ -41,6 +41,7 @@ use caelumora_rest_server::error::{self, ApiError};
 use caelumora_rest_server::plugin::RestPlugin;
 use caelumora_rest_server::routes;
 use caelumora_rest_server::state::AppState;
+use caelumora_secrets::plugin::SecretsPlugin;
 use caelumora_skills::library::SkillsLibrary;
 use caelumora_skills::plugin::SkillsPlugin;
 use caelumora_store::plugin::StorePlugin;
@@ -79,13 +80,18 @@ struct Args {
 }
 
 /// The kernel of the program, as `plugin` makes it of the services it is wired with, over the
-/// stores of `stores`: built, its stores opened and its seed loaded.
+/// vaults of `secrets` and the stores of `stores`: built, its stores opened and its seed loaded.
 ///
 /// # Errors
 /// As `MicrokernelBuilder::build` and `WiredMicrokernel::open`.
-async fn kernel_of(stores: StorePlugin, plugin: KernelPlugin) -> Result<Arc<Kernel>> {
+async fn kernel_of(
+    secrets: SecretsPlugin,
+    stores: StorePlugin,
+    plugin: KernelPlugin,
+) -> Result<Arc<Kernel>> {
     let events: Arc<dyn microkernel::Plugin> = Arc::new(EventsPlugin);
-    let kernel: Vec<Arc<dyn microkernel::Plugin>> = vec![Arc::new(stores), Arc::new(plugin)];
+    let kernel: Vec<Arc<dyn microkernel::Plugin>> =
+        vec![Arc::new(secrets), Arc::new(stores), Arc::new(plugin)];
     let microkernel = MicrokernelBuilder::new().with_platform([events]).with_platform(platform());
     let wired = microkernel.with_platform(kernel).build()?;
     let server = FrontendDecl::new("rest server", |wiring| wiring.get::<Kernel>());
@@ -105,9 +111,10 @@ async fn main() -> Result<()> {
     init(&config.logging, LogTarget::Stderr, "info,tower_http=debug,axum::rejection=trace")?;
 
     let rest_plugins = rest_plugins();
+    let secrets = SecretsPlugin::new(config.secrets.clone());
     let stores = StorePlugin::new(config.persistence.clone());
     let plugin = KernelPlugin::new(config.clone(), plugins(&rest_plugins), libraries());
-    let kernel = kernel_of(stores, plugin).await?;
+    let kernel = kernel_of(secrets, stores, plugin).await?;
     // Whether the agents of the running sessions exist, and the delegations let go in them,
     // followed as long as the server runs.
     let _followed = SessionFollower::spawn(&kernel);
@@ -387,8 +394,10 @@ mod tests {
         let policies = Policies::new(Arc::new(AllowAllPolicy::new()), confidentiality);
         let store = Persistence::in_memory(policies.clone());
         let (plugins, libraries) = (plugins(&rest_plugins()), libraries());
+        let secrets = SecretsPlugin::new(config.secrets.clone());
         let plugin = KernelPlugin::over(config, plugins, libraries, policies);
-        (kernel_of(StorePlugin::over(store.clone()), plugin).await.unwrap(), store)
+        let stores = StorePlugin::over(store.clone());
+        (kernel_of(secrets, stores, plugin).await.unwrap(), store)
     }
 
     /// Every component kind of the program refuses a parameter it does not
@@ -686,8 +695,10 @@ mod tests {
                 Arc::new(ConfidentialityRules::configured(&config)),
             );
             let (plugins, libraries) = (plugins(&rest_plugins()), libraries());
+            let secrets = SecretsPlugin::new(config.secrets.clone());
             let stores = StorePlugin::over(Persistence::in_memory(policies.clone()));
-            kernel_of(stores, KernelPlugin::over(config, plugins, libraries, policies)).await
+            kernel_of(secrets, stores, KernelPlugin::over(config, plugins, libraries, policies))
+                .await
         };
         let example = AppConfig::load(example("config.yaml")).unwrap();
         let kernel = kernel_with(example.workspaces).await.expect("every type is known");

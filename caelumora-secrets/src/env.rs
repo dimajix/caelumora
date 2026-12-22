@@ -1,11 +1,9 @@
 //! `EnvSecretBackend`: the secrets of the environment of the process.
 
+use crate::SecretBackend;
 use async_trait::async_trait;
-use caelumora_api::component::NoParams;
-use caelumora_api::error::RegisteredTwice;
 use caelumora_domain::secret::SecretResult;
-use caelumora_factory::Backends;
-use caelumora_security::secret::SecretBackend;
+use caelumora_factory::{Backends, NoParams, RegisteredTwice};
 use std::env;
 use std::sync::Arc;
 
@@ -14,6 +12,7 @@ use std::sync::Arc;
 pub struct EnvSecretBackend;
 
 impl EnvSecretBackend {
+    /// The backend of the environment of the process.
     pub fn new() -> Self {
         Self
     }

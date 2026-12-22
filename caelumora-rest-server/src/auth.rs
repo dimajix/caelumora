@@ -33,7 +33,7 @@ use caelumora_domain::store::StoreError;
 use caelumora_domain::user::UserId;
 use caelumora_kernel::user::{AuthError, Credential, UserManager};
 use caelumora_rest_api::auth::{LoginRequest, UserResponse};
-use caelumora_security::secret::SecretManager;
+use caelumora_secrets::SecretManager;
 use caelumora_security::SecurityContext;
 use chrono::Utc;
 use jsonwebtoken::{Algorithm, DecodingKey, EncodingKey, Header, Validation};

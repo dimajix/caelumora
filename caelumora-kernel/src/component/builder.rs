@@ -12,7 +12,7 @@ use caelumora_domain::component::{ComponentBundle, ComponentConfig, ComponentDes
 use caelumora_domain::scope::Scope;
 use caelumora_domain::type_map::TypeKey;
 use caelumora_domain::value::name::{Name, ScopedName};
-use caelumora_security::secret::SecretManager;
+use caelumora_secrets::SecretManager;
 use caelumora_security::SecurityContext;
 use caelumora_store::EntityStore;
 use serde::Deserialize;

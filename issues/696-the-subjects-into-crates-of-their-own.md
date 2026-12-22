@@ -106,3 +106,6 @@ microkernel checks hold for the kernel's own subjects.
   reach the services they serve as plugins of the microkernel.
 - **2026-12-22** — The maintainer decided that the policies become two interfaces between the
   services and `Policies` goes with the cut of the kernel's parts: *Considerations* says how.
+- **2026-12-22** — The secrets' step is done
+  ([714](714-the-secrets-into-a-service-of-their-own.md)): the secrets are the service `secrets`
+  of `caelumora-secrets`, and `caelumora-security` holds the policies alone.

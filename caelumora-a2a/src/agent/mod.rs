@@ -325,9 +325,9 @@ mod tests {
     use caelumora_domain::secret::{SecretError, SecretResult};
     use caelumora_domain::value::identifier::Identifier;
     use caelumora_domain::value::origin::Origin;
-    use caelumora_security::secret::SecretBackend;
-    use caelumora_security::secret::SecretManager;
-    use caelumora_security::secret::Vault;
+    use caelumora_secrets::SecretBackend;
+    use caelumora_secrets::SecretManager;
+    use caelumora_secrets::Vault;
     use caelumora_security::AllowAllPolicy;
     use caelumora_security::SecurityContext;
     use serde_json::{json, Value};

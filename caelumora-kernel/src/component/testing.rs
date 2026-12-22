@@ -17,7 +17,7 @@ use caelumora_domain::component::{
     ComponentBundle, ComponentConfig, ComponentDescriptor, ComponentFailPolicy,
 };
 use caelumora_domain::type_map::TypeKey;
-use caelumora_security::secret::SecretManager;
+use caelumora_secrets::SecretManager;
 use caelumora_security::{AccessPolicy, AllowAllPolicy, Policies, SecurityContext};
 use caelumora_store::{EntityStore, EntityStores, Persistence};
 use serde::Deserialize;

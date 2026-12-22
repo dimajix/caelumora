@@ -321,7 +321,6 @@ impl Memberships for ReadOnce<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::secret;
     use crate::testing::*;
     use crate::{
         AllowAllPolicy, CustomVerb, ANSWER, APPROVE, CANCEL, JOIN, OPEN_THREAD, READ_COMPONENTS,
@@ -340,7 +339,6 @@ mod tests {
     use caelumora_domain::template::SessionTemplate;
     use caelumora_domain::value::name::ScopedName;
     use caelumora_domain::value::operation_name::OperationName;
-    use caelumora_domain::value::secret_ref::SecretRef;
     use caelumora_domain::workspace::Workspace;
 
     /// A plugin's kind (issue 323), as skills are.
@@ -539,27 +537,6 @@ mod tests {
                 && !allows(bob, ActionType::update(SKILL, &hers)).await,
             "read, not changed"
         );
-    }
-
-    /// Issue 310: using a secret keeps what the system owns from everyone, which a verb that
-    /// requires reading grants them, and an agent is granted it by its owner alone.
-    #[tokio::test]
-    async fn what_the_system_owns_is_not_everyones_to_use_as_a_secret() {
-        let (alice, bob, carol) = (user(), user(), user());
-        let using = |attributes| ActionType::custom(SecretRef::KIND, &secret::USE, attributes);
-        let systems = SecurityAttributes::systems();
-        let granted = SecurityAttributes::systems().granting(Subject::Actor(bob), Grant::Read);
-        assert!(!allows(carol, using(&systems)).await, "the system's, nobody else");
-        assert!(allows(bob, using(&granted)).await, "granted");
-        assert!(!allows(carol, using(&granted)).await, "not granted");
-        let hers = shared(alice, &[]);
-        assert!(allows(alice, using(&hers)).await, "its owner");
-        let agent = ActorId::Agent(AgentId::new());
-        let to_the_agent =
-            SecurityAttributes::systems().granting(Subject::Actor(agent), Grant::Read);
-        let as_agent = SecurityContext { caller_id: agent, ..context(carol) };
-        let policy = OwnershipPolicy::new();
-        assert!(!policy.check(&as_agent, using(&to_the_agent)).await, "not as the caller");
     }
 
     #[tokio::test]

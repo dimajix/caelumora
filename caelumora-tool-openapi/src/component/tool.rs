@@ -379,7 +379,7 @@ mod tests {
     use caelumora_api::component::Params;
     use caelumora_domain::operation::Parameters;
     use caelumora_domain::secret::SecretResult;
-    use caelumora_security::secret::{SecretBackend, SecretManager};
+    use caelumora_secrets::{SecretBackend, SecretManager};
     use caelumora_security::{AllowAllPolicy, SecurityContext};
     use std::time::Duration;
 

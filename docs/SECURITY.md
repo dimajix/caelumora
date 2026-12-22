@@ -40,7 +40,7 @@ Security is a context that travels with every act, and explicit checks against i
     and in this documentation: `GetSession`, `DeleteWorkspace`; a listing as `List(session)`.
 *   **A kind's own verb** - using a skill (`access::USE`, the plugin's own), writing a workspace's
     files or adding an artifact's version (`WRITE`, the kernel's, which any kind may use, issue
-    328), using a secret (`secret::USE`, issue 310) - is a `CustomVerb`, named likewise
+    328), using a secret (`caelumora_secrets::USE`, issue 310) - is a `CustomVerb`, named likewise
     (`UseSkill`, `WriteWorkspace`, `UseSecret`). So is an act of the kernel on one entity (issue
     [642](../issues/642-kernel-acts-are-variants-instead-of-verbs.md)): cancelling, waking,
     opening a thread in, asking for another answer in and answering a question in a channel
@@ -943,15 +943,17 @@ Component configuration - such as an `mcp_server`'s `auth.secret` - may need to 
 credentials without embedding them in persisted configuration. A secret is named by its vault and
 its key, `vault/KEY` (`SecretRef`); a key alone is no reference, so which credential is meant is
 never left to a search. A vault is a named entry of the `secrets` section: a `SecretBackend`, where
-its secrets come from, and what the core reads beside it - whom it grants their use (`acl`),
-where they may be sent (`origins`) and the vault it falls back to for a key it does not have, in
-turn. The fallback is followed only where the backend did not have the key; a backend that fails
-fails the lookup, so that a vault that is down never lets another credential be sent in its stead.
-Fallbacks that lead to a vault not configured or back to where they began, and a vault named `user`,
-the vault of whoever acts (issue [343](../issues/343-users-bring-their-own-secrets.md)), keep the
-server from starting. Built in are the backends of a JSON key/value file, re-read on every lookup so
-that secrets can rotate without a restart, and of the process environment; a plugin may add others
-(see [CONFIGURATION.md](CONFIGURATION.md#backends)). Every access to a backend is a read.
+its secrets come from, and what the core reads beside it - whom it grants their use (`acl`), where
+they may be sent (`origins`) and the vault it falls back to for a key it does not have, in turn. The
+fallback is followed only where the backend did not have the key; a backend that fails fails the
+lookup, so that a vault that is down never lets another credential be sent in its stead. Fallbacks
+that lead to a vault not configured or back to where they began, and a vault named `user`, the vault
+of whoever acts (issue [343](../issues/343-users-bring-their-own-secrets.md)), keep the server from
+starting. Built in are the backends of a JSON key/value file, re-read on every lookup so that
+secrets can rotate without a restart, and of the process environment; a plugin may add others (see
+[CONFIGURATION.md](CONFIGURATION.md#backends)). Every access to a backend is a read. The vaults, the
+`SecretManager` that reads them and the service `secrets` that makes them lie in
+`caelumora-secrets`.
 
 Every lookup asks the `AccessPolicy` whether the vault may be used (`UseSecret`) before the vault is
 asked, and each fallback alike once the vault before did not have the key: a fallback refused is

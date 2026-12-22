@@ -10,7 +10,7 @@ use caelumora_factory::{BackendFactories, Backends, NoParams, RegisteredTwice};
 use caelumora_microkernel::{
     Opens, Plugin, PluginBuilder, Provided, Reach, ServiceDecl, Wiring, WiringError,
 };
-use caelumora_security::secret::SecretManager;
+use caelumora_secrets::SecretManager;
 use caelumora_security::Policies;
 use std::error::Error;
 use std::sync::Arc;

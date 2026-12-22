@@ -24,7 +24,7 @@ impl SecretRef {
     /// may name.
     pub const USER_VAULT: &'static str = "user";
 
-    /// The kind the policy is asked to use a secret of (`caelumora_security::secret::USE`), with
+    /// The kind the policy is asked to use a secret of (`caelumora_secrets::USE`), with
     /// the attributes of its vault.
     pub const KIND: EntityKind = EntityKind::new("secret");
 

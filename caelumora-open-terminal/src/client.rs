@@ -7,7 +7,7 @@
 use caelumora_api::error::describe_request_error;
 use caelumora_api::workspace::{StorageError, StorageResult};
 use caelumora_domain::remote::RemoteEndpoint;
-use caelumora_security::secret::SecretManager;
+use caelumora_secrets::SecretManager;
 use caelumora_security::SecurityContext;
 use reqwest::{Client as HttpClient, Method, RequestBuilder, Response, StatusCode, Url};
 use serde::de::DeserializeOwned;

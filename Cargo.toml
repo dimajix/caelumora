@@ -3,6 +3,7 @@ members = [
     "caelumora-factory",
     "caelumora-domain",
     "caelumora-security",
+    "caelumora-secrets",
     "caelumora-store",
     "caelumora-entity",
     "caelumora-events",
@@ -121,6 +122,7 @@ uuid = "1.26"
 caelumora-factory = { path = "caelumora-factory" }
 caelumora-domain = { path = "caelumora-domain" }
 caelumora-security = { path = "caelumora-security" }
+caelumora-secrets = { path = "caelumora-secrets" }
 caelumora-store = { path = "caelumora-store" }
 caelumora-entity = { path = "caelumora-entity" }
 caelumora-events = { path = "caelumora-events" }
