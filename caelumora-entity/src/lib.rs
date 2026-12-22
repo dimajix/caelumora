@@ -2,7 +2,7 @@
 //! registry of its live objects and the shared controllers of a kind.
 //!
 //! It knows no kind. What it needs to know of a kind it asks through a trait of its own, which the
-//! kind or its owner answers (`DependentPart`, `Dependent`, `HeldKind`, `HolderKind`,
+//! kind or its owner answers (`DependentPart`, `Dependent`, `HeldKind`, `ScopeHolders`,
 //! `NamedGroups`, `NamedUsers`, `ControllerLoader`).
 //!
 //! It lies beneath the kernel and above the domain, the stores and the policies, which it links.

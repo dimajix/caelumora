@@ -129,7 +129,7 @@ pub struct KernelBuilder {
     /// with their holders after the kernel's.
     scoped_lifecycles: Vec<Arc<dyn HeldKind>>,
     /// The holders of scopes, which guard the lifecycles of the kinds with a scope (issue 458).
-    scope_holders: Arc<ScopeHolders>,
+    scope_holders: Arc<dyn ScopeHolders>,
     /// The services offered to the component kinds that use them, to the views and to the routes.
     services: Registrations<TypeKey, ErasedArc>,
     /// What the plugins and the kernel bind to an agent's work (issue 516).

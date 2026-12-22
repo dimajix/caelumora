@@ -1,8 +1,9 @@
-//! The holders of the scopes of the kernel's kinds, listed once (`scope_holders`).
+//! The holders of the scopes of the kernel's kinds, named once (`scope_holders`).
 //!
 //! They are the sessions, the channels and the projects, each a `StoredHolders` of the entity
-//! machinery's (`caelumora_entity::scoped`), for the guarded lifecycles of every kind that lies in
-//! a scope. What the kernel's kinds do with their scopes, which its tests hold:
+//! machinery's (`caelumora_entity::scoped`), one for each scope with a holder, for the guarded
+//! lifecycles of every kind that lies in a scope. What the kernel's kinds do with their scopes,
+//! which its tests hold:
 //!
 //! - what lies in a session's scope, and in the scopes of its channels, is deleted with the
 //!   session, restored with it and purged with it: personalities, session templates, component
@@ -15,20 +16,52 @@
 //! - personalities, session templates and component bundles, which have no owner of their own, have
 //!   a lifecycle that announces nothing.
 
+use async_trait::async_trait;
+use caelumora_domain::channel::Channel;
+use caelumora_domain::project::Project;
+use caelumora_domain::scope::Scope;
+use caelumora_domain::session::Session;
+use caelumora_domain::store::StoreResult;
 use caelumora_entity::scoped::{ScopeHolders, StoredHolders};
+use caelumora_security::SecurityContext;
 use caelumora_store::EntityStores;
 use std::sync::Arc;
 
 /// The holders of the scopes of the kernel's kinds, as `stores` keep them: the sessions, the
 /// channels and the projects.
 ///
-/// This is the one place they are listed.
-pub(crate) fn scope_holders(stores: &EntityStores) -> Arc<ScopeHolders> {
-    Arc::new(ScopeHolders::new(vec![
-        Arc::new(StoredHolders::new(Arc::clone(&stores.sessions))),
-        Arc::new(StoredHolders::new(Arc::clone(&stores.channels))),
-        Arc::new(StoredHolders::new(Arc::clone(&stores.projects))),
-    ]))
+/// This is the one place they are named.
+pub(crate) fn scope_holders(stores: &EntityStores) -> Arc<dyn ScopeHolders> {
+    Arc::new(KernelHolders {
+        sessions: StoredHolders::new(Arc::clone(&stores.sessions)),
+        channels: StoredHolders::new(Arc::clone(&stores.channels)),
+        projects: StoredHolders::new(Arc::clone(&stores.projects)),
+    })
+}
+
+/// The holders of the kernel's scopes, one kind for each scope with a holder.
+struct KernelHolders {
+    sessions: StoredHolders<Session>,
+    channels: StoredHolders<Channel>,
+    projects: StoredHolders<Project>,
+}
+
+#[async_trait]
+impl ScopeHolders for KernelHolders {
+    async fn require_held(&self, ctx: &SecurityContext, scope: &Scope) -> StoreResult<()> {
+        match scope {
+            Scope::SessionScope { session_id } => {
+                self.sessions.require_held(ctx, *session_id, scope).await
+            }
+            Scope::ChannelScope { channel_id, .. } => {
+                self.channels.require_held(ctx, *channel_id, scope).await
+            }
+            Scope::ProjectScope { project_id } => {
+                self.projects.require_held(ctx, *project_id, scope).await
+            }
+            Scope::UserScope { .. } | Scope::GroupScope { .. } | Scope::GlobalScope => Ok(()),
+        }
+    }
 }
 
 #[cfg(test)]
@@ -82,13 +115,11 @@ mod tests {
         world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();
     }
 
-    /// Every scope with a holder, a session's, a channel's and a project's, has its kind among the
-    /// holders the kernel lists.
-    ///
-    /// What lies in such a scope whose holder is not there is refused as the holder's kind refuses
-    /// it (`NotFound`), not as a scope that no kind holds.
+    /// Every scope with a holder, a session's, a channel's and a project's, is asked of its holder:
+    /// what lies in one whose holder is not there is refused as the holder's kind refuses it
+    /// (`NotFound`).
     #[tokio::test]
-    async fn every_scope_with_a_holder_has_its_kind_listed() {
+    async fn every_scope_with_a_holder_is_asked_of_its_holder() {
         let world = World::new().await;
         let stores = world.kernel.entity_stores();
         let system = SecurityContext::system();
