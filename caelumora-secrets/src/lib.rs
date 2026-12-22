@@ -1,8 +1,13 @@
 //! The secrets of a process: its named vaults (`Vault`), each a source of secrets (`SecretBackend`)
 //! with what the configuration gives it, and the `SecretManager` that asks the policy whether a
 //! vault may be used (`USE`) before it is read, in the name it is asked in. What is read, what
-//! names it and how reading fails are the domain's (`caelumora_domain::secret`).
+//! names it and how reading fails are the domain's (`caelumora_domain::secret`). The service
+//! `secrets` makes the vaults the configuration names (`plugin`), over its own backends, the
+//! environment (`env`) and a file (`file`), and those the plugins bring.
 
+pub mod env;
+pub mod file;
+pub mod plugin;
 #[cfg(any(test, feature = "test-support"))]
 mod testing;
 

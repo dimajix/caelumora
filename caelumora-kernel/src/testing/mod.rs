@@ -33,7 +33,6 @@ use crate::error::refusal;
 use crate::group::GroupManager;
 use crate::kernel::{
     kernel_service, locks, Kernel, KernelBuilder, KernelPlugin, ParticipantRuntime, POLICIES,
-    SECRETS,
 };
 use crate::plugin::Plugin;
 use crate::procedure::project::Move;
@@ -113,6 +112,7 @@ use caelumora_locks::{Conflict, Locks, Procedure};
 use caelumora_microkernel::{
     FrontendDecl, MicrokernelBuilder, PluginBuilder, Provided, Reach, ServiceDecl, WiringError,
 };
+use caelumora_secrets::plugin::SecretsPlugin;
 use caelumora_secrets::SecretManager;
 use caelumora_security::confidentiality::{ConfidentialityPolicy, ConfidentialityRules};
 use caelumora_security::{
@@ -438,6 +438,8 @@ impl TestKernel {
             self;
         let built = Arc::new(Mutex::new(None));
         let policies = store.policies().clone();
+        let secrets = SecretManager::of_test_vaults(Arc::clone(policies.access_policy()));
+        platform.push(Arc::new(SecretsPlugin::over(secrets)));
         platform.push(Arc::new(StorePlugin::over(store)));
         platform.push(Arc::new(Parts {
             policies,
@@ -456,9 +458,10 @@ impl TestKernel {
 
 /// The plugin of the microkernel a `TestKernel` is built by: the services it gives, and the service
 /// `kernel`, which puts the kernel it builds, or why it could not, into `built`. It holds the parts
-/// of the `TestKernel` but its stores and its platform, which are plugins of their own.
+/// of the `TestKernel` but its secrets, its stores and its platform, which are plugins of their
+/// own.
 struct Parts {
-    /// The policies of the stores, which the services `policies` and `secrets` give.
+    /// The policies of the stores, which the service `policies` gives.
     policies: Policies,
     memberships: Arc<StoreMemberships>,
     config: AppConfig,
@@ -476,10 +479,7 @@ impl caelumora_microkernel::Plugin for Parts {
 
     fn register(&self, builder: &mut PluginBuilder<'_>) -> Result<(), WiringError> {
         let policies = Arc::new(self.policies.clone());
-        let secrets = SecretManager::of_test_vaults(Arc::clone(policies.access_policy()));
         builder.service(ServiceDecl::given(POLICIES).offers(policies, Reach::SERVICES))?;
-        let secrets = ServiceDecl::given(SECRETS).offers(Arc::new(secrets), Reach::SERVICES);
-        builder.service(secrets)?;
         builder.service(locks(&self.config))?;
         let config = self.config.clone();
         let (plugins, libraries) = (self.plugins.clone(), self.libraries.clone());
@@ -518,6 +518,7 @@ pub async fn kernel_of(
     plugins: Vec<Arc<dyn Plugin>>,
     mut platform: Vec<Arc<dyn caelumora_microkernel::Plugin>>,
 ) -> Result<Arc<Kernel>> {
+    platform.push(Arc::new(SecretsPlugin::new(config.secrets.clone())));
     platform.push(Arc::new(StorePlugin::new(config.persistence.clone())));
     platform.push(Arc::new(KernelPlugin::new(config, plugins, Vec::new())));
     let wired = microkernel_with(platform).build()?;

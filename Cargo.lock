@@ -488,6 +488,7 @@ dependencies = [
  "caelumora-notes",
  "caelumora-open-terminal",
  "caelumora-rest-server",
+ "caelumora-secrets",
  "caelumora-security",
  "caelumora-skills",
  "caelumora-store",
@@ -944,8 +945,12 @@ version = "0.1.0"
 dependencies = [
  "async-trait",
  "caelumora-domain",
+ "caelumora-factory",
+ "caelumora-microkernel",
  "caelumora-security",
+ "serde",
  "serde_json",
+ "tempfile",
  "tokio",
 ]
 
@@ -1248,6 +1253,7 @@ dependencies = [
  "caelumora-model-systemone",
  "caelumora-notes",
  "caelumora-open-terminal",
+ "caelumora-secrets",
  "caelumora-security",
  "caelumora-skills",
  "caelumora-store",

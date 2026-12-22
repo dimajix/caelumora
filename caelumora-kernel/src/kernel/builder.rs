@@ -1088,14 +1088,6 @@ mod tests {
                 "users:\n  backends:\n    - type: accept_any\n      default_roles: [staff]\n",
                 ["the user backend 1 (accept_any)", "staff"],
             ),
-            (
-                "secrets:\n  vaults:\n    team:\n      type: vault\n",
-                ["the vault of secrets 'team' (vault)", "known are: env, file"],
-            ),
-            (
-                "secrets:\n  vaults:\n    local:\n      type: env\n      fallback: team\n",
-                ["vaults of secrets", "falls back to 'team'"],
-            ),
         ] {
             let refused = kernel_of(AppConfig::from_yaml(yaml).unwrap(), Vec::new(), Vec::new())
                 .await

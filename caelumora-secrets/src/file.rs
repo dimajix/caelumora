@@ -1,11 +1,9 @@
 //! `FileSecretBackend`: the secrets of a flat JSON file.
 
+use crate::SecretBackend;
 use async_trait::async_trait;
-use caelumora_api::component::Params;
-use caelumora_api::error::RegisteredTwice;
 use caelumora_domain::secret::{SecretError, SecretResult};
-use caelumora_factory::Backends;
-use caelumora_secrets::SecretBackend;
+use caelumora_factory::{Backends, Params, RegisteredTwice};
 use serde::Deserialize;
 use std::collections::HashMap;
 use std::fs;
@@ -23,8 +21,7 @@ pub struct FileSecretBackend {
     path: PathBuf,
 }
 
-/// The parameters of `file` (issue 324): the file the secrets are read
-/// from.
+/// The parameters of `file`: the file the secrets are read from.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct FileSecretConfig {
@@ -47,6 +44,7 @@ pub(super) fn register_backend(
 }
 
 impl FileSecretBackend {
+    /// The backend of the secrets of the file at `path`.
     pub fn new(path: impl Into<PathBuf>) -> Self {
         Self { path: path.into() }
     }

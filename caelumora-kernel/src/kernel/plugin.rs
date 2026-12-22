@@ -1,13 +1,12 @@
 //! How the kernel is joined to a program: as services of the microkernel.
 
 use super::{Kernel, KernelBuilder};
-use crate::backend::{brought, gathered};
+use crate::backend::brought;
 use crate::content::ContentStorage;
 use crate::plugin::Plugin;
-use crate::secret;
 use crate::user::UserBackend;
 use crate::workspace::storage::WorkspaceStorage;
-use anyhow::{Context, Result};
+use anyhow::Result;
 use async_trait::async_trait;
 use caelumora_api::component::Services;
 use caelumora_api::library::Library;
@@ -18,7 +17,7 @@ use caelumora_locks::{ProcedureExecutor, SessionLeases, SessionLocks};
 use caelumora_microkernel::{
     Circle, Opens, PluginBuilder, Provided, Reach, Role, ServiceDecl, Wiring, WiringError,
 };
-use caelumora_secrets::{SecretBackend, SecretManager};
+use caelumora_secrets::SecretManager;
 use caelumora_security::Policies;
 use caelumora_store::directories::StoreDirectories;
 use caelumora_store::memberships::StoreMemberships;
@@ -37,20 +36,17 @@ pub(crate) const POLICIES: &str = "policies";
 /// The name of the service of the locks.
 const LOCKS: &str = "locks";
 
-/// The name of the service of the secrets.
-pub(crate) const SECRETS: &str = "secrets";
-
 /// The service `kernel` with those it is made of, as a configuration describes them.
 ///
 /// | Service | Provides | Opens |
 /// |---|---|---|
 /// | `policies` | `Policies` | |
 /// | `locks` | `ProcedureExecutor`, `SessionLeases` | |
-/// | `secrets` | `SecretManager` | |
 /// | `kernel` | `Kernel` | the seed |
 ///
-/// The kernel uses the stores (`Persistence`) and the `EventBus` beside them, which the plugins of
-/// the stores and of the bus provide; it checks by the policies its stores check by.
+/// The kernel uses the stores (`Persistence`), the secrets (`SecretManager`) and the `EventBus`
+/// beside them, which the plugins of the stores, of the secrets and of the bus provide; it checks
+/// by the policies its stores check by.
 pub struct KernelPlugin {
     composition: Arc<Composition>,
 }
@@ -112,7 +108,6 @@ impl caelumora_microkernel::Plugin for KernelPlugin {
         let memberships = Arc::new(StoreMemberships::new());
         builder.service(policies(&self.composition, &memberships))?;
         builder.service(locks(&self.composition.config))?;
-        builder.service(secrets(&self.composition))?;
         builder.service(kernel(&self.composition, &memberships))
     }
 }
@@ -162,20 +157,6 @@ fn session_leases(
     Ok(SessionLeases::new(locks))
 }
 
-/// The service `secrets`, its vaults over the kernel's backends of secrets and the plugins'.
-fn secrets(composition: &Arc<Composition>) -> ServiceDecl {
-    let composition = Arc::clone(composition);
-    ServiceDecl::new(SECRETS, move |wiring| {
-        let backends = gathered(wiring, secret::register_backends)?;
-        let policies = wiring.get::<Policies>()?;
-        let secrets = composition.secrets(&backends, &policies);
-        Ok(Provided::new().with(Arc::new(secrets.map_err(|e| wiring.failed(e))?)))
-    })
-    .uses::<Policies>()
-    .needs::<dyn BackendFactories<dyn SecretBackend>>()
-    .provides::<SecretManager>(Reach::SERVICES)
-}
-
 /// The service `kernel`, which binds `memberships` to its store of groups and loads its seed as it
 /// opens.
 fn kernel(composition: &Arc<Composition>, memberships: &Arc<StoreMemberships>) -> ServiceDecl {
@@ -223,20 +204,6 @@ impl Composition {
         }
     }
 
-    /// The secrets of the vaults configured, under `policies`.
-    ///
-    /// # Errors
-    /// If a vault cannot be made, or the vaults cannot be used together.
-    fn secrets(
-        &self,
-        backends: &Backends<dyn SecretBackend>,
-        policies: &Policies,
-    ) -> Result<SecretManager> {
-        let vaults = secret::vaults(backends, &self.config.secrets, &offered(policies))?;
-        SecretManager::new(vaults, Arc::clone(policies.access_policy()))
-            .context("Cannot make the vaults of secrets")
-    }
-
     /// The kernel `builder` builds once the plugins, then the libraries, have registered.
     ///
     /// # Errors
@@ -250,13 +217,6 @@ impl Composition {
         }
         builder.build()
     }
-}
-
-/// What the backends of the secrets and of the stores may ask for: each of `policies`.
-fn offered(policies: &Policies) -> Services {
-    Services::empty()
-        .with(Arc::clone(policies.access_policy()))
-        .with(Arc::clone(policies.confidentiality()))
 }
 
 /// Loads the seed `files` into the stores of `kernel`.
@@ -280,24 +240,22 @@ mod tests {
     use crate::session::testing::SharedStore;
     use crate::testing::{kernel_of, BackendPlugin};
     use crate::workspace::storage::WorkspaceStorage;
+    use caelumora_api::component::service_of;
     use caelumora_api::component::NoParams;
-    use caelumora_api::component::{service_of, Params};
     use caelumora_domain::config::BackendConfig;
     use caelumora_domain::lock::Key;
     use caelumora_domain::query::Query;
-    use caelumora_domain::secret::SecretResult;
     use caelumora_domain::session::SessionId;
     use caelumora_domain::store::StoreError;
     use caelumora_domain::store::{EntityKind, StoreResult};
-    use caelumora_domain::value::secret_ref::SecretRef;
     use caelumora_events::plugin::EventsPlugin;
     use caelumora_microkernel::{FrontendDecl, MicrokernelBuilder};
+    use caelumora_secrets::plugin::SecretsPlugin;
     use caelumora_security::SecurityContext;
     use caelumora_store::documents::{DocumentOf, DocumentStorage};
     use caelumora_store::memory::MemoryStore;
     use caelumora_store::plugin::{StorePlugin, STORES};
     use caelumora_store::{PersistenceBackend, StateStore};
-    use serde::Deserialize;
     use serde_json::json;
     use serde_json::Value;
     use std::fs;
@@ -379,6 +337,7 @@ mod tests {
         let log = Arc::new(Log::default());
         let notes: Arc<dyn Plugin> = Arc::new(Notes(Arc::clone(&log)));
         let config = AppConfig::from_yaml(&yaml).unwrap();
+        let secrets = Arc::new(SecretsPlugin::new(config.secrets.clone()));
         let stores = Arc::new(StorePlugin::new(config.persistence.clone()));
         let plugin = Arc::new(KernelPlugin::new(config, vec![notes], vec![]));
         let noted = Arc::clone(&log);
@@ -394,7 +353,7 @@ mod tests {
         ));
 
         let platform: Vec<Arc<dyn caelumora_microkernel::Plugin>> =
-            vec![Arc::new(EventsPlugin), noting, stores, plugin];
+            vec![Arc::new(EventsPlugin), noting, secrets, stores, plugin];
         let wired = MicrokernelBuilder::new().with_platform(platform).build().unwrap();
         let made = log.noted();
         assert!(made.iter().all(|what| what.starts_with("kind ")), "nothing opened: {made:?}");
@@ -437,6 +396,7 @@ mod tests {
         let policies = stores.policies().clone();
         let platform: Vec<Arc<dyn caelumora_microkernel::Plugin>> = vec![
             Arc::new(EventsPlugin),
+            Arc::new(SecretsPlugin::new(config.secrets.clone())),
             Arc::new(StorePlugin::over(stores)),
             Arc::<SharedStore>::clone(&shared),
             Arc::new(KernelPlugin::over(config, Vec::new(), Vec::new(), policies)),
@@ -453,56 +413,6 @@ mod tests {
         assert!(leased.is_ok_and(|lease| lease.is_some()), "the procedure's lease, shared");
         held.release().await;
         assert!(!shared.locks.holds(id), "let go once nobody keeps it");
-    }
-
-    /// Brings vaults of secrets `vault`, each telling the one secret it is configured with.
-    fn vault() -> Arc<dyn caelumora_microkernel::Plugin> {
-        Arc::new(BackendPlugin::<dyn SecretBackend>::new("vault", |origin, backends| {
-            backends.register(origin, "vault", |_, config: VaultConfig, _| {
-                Ok(Arc::new(VaultSecrets(config.secret)))
-            })
-        }))
-    }
-
-    #[derive(Debug)]
-    struct VaultSecrets(String);
-
-    #[async_trait]
-    impl SecretBackend for VaultSecrets {
-        async fn get_secret(&self, _key: &str) -> SecretResult<Option<String>> {
-            Ok(Some(self.0.clone()))
-        }
-    }
-
-    #[derive(Deserialize)]
-    #[serde(deny_unknown_fields)]
-    struct VaultConfig {
-        secret: String,
-    }
-
-    impl Params for VaultConfig {}
-
-    /// A plugin of the platform brings a backend of a service of the kernel; without it, the
-    /// configuration that names its type is refused, naming what could not be made.
-    #[tokio::test]
-    async fn a_plugin_of_the_platform_brings_a_backend_of_a_service_of_the_kernel() {
-        let config = AppConfig::from_yaml(
-            "secrets:\n  vaults:\n    remote:\n      type: vault\n      secret: s3cr3t\n",
-        )
-        .unwrap();
-        let kernel = kernel_of(config.clone(), Vec::new(), vec![vault()]).await.unwrap();
-        let remote = SecretRef::new("remote/ANY").unwrap();
-        let secrets = kernel.secret_manager();
-        let told = secrets.resolve(&SecurityContext::system(), &remote, None).await;
-        assert_eq!(told.unwrap(), "s3cr3t", "made by the plugin's factory");
-        let without = kernel_of(config, Vec::new(), Vec::new())
-            .await
-            .map(drop)
-            .expect_err("nobody brings it");
-        assert!(
-            format!("{without:#}").contains("the vault of secrets 'remote' (vault)"),
-            "{without:#}"
-        );
     }
 
     /// A plugin that brings a backend of a type the kernel registered for the service already is

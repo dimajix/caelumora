@@ -18,8 +18,9 @@ The project is organized as a Rust workspace with the following crates:
 - **`caelumora-domain`**: Core domain entities and data structures.
 - **`caelumora-security`**: Who may do what and what may flow where: the security context and the
   policies.
-- **`caelumora-secrets`**: The secrets of a process: its vaults, each over a backend, and the
-  `SecretManager`, which asks the access policy before it reads one.
+- **`caelumora-secrets`**: The secrets of a process: its vaults, each over a backend, the
+  `SecretManager`, which asks the access policy before it reads one, and the service `secrets`
+  that makes them.
 - **`caelumora-store`**: The stores of the entities, the states, the histories and the transcripts.
 - **`caelumora-entity`**: The machinery every kind of entity is built on: its lifecycle, the
   writing of its document and the controllers an instance shares.

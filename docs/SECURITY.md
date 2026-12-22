@@ -951,8 +951,9 @@ that lead to a vault not configured or back to where they began, and a vault nam
 of whoever acts (issue [343](../issues/343-users-bring-their-own-secrets.md)), keep the server from
 starting. Built in are the backends of a JSON key/value file, re-read on every lookup so that
 secrets can rotate without a restart, and of the process environment; a plugin may add others (see
-[CONFIGURATION.md](CONFIGURATION.md#backends)). Every access to a backend is a read. The vaults and
-the `SecretManager` that reads them lie in `caelumora-secrets`.
+[CONFIGURATION.md](CONFIGURATION.md#backends)). Every access to a backend is a read. The vaults, the
+`SecretManager` that reads them and the service `secrets` that makes them lie in
+`caelumora-secrets`.
 
 Every lookup asks the `AccessPolicy` whether the vault may be used (`UseSecret`) before the vault is
 asked, and each fallback alike once the vault before did not have the key: a fallback refused is

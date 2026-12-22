@@ -235,8 +235,8 @@ mod tests {
     use caelumora_domain::secret::SecretResult;
     use caelumora_domain::value::secret_ref::SecretRef;
     use caelumora_domain::workspace::ProcessStatus;
-    use caelumora_kernel::secret::file::FileSecretBackend;
     use caelumora_kernel::workspace::storage::DEFAULT_MAX_RUN_SECS;
+    use caelumora_secrets::file::FileSecretBackend;
     use caelumora_secrets::SecretBackend;
     use caelumora_security::AllowAllPolicy;
     use futures::stream;
