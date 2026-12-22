@@ -103,12 +103,13 @@ mod tests {
     use axum::body::to_bytes;
     use axum::http::header::{CONTENT_DISPOSITION, CONTENT_TYPE, COOKIE};
     use axum::http::{Method, Request};
+    use caelumora_domain::actor::ActorEvent;
     use caelumora_domain::config::{AppConfig, BackendConfig, ContentConfig};
+    use caelumora_domain::testing::eventually;
     use caelumora_kernel::session::view::Viewer;
     use caelumora_security::SecurityContext;
     use serde_json::json;
     use std::time::Duration;
-    use tokio::time;
     use tower::ServiceExt;
 
     const PNG: &[u8] = b"\x89PNG\r\n\x1a\nand the rest of it";
@@ -162,27 +163,14 @@ mod tests {
         let (status, _) =
             send(&api, &cookie, Method::POST, &format!("{channel_uri}/messages"), Some(body)).await;
         assert_eq!(status, StatusCode::OK, "a message of attachments alone");
-        let message = time::timeout(Duration::from_secs(5), async {
-            loop {
-                let views = state.kernel.views(Viewer::new(SecurityContext::system()));
-                let history = views
-                    .channel(session, channel)
-                    .await
-                    .unwrap()
-                    .history_page(None, 10)
-                    .await
-                    .unwrap();
-                if let Some(message) = history
-                    .events()
-                    .find_map(|event| event.said().filter(|said| !said.attachments.is_empty()))
-                {
-                    break message.id;
-                }
-                time::sleep(Duration::from_millis(10)).await;
-            }
-        })
-        .await
-        .expect("said");
+        let said = async || {
+            let views = state.kernel.views(Viewer::new(SecurityContext::system()));
+            let channel = views.channel(session, channel).await.unwrap();
+            let history = channel.history_page(None, 10).await.unwrap();
+            let mut said = history.events().filter_map(ActorEvent::said);
+            said.find(|said| !said.attachments.is_empty()).map(|message| message.id)
+        };
+        let message = eventually(Duration::from_secs(5), "said", said).await;
 
         let download = |id: ContentId| {
             api.clone().oneshot(

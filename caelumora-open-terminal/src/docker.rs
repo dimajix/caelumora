@@ -648,13 +648,13 @@ mod tests {
     use caelumora_api::content::ByteStream;
     use caelumora_api::workspace::files::WorkspacePath;
     use caelumora_domain::config::BackendConfig;
+    use caelumora_domain::testing::eventually;
     use caelumora_domain::workspace::ProcessStatus;
     use caelumora_kernel::workspace::storage::DEFAULT_MAX_RUN_SECS;
     use futures::stream;
     use serde_json::json;
     use std::env;
     use std::slice;
-    use tokio::time::timeout;
 
     fn path(text: &str) -> WorkspacePath {
         WorkspacePath::parse(text).unwrap()
@@ -723,13 +723,10 @@ mod tests {
 
         // Unused, it is stopped, with the processes in it; used again, started with the same key
         // and the same files - also by a storage of a later run.
-        timeout(Duration::from_secs(30), async {
-            while running(&docker, id).await {
-                sleep(Duration::from_millis(500)).await
-            }
+        eventually(Duration::from_secs(30), "stopped when unused", async || {
+            (!running(&docker, id).await).then_some(())
         })
-        .await
-        .expect("stopped when unused");
+        .await;
         assert!(storage.processes().is_empty(), "ended with its container");
         storage.end_process(&key).await.expect("one that ended is no error");
         assert!(!running(&docker, id).await, "and its container is not started for it");
@@ -799,13 +796,10 @@ mod tests {
             None,
         )
         .unwrap();
-        timeout(Duration::from_secs(30), async {
-            while running(&docker, id).await {
-                sleep(Duration::from_millis(500)).await
-            }
+        eventually(Duration::from_secs(30), "stopped at start", async || {
+            (!running(&docker, id).await).then_some(())
         })
-        .await
-        .expect("stopped at start");
+        .await;
         later.remove(id).await.unwrap();
     }
 

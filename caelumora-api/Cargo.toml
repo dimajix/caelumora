@@ -23,6 +23,7 @@ arc-swap.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
+caelumora-domain = { workspace = true, features = ["test-support"] }
 # `test-util` for `start_paused`: tests that wait for a value to expire without waiting.
 tokio = { workspace = true, features = ["full", "test-util"] }
 

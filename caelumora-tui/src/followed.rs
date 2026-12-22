@@ -1403,6 +1403,7 @@ mod tests {
     use caelumora_domain::message::testing::make_message;
     use caelumora_domain::message::MessageRole;
     use caelumora_domain::question::Questions;
+    use caelumora_domain::testing::eventually;
     use caelumora_domain::tool::testing::make_tool_call;
     use caelumora_domain::tool::{ToolCall, ToolCallResult, ToolResultStatus};
     use caelumora_kernel::kernel::Kernel;
@@ -2489,16 +2490,11 @@ mod tests {
         let ActorId::User(user) = other else { unreachable!("a user") };
         let theirs = channel.user_actor(user).expect("they take part");
         theirs.send_message(None, Some("hello".to_string()), None, Vec::new()).await.expect("said");
-        let recorded = async {
-            loop {
-                let talking_in = lines(&followed.talking_in().await);
-                if talking_in.iter().any(|line| line == "other: hello") {
-                    break talking_in;
-                }
-                time::sleep(Duration::from_millis(20)).await;
-            }
+        let recorded = async || {
+            let talking_in = lines(&followed.talking_in().await);
+            Some(talking_in).filter(|lines| lines.iter().any(|line| line == "other: hello"))
         };
-        let talking_in = time::timeout(Duration::from_secs(5), recorded).await.expect("recorded");
+        let talking_in = eventually(Duration::from_secs(5), "recorded", recorded).await;
         assert_eq!(talking_in[..3], ["Earlier in side", "other: hello", "Talking in side now"]);
 
         let shown = async {

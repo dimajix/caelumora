@@ -33,6 +33,7 @@ use caelumora_domain::message::testing::make_message;
 use caelumora_domain::message::{Message, MessageId, MessageRole};
 use caelumora_domain::operation::{Invoker, OperationDescription, Parameter, Parameters};
 use caelumora_domain::removal::Removal;
+use caelumora_domain::testing::eventually;
 use caelumora_domain::tool::ToolResultStatus;
 use caelumora_domain::turn::{StagedChange, StagedChanges};
 use caelumora_domain::user::UserId;
@@ -57,7 +58,6 @@ use caelumora_notes::NOTES_CHANGED;
 use serde_json::Value;
 use std::sync::Arc;
 use std::time::Duration;
-use tokio::time;
 
 /// The world with agents' notes, whose model "noting" writes the note `text` once it is asked, then
 /// says it noted it; with `/channel notes` among the commands of every session.
@@ -178,13 +178,10 @@ async fn ask_to_note(world: &World, session: &SessionLoop, helper: AgentId) {
         .send_message(None, Some("@helper note this".to_string()), None, Vec::new())
         .await
         .expect("sent");
-    time::timeout(Duration::from_secs(5), async {
-        while stored(world, helper, main.id()).await.public.current().is_empty() {
-            time::sleep(Duration::from_millis(10)).await;
-        }
+    eventually(Duration::from_secs(5), "noted once the turn completes", async || {
+        (!stored(world, helper, main.id()).await.public.current().is_empty()).then_some(())
     })
-    .await
-    .expect("noted once the turn completes");
+    .await;
 }
 
 /// What an agent notes the plugin commits when its turn completes - in the agent's name, with its
@@ -375,19 +372,12 @@ async fn read_notes_reads_of_every_channel_it_reaches_what_was_released() {
         .send_message(None, Some("@helper read the notes".to_string()), None, Vec::new())
         .await
         .expect("sent");
-    let result = time::timeout(Duration::from_secs(5), async {
-        loop {
-            let results = open.history_entries().await.into_iter().find_map(|entry| {
-                entry.event.said().and_then(|message| message.tool_results.first().cloned())
-            });
-            if let Some(result) = results {
-                break result;
-            }
-            time::sleep(Duration::from_millis(10)).await;
-        }
+    let result = eventually(Duration::from_secs(5), "the call's result is recorded", async || {
+        open.history_entries().await.into_iter().find_map(|entry| {
+            entry.event.said().and_then(|message| message.tool_results.first().cloned())
+        })
     })
-    .await
-    .expect("the call's result is recorded");
+    .await;
     assert_eq!(result.status, ToolResultStatus::Ok, "not failed: {}", result.content);
     assert!(result.content.contains("noted openly"), "what main released: {}", result.content);
     assert!(
@@ -412,18 +402,15 @@ async fn said_openly(channel: &ChannelLoop, user: UserId, text: &str) {
         .send_message(None, Some(text.to_string()), Some(Classification::PUBLIC), Vec::new())
         .await
         .expect("sent");
-    time::timeout(Duration::from_secs(5), async {
-        while !channel
+    eventually(Duration::from_secs(5), "in the history", async || {
+        channel
             .visible_messages(ActorId::User(user), Takes::Channel)
             .await
             .iter()
             .any(|message| message.content.as_deref() == Some(text))
-        {
-            time::sleep(Duration::from_millis(10)).await;
-        }
+            .then_some(())
     })
-    .await
-    .expect("in the history");
+    .await;
 }
 
 /// Adds `text`, released to everyone (`Classification::PUBLIC`), to the notes `agent` published in
@@ -886,22 +873,18 @@ async fn what_a_turn_given_up_noted_is_not_committed() {
 
     alice.execute_command(None, "jot @helper this").await.expect("sent to the agent");
     call_answered(&mut hers).await;
-    let committed = |expected: Vec<(u32, String)>| async move {
-        time::timeout(Duration::from_secs(5), async {
-            while texts().await != expected {
-                time::sleep(Duration::from_millis(10)).await;
-            }
-        })
-        .await
+    let committed = |expected: Vec<(u32, String)>, what| async move {
+        let held = async || (texts().await == expected).then_some(());
+        eventually(Duration::from_secs(5), what, held).await;
     };
-    committed(vec![(1, "jotted this".to_string())]).await.expect("committed with its turn");
+    committed(vec![(1, "jotted this".to_string())], "committed with its turn").await;
     alice.execute_command(None, "jot @helper fail").await.expect("sent to the agent");
     let failed = call_answered(&mut hers).await;
     assert_eq!(failed.status, ToolResultStatus::Failed, "{failed:?}");
     alice.execute_command(None, "jot @helper again").await.expect("sent to the agent");
     call_answered(&mut hers).await;
     let after = vec![(1, "jotted this".to_string()), (3, "jotted again".to_string())];
-    committed(after).await.expect("nothing of the failed one; 2 was reserved by it");
+    committed(after, "nothing of the failed one; 2 was reserved by it").await;
     world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();
 }
 

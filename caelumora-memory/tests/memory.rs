@@ -21,6 +21,7 @@ use caelumora_domain::message::testing::make_message;
 use caelumora_domain::message::{Message, MessageId, MessageRole};
 use caelumora_domain::operation::Invoker;
 use caelumora_domain::removal::Removal;
+use caelumora_domain::testing::eventually;
 use caelumora_domain::tool::ToolResultStatus;
 use caelumora_domain::turn::{StagedChange, StagedChanges};
 use caelumora_kernel::session::SessionLoop;
@@ -32,7 +33,6 @@ use caelumora_memory::memory::{AgentMemory, AgentMemoryId, Memory, MemoryChange,
 use caelumora_memory::plugin::MemoryPlugin;
 use std::sync::Arc;
 use std::time::Duration;
-use tokio::time;
 
 /// The world with an agent's memory, whose model, for the agent of the personality "remembering",
 /// remembers `text` once it is asked, then says it noted it.
@@ -89,13 +89,10 @@ async fn ask_to_remember(world: &World, session: &SessionLoop, helper: AgentId) 
         .send_message(None, Some("@helper remember this".to_string()), None, Vec::new())
         .await
         .expect("sent");
-    time::timeout(Duration::from_secs(5), async {
-        while remembered(world, helper).await.is_empty() {
-            time::sleep(Duration::from_millis(10)).await;
-        }
+    eventually(Duration::from_secs(5), "remembered once the turn completes", async || {
+        (!remembered(world, helper).await.is_empty()).then_some(())
     })
-    .await
-    .expect("remembered once the turn completes");
+    .await;
 }
 
 /// What an agent remembers the plugin commits in the agent's name - with its owner's rights,

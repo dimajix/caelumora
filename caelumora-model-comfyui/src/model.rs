@@ -126,6 +126,7 @@ mod tests {
     use axum::{Json, Router};
     use caelumora_api::component::Services;
     use caelumora_domain::config::BackendConfig;
+    use caelumora_domain::testing::eventually;
     use serde_json::{json, Value};
     use std::collections::HashMap;
     use std::path::Path as FilePath;
@@ -286,17 +287,11 @@ mod tests {
 
     /// Waits until `fake` ended a prompt: how.
     async fn ended(fake: &Fake) -> Vec<String> {
-        time::timeout(Duration::from_secs(5), async {
-            loop {
-                let ended = fake.ended.lock().unwrap().clone();
-                if !ended.is_empty() {
-                    break ended;
-                }
-                time::sleep(Duration::from_millis(20)).await;
-            }
+        eventually(Duration::from_secs(5), "the prompt is ended", async || {
+            let ended = fake.ended.lock().unwrap().clone();
+            (!ended.is_empty()).then_some(ended)
         })
         .await
-        .expect("the prompt is ended")
     }
 
     #[tokio::test]

@@ -32,6 +32,7 @@ use caelumora_domain::operation::{Invoker, Invokers};
 use caelumora_domain::query::Query;
 use caelumora_domain::role::RoleId;
 use caelumora_domain::scope::Scope;
+use caelumora_domain::testing::eventually;
 use caelumora_domain::tool::ToolResultStatus;
 use caelumora_domain::user::UserId;
 use caelumora_domain::value::name::ScopedName;
@@ -53,7 +54,6 @@ use std::fmt::Debug;
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::Semaphore;
-use tokio::time;
 
 /// The names a model calls the operations by.
 const START: &str = "start_subagent";
@@ -1305,12 +1305,11 @@ async fn a_persons_start_dropped_before_its_result_is_answered_as_interrupted() 
         }
     };
     // Her call recorded, the start waiting for the line: dropped then.
-    while !ended(None)(&main.history_entries().await) {
-        tokio::select! {
-            biased;
-            _ = &mut running => panic!("started while the line was held"),
-            () = time::sleep(Duration::from_millis(10)) => {}
-        }
+    let recorded = async || ended(None)(&main.history_entries().await).then_some(());
+    tokio::select! {
+        biased;
+        _ = &mut running => panic!("started while the line was held"),
+        () = eventually(Duration::from_secs(5), "her call is recorded", recorded) => {}
     }
     drop(running);
     main.history_once(ended(Some(ToolResultStatus::Interrupted))).await;

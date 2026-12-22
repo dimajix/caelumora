@@ -440,6 +440,7 @@ mod tests {
     use caelumora_domain::message::{Message, MessageRole};
     use caelumora_domain::scope::Scope;
     use caelumora_domain::security::Grant;
+    use caelumora_domain::testing::eventually;
     use caelumora_domain::tool::ToolContent;
     use caelumora_domain::workspace::Workspace;
     use caelumora_kernel::session::view::Viewer;
@@ -450,7 +451,6 @@ mod tests {
     use std::fs;
     use std::sync::Arc;
     use std::time::Duration;
-    use tokio::time;
 
     const PNG: &[u8] = b"\x89PNG\r\n\x1a\nthe rest";
 
@@ -503,21 +503,12 @@ mod tests {
             .unwrap();
         let view =
             world.kernel.views(Viewer::new(hers)).channel(session.id(), main.id()).await.unwrap();
-        time::timeout(Duration::from_secs(5), async {
-            loop {
-                let page = view.history_page(None, 10).await.unwrap();
-                if let Some(message) = page
-                    .events()
-                    .filter_map(ActorEvent::said)
-                    .find(|said| !said.attachments.is_empty())
-                {
-                    break message.clone();
-                }
-                time::sleep(Duration::from_millis(10)).await;
-            }
-        })
-        .await
-        .expect("said")
+        let said = async || {
+            let page = view.history_page(None, 10).await.unwrap();
+            let mut said = page.events().filter_map(ActorEvent::said);
+            said.find(|said| !said.attachments.is_empty()).cloned()
+        };
+        eventually(Duration::from_secs(5), "said", said).await
     }
 
     fn tool() -> AttachmentsComponent {
@@ -793,13 +784,10 @@ mod tests {
             .channel(session.id(), main.id())
             .await
             .unwrap();
-        time::timeout(Duration::from_secs(5), async {
-            while view.message(said.id).await.unwrap().attachments.len() != 1 {
-                time::sleep(Duration::from_millis(10)).await;
-            }
+        eventually(Duration::from_secs(5), "modified", async || {
+            (view.message(said.id).await.unwrap().attachments.len() == 1).then_some(())
         })
-        .await
-        .expect("modified");
+        .await;
         let turn = testing::turn(&session, helper, world.alice, &mut agent_channel);
         assert!(
             matches!(

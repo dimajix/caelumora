@@ -119,6 +119,7 @@ mod tests {
     use caelumora_domain::channel::ChannelId;
     use caelumora_domain::lock::Key;
     use caelumora_domain::session::SessionId;
+    use caelumora_domain::testing::eventually;
     use caelumora_entity::compensation::{all_or_nothing, CompensationLog};
     use std::future::Future;
     use std::sync::atomic::{AtomicUsize, Ordering};
@@ -216,13 +217,9 @@ mod tests {
 
     /// Waits until `log` holds `entry`.
     async fn until_logged(log: &Arc<Mutex<Vec<String>>>, entry: &str) {
-        time::timeout(Duration::from_secs(5), async {
-            while !log.lock().unwrap().iter().any(|logged| logged == entry) {
-                time::sleep(Duration::from_millis(5)).await;
-            }
-        })
-        .await
-        .unwrap_or_else(|_| panic!("{entry:?} never came: {:?}", log.lock().unwrap()));
+        let logged =
+            async || log.lock().unwrap().iter().any(|logged| logged == entry).then_some(());
+        eventually(Duration::from_secs(5), &format!("{entry:?} is logged"), logged).await;
     }
 
     /// An executor of its own, where no other process shares the stores.

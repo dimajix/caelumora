@@ -12,7 +12,11 @@ use tokio::time;
 ///
 /// # Panics
 /// If it finds nothing within `within`, saying `what` was waited for.
-pub async fn eventually<T>(within: Duration, what: &str, found: impl AsyncFn() -> Option<T>) -> T {
+pub async fn eventually<T>(
+    within: Duration,
+    what: &str,
+    mut found: impl AsyncFnMut() -> Option<T>,
+) -> T {
     let waited = async {
         loop {
             if let Some(found) = found().await {
