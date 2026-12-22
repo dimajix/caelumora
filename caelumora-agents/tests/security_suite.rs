@@ -73,6 +73,7 @@ use caelumora_domain::session::SessionId;
 use caelumora_domain::snapshot::PersonalitySnapshot;
 use caelumora_domain::store::StoreError;
 use caelumora_domain::template::{ScopeTemplate, SessionTemplateId, WorkspaceTemplate};
+use caelumora_domain::testing::eventually;
 use caelumora_domain::tool::testing::{make_tool_call, make_tool_description};
 use caelumora_domain::tool::{ToolCallResult, ToolResultStatus};
 use caelumora_domain::turn::GivenUpReason;
@@ -309,7 +310,6 @@ async fn who_sees_a_running_agents_reasoning_follows_its_personality_as_last_tak
 /// joins later and catches up. Read as the agent - what its owner reads of
 /// what it saw -, the record holds it.
 #[tokio::test]
-#[expect(clippy::too_many_lines, reason = "to be split, longer since rustfmt (issue 490)")]
 async fn what_only_an_agents_owner_sees_is_recorded_and_reaches_nobody_else() {
     use caelumora_domain::history::{Reader, Takes};
     use caelumora_domain::message::MessageRole;
@@ -359,24 +359,12 @@ async fn what_only_an_agents_owner_sees_is_recorded_and_reaches_nobody_else() {
 
     let histories = world.kernel.history_store();
     let key = main.id();
-    let recorded = time::timeout(Duration::from_secs(5), async {
-        loop {
-            if let Some((_, item)) = histories
-                .said(
-                    key,
-                    &Reader::participant(ActorId::Agent(helper), Takes::Threads),
-                    answered.id,
-                )
-                .await
-                .unwrap()
-            {
-                break item.envelope.event;
-            }
-            time::sleep(Duration::from_millis(10)).await;
-        }
-    })
-    .await
-    .expect("recorded");
+    let reader = Reader::participant(ActorId::Agent(helper), Takes::Threads);
+    let said = async || {
+        let said = histories.said(key, &reader, answered.id).await.unwrap();
+        said.map(|(_, item)| item.envelope.event)
+    };
+    let recorded = eventually(Duration::from_secs(5), "recorded", said).await;
     assert_eq!(
         recorded.said().and_then(|m| m.reasoning.as_deref()),
         Some("weighing"),
@@ -402,29 +390,18 @@ async fn what_only_an_agents_owner_sees_is_recorded_and_reaches_nobody_else() {
         .add_participant(&World::as_user(world.alice), ActorId::Agent(other), into)
         .await
         .expect("it may run");
-    let caught_up = time::timeout(Duration::from_secs(5), async {
-        loop {
-            let state = world
-                .kernel
-                .state_store()
-                .get::<AgentChannelState>((other, main.id()))
-                .await
-                .unwrap()
-                .unwrap_or_default();
-            if let Some(message) = state
-                .record
-                .transcript
-                .messages(ThreadId::line(main.id()))
-                .into_iter()
-                .find(|m| m.id == answered.id)
-            {
-                break message;
-            }
-            time::sleep(Duration::from_millis(10)).await;
-        }
-    })
-    .await
-    .expect("caught up with");
+    let caught_up = async || {
+        let state = world
+            .kernel
+            .state_store()
+            .get::<AgentChannelState>((other, main.id()))
+            .await
+            .unwrap()
+            .unwrap_or_default();
+        let messages = state.record.transcript.messages(ThreadId::line(main.id()));
+        messages.into_iter().find(|m| m.id == answered.id)
+    };
+    let caught_up = eventually(Duration::from_secs(5), "caught up with", caught_up).await;
     assert_eq!(
         (caught_up.content.as_deref(), caught_up.reasoning),
         (Some("an answer"), None),
@@ -1711,13 +1688,11 @@ async fn a_message_that_declines_questions_is_asked_as_an_answer() {
     let (_, asked) = world
         .asked(async {
             say(world.alice).await.expect("said");
-            time::timeout(Duration::from_secs(5), async {
-                while world.access_policy.lines().iter().filter(|l| *l == answering).count() < 2 {
-                    time::sleep(Duration::from_millis(10)).await;
-                }
+            eventually(Duration::from_secs(5), "asked twice", async || {
+                (world.access_policy.lines().iter().filter(|l| *l == answering).count() >= 2)
+                    .then_some(())
             })
-            .await
-            .expect("asked twice");
+            .await;
         })
         .await;
     let asked = asked.lines();
@@ -1928,26 +1903,18 @@ impl Tool for Commands {
 /// of the call keeps it in the channel's history, once it is there (issue
 /// 419).
 async fn recorded_decisions(main: &ChannelLoop) -> Vec<ApprovalDecision> {
-    time::timeout(Duration::from_secs(5), async {
-        loop {
-            let recorded = main
-                .history_entries()
-                .await
-                .into_iter()
-                .filter_map(|entry| {
-                    entry.event.said().and_then(|message| {
-                        message.tool_results.first().map(|result| result.decisions.clone())
-                    })
+    eventually(Duration::from_secs(5), "the call's result is recorded", async || {
+        main.history_entries()
+            .await
+            .into_iter()
+            .filter_map(|entry| {
+                entry.event.said().and_then(|message| {
+                    message.tool_results.first().map(|result| result.decisions.clone())
                 })
-                .next();
-            if let Some(decisions) = recorded {
-                break decisions;
-            }
-            time::sleep(Duration::from_millis(10)).await;
-        }
+            })
+            .next()
     })
     .await
-    .expect("the call's result is recorded")
 }
 
 fn sleeping(decision: RuleDecision, reach: Reach) -> ApprovalRule {
@@ -2157,19 +2124,13 @@ async fn a_call_nobody_could_approve_is_denied_at_once_and_holds_nothing() {
         .send_message(None, Some("@helper wait".to_string()), None, Vec::new())
         .await
         .expect("sent");
-    let result = time::timeout(Duration::from_secs(5), async {
-        loop {
-            let results = main.history_entries().await.into_iter().filter_map(|entry| {
-                entry.event.said().and_then(|message| message.tool_results.first().cloned())
-            });
-            if let Some(result) = results.last() {
-                break result;
-            }
-            time::sleep(Duration::from_millis(10)).await;
-        }
-    })
-    .await
-    .expect("the call is answered");
+    let answered = async || {
+        let results = main.history_entries().await.into_iter().filter_map(|entry| {
+            entry.event.said().and_then(|message| message.tool_results.first().cloned())
+        });
+        results.last()
+    };
+    let result = eventually(Duration::from_secs(5), "the call is answered", answered).await;
     let (status, decisions) = (result.status, result.decisions.len());
     assert_eq!((status, decisions), (ToolResultStatus::Denied, 0), "denied, decided by nobody");
     assert!(result.content.contains("No one here can approve"), "{}", result.content);
@@ -3059,21 +3020,15 @@ async fn said_with_attachment(
         .channel(channel.session_id(), channel.id())
         .await
         .unwrap();
-    time::timeout(Duration::from_secs(5), async {
-        loop {
-            let page = view.history_page(None, 10).await.unwrap();
-            let said = page
-                .events()
-                .filter_map(ActorEvent::said)
-                .find(|said| said.attachments.iter().any(|attachment| attachment.id == notes.id));
-            if let Some(message) = said {
-                break message.clone();
-            }
-            time::sleep(Duration::from_millis(10)).await;
-        }
+    eventually(Duration::from_secs(5), "said", async || {
+        let page = view.history_page(None, 10).await.unwrap();
+        let said = page
+            .events()
+            .filter_map(ActorEvent::said)
+            .find(|said| said.attachments.iter().any(|attachment| attachment.id == notes.id));
+        said.cloned()
     })
     .await
-    .expect("said")
 }
 
 /// An agent's runtime copies an attachment the agent side names - a message and an id, never a
@@ -3214,26 +3169,18 @@ async fn an_agent_reads_a_channel_it_takes_part_in_whose_owner_may_not() {
 
 /// What the tool call recorded in `main` returned, once it is there.
 async fn tool_result(main: &ChannelLoop) -> String {
-    time::timeout(Duration::from_secs(5), async {
-        loop {
-            let returned = main
-                .history_entries()
-                .await
-                .into_iter()
-                .filter_map(|entry| {
-                    entry.event.said().and_then(|message| {
-                        message.tool_results.first().map(|result| result.content.clone())
-                    })
+    eventually(Duration::from_secs(5), "the call's result is recorded", async || {
+        main.history_entries()
+            .await
+            .into_iter()
+            .filter_map(|entry| {
+                entry.event.said().and_then(|message| {
+                    message.tool_results.first().map(|result| result.content.clone())
                 })
-                .next();
-            if let Some(content) = returned {
-                break content;
-            }
-            time::sleep(Duration::from_millis(10)).await;
-        }
+            })
+            .next()
     })
     .await
-    .expect("the call's result is recorded")
 }
 
 /// An agent reads of a channel it may not copy as a whole what may be
@@ -3373,13 +3320,10 @@ async fn bob_speaks_while_alices_turn_works(
                 .send_message(None, Some("@helper echo it".to_string()), None, Vec::new())
                 .await
                 .expect("she asks");
-            time::timeout(Duration::from_secs(5), async {
-                while model.given.lock().unwrap().is_empty() {
-                    time::sleep(Duration::from_millis(10)).await
-                }
+            eventually(Duration::from_secs(5), "the model is asked", async || {
+                (!model.given.lock().unwrap().is_empty()).then_some(())
             })
-            .await
-            .expect("the model is asked");
+            .await;
             main.user_actor(world.bob)
                 .expect("he takes part")
                 .send_message(None, Some("@helper and delete it".to_string()), None, Vec::new())
@@ -3799,13 +3743,10 @@ async fn an_agent_is_not_built_with_a_credential_its_owner_may_not_use() {
 
 /// Waits until `calls` holds `count` calls.
 async fn calls_made(calls: &Mutex<Vec<&'static str>>, count: usize) {
-    time::timeout(Duration::from_secs(5), async {
-        while calls.lock().unwrap().len() < count {
-            time::sleep(Duration::from_millis(10)).await;
-        }
+    eventually(Duration::from_secs(5), "the remote agent is called", async || {
+        (calls.lock().unwrap().len() >= count).then_some(())
     })
-    .await
-    .expect("the remote agent is called");
+    .await;
 }
 
 /// The world with hermes, alice's external agent (`with_remote_at_work`),
@@ -3831,8 +3772,8 @@ async fn with_a_task_bob_asked_for(
             calls_made(calls, 1).await;
         })
         .await;
-    time::timeout(Duration::from_secs(5), async {
-        while world
+    eventually(Duration::from_secs(5), "the task is stored", async || {
+        (!world
             .store
             .state_store()
             .get::<AgentChannelState>((hermes, main.id()))
@@ -3841,13 +3782,10 @@ async fn with_a_task_bob_asked_for(
             .unwrap_or_default()
             .remote
             .open_tasks
-            .is_empty()
-        {
-            time::sleep(Duration::from_millis(10)).await;
-        }
+            .is_empty())
+        .then_some(())
     })
-    .await
-    .expect("the task is stored");
+    .await;
     (world, session, asked.lines())
 }
 

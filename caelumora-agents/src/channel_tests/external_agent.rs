@@ -27,6 +27,7 @@ use caelumora_domain::message::testing::make_message;
 use caelumora_domain::security::SecurityAttributes;
 use caelumora_domain::session::testing::{bare_session, make_session};
 use caelumora_domain::session::{Session, SessionId};
+use caelumora_domain::testing::eventually;
 use caelumora_domain::turn::GivenUpReason;
 use caelumora_domain::user::testing::make_user;
 use caelumora_domain::work::Work;
@@ -818,13 +819,10 @@ async fn an_external_agent_asked_several_times_while_it_answers_is_called_once_a
     );
     let Stuck { channel, context, agent, mut events, running, .. } =
         with_an_external_agent(Arc::clone(&remote)).await;
-    time::timeout(Duration::from_secs(5), async {
-        while remote.sent.lock().unwrap().is_empty() {
-            time::sleep(Duration::from_millis(10)).await;
-        }
+    eventually(Duration::from_secs(5), "the remote agent is asked about hello", async || {
+        (!remote.sent.lock().unwrap().is_empty()).then_some(())
     })
-    .await
-    .expect("the remote agent is asked about hello");
+    .await;
 
     // Three messages, each asking the agent, while the remote one works.
     let alice = alice_of(&context);
@@ -1343,13 +1341,10 @@ async fn an_external_agent_removed_while_it_answers_cancels_its_task_and_gives_i
     time::sleep(Duration::from_millis(50)).await;
 
     channel.remove_participant(&context, ActorId::Agent(agent)).await.expect("permitted");
-    time::timeout(Duration::from_secs(5), async {
-        while remote.cancelled.lock().unwrap().is_empty() {
-            time::sleep(Duration::from_millis(10)).await
-        }
+    eventually(Duration::from_secs(5), "the remote task is cancelled", async || {
+        (!remote.cancelled.lock().unwrap().is_empty()).then_some(())
     })
-    .await
-    .expect("the remote task is cancelled");
+    .await;
     // It says so, as an agent does (issue 262), and answers nothing.
     let farewell = time::timeout(Duration::from_secs(5), async {
         loop {
@@ -1596,13 +1591,10 @@ async fn an_external_agent_taken_in_again_while_stopped_gives_its_task_up_as_it_
         .unwrap();
     kernel.open_session(&context, id).await.unwrap();
 
-    time::timeout(Duration::from_secs(5), async {
-        while remote.cancelled.lock().unwrap().is_empty() {
-            time::sleep(Duration::from_millis(10)).await;
-        }
+    eventually(Duration::from_secs(5), "the remote task is cancelled as it starts", async || {
+        (!remote.cancelled.lock().unwrap().is_empty()).then_some(())
     })
-    .await
-    .expect("the remote task is cancelled as it starts");
+    .await;
     assert_eq!(*remote.cancelled.lock().unwrap(), [task("t-1")], "the task of before");
     let stored = kernel.state_store().get((hermes.id, talk)).await.unwrap();
     let stored: AgentChannelState = stored.unwrap_or_default();
@@ -2036,17 +2028,15 @@ async fn a_task_is_stored_as_soon_as_it_is_begun() {
     let line = ThreadId::line(channel.id());
     let alice = alice_of(&context);
 
-    let state = time::timeout(Duration::from_secs(5), async {
-        loop {
+    let state = eventually(
+        Duration::from_secs(5),
+        "stored before the task ends, as a crash would find it",
+        async || {
             let state = channel.stored_agent_channel_state(agent).await.unwrap();
-            if !state.remote.open_tasks.is_empty() {
-                break state;
-            }
-            time::sleep(Duration::from_millis(20)).await;
-        }
-    })
-    .await
-    .expect("stored before the task ends, as a crash would find it");
+            (!state.remote.open_tasks.is_empty()).then_some(state)
+        },
+    )
+    .await;
     assert_eq!(
         state.remote.open_tasks.iter().map(|t| (t.task.clone(), t.state)).collect::<Vec<_>>(),
         vec![(task("t-1"), OpenTaskState::Working)]

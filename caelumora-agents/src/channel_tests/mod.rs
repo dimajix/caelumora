@@ -42,6 +42,7 @@ use caelumora_domain::operation::{
     Access, Accesses, CallVisibility, Invokers, OperationDescription, Parameter, Parameters,
 };
 use caelumora_domain::question::Questions;
+use caelumora_domain::testing::eventually;
 use caelumora_domain::tool::testing::make_tool_description;
 use caelumora_domain::user::UserId;
 use caelumora_domain::value::operation_name::OperationName;
@@ -915,13 +916,8 @@ fn register_no_secrets(registry: &mut ComponentRegistry) -> Result<(), Registere
 
 /// Until `model` was asked `calls` times.
 async fn asked(model: &Gated, calls: usize) {
-    time::timeout(Duration::from_secs(5), async {
-        while model.seen.lock().unwrap().len() < calls {
-            time::sleep(Duration::from_millis(10)).await;
-        }
-    })
-    .await
-    .unwrap_or_else(|_| panic!("the model is asked {calls} times"));
+    let asked = async || (model.seen.lock().unwrap().len() >= calls).then_some(());
+    eventually(Duration::from_secs(5), &format!("the model is asked {calls} times"), asked).await;
 }
 
 /// A model that answers each call with the next of its answers only once
@@ -997,15 +993,9 @@ async fn approval_requested(events: &mut broadcast::Receiver<Envelope>) -> Asked
 /// store, since the channel holds a window of its history alone -: what
 /// she sees said then.
 async fn until_said(channel: &ChannelLoop, alice: UserId, text: &str) -> Vec<Message> {
-    time::timeout(Duration::from_secs(10), async {
-        loop {
-            let said = channel.visible_messages(ActorId::User(alice), Takes::Channel).await;
-            if said.iter().any(|m| m.content.as_deref() == Some(text)) {
-                break said;
-            }
-            time::sleep(Duration::from_millis(10)).await;
-        }
-    })
-    .await
-    .unwrap_or_else(|_| panic!("{text:?} is said in the channel"))
+    let said = async || {
+        let said = channel.visible_messages(ActorId::User(alice), Takes::Channel).await;
+        Some(said).filter(|said| said.iter().any(|m| m.content.as_deref() == Some(text)))
+    };
+    eventually(Duration::from_secs(10), &format!("{text:?} is said in the channel"), said).await
 }

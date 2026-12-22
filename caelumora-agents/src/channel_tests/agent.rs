@@ -29,6 +29,7 @@ use caelumora_domain::message::testing::make_message;
 use caelumora_domain::message::{MessageEvent, MessageId, MessageRole};
 use caelumora_domain::operation::OperationDescription;
 use caelumora_domain::session::testing::make_session;
+use caelumora_domain::testing::eventually;
 use caelumora_domain::tool::testing::make_tool_call;
 use caelumora_domain::tool::{ToolCallState, ToolResultStatus};
 use caelumora_domain::transcript::TranscriptEntry;
@@ -53,36 +54,25 @@ use tokio::sync::broadcast::Receiver;
 use tokio::time;
 
 #[tokio::test]
-#[expect(clippy::too_many_lines, reason = "to be split, longer since rustfmt (issue 490)")]
 async fn an_agent_takes_a_change_in_after_its_turn_and_is_given_what_stands_from_then_on() {
     let model = Arc::new(Gated::saying(&["first", "second"], 0));
     let Stuck { channel, context, agent, mut events, running, .. } =
         with_an_agent(Arc::<Gated>::clone(&model), Default::default()).await;
     let line = ThreadId::line(channel.id());
-    time::timeout(Duration::from_secs(5), async {
-        while model.seen.lock().unwrap().is_empty() {
-            time::sleep(Duration::from_millis(10)).await;
-        }
+    eventually(Duration::from_secs(5), "the agent asks its model about hello", async || {
+        (!model.seen.lock().unwrap().is_empty()).then_some(())
     })
-    .await
-    .expect("the agent asks its model about hello");
+    .await;
     let alice = channel.user_actor(alice_of(&context)).unwrap();
     let hello = channel.whole_history().await[0].id;
     let until = |what: &'static str, done: Box<dyn Fn(&AgentChannelState) -> bool + Send>| {
         let channel = Arc::clone(&channel);
         async move {
-            time::timeout(Duration::from_secs(5), async {
-                loop {
-                    if let Ok(state) = channel.stored_agent_channel_state(agent).await {
-                        if done(&state) {
-                            break;
-                        }
-                    }
-                    time::sleep(Duration::from_millis(10)).await;
-                }
-            })
-            .await
-            .unwrap_or_else(|_| panic!("{what}"));
+            let stood = async || {
+                let state = channel.stored_agent_channel_state(agent).await.ok()?;
+                done(&state).then_some(())
+            };
+            eventually(Duration::from_secs(5), what, stood).await;
         }
     };
 
@@ -91,15 +81,11 @@ async fn an_agent_takes_a_change_in_after_its_turn_and_is_given_what_stands_from
         .modify_message(hello, Some("good evening".to_string()), None, Vec::new())
         .await
         .expect("hers");
-    time::timeout(Duration::from_secs(5), async {
-        while channel.message_of(hello).await.and_then(|m| m.content).as_deref()
-            != Some("good evening")
-        {
-            time::sleep(Duration::from_millis(10)).await;
-        }
+    eventually(Duration::from_secs(5), "the channel takes it in", async || {
+        (channel.message_of(hello).await.and_then(|m| m.content).as_deref() == Some("good evening"))
+            .then_some(())
     })
-    .await
-    .expect("the channel takes it in");
+    .await;
     model.gate.add_permits(1);
     let said = |messages: Vec<Message>| {
         messages.iter().filter_map(|m| m.content.clone()).collect::<Vec<_>>()
@@ -256,20 +242,13 @@ async fn stored_once_answered(
     agent: AgentId,
     answers: usize,
 ) -> AgentChannelState {
-    time::timeout(Duration::from_secs(10), async {
-        loop {
-            let state = channel.stored_agent_channel_state(agent).await.unwrap();
-            if state.turns().next().is_none()
-                && contents_of(&state, ThreadId::line(channel.id()), MessageRole::Assistant).len()
-                    == answers
-            {
-                break state;
-            }
-            time::sleep(Duration::from_millis(10)).await;
-        }
-    })
-    .await
-    .unwrap_or_else(|_| panic!("the agent answers {answers} times"))
+    let answered = |state: &AgentChannelState| {
+        let said = contents_of(state, ThreadId::line(channel.id()), MessageRole::Assistant);
+        state.turns().next().is_none() && said.len() == answers
+    };
+    let stood =
+        async || Some(channel.stored_agent_channel_state(agent).await.unwrap()).filter(answered);
+    eventually(Duration::from_secs(10), &format!("the agent answers {answers} times"), stood).await
 }
 
 /// What the messages of `role` on the branch of `thread` in the transcript of `state` say, in
@@ -467,13 +446,10 @@ async fn what_a_user_says_during_a_turn_is_answered_after_it() {
     let model = Arc::new(Gated::saying(&["first", "second"], 0));
     let Stuck { channel, context, agent, mut events, running, .. } =
         with_an_agent(Arc::<Gated>::clone(&model), Default::default()).await;
-    time::timeout(Duration::from_secs(5), async {
-        while model.seen.lock().unwrap().is_empty() {
-            time::sleep(Duration::from_millis(10)).await;
-        }
+    eventually(Duration::from_secs(5), "the agent asks its model about hello", async || {
+        (!model.seen.lock().unwrap().is_empty()).then_some(())
     })
-    .await
-    .expect("the agent asks its model about hello");
+    .await;
 
     // Taken while the turn waits for its model: nothing holds the user back.
     let alice = alice_of(&context);
@@ -600,15 +576,12 @@ async fn what_an_agent_was_delivered_and_did_not_store_before_a_restart_is_deliv
         .modify_message(hello.id, Some("hello, corrected".to_string()), None, Vec::new())
         .await
         .expect("hers to modify");
-    time::timeout(Duration::from_secs(5), async {
-        while channel.message_of(hello.id).await.and_then(|m| m.content).as_deref()
-            != Some("hello, corrected")
-        {
-            time::sleep(Duration::from_millis(10)).await;
-        }
+    eventually(Duration::from_secs(5), "the change is recorded", async || {
+        (channel.message_of(hello.id).await.and_then(|m| m.content).as_deref()
+            == Some("hello, corrected"))
+        .then_some(())
     })
-    .await
-    .expect("the change is recorded");
+    .await;
 
     stop_and_wait(&channel, running).await;
     let stored = channel.stored_agent_channel_state(agent).await.unwrap();
@@ -758,17 +731,12 @@ async fn an_agent_let_go_from_a_thread_while_stopped_leaves_it_as_it_starts() {
         .await
         .unwrap();
     running.kernel.open_session(&running.context, id).await.unwrap();
-    let left = time::timeout(Duration::from_secs(5), async {
-        loop {
+    let left =
+        eventually(Duration::from_secs(5), "it leaves the thread as it starts", async || {
             let state = running.stored().await;
-            if state.thread(thread).is_none() {
-                break state;
-            }
-            time::sleep(Duration::from_millis(10)).await;
-        }
-    })
-    .await
-    .expect("it leaves the thread as it starts");
+            state.thread(thread).is_none().then_some(state)
+        })
+        .await;
     assert!(left.turns().next().is_none(), "nothing under way");
     assert_eq!(
         running.given_up().await,
@@ -804,17 +772,12 @@ async fn an_agent_let_go_from_a_thread_and_taken_in_again_while_stopped_gives_it
         .await
         .unwrap();
     running.kernel.open_session(&running.context, id).await.unwrap();
-    let renewed = time::timeout(Duration::from_secs(5), async {
-        loop {
+    let renewed =
+        eventually(Duration::from_secs(5), "its turn is given up as it starts", async || {
             let state = running.stored().await;
-            if state.turns().next().is_none() {
-                break state;
-            }
-            time::sleep(Duration::from_millis(10)).await;
-        }
-    })
-    .await
-    .expect("its turn is given up as it starts");
+            Some(state).filter(|state| state.turns().next().is_none())
+        })
+        .await;
     let now = renewed.thread(thread).and_then(|part| part.membership);
     assert!(now.is_some() && now != before, "its part there kept, for the new membership");
     assert_eq!(
@@ -853,17 +816,15 @@ async fn a_rest_held_in_a_thread_left_while_stopped_is_let_go_as_it_starts() {
             procedures.run(TakeIntoThread::added(context, id, talk, thread, helper)).await.unwrap();
         }
         running.kernel.open_session(context, id).await.unwrap();
-        let renewed = time::timeout(Duration::from_secs(5), async {
-            loop {
+        let renewed = eventually(
+            Duration::from_secs(5),
+            "its turn there is given up as it starts",
+            async || {
                 let state = running.stored().await;
-                if state.turns().next().is_none() {
-                    break state;
-                }
-                time::sleep(Duration::from_millis(10)).await;
-            }
-        })
-        .await
-        .expect("its turn there is given up as it starts");
+                Some(state).filter(|state| state.turns().next().is_none())
+            },
+        )
+        .await;
         assert!(renewed.batch.is_empty(), "{again}: what it held there let go");
         assert_eq!(model.seen.lock().unwrap().len(), 2, "{again}: its model not asked for it");
         running.kernel.stop_session(context, id).await.unwrap();
@@ -893,17 +854,12 @@ impl TakenInAgainWhileStopped {
     /// The agent's state once it gave up every turn as it started again.
     async fn turns_given_up(&self) -> AgentChannelState {
         let line = ThreadId::line(self.0.channel.id());
-        time::timeout(Duration::from_secs(5), async {
-            loop {
-                let state = self.0.stored().await;
-                if state.turns().next().is_none() && !given_up_turns(&state, line).is_empty() {
-                    break state;
-                }
-                time::sleep(Duration::from_millis(10)).await;
-            }
+        eventually(Duration::from_secs(5), "the turn is given up as it starts", async || {
+            let state = self.0.stored().await;
+            (state.turns().next().is_none() && !given_up_turns(&state, line).is_empty())
+                .then_some(state)
         })
         .await
-        .expect("the turn is given up as it starts")
     }
 }
 
@@ -964,23 +920,14 @@ async fn an_agent_taken_in_again_while_waiting_for_approval_withdraws_the_reques
     let again = TakenInAgainWhileStopped::new(model, components, ActorState::WaitingForUser).await;
 
     again.turns_given_up().await;
-    let withdrawn = time::timeout(Duration::from_secs(5), async {
-        loop {
-            let history = again.0.kernel.history_store();
-            let talk = again.0.channel.id();
-            let entries = history.entries(talk, &Reader::Channel, EVERY_POSITION).await;
-            let entries = entries.unwrap();
-            if entries
-                .iter()
-                .any(|node| matches!(node.entry.event(), ActorEvent::InquiryWithdrawn { .. }))
-            {
-                break;
-            }
-            time::sleep(Duration::from_millis(10)).await;
-        }
-    })
-    .await;
-    assert!(withdrawn.is_ok(), "the approval request is withdrawn");
+    let withdrawn = async || {
+        let history = again.0.kernel.history_store();
+        let talk = again.0.channel.id();
+        let entries = history.entries(talk, &Reader::Channel, EVERY_POSITION).await.unwrap();
+        let mut events = entries.iter().map(|node| node.entry.event());
+        events.any(|event| matches!(event, ActorEvent::InquiryWithdrawn { .. })).then_some(())
+    };
+    eventually(Duration::from_secs(5), "the approval request is withdrawn", withdrawn).await;
     again.0.kernel.stop_session(&again.0.context, again.0.session.id()).await.unwrap();
 }
 
@@ -1339,22 +1286,15 @@ async fn an_agent_takes_note_of_who_left_without_responding() {
     // In its transcript, where the next turn's model is told of it, and in
     // the channel's history as the agent saw it (issues 408, 417); it asks
     // nobody to respond.
-    let state = time::timeout(Duration::from_secs(5), async {
-        loop {
-            let state = channel.stored_agent_channel_state(agent).await.unwrap();
-            if state
-                .record
-                .transcript
-                .entries(line)
-                .any(|node| matches!(node.entry, TranscriptEntry::ParticipantLeft { .. }))
-            {
-                break state;
-            }
-            time::sleep(Duration::from_millis(10)).await;
-        }
+    let state = eventually(Duration::from_secs(5), "the agent takes note of it", async || {
+        let state = channel.stored_agent_channel_state(agent).await.unwrap();
+        let left = |state: &AgentChannelState| {
+            let mut entries = state.record.transcript.entries(line);
+            entries.any(|node| matches!(node.entry, TranscriptEntry::ParticipantLeft { .. }))
+        };
+        Some(state).filter(left)
     })
-    .await
-    .expect("the agent takes note of it");
+    .await;
     assert!(state.record.transcript.entries(line).any(|node| matches!(
         node.entry,
         TranscriptEntry::ParticipantLeft { participant, by, .. }
@@ -1378,13 +1318,10 @@ async fn an_agent_asked_several_times_during_a_turn_answers_once_after_it() {
     let model = Arc::new(Gated::saying(&["first", "second", "third"], 0));
     let Stuck { channel, context, agent, mut events, running, .. } =
         with_an_agent(Arc::<Gated>::clone(&model), Default::default()).await;
-    time::timeout(Duration::from_secs(5), async {
-        while model.seen.lock().unwrap().is_empty() {
-            time::sleep(Duration::from_millis(10)).await;
-        }
+    eventually(Duration::from_secs(5), "the agent asks its model about hello", async || {
+        (!model.seen.lock().unwrap().is_empty()).then_some(())
     })
-    .await
-    .expect("the agent asks its model about hello");
+    .await;
 
     // Three messages, each asking the agent, while its turn waits.
     let alice = alice_of(&context);
@@ -2389,8 +2326,10 @@ async fn a_turn_is_stored_with_the_step_that_comes_next() {
     // in the turn - so that a resume asks the model about the result
     // instead of asking again for the call or running the tool twice.
     let stored =
-        time::timeout(Duration::from_secs(5), async {
-            loop {
+        eventually(
+            Duration::from_secs(5),
+            "stored in Planning, with the tool's result",
+            async || {
                 let state = channel.stored_agent_channel_state(agent).await.unwrap();
                 let has_result =
                     state.turn(ThreadId::line(channel.id())).is_some_and(|t| {
@@ -2398,18 +2337,14 @@ async fn a_turn_is_stored_with_the_step_that_comes_next() {
                             m.turn_id == Some(t.work.turn_id) && !m.tool_results.is_empty()
                         })
                     });
-                if has_result
+                (has_result
                     && state
                         .turn(ThreadId::line(channel.id()))
-                        .is_some_and(|turn| turn.standing() == ActorState::Planning)
-                {
-                    break state;
-                }
-                time::sleep(Duration::from_millis(10)).await;
-            }
-        })
-        .await
-        .expect("stored in Planning, with the tool's result");
+                        .is_some_and(|turn| turn.standing() == ActorState::Planning))
+                .then_some(state)
+            },
+        )
+        .await;
     assert!(
         stored.turn(ThreadId::line(channel.id())).is_some_and(|t| t.tool_step().is_none()),
         "the calls of the step are done"
@@ -2513,13 +2448,10 @@ async fn a_turn_given_up_is_not_asked_for_again_once_something_followed_it() {
     let alice = channel.user_actor(alice_of(&context)).unwrap();
     alice.send_message(None, Some("are you there?".to_string()), None, Vec::new()).await.unwrap();
     // The message is in the channel's history once it was routed.
-    time::timeout(Duration::from_secs(5), async {
-        while channel.whole_history().await.len() < 2 {
-            time::sleep(Duration::from_millis(10)).await
-        }
+    eventually(Duration::from_secs(5), "the message is said", async || {
+        (channel.whole_history().await.len() >= 2).then_some(())
     })
-    .await
-    .expect("the message is said");
+    .await;
 
     // The conversation moved on.
     retry_of_turn_rejected(&channel, alice_of(&context), agent, failed).await;
@@ -2732,42 +2664,33 @@ async fn an_agent_removed_during_a_turn_gives_it_up() {
     };
     let Stuck { channel, context, agent, running, .. } =
         with_an_agent(Arc::new(Scripted::new([calculate])), components).await;
-    time::timeout(Duration::from_secs(5), async {
-        loop {
-            let state = channel.stored_agent_channel_state(agent).await.unwrap();
-            let line = ThreadId::line(channel.id());
-            if state.turn(ThreadId::line(channel.id())).is_some_and(|t| {
+    eventually(Duration::from_secs(5), "the tool ran", async || {
+        let state = channel.stored_agent_channel_state(agent).await.unwrap();
+        let line = ThreadId::line(channel.id());
+        state
+            .turn(ThreadId::line(channel.id()))
+            .is_some_and(|t| {
                 state
                     .record
                     .transcript
                     .messages(line)
                     .iter()
                     .any(|m| m.turn_id == Some(t.work.turn_id) && !m.tool_results.is_empty())
-            }) {
-                break;
-            }
-            time::sleep(Duration::from_millis(10)).await;
-        }
+            })
+            .then_some(())
     })
-    .await
-    .expect("the tool ran");
+    .await;
 
     channel.remove_participant(&context, ActorId::Agent(agent)).await.expect("permitted");
 
-    let turns = time::timeout(Duration::from_secs(5), async {
-        loop {
-            let turns = given_up_turns(
-                &channel.stored_agent_channel_state(agent).await.unwrap(),
-                ThreadId::line(channel.id()),
-            );
-            if !turns.is_empty() {
-                break turns;
-            }
-            time::sleep(Duration::from_millis(10)).await;
-        }
+    let turns = eventually(Duration::from_secs(5), "the turn is given up", async || {
+        let turns = given_up_turns(
+            &channel.stored_agent_channel_state(agent).await.unwrap(),
+            ThreadId::line(channel.id()),
+        );
+        (!turns.is_empty()).then_some(turns)
     })
-    .await
-    .expect("the turn is given up");
+    .await;
     assert_eq!(turns[0].1, GivenUpReason::Left);
     running.abort();
 }
@@ -2828,25 +2751,22 @@ async fn lowering_the_channel_gives_up_a_running_turn() {
         components,
     )
     .await;
-    time::timeout(Duration::from_secs(5), async {
-        loop {
-            let state = channel.stored_agent_channel_state(agent).await.unwrap();
-            let line = ThreadId::line(channel.id());
-            if state.turn(ThreadId::line(channel.id())).is_some_and(|t| {
+    eventually(Duration::from_secs(5), "the tool ran", async || {
+        let state = channel.stored_agent_channel_state(agent).await.unwrap();
+        let line = ThreadId::line(channel.id());
+        state
+            .turn(ThreadId::line(channel.id()))
+            .is_some_and(|t| {
                 state
                     .record
                     .transcript
                     .messages(line)
                     .iter()
                     .any(|m| m.turn_id == Some(t.work.turn_id) && !m.tool_results.is_empty())
-            }) {
-                break;
-            }
-            time::sleep(Duration::from_millis(10)).await;
-        }
+            })
+            .then_some(())
     })
-    .await
-    .expect("the tool ran");
+    .await;
 
     let public = Classification::general(Confidentiality::Public);
     channel.reclassify_by_procedure(&context, public.clone()).await.expect("permitted");
@@ -3286,19 +3206,15 @@ async fn approving(strategy: ApprovalStrategy, with_bob: bool) -> Approving {
     let mut shown = hers.watch();
     hers.send_message(None, Some("hello".to_string()), None, Vec::new()).await.unwrap();
     let approval = approval_put(&mut shown).await;
-    assert!(waiting(&hers, 1).await, "and she is told");
+    waiting(&hers, 1, "and she is told").await;
     Approving { session, channel, context, alice, bob: bob.id, approval }
 }
 
-/// Whether `inquiries` inquiries wait for the user of `actor` within five seconds.
-async fn waiting(actor: &UserActor, inquiries: usize) -> bool {
-    time::timeout(Duration::from_secs(5), async {
-        while actor.inquiries_to_answer().len() != inquiries {
-            time::sleep(Duration::from_millis(10)).await;
-        }
-    })
-    .await
-    .is_ok()
+/// Waits until `inquiries` inquiries wait for the user of `actor`, within five seconds, saying
+/// `what` was waited for if not.
+async fn waiting(actor: &UserActor, inquiries: usize, what: &str) {
+    let waiting = async || (actor.inquiries_to_answer().len() == inquiries).then_some(());
+    eventually(Duration::from_secs(5), what, waiting).await;
 }
 
 /// Issue 603: a user who joins a channel while an approval waits there is asked it - they alone -,
@@ -3311,7 +3227,7 @@ async fn a_user_who_joins_while_an_approval_waits_is_asked_it() {
     let into = Some((channel.id(), HistoryAccess::All));
     session.add_participant(&context, ActorId::User(bob), into).await.expect("added");
     let his = channel.user_actor(bob).expect("bob takes part");
-    assert!(waiting(&his, 1).await, "and for bob, who joined while it waited");
+    waiting(&his, 1, "and for bob, who joined while it waited").await;
     let hers = channel.user_actor(alice).expect("alice takes part");
     assert_eq!(hers.inquiries_to_answer().len(), 1, "still waiting for alice");
 }
@@ -3324,9 +3240,9 @@ async fn an_approval_waits_no_more_for_a_user_who_left() {
         approving(ApprovalStrategy::All, true).await;
     let hers = channel.user_actor(alice).expect("alice takes part");
     let his = channel.user_actor(bob).expect("bob takes part");
-    assert!(waiting(&his, 1).await, "it waits for bob too");
+    waiting(&his, 1, "it waits for bob too").await;
     hers.answer(id, InquiryReply::Approval { approved: true }).await.unwrap();
-    assert!(waiting(&hers, 0).await, "answered by alice");
+    waiting(&hers, 0, "answered by alice").await;
 
     let mut shown = hers.watch();
     session.remove_participant(&context, ActorId::User(bob)).await.expect("bob is let go");
@@ -3695,19 +3611,14 @@ async fn an_agent_removed_while_a_tool_runs_gives_up_its_turn_and_keeps_the_call
 
     // Within the grace of a stop (issue 161): the turn is given up rather
     // than the actor aborted with the turn left as it was before the tool.
-    let stored = time::timeout(STOP_GRACE, async {
-        loop {
-            let state = channel.stored_agent_channel_state(agent).await.unwrap();
-            if state.turns().next().is_none()
-                && !given_up_turns(&state, ThreadId::line(channel.id())).is_empty()
-            {
-                break state;
-            }
-            time::sleep(Duration::from_millis(10)).await;
-        }
-    })
-    .await
-    .expect("the turn is given up before the grace runs out");
+    let given_up = |state: &AgentChannelState| {
+        state.turns().next().is_none()
+            && !given_up_turns(state, ThreadId::line(channel.id())).is_empty()
+    };
+    let stood =
+        async || Some(channel.stored_agent_channel_state(agent).await.unwrap()).filter(given_up);
+    let stored =
+        eventually(STOP_GRACE, "the turn is given up before the grace runs out", stood).await;
     assert_eq!(given_up_turns(&stored, ThreadId::line(channel.id()))[0].1, GivenUpReason::Left);
     let interrupted = stored
         .record
@@ -3726,18 +3637,15 @@ async fn an_agent_removed_while_a_tool_runs_gives_up_its_turn_and_keeps_the_call
     // The agent tells the channel of its turn's end as it leaves, and
     // the channel records it after the call it said (issues 258, 262), and
     // that it left after that (issue 408).
-    let entries = time::timeout(Duration::from_secs(5), async {
-        loop {
+    let entries =
+        eventually(Duration::from_secs(5), "the channel records that it left", async || {
             let entries = channel.history_entries().await;
-            if entries.last().is_some_and(|e| matches!(e.event, ActorEvent::ParticipantLeft { .. }))
-            {
-                break entries;
-            }
-            time::sleep(Duration::from_millis(10)).await;
-        }
-    })
-    .await
-    .expect("the channel records that it left");
+            entries
+                .last()
+                .is_some_and(|e| matches!(e.event, ActorEvent::ParticipantLeft { .. }))
+                .then_some(entries)
+        })
+        .await;
     let before = &entries[entries.len() - 2];
     let ended = match &before.event {
         ActorEvent::TurnGivenUp { reason, .. } => Some((before.context.sender_id, reason.clone())),
@@ -3874,17 +3782,13 @@ async fn an_agent_cut_off_while_a_tool_runs_keeps_what_ran_and_tells_the_running
         let calls = step.map(ToolStep::calls).unwrap_or_default();
         calls.iter().map(|call| call.status().clone()).collect::<Vec<_>>()
     };
-    let stored = time::timeout(Duration::from_secs(5), async {
-        loop {
+    let stored =
+        eventually(Duration::from_secs(5), "the second call is stored as running", async || {
             let stored = channel.stored_agent_channel_state(agent).await.unwrap();
-            if matches!(statuses(&stored).get(1), Some(ToolCallStatus::Running { .. })) {
-                break stored;
-            }
-            time::sleep(Duration::from_millis(10)).await;
-        }
-    })
-    .await
-    .expect("the second call is stored as running");
+            matches!(statuses(&stored).get(1), Some(ToolCallStatus::Running { .. }))
+                .then_some(stored)
+        })
+        .await;
     assert!(
         matches!(
             statuses(&stored).as_slice(),
@@ -3971,19 +3875,13 @@ async fn an_agent_removed_while_waiting_for_approval_gives_up_its_turn() {
 
     // It stops waiting and gives the turn up, instead of being aborted
     // with the turn left in its state.
-    let stored = time::timeout(Duration::from_secs(5), async {
-        loop {
-            let state = channel.stored_agent_channel_state(agent).await.unwrap();
-            if state.turns().next().is_none()
-                && !given_up_turns(&state, ThreadId::line(channel.id())).is_empty()
-            {
-                break state;
-            }
-            time::sleep(Duration::from_millis(10)).await;
-        }
+    let stored = eventually(Duration::from_secs(5), "the turn is given up", async || {
+        let state = channel.stored_agent_channel_state(agent).await.unwrap();
+        (state.turns().next().is_none()
+            && !given_up_turns(&state, ThreadId::line(channel.id())).is_empty())
+        .then_some(state)
     })
-    .await
-    .expect("the turn is given up");
+    .await;
     assert_eq!(given_up_turns(&stored, ThreadId::line(channel.id()))[0].1, GivenUpReason::Left);
     // The request it waited for is withdrawn, as for any turn given up
     // (issue 262).
@@ -4146,17 +4044,11 @@ async fn a_removed_agent_gives_its_turn_up_says_so_and_leaves_an_idle_state_behi
     // (issue 262); the state in the store is the one a later actor of
     // the agent starts from: idle, with no turn to resume.
     settled(&helper, ActorState::Idle).await;
-    let stored = time::timeout(Duration::from_secs(5), async {
-        loop {
-            let state = channel.stored_agent_channel_state(agent).await.unwrap();
-            if state.turn(ThreadId::line(channel.id())).is_none() && !state.asleep {
-                break state;
-            }
-            time::sleep(Duration::from_millis(10)).await;
-        }
+    let stored = eventually(Duration::from_secs(5), "the idle state is stored", async || {
+        let state = channel.stored_agent_channel_state(agent).await.unwrap();
+        (state.turn(ThreadId::line(channel.id())).is_none() && !state.asleep).then_some(state)
     })
-    .await
-    .expect("the idle state is stored");
+    .await;
     assert!(stored.turns().next().is_none(), "the turn was abandoned, not stored");
     assert!(
         stored
@@ -4617,18 +4509,8 @@ async fn an_agent_taken_into_a_thread_forks_its_branch_at_the_message_the_thread
     let stored_once = |done: Box<dyn Fn(&AgentChannelState) -> bool>| {
         let channel = Arc::clone(&channel);
         async move {
-            time::timeout(Duration::from_secs(5), async {
-                loop {
-                    if let Ok(state) = channel.stored_agent_channel_state(agent).await {
-                        if done(&state) {
-                            break state;
-                        }
-                    }
-                    time::sleep(Duration::from_millis(10)).await;
-                }
-            })
-            .await
-            .expect("the agent's state comes to stand so")
+            let stood = async || channel.stored_agent_channel_state(agent).await.ok().filter(&done);
+            eventually(Duration::from_secs(5), "the agent's state comes to stand so", stood).await
         }
     };
     stored_once(Box::new(move |state| state.last_message == Some(after.id))).await;
@@ -4709,18 +4591,12 @@ async fn an_agent_mentioned_in_a_thread_is_drawn_in_and_answers_there() {
     .await
     .expect("the agent answers");
     assert_eq!(answered.context.thread_id, thread, "there");
-    let state = time::timeout(Duration::from_secs(5), async {
-        loop {
-            if let Ok(state) = channel.stored_agent_channel_state(agent).await {
-                if state.record.transcript.messages(thread).len() == 3 {
-                    break state;
-                }
-            }
-            time::sleep(Duration::from_millis(10)).await;
-        }
-    })
-    .await
-    .expect("its branch of the thread holds its answer");
+    let answered = async || {
+        let state = channel.stored_agent_channel_state(agent).await.ok();
+        state.filter(|state| state.record.transcript.messages(thread).len() == 3)
+    };
+    let holds = "its branch of the thread holds its answer";
+    let state = eventually(Duration::from_secs(5), holds, answered).await;
     let contents: Vec<String> =
         state.record.transcript.messages(thread).into_iter().filter_map(|m| m.content).collect();
     assert_eq!(contents, ["said before", question, "It is the plan."], "forked, asked, answered");

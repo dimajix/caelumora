@@ -11,6 +11,7 @@ use caelumora_domain::actor::{ActorEvent, ActorId};
 use caelumora_domain::agent::{Agent, AgentId};
 use caelumora_domain::approval::ApprovalStrategy;
 use caelumora_domain::inquiry::InquiryReply;
+use caelumora_domain::testing::eventually;
 use caelumora_domain::tool::{ToolCallResult, ToolResultStatus};
 use caelumora_domain::turn::GivenUpReason;
 use caelumora_domain::user::UserId;
@@ -18,7 +19,6 @@ use caelumora_kernel::session::channel::ChannelLoop;
 use caelumora_kernel::testing::{approval_put, World};
 use serde_json::json;
 use std::time::Duration;
-use tokio::time;
 
 /// The owner of the agent in these tests: alice.
 fn alice(world: &World) -> UserId {
@@ -61,25 +61,17 @@ async fn ended_on_itself(main: &ChannelLoop, agent: ActorId, tool: &str) -> Opti
 
 /// Waits until `main` no longer lists `agent`, within the time a leave waits for its actor.
 async fn gone(main: &ChannelLoop, agent: ActorId) {
-    time::timeout(Duration::from_secs(10), async {
-        while main.channel().lists(agent) {
-            time::sleep(Duration::from_millis(20)).await;
-        }
+    eventually(Duration::from_secs(10), "it is gone from the channel", async || {
+        (!main.channel().lists(agent)).then_some(())
     })
-    .await
-    .expect("it is gone from the channel");
+    .await;
 }
 
 /// Waits until `agent` is deleted.
 async fn deleted(world: &World, agent: AgentId) {
-    time::timeout(Duration::from_secs(10), async {
-        let agents = world.entity_store::<Agent>();
-        while agents.get_deleted(&World::system(), agent).await.is_err() {
-            time::sleep(Duration::from_millis(20)).await;
-        }
-    })
-    .await
-    .expect("it is deleted");
+    let agents = world.entity_store::<Agent>();
+    let deleted = async || agents.get_deleted(&World::system(), agent).await.ok().map(|_| ());
+    eventually(Duration::from_secs(10), "it is deleted", deleted).await;
 }
 
 /// An agent's model is offered the session's operations its personality names, and no other:
