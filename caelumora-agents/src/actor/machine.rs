@@ -21,17 +21,18 @@
 //! Its shell is the one every agent's machine has (`shell::run`, `Machine`); it runs one step of a
 //! turn at a time, but the calls of a tool step at once where they do not conflict (`StepId`).
 
-use super::agent_control::{AgentControl, Life, Published, Signal};
+use super::agent_control::{AgentControl, Life, Signal};
 use super::body::{retry_target, AgentBody, Told};
 use super::doing::{Brought, CallEnd, Doing};
 use super::intake::TakenIn;
 use super::shell::{self, Input, Machine, Moving, Next, Storing};
 use super::waiting::Waiting;
+use super::Interruption;
 use crate::activity::{ActivityFailed, ActivityProvider};
 use crate::agent_channel::AgentChannel;
-use crate::error::failure_message;
+use crate::error::failure_message_with;
 use crate::telling::Telling;
-use crate::tool::{Interruption, ToolError, ToolExecutor, ToolOutput};
+use crate::tool::{ToolError, ToolExecutor, ToolOutput};
 use crate::turn::{
     CommittedTurn, ModelRequest, TurnChanges, TurnSnapshot, TurnUnderWay, TRANSCRIPT,
 };
@@ -60,6 +61,7 @@ use caelumora_domain::user::UserId;
 use caelumora_domain::work::TurnId;
 use chrono::Utc;
 use std::collections::{BTreeMap, BTreeSet};
+use std::error::Error as StdError;
 use std::mem;
 use std::sync::Arc;
 use tracing::{debug, error, info, warn, Span};
@@ -228,7 +230,11 @@ impl<'a> AgentMachine<'a> {
             .map(|(thread, _)| *thread)
             .collect();
         for thread in resumed {
-            let Some(turn) = self.body.turn(self.agent_channel, thread) else { continue };
+            let Some(turn) =
+                TurnUnderWay::of(self.agent_channel, thread, Arc::clone(&self.body.runtime))
+            else {
+                continue;
+            };
             for inquiry in turn.inquiries() {
                 turn.tell(inquiry, &mut self.moving.telling);
             }
@@ -319,7 +325,11 @@ impl<'a> AgentMachine<'a> {
         if taken.is_empty() {
             return Ok(());
         }
-        let mut turn = self.body.turn_under_way(self.agent_channel, self.doing.thread())?;
+        let mut turn = TurnUnderWay::of_step(
+            self.agent_channel,
+            self.doing.thread(),
+            Arc::clone(&self.body.runtime),
+        )?;
         for (index, (result, changes)) in taken {
             let result = match turn.take_call(&result, changes) {
                 Ok(()) => result,
@@ -387,7 +397,7 @@ impl<'a> AgentMachine<'a> {
             self.moving.start(id, step);
         }
         self.told.published(self.standing());
-        self.control.publish(Published::of(&self.doing, self.agent_channel));
+        self.control.publish(self.doing.published(self.agent_channel));
         let storing = if preparing { Storing::HeldBack } else { Storing::Now };
         self.moving.moved(next, storing)
     }
@@ -424,7 +434,11 @@ impl<'a> AgentMachine<'a> {
     /// Decides that the turn in `thread` ends as `ending` says, unless its end is decided already
     /// (`TurnState::end_as`); whether it decided.
     fn decide(&mut self, thread: ThreadId, ending: Ending) -> bool {
-        let Some(mut turn) = self.body.turn(self.agent_channel, thread) else { return false };
+        let Some(mut turn) =
+            TurnUnderWay::of(self.agent_channel, thread, Arc::clone(&self.body.runtime))
+        else {
+            return false;
+        };
         let decided = turn.end_as(ending);
         if decided {
             self.moving.change();
@@ -439,7 +453,11 @@ impl<'a> AgentMachine<'a> {
     fn interrupt_call(&mut self, turn: TurnId, call: &str, by: String) {
         let Some(thread) = self.agent_channel.thread_of(turn) else { return };
         let runs_there = self.doing.steps_in(thread);
-        let Some(mut under_way) = self.body.turn(self.agent_channel, thread) else { return };
+        let Some(mut under_way) =
+            TurnUnderWay::of(self.agent_channel, thread, Arc::clone(&self.body.runtime))
+        else {
+            return;
+        };
         if under_way.ending().is_some() {
             return;
         }
@@ -590,19 +608,17 @@ impl<'a> AgentMachine<'a> {
     }
 
     /// Begins carrying out the person's call `request` asks for in a turn of its own
-    /// (`AgentBody::begin_call`, issue 645), whose first step makes the call and admits it
-    /// (`Step::Invoke`): from there it runs as a model's calls do - waiting for a person where it
-    /// must, a sleeping agent carrying it out asleep -, and ends with its tool step. The batch it
-    /// came in goes on once it ended, or waits for a person - what came before it in its thread
-    /// waits with it (`Batch::take`). A run that is to end makes no call: the turn begun is given
-    /// up at once, in the same move, and the person told - leaving, as every turn of a leave is
-    /// (`Left`); stopping, which keeps every other turn where it stands, as a call cut off before
-    /// it was made (`give_up_uncalled`) -, and the run ends.
+    /// (`begin_call_turn`), whose first step makes the call and admits it (`Step::Invoke`): from
+    /// there it runs as a model's calls do - waiting for a person where it must, a sleeping agent
+    /// carrying it out asleep -, and ends with its tool step. The batch it came in goes on once it
+    /// ended, or waits for a person - what came before it in its thread waits with it
+    /// (`Batch::take`). A run that is to end makes no call: the turn begun is given up at once, in
+    /// the same move, and the person told - leaving, as every turn of a leave is (`Left`);
+    /// stopping, which keeps every other turn where it stands, as a call cut off before it was made
+    /// (`give_up_uncalled`) -, and the run ends.
     fn begin_call(&mut self, request: Envelope) -> Moved {
         let goes_on = self.life == Life::Running;
-        let Some((thread, by)) =
-            self.body.begin_call(self.agent_channel, &request, &mut self.moving.telling)
-        else {
+        let Some((thread, by)) = self.begin_call_turn(&request) else {
             return match goes_on {
                 true => self.moved(Next::TakeIn),
                 false => self.handled(),
@@ -622,7 +638,8 @@ impl<'a> AgentMachine<'a> {
             }
         }
         let snapshot =
-            self.body.turn_under_way(self.agent_channel, Some(thread)).map(|t| t.snapshot());
+            TurnUnderWay::of_step(self.agent_channel, Some(thread), Arc::clone(&self.body.runtime))
+                .map(|t| t.snapshot());
         match snapshot {
             Ok(turn) => {
                 let request = Box::new(request);
@@ -633,6 +650,33 @@ impl<'a> AgentMachine<'a> {
                 self.handled()
             }
         }
+    }
+
+    /// Begins the turn of the person's call `request` asks for (`CommandRequested`) on the
+    /// agent's channel (`AgentChannel::begin_call_turn`), in the thread of the request, in its
+    /// context continued in the agent's name (`AgentBody::work_for`). The work has its owner's
+    /// rights and the person as its initiator, and the request it answers is what the kernel checks
+    /// the call against. It is told begun as every turn is (`ResponseStarted`); the call is made
+    /// and admitted as its first step (`ToolExecutor::invoked`). Returns its thread and the person
+    /// who asked; `None`, and nothing begun, for a request of anyone but a person, which the
+    /// channel admits from none.
+    fn begin_call_turn(&mut self, request: &Envelope) -> Option<(ThreadId, UserId)> {
+        let ActorId::User(by) = request.context.sender_id else {
+            warn!(
+                "Agent {} was asked for a call by {}, who is no person",
+                self.body.id(),
+                request.context.sender_id
+            );
+            return None;
+        };
+        let (_, work) = self.body.work_for(request);
+        let thread = request.context.thread_id;
+        let turn_id = self.agent_channel.begin_call_turn(thread, work.given_as(self.body.profile));
+        let runtime = Arc::clone(&self.body.runtime);
+        if let Some(turn) = TurnUnderWay::of(self.agent_channel, thread, runtime) {
+            turn.tell(ActorEvent::ResponseStarted { turn_id }, &mut self.moving.telling);
+        }
+        Some((thread, by))
     }
 
     /// Records what `envelope`, taken between turns, settles of the turn that waits in its thread
@@ -651,7 +695,9 @@ impl<'a> AgentMachine<'a> {
     fn settle_waiting(&mut self, envelope: &Envelope) {
         let thread = envelope.context.thread_id;
         let id = self.body.id();
-        let Some(mut turn) = self.body.turn(self.agent_channel, thread) else {
+        let Some(mut turn) =
+            TurnUnderWay::of(self.agent_channel, thread, Arc::clone(&self.body.runtime))
+        else {
             warn!("Agent {} has no turn waiting in thread {} to settle", id, thread);
             return;
         };
@@ -767,7 +813,8 @@ impl<'a> AgentMachine<'a> {
             body.scoped_name(),
             turn_id
         );
-        if let Some(turn) = body.turn(self.agent_channel, thread) {
+        if let Some(turn) = TurnUnderWay::of(self.agent_channel, thread, Arc::clone(&body.runtime))
+        {
             turn.tell(ActorEvent::ResponseStarted { turn_id }, &mut self.moving.telling);
         }
         thread
@@ -783,11 +830,15 @@ impl<'a> AgentMachine<'a> {
         knowledge: Vec<KnowledgeRef>,
         answered: Option<Envelope>,
     ) {
-        let prepared =
-            self.body.turn_under_way(self.agent_channel, self.doing.thread()).map(|mut turn| {
-                turn.offer_tools(tool_sets);
-                turn.set_context(parts, knowledge);
-            });
+        let prepared = TurnUnderWay::of_step(
+            self.agent_channel,
+            self.doing.thread(),
+            Arc::clone(&self.body.runtime),
+        )
+        .map(|mut turn| {
+            turn.offer_tools(tool_sets);
+            turn.set_context(parts, knowledge);
+        });
         match prepared {
             Ok(()) => {
                 if let Some(answered) = answered {
@@ -804,7 +855,8 @@ impl<'a> AgentMachine<'a> {
     /// `CallLimit` (issue 411), before its context is compacted for a call it will not make;
     /// else what was said meanwhile in its `thread` is taken in first (`Next::Hear`).
     fn plan(&mut self, thread: ThreadId) -> Moved {
-        let under_way = self.body.turn_under_way(self.agent_channel, Some(thread));
+        let under_way =
+            TurnUnderWay::of_step(self.agent_channel, Some(thread), Arc::clone(&self.body.runtime));
         match under_way.and_then(|turn| Ok(turn.running_loop()?.may_call_model())) {
             Ok(true) => self.moved(Next::Hear(thread)),
             Ok(false) => {
@@ -832,7 +884,11 @@ impl<'a> AgentMachine<'a> {
     /// the agent busy while it runs (issue 688); else the call is counted - and stored so - before
     /// it is made.
     fn heard_during_turn(&mut self, heard: bool) -> Moved {
-        let under_way = self.body.turn_under_way(self.agent_channel, self.doing.thread());
+        let under_way = TurnUnderWay::of_step(
+            self.agent_channel,
+            self.doing.thread(),
+            Arc::clone(&self.body.runtime),
+        );
         let prepared = under_way.and_then(|mut turn| {
             if heard {
                 let text = self.body.runtime.prompts().render(HEARD_WHILE_WORKING, ())?;
@@ -869,7 +925,11 @@ impl<'a> AgentMachine<'a> {
         message: Message,
         admitted: ToolCallState,
     ) -> Result<()> {
-        let mut turn = self.body.turn_under_way(self.agent_channel, self.doing.thread())?;
+        let mut turn = TurnUnderWay::of_step(
+            self.agent_channel,
+            self.doing.thread(),
+            Arc::clone(&self.body.runtime),
+        )?;
         turn.offer_tools(tool_sets);
         self.answered(Some(message), vec![admitted], &[])
     }
@@ -887,7 +947,11 @@ impl<'a> AgentMachine<'a> {
         admitted: Vec<ToolCallState>,
         seen: &[Classification],
     ) -> Result<()> {
-        let mut turn = self.body.turn_under_way(self.agent_channel, self.doing.thread())?;
+        let mut turn = TurnUnderWay::of_step(
+            self.agent_channel,
+            self.doing.thread(),
+            Arc::clone(&self.body.runtime),
+        )?;
         let telling = &mut self.moving.telling;
         turn.see(seen);
         let calls = message.as_ref().is_some_and(|m| !m.tool_calls.is_empty());
@@ -918,7 +982,11 @@ impl<'a> AgentMachine<'a> {
     fn activity_done(&mut self, activity: usize, output: ToolOutput) -> Result<()> {
         let component = &self.activities[activity];
         let name = component.activity().to_string();
-        let mut turn = self.body.turn_under_way(self.agent_channel, self.doing.thread())?;
+        let mut turn = TurnUnderWay::of_step(
+            self.agent_channel,
+            self.doing.thread(),
+            Arc::clone(&self.body.runtime),
+        )?;
         let said = turn
             .take_activity_output(&name, output)
             .map_err(ActivityFailed)
@@ -945,7 +1013,11 @@ impl<'a> AgentMachine<'a> {
     /// its result, or the turn's end asked by a turn-end tool (issue 668). While a call waits for
     /// a person, the turn waits.
     fn next_call(&mut self) -> Moved {
-        let mut turn = match self.body.turn_under_way(self.agent_channel, self.doing.thread()) {
+        let mut turn = match TurnUnderWay::of_step(
+            self.agent_channel,
+            self.doing.thread(),
+            Arc::clone(&self.body.runtime),
+        ) {
             Ok(turn) => turn,
             Err(e) => {
                 self.fail_turn(&e);
@@ -977,25 +1049,26 @@ impl<'a> AgentMachine<'a> {
     /// started (issue 667): each stored as running before it starts (issue 20), so that a cut-off
     /// leaves a call that may have run, not one told as not executed.
     fn start_calls(&mut self, to_run: Vec<(usize, ToolCall, Option<GivenAnswers>)>) -> Moved {
-        let snapshot =
-            self.body.turn_under_way(self.agent_channel, self.doing.thread()).map(|mut turn| {
-                if let Some(step) = turn.tool_step_mut() {
-                    to_run.iter().for_each(|(index, ..)| step.start(*index));
-                }
-                // A call that rewrites the transcript is given the branch it rewrites (issue 645).
-                let calls = turn.tool_step().map(ToolStep::calls).unwrap_or_default();
-                let rewrites = |index: usize| {
-                    calls.get(index).is_some_and(|call| call.accesses.writes(TRANSCRIPT))
-                };
-                let rewriting: BTreeSet<usize> = to_run
-                    .iter()
-                    .map(|(index, ..)| *index)
-                    .filter(|index| rewrites(*index))
-                    .collect();
-                let rewritten = (!rewriting.is_empty())
-                    .then(|| (rewriting, Box::new(turn.agent_channel().clone())));
-                (Arc::new(turn.snapshot()), rewritten)
-            });
+        let snapshot = TurnUnderWay::of_step(
+            self.agent_channel,
+            self.doing.thread(),
+            Arc::clone(&self.body.runtime),
+        )
+        .map(|mut turn| {
+            if let Some(step) = turn.tool_step_mut() {
+                to_run.iter().for_each(|(index, ..)| step.start(*index));
+            }
+            // A call that rewrites the transcript is given the branch it rewrites.
+            let calls = turn.tool_step().map(ToolStep::calls).unwrap_or_default();
+            let rewrites = |index: usize| {
+                calls.get(index).is_some_and(|call| call.accesses.writes(TRANSCRIPT))
+            };
+            let rewriting: BTreeSet<usize> =
+                to_run.iter().map(|(index, ..)| *index).filter(|index| rewrites(*index)).collect();
+            let rewritten = (!rewriting.is_empty())
+                .then(|| (rewriting, Box::new(turn.agent_channel().clone())));
+            (Arc::new(turn.snapshot()), rewritten)
+        });
         let (turn, rewritten) = match snapshot {
             Ok(taken) => taken,
             Err(e) => {
@@ -1026,7 +1099,11 @@ impl<'a> AgentMachine<'a> {
             && self.ending().is_none()
             && lowered.is_none()
             && !self.doing.failing();
-        let to_run = match self.body.turn_under_way(self.agent_channel, self.doing.thread()) {
+        let to_run = match TurnUnderWay::of_step(
+            self.agent_channel,
+            self.doing.thread(),
+            Arc::clone(&self.body.runtime),
+        ) {
             Ok(turn) if goes_on => turn.tool_step().map(ToolStep::to_run).unwrap_or_default(),
             _ => Vec::new(),
         };
@@ -1051,7 +1128,11 @@ impl<'a> AgentMachine<'a> {
     /// 148). The end is told even with no final messages - a plan cancelled before any step
     /// produced a visible answer still has to tell observers that generation stopped.
     fn end_turn(&mut self, cancelled: bool) -> Result<()> {
-        let turn = self.body.turn_under_way(self.agent_channel, self.doing.thread())?;
+        let turn = TurnUnderWay::of_step(
+            self.agent_channel,
+            self.doing.thread(),
+            Arc::clone(&self.body.runtime),
+        )?;
         // Read before the turn is taken over, which ends it.
         let asleep = !cancelled && turn.ending() == Some(Ending::Done { then: Landing::Asleep });
         let turn_id = turn.turn_id();
@@ -1084,7 +1165,7 @@ impl<'a> AgentMachine<'a> {
     fn fail_turn(&mut self, error: &Error) {
         let body = self.body;
         error!("Turn of agent {} {} failed: {:#}", body.id(), body.scoped_name(), error);
-        let message = failure_message(error);
+        let message = failure_message_with(error, judged);
         if self.doing.hold_failure(message.clone()) {
             self.abort_running(Interruption::TurnEnded);
             return;
@@ -1140,7 +1221,11 @@ impl<'a> AgentMachine<'a> {
             None => reason,
         };
         let turn_id = under_way.work.turn_id;
-        let Some(turn) = self.body.turn(self.agent_channel, thread) else { return };
+        let Some(turn) =
+            TurnUnderWay::of(self.agent_channel, thread, Arc::clone(&self.body.runtime))
+        else {
+            return;
+        };
         let (answering, abandoned_calls) = turn.give_up(recorded.clone(), &mut self.moving.telling);
         withdraw_inquiries(&answering, &abandoned_calls, &mut self.moving.telling);
         self.moving.telling.tell(&answering, ActorEvent::TurnGivenUp { turn_id, reason: recorded });
@@ -1457,6 +1542,15 @@ impl Machine for AgentMachine<'_> {
     }
 }
 
+/// What is shown of `e`, if it is an error of a facet only an agent run here has: a tool's or an
+/// activity's, each written to be read.
+fn judged(e: &(dyn StdError + 'static)) -> Option<String> {
+    match e.downcast_ref::<ToolError>() {
+        Some(e) => Some(e.to_string()),
+        None => e.downcast_ref::<ActivityFailed>().map(ToString::to_string),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1499,7 +1593,7 @@ mod tests {
 
     /// The control of an agent with `agent_channel` as it resumes.
     fn control_of(agent_channel: &AgentChannel) -> AgentControl {
-        AgentControl::new(Published::of(&Doing::resuming(agent_channel), agent_channel))
+        AgentControl::new(Doing::resuming(agent_channel).published(agent_channel))
     }
 
     /// What `moved` leaves to do, in the order the shell does it, with what it tells; nothing for
@@ -1542,6 +1636,16 @@ mod tests {
     }
 
     #[test]
+    fn a_tool_s_and_an_activity_s_errors_are_told_as_they_say() {
+        let failed = || ToolError::ExecutionFailed("the disk is full".to_string());
+        let told = failure_message_with(&Error::new(failed()).context("calling"), judged);
+        assert_eq!(told, failed().to_string(), "the tool's error, written to be read");
+        let activity = Error::new(ActivityFailed(failed())).context("compacting");
+        let told = failure_message_with(&activity, judged);
+        assert_eq!(told, ActivityFailed(failed()).to_string(), "the activity's, before its cause");
+    }
+
+    #[test]
     fn a_model_call_is_counted_and_stored_before_it_is_made() {
         let (body, mut agent_channel) = under_way(ActorState::Planning);
         let control = control_of(&agent_channel);
@@ -1560,7 +1664,10 @@ mod tests {
         let (body, mut agent_channel) = under_way(ActorState::Planning);
         let label = |machine: &mut AgentMachine<'_>| {
             let line = Some(ThreadId::default());
-            body.turn_under_way(machine.agent_channel(), line).unwrap().situation().label()
+            TurnUnderWay::of_step(machine.agent_channel(), line, Arc::clone(&body.runtime))
+                .unwrap()
+                .situation()
+                .label()
         };
         let control = control_of(&agent_channel);
         let mut machine = AgentMachine::new(&body, &[], &control, &mut agent_channel);

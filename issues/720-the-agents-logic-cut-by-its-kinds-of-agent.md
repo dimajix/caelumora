@@ -74,3 +74,15 @@ the state, and a rename followed by a cut changes every import twice.
 - **2026-12-23** — Opened as a step of epic [692](692-epic-a-service-architecture.md) before the
   agents' step of [696](696-the-subjects-into-crates-of-their-own.md), in place of renaming the
   agent side's runtime `caelumora-cognition`.
+- **2026-12-23** — The maintainer accepted the plan:
+  - The shared crate is `caelumora-agent-body`, with the facets of the prompt and the message
+    stages.
+  - What the kinds use of it is public, as the interface by which a crate builds a kind of agent:
+    interfaces are public, and reach is limited by who holds an instance, here the actor alone.
+  - The shared world of the tests lies in `caelumora-agent-body`, the world with both kinds in
+    `caelumora-agent-internal`.
+  - A refactoring without behaviour changes comes first.
+- **2026-12-23** — The shared part knows neither kind. The refactoring found more than the
+  problem names. The shared part also reached the internal kind through the body's beginning of a
+  person's call (`begin_call`), through what an agent run here publishes (`Published::of`) and
+  through the judgement of errors. `Waiting` is the shared part's, not the internal kind's.

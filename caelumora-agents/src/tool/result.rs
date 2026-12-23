@@ -1,8 +1,10 @@
-//! What the model is given as the result of a tool call (issues 15, 57): what the tool gave, marked
-//! where the channel does not see it, or what happened instead and what to do next: a call that
-//! did not run - denied, declined, never run as its turn ended (`Unrun`) -, one interrupted
-//! (`Interruption`), withheld or forbidden.
+//! What the model is given as the result of a tool call: what the tool gave, marked where the
+//! channel does not see it, or what happened instead and what to do next.
+//!
+//! Instead, a call may not have run (`Unrun`), such as one denied, declined or never run as its
+//! turn ended. It may have been broken off (`interruption_result`), withheld or forbidden.
 
+use crate::actor::Interruption;
 use crate::prompt::NAMESPACE;
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::course::{TurnEnd, Unrun, UnrunResults};
@@ -84,35 +86,27 @@ fn interrupted_result(prompts: &PromptTexts) -> String {
     unsuccessful_result(ToolResultStatus::Interrupted, result_text(prompts, "interrupted", ()))
 }
 
-/// Why a running call is broken off (issues 161, 276), which decides what
-/// the model is told of it.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Interruption {
-    /// Its turn was cancelled or given up: no further call of the step runs.
-    TurnEnded,
-    /// Its channel stopped (issue 377): the turn is kept, to be resumed;
-    /// the calls of the step still to run are not run then (issue 75).
-    Stopped,
-    /// A user, called so, interrupted this call alone: the turn goes on.
-    ByUser(String),
-}
-
-impl Interruption {
-    /// The result of a call interrupted so, `after` it ran so long, worded
-    /// by `prompts`.
-    pub(super) fn result(&self, prompts: &PromptTexts, after: Duration) -> String {
-        let seconds = format!("{:.1}", after.as_secs_f64());
-        match self {
-            Self::TurnEnded => interrupted_result(prompts),
-            Self::Stopped => unsuccessful_result(
-                ToolResultStatus::Interrupted,
-                result_text(prompts, "interrupted_stopped", context! { seconds }),
-            ),
-            Self::ByUser(by) => unsuccessful_result(
-                ToolResultStatus::Interrupted,
-                result_text(prompts, "interrupted_by_user", context! { by, seconds }),
-            ),
-        }
+/// The result of a call broken off `why`, `after` it ran so long, worded by `prompts`: what its
+/// model is told of it.
+///
+/// As its turn ended, no further call of its step runs. As its channel stopped, the calls of the
+/// step still to run are not run when the turn resumes. A user's interruption ends this call alone.
+pub(super) fn interruption_result(
+    why: &Interruption,
+    prompts: &PromptTexts,
+    after: Duration,
+) -> String {
+    let seconds = format!("{:.1}", after.as_secs_f64());
+    match why {
+        Interruption::TurnEnded => interrupted_result(prompts),
+        Interruption::Stopped => unsuccessful_result(
+            ToolResultStatus::Interrupted,
+            result_text(prompts, "interrupted_stopped", context! { seconds }),
+        ),
+        Interruption::ByUser(by) => unsuccessful_result(
+            ToolResultStatus::Interrupted,
+            result_text(prompts, "interrupted_by_user", context! { by, seconds }),
+        ),
     }
 }
 

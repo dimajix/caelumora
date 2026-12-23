@@ -12,6 +12,8 @@ use crate::activity::{self, ActivityProvider};
 use crate::agent_channel::AgentChannel;
 use crate::library::{register_components, AgentsLibrary};
 use crate::prompt::{NAMESPACE, PROMPTS};
+#[cfg(test)]
+use crate::situation::Situation;
 use crate::telling::Telling;
 use crate::tool::{Invocation, Tool, ToolError, ToolOutput, ToolProvider, ToolResult};
 use crate::turn::{TurnChanges, TurnUnderWay};
@@ -21,6 +23,8 @@ use caelumora_api::component::{ComponentFacets, ComponentKind};
 use caelumora_api::error::RegisteredTwice;
 use caelumora_api::model::{LanguageModelClient, ModelProfileProvider, ModelResult};
 use caelumora_api::runtime::ActorRuntime;
+#[cfg(test)]
+use caelumora_api::runtime::WorkRuntime;
 use caelumora_domain::actor::{ActorEvent, ActorId, ActorState, Envelope, EventContext};
 use caelumora_domain::agent::{AgentChannelState, AgentId, BranchReplacement, Personality};
 use caelumora_domain::approval::ApprovalStrategy;
@@ -82,9 +86,32 @@ pub fn turn<'a>(
     owner: UserId,
     agent_channel: &'a mut AgentChannel,
 ) -> TurnUnderWay<'a> {
+    let (line, runtime) = begin_owners_turn(session, agent, owner, agent_channel);
+    TurnUnderWay::of(agent_channel, line, runtime).expect("a turn was begun")
+}
+
+/// The same turn as `turn`, read as its work alone (`TurnWork`).
+#[cfg(test)]
+pub(crate) fn turn_work(
+    session: &Arc<SessionLoop>,
+    agent: AgentId,
+    owner: UserId,
+    agent_channel: &mut AgentChannel,
+) -> TurnWork {
+    let (line, runtime) = begin_owners_turn(session, agent, owner, agent_channel);
+    TurnWork::of(agent_channel, line, runtime).expect("a turn was begun")
+}
+
+/// Begins the turn of `turn` on `agent_channel`, on the owner's word, with the rights the kernel
+/// builds for the agent: its thread and the runtime of the agent's actor.
+fn begin_owners_turn(
+    session: &Arc<SessionLoop>,
+    agent: AgentId,
+    owner: UserId,
+    agent_channel: &mut AgentChannel,
+) -> (ThreadId, Arc<dyn ActorRuntime>) {
     let channel = &session.channels()[0];
     let line = ThreadId::line(channel.id());
-    // On the owner's word; with the rights the kernel builds for the agent (issue 516).
     agent_channel.begin_turn(
         line,
         Work::new(
@@ -94,12 +121,61 @@ pub fn turn<'a>(
             Default::default(),
         ),
     );
-    TurnUnderWay::of(
-        agent_channel,
-        line,
-        agent_runtime(participant_runtime_in(channel, ActorId::Agent(agent))),
-    )
-    .expect("a turn was begun")
+    (line, agent_runtime(participant_runtime_in(channel, ActorId::Agent(agent))))
+}
+
+/// The work of a turn under way on an agent's state in its channel, as the kernel serves it to the
+/// agent: what a test reads the situation of, for what a component every agent has gives in it,
+/// without the turn's own handle.
+#[cfg(test)]
+pub(crate) struct TurnWork {
+    work: Work,
+    thread: ThreadId,
+    state: AgentChannelState,
+    work_runtime: Arc<dyn WorkRuntime>,
+    runtime: Arc<dyn ActorRuntime>,
+}
+
+#[cfg(test)]
+impl TurnWork {
+    /// The work of the turn under way in `thread` of `agent_channel`, of the agent of `runtime`;
+    /// `None` between turns there.
+    pub fn of(
+        agent_channel: &AgentChannel,
+        thread: ThreadId,
+        runtime: Arc<dyn ActorRuntime>,
+    ) -> Option<Self> {
+        let state = agent_channel.state().clone();
+        let work = state.turn(thread)?.work.clone();
+        let work_runtime = runtime.work(&work);
+        Some(Self { work, thread, state, work_runtime, runtime })
+    }
+
+    /// The work of a turn begun on `agent_channel` with a default context, as `under_way`.
+    pub fn begun(agent_id: AgentId, agent_channel: &mut AgentChannel) -> Self {
+        agent_channel.begin_turn(
+            ThreadId::default(),
+            Work::new(Default::default(), None, Default::default(), Default::default()),
+        );
+        Self::under_way(agent_id, agent_channel)
+    }
+
+    /// The work of the turn a test began on `agent_channel`, in `ThreadId::default()`, of the
+    /// agent `agent_id` called "agent" in a channel of no running session
+    /// (`detached_actor_runtime`).
+    ///
+    /// # Panics
+    /// If no turn is under way.
+    pub fn under_way(agent_id: AgentId, agent_channel: &AgentChannel) -> Self {
+        Self::of(agent_channel, ThreadId::default(), detached_actor_runtime(agent_id))
+            .expect("a turn is under way")
+    }
+
+    /// Its situation, as the agent's components read it.
+    pub fn situation(&self) -> Situation<'_> {
+        let (work, state) = (&self.work, &self.state);
+        Situation::in_state(work, &*self.work_runtime, self.thread, state, &*self.runtime)
+    }
 }
 
 /// What `provider` offers in a turn that reaches no channel (issue 290) -

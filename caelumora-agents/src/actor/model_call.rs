@@ -3,8 +3,9 @@
 //! emit processors, the calls it makes admitted (`ModelCall`).
 
 use super::machine::StepEnd;
+use super::Interruption;
 use crate::message::{apply_stage_processors, EmitOutProcessor};
-use crate::tool::{Interruption, ToolExecutor};
+use crate::tool::ToolExecutor;
 use crate::turn::{ModelRequest, Turn, TurnSnapshot};
 use anyhow::{Context, Result};
 use caelumora_api::component::ComponentImpl;

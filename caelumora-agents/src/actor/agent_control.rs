@@ -1,15 +1,13 @@
-//! What controls an agent's actor from outside its task (issue 667) - an agent run here's and an
-//! external agent's alike: the signals the synchronous methods of its actor leave for it
-//! (`Signal`), how far its run has come as they ask (`Life`), and what its machine publishes of it
-//! for them to answer from (`Published`) - the signals and what is published kept together in its
-//! `AgentControl`.
+//! What controls an agent's actor from outside its task (`AgentControl`), alike for both kinds of
+//! agent.
+//!
+//! It keeps together the signals the synchronous methods of the actor leave for it (`Signal`) and
+//! what its machine publishes of it for them to answer from (`Published`, `PublishedTurn`). How far
+//! the run has come as they ask is its `Life`.
 
-use super::doing::Doing;
-use crate::agent_channel::AgentChannel;
 use caelumora_domain::actor::ActorState;
 use caelumora_domain::channel::ThreadId;
 use caelumora_domain::turn::Ending;
-use caelumora_domain::turn::TurnState;
 use caelumora_domain::work::TurnId;
 use std::collections::BTreeMap;
 use std::mem;
@@ -49,10 +47,13 @@ pub(super) enum Life {
 /// A turn under way as an agent publishes it: which it is, whether its end is decided, and the
 /// calls of its tool step a user may interrupt alone.
 #[derive(Debug, Clone, PartialEq)]
-struct PublishedTurn {
-    turn: TurnId,
-    ending: Option<Ending>,
-    calls: Vec<String>,
+pub(crate) struct PublishedTurn {
+    /// Which turn it is.
+    pub turn: TurnId,
+    /// Its end, once decided.
+    pub ending: Option<Ending>,
+    /// The ids of the calls of its tool step a user may interrupt alone.
+    pub calls: Vec<String>,
 }
 
 /// What an agent publishes of itself after every move, derived whole from its state: what the
@@ -69,63 +70,16 @@ pub(crate) struct Published {
 }
 
 impl Published {
-    /// What an agent run here publishes that works on `doing`, its state in its channel
-    /// `agent_channel`: where it stands (`Doing::standing`), where it answers, and its turns under
-    /// way - the one it works on, then those that wait (`Doing::waiting`) -, each as its state
-    /// holds it.
-    pub(crate) fn of(doing: &Doing, agent_channel: &AgentChannel) -> Self {
-        let standing = doing.standing(agent_channel);
-        let turns = doing
-            .thread()
-            .into_iter()
-            .chain(doing.waiting_threads(agent_channel))
-            .filter_map(|thread| {
-                let turn = agent_channel.state().turn(thread)?;
-                // A call that ended, its end held back (`Doing::ended_calls`), is none to
-                // interrupt.
-                let ended: Vec<String> = match doing.thread() == Some(thread) {
-                    true => doing.ended_calls().filter_map(|at| call_id(turn, at)).collect(),
-                    false => Vec::new(),
-                };
-                let mut calls = calls_to_interrupt(turn);
-                calls.retain(|call| !ended.contains(call));
-                let published =
-                    PublishedTurn { turn: turn.work.turn_id, ending: turn.ending, calls };
-                Some((thread, published))
-            })
-            .collect();
-        let answering_in = doing.thread().filter(|_| standing.answers());
-        Self { standing, answering_in, turns }
-    }
-
     /// What an agent publishes that stands at `standing`, answers in `answering_in`, and has the
-    /// turns `turns` under way - each in its thread, with its ending if decided -, none with calls
-    /// a user may interrupt alone: an external agent's (issue 667).
-    pub(crate) fn new(
+    /// turns `turns` under way, each in its thread.
+    pub fn new(
         standing: ActorState,
         answering_in: Option<ThreadId>,
-        turns: impl IntoIterator<Item = (ThreadId, TurnId, Option<Ending>)>,
+        turns: impl IntoIterator<Item = (ThreadId, PublishedTurn)>,
     ) -> Self {
-        let turns = turns
-            .into_iter()
-            .map(|(thread, turn, ending)| {
-                (thread, PublishedTurn { turn, ending, calls: Vec::new() })
-            })
-            .collect();
+        let turns = turns.into_iter().collect();
         Self { standing, answering_in, turns }
     }
-}
-
-/// The calls of the tool step of `turn` a user may interrupt alone (`ToolStep::interruptible`,
-/// issue 276).
-fn calls_to_interrupt(turn: &TurnState) -> Vec<String> {
-    let Some(step) = turn.tool_step() else { return Vec::new() };
-    step.interruptible().filter_map(|(_, call)| call.tool_call.id.clone()).collect()
-}
-
-/// The id of the call at `at` of the tool step of `turn`, if it has one.
-fn call_id(turn: &TurnState, at: usize) -> Option<String> {
-    turn.tool_step()?.calls().get(at)?.tool_call.id.clone()
 }
 
 /// What the methods of an agent's actor left that its machine has not answered yet: the signals

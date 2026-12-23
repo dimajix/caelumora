@@ -105,8 +105,8 @@ mod tests {
     use super::*;
     use crate::agent_channel::AgentChannel;
     use crate::library::AgentsLibrary;
+    use crate::testing::TurnWork;
     use crate::testing::{self, agent_runtime};
-    use crate::turn::TurnUnderWay;
     use caelumora_domain::actor::{ActorId, EventContext};
     use caelumora_domain::agent::testing::make_personality;
     use caelumora_domain::agent::AgentId;
@@ -245,7 +245,7 @@ mod tests {
         session_loop: &Arc<SessionLoop>,
         agent_channel: &mut AgentChannel,
     ) -> Prompt {
-        let turn = TurnUnderWay::of(
+        let turn = TurnWork::of(
             agent_channel,
             ThreadId::line(session_loop.channels()[0].id()),
             agent_runtime(participant_runtime_in(

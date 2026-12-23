@@ -357,9 +357,10 @@ The kernel decides what a person is told of an error by the types it knows -
 `From<anyhow::Error> for ApiError` for the REST API -, and a plugin's types are not among them:
 inside an `anyhow`, whatever a plugin's error says is shown as a failure that points to the log. The
 agents' library, which defines the facets most plugins serve, is a judge of its own in this: what an
-agent's owner is told when an answer fails is judged by `caelumora_agents::error::user_message`,
-which knows the error types of those facets and asks the API's judgement for the rest
-(`caelumora_api::error::user_message_with`, issues 370, 516). A registry of judgements the plugins
+agent's owner is told when an answer fails is judged first by the kind of agent that answered, which
+knows the error types of its own facets, then by `caelumora_agents::error`, which knows those of the
+facets every agent has, and by the API's judgement for the rest (`failure_message_with`,
+`caelumora_api::error::user_message_with`, issues 370, 516). A registry of judgements the plugins
 add is not needed, and would be the registry of downcasts rejected below. A library may define a
 facet in turn that other libraries serve - `caelumora-compaction` the `KnowledgeRestorer`, which the
 `skills` and `workspace` components serve (issues 464, 538) -: they depend on it and answer in its

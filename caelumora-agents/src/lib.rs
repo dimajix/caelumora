@@ -24,6 +24,7 @@ pub mod message;
 pub mod program;
 pub mod prompt;
 pub mod situation;
+mod staged;
 mod telling;
 #[cfg(any(test, feature = "test-support"))]
 pub mod testing;

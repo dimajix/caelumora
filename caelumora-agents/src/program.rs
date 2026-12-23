@@ -110,7 +110,7 @@ mod tests {
     use super::*;
     use crate::agent_channel::AgentChannel;
     use crate::library::AgentsLibrary;
-    use crate::turn::TurnUnderWay;
+    use crate::testing::TurnWork;
     use caelumora_domain::actor::{ActorId, EventContext};
     use caelumora_domain::agent::AgentId;
     use caelumora_domain::channel::ChannelId;
@@ -154,7 +154,7 @@ mod tests {
                 Default::default(),
             ),
         );
-        let turn = TurnUnderWay::under_way(AgentId::new(), &mut agent_channel);
+        let turn = TurnWork::under_way(AgentId::new(), &agent_channel);
         let prompt = part.get_prompt(&turn.situation()).await.unwrap();
         assert!(
             prompt.text.contains("/var/log/caelumora/tui.log")

@@ -17,7 +17,7 @@
 use caelumora_api::reader::{ChannelReader, SessionReader, ViewResult};
 use caelumora_api::runtime::{ActorRuntime, WorkRuntime};
 use caelumora_domain::actor::{ActorId, RequestReason};
-use caelumora_domain::agent::AgentId;
+use caelumora_domain::agent::{AgentChannelState, AgentId};
 use caelumora_domain::channel::{ChannelId, ThreadId};
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::context::{KnowledgeRef, ModelProfile};
@@ -60,6 +60,19 @@ impl<'a> Situation<'a> {
     ) -> Self {
         let agent_id = runtime.agent().id;
         Self { agent_id, work, work_runtime, branch_thread_id, tool_sets, runtime }
+    }
+
+    /// `work` of the agent of `runtime`, served as `work_runtime`, on the branch of
+    /// `branch_thread_id`, offered the tool sets the agent's `state` in its channel keeps for it.
+    pub fn in_state(
+        work: &'a Work,
+        work_runtime: &'a dyn WorkRuntime,
+        branch_thread_id: ThreadId,
+        state: &'a AgentChannelState,
+        runtime: &'a dyn ActorRuntime,
+    ) -> Self {
+        let tool_sets = state.record.tool_sets(work);
+        Self::new(work, work_runtime, branch_thread_id, tool_sets, runtime)
     }
 
     /// The same work, offered `tool_sets` instead: as it is once they are offered - what a turn's

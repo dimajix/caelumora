@@ -3,11 +3,11 @@
 
 use super::error::not_kept;
 use super::providers::ToolProviders;
-use super::result::{forbidden_result, unrun_result, unsuccessful_result, withheld_result};
-use super::{
-    successful_result, Interruption, Invocation, Tool, ToolError, ToolOutput, ToolProvider,
-    ToolResult,
+use super::result::{
+    forbidden_result, interruption_result, unrun_result, unsuccessful_result, withheld_result,
 };
+use super::{successful_result, Invocation, Tool, ToolError, ToolOutput, ToolProvider, ToolResult};
+use crate::actor::Interruption;
 use crate::situation::Situation;
 use crate::turn::{Turn, TurnChanges};
 use caelumora_api::command::read_arguments;
@@ -245,7 +245,7 @@ impl ToolExecutor {
                 let mut result = ToolCallResult::of(
                     call,
                     ToolResultStatus::Interrupted,
-                    interruption.result(&turn.situation().texts(), after),
+                    interruption_result(&interruption, &turn.situation().texts(), after),
                     turn.situation().label(),
                 );
                 result.started_at = Some(started_at);
@@ -1752,7 +1752,8 @@ mod tests {
             ToolResultStatus::Interrupted,
             "not waited for once the turn ends"
         );
-        let interrupted = Interruption::TurnEnded.result(&testing::prompts(), Duration::ZERO);
+        let interrupted =
+            interruption_result(&Interruption::TurnEnded, &testing::prompts(), Duration::ZERO);
         assert_eq!(result.content, interrupted);
         let started_at = result.started_at.expect("it ran");
         let finished_at = result.finished_at.expect("until it was interrupted");

@@ -12,3 +12,5 @@ mod model_call;
 mod shell;
 mod threads;
 mod waiting;
+
+pub(crate) use shell::Interruption;

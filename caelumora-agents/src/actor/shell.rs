@@ -1,11 +1,10 @@
-//! The shell of an agent's machine (issue 667): it carries out what each move leaves to do, runs
-//! the effects the machine starts - several at once, each bringing back what it brings, broken off
-//! one by one as the machine asks - and takes in what reaches the agent, its control's signals
-//! first.
+//! The shell of an agent's machine: it carries out what each move leaves to do, runs the effects
+//! the machine starts and takes in what reaches the agent, its control's signals first.
 //!
-//! The machine decides and awaits nothing (`Machine`); its actor runs its effects (`Effects`). The
-//! shell carries out every move in one order - commit what a turn staged, store, tell, drop what
-//! was answered (issues 65, 85, 405) -, so that what is told follows what is stored, whatever
+//! The machine decides and awaits nothing (`Machine`); its actor runs its effects (`Effects`).
+//! Several effects run at once, each bringing back what it brings, and each is broken off as the
+//! machine asks (`Interruption`). The shell carries out every move in one order: commit what a turn
+//! staged, store, tell, drop what was answered. So what is told follows what is stored, whatever
 //! machine it drives. What a move gathers until it is handed over (`Moving`, `Storing`) every
 //! machine keeps alike, and finds here.
 
@@ -14,9 +13,8 @@ use super::body::AgentBody;
 use super::intake::TakenIn;
 use super::waiting::Waiting;
 use crate::agent_channel::AgentChannel;
+use crate::staged::StagedCommit;
 use crate::telling::Telling;
-use crate::tool::Interruption;
-use crate::turn::StagedCommit;
 use anyhow::{Error, Result};
 use caelumora_api::transport::{EventReceiver, EventSender};
 use caelumora_domain::actor::{ActorEvent, ActorId, Envelope, Picked};
@@ -224,6 +222,17 @@ pub(super) trait Machine {
 
     /// The span its next move runs in.
     fn span(&self) -> Span;
+}
+
+/// Why an effect that runs is broken off, which decides what its machine tells of it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Interruption {
+    /// The turn it works for was cancelled or given up.
+    TurnEnded,
+    /// Its channel stopped: the turn it works for is kept, to be resumed.
+    Stopped,
+    /// A user, called so, interrupted this effect alone: the turn it works for goes on.
+    ByUser(String),
 }
 
 /// How an effect is broken off, once its shell tells it (`Moved::abort`).
@@ -570,11 +579,11 @@ where
 #[cfg(test)]
 mod tests {
     use super::super::agent_control::Published;
-    use super::super::doing::Doing;
     use super::*;
     use async_trait::async_trait;
     use caelumora_api::actor::Answering;
     use caelumora_api::transport::{EventPick, TransportError, TransportResult};
+    use caelumora_domain::actor::ActorState;
     use caelumora_domain::agent::AgentId;
     use caelumora_domain::channel::ChannelId;
     use caelumora_domain::history::Heard;
@@ -775,7 +784,7 @@ mod tests {
 
     /// The control of an agent that does nothing.
     fn idle() -> AgentControl {
-        AgentControl::new(Published::of(&Doing::Nothing, &AgentChannel::default()))
+        AgentControl::new(Published::new(ActorState::Idle, None, Vec::new()))
     }
 
     /// Issue 667: what could not be told costs the work under way, which the machine gives up -

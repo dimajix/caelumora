@@ -14,16 +14,16 @@
 //! remote agent, not a turn of a model's or of a call, and its tools are its remote side's, none
 //! of them run here. A person's line naming it is refused where the line is read.
 
-use super::super::agent_control::{AgentControl, Life, Published, Signal};
+use super::super::agent_control::{AgentControl, Life, Published, PublishedTurn, Signal};
 use super::super::body::{AgentBody, Told};
 use super::super::intake::TakenIn;
 use super::super::shell::{self, Input, Machine, Moving, Next, Storing};
 use super::super::waiting::Waiting;
 use super::exchange::{answered, record, Answer, Asked, Asking, Ending, Exchange, Step, Taken};
 use super::open_tasks::OpenTasks;
+use crate::actor::Interruption;
 use crate::agent_channel::AgentChannel;
 use crate::external::{ExternalAgentError, ExternalAgentResult, ExternalEvent, OutboundMessage};
-use crate::tool::Interruption;
 use anyhow::{Error, Result};
 use caelumora_api::actor::Answering;
 use caelumora_api::logging::agent_span;
@@ -1026,7 +1026,8 @@ fn published(doing: &Doing, agent_channel: &AgentChannel, thread: ThreadId) -> P
         (answer, None) => answer,
     };
     let answering_in = answer.map(|_| thread);
-    let turns = under_way.map(|(turn, ending)| (thread, turn, ending));
+    let turns =
+        under_way.map(|(turn, ending)| (thread, PublishedTurn { turn, ending, calls: Vec::new() }));
     Published::new(standing, answering_in, turns)
 }
 

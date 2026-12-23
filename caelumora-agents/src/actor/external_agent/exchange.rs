@@ -5,8 +5,8 @@
 
 use super::super::body::AgentBody;
 use crate::agent_channel::AgentChannel;
-use crate::error::failure_message;
-use crate::external::{ExternalEvent, OutboundMessage, Said};
+use crate::error::failure_message_with;
+use crate::external::{ExternalAgentError, ExternalEvent, OutboundMessage, Said};
 use crate::telling::Telling;
 use anyhow::Result;
 use caelumora_api::actor::Answering;
@@ -20,6 +20,7 @@ use caelumora_domain::external_agent::{OpenTaskState, TaskId};
 use caelumora_domain::message::{Message, MessageId, MessageRole};
 use caelumora_domain::turn::GivenUpReason;
 use caelumora_domain::work::{TurnId, Work};
+use std::error::Error;
 use std::mem;
 use std::sync::Arc;
 use tracing::{info, trace};
@@ -386,7 +387,7 @@ impl Exchange {
                 tracing::error!("External agent {} {} could not answer: {:#}", body.id(), name, e);
                 vec![ActorEvent::TurnGivenUp {
                     turn_id,
-                    reason: GivenUpReason::Failed { message: failure_message(&e) },
+                    reason: GivenUpReason::Failed { message: failure_message_with(&e, judged) },
                 }]
             }
         };
@@ -564,6 +565,12 @@ impl Answer {
             (unsaid, text) => text.or(unsaid),
         }
     }
+}
+
+/// What is shown of `e`, if it is an error of the facet an external agent is reached through,
+/// which is written to be read.
+fn judged(e: &(dyn Error + 'static)) -> Option<String> {
+    e.downcast_ref::<ExternalAgentError>().map(ToString::to_string)
 }
 
 #[cfg(test)]

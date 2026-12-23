@@ -149,8 +149,8 @@ mod tests {
     use super::*;
     use crate::agent_channel::AgentChannel;
     use crate::library::AgentsLibrary;
+    use crate::testing::TurnWork;
     use crate::testing::{self, agent_runtime};
-    use crate::turn::TurnUnderWay;
     use caelumora_api::reader::ViewError;
     use caelumora_domain::actor::EventContext;
     use caelumora_domain::agent::testing::make_personality;
@@ -330,8 +330,8 @@ mod tests {
                 Default::default(),
             ),
         );
-        let turn = TurnUnderWay::of(
-            &mut agent_channel,
+        let turn = TurnWork::of(
+            &agent_channel,
             ThreadId::line(channel.id),
             agent_runtime(participant_runtime_in(
                 &session_loop.channels()[0],
@@ -376,8 +376,8 @@ mod tests {
                 Default::default(),
             ),
         );
-        let turn = TurnUnderWay::of(
-            &mut agent_channel,
+        let turn = TurnWork::of(
+            &agent_channel,
             ThreadId::line(channel.id()),
             agent_runtime(participant_runtime_in(channel, ActorId::Agent(outsider))),
         )

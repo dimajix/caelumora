@@ -1,12 +1,12 @@
-//! The body of an agent in one channel (issue 355): what an agent is there and what it works with,
-//! alike for both kinds of agent - the `AgentActor`, whose mind is a model run here, and the
-//! `ExternalAgentActor`, whose mind runs elsewhere. Who the agent is in the channel and the runtime
-//! it asks the kernel through - which builds in whose name it acts (issue 516) -, what it holds of
-//! the channel (its `AgentChannel`) and the way to the turn under way in a thread, the work,
-//! context and telling it acts with, how it takes in what it hears there (its `Intake`). Where
-//! each stands its machine derives, an agent
-//! run here's (`AgentMachine`) and an external agent's (`ExternalMachine`, issue 667). What the two
-//! minds do with it is their actors'.
+//! The body of an agent in one channel (`AgentBody`): what an agent is there and what it works
+//! with, alike for both kinds of agent.
+//!
+//! The `AgentActor`'s mind is a model run here, the `ExternalAgentActor`'s runs elsewhere. The body
+//! holds who the agent is in the channel and the runtime it asks the kernel through, which builds
+//! in whose name it acts. It holds its state in the channel (`AgentChannel`), the work, context and
+//! telling it acts with, and how it takes in what it hears there (`Intake`). Where each stands its
+//! machine derives (`AgentMachine`, `ExternalMachine`). What the two minds do with it is their
+//! actors'.
 
 use super::intake::{HandOver, Intake};
 use crate::agent_channel::AgentChannel;
@@ -14,8 +14,7 @@ use crate::message::PerceiveInProcessor;
 use crate::prompt::ContextProvider;
 use crate::situation::Situation;
 use crate::telling::Telling;
-use crate::turn::TurnUnderWay;
-use anyhow::{anyhow, Context, Result};
+use anyhow::{Context, Result};
 use caelumora_api::actor::Answering;
 use caelumora_api::component::ComponentContainer;
 use caelumora_api::component::ComponentImpl;
@@ -31,7 +30,6 @@ use caelumora_domain::component::ComponentConfig;
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::context::{KnowledgeRef, ModelProfile, PromptPart};
 use caelumora_domain::type_map::TypeKey;
-use caelumora_domain::user::UserId;
 use caelumora_domain::value::name::Name;
 use caelumora_domain::work::Work;
 use std::sync::Arc;
@@ -140,30 +138,6 @@ impl AgentBody {
         self.built_from.clone()
     }
 
-    /// The turn under way in `thread` of `agent_channel`, as its steps work with it; `None` between
-    /// turns there.
-    pub(super) fn turn<'s>(
-        &self,
-        agent_channel: &'s mut AgentChannel,
-        thread: ThreadId,
-    ) -> Option<TurnUnderWay<'s>> {
-        TurnUnderWay::of(agent_channel, thread, Arc::clone(&self.runtime))
-    }
-
-    /// The turn under way in `thread` of `agent_channel` - the thread of the turn the agent works
-    /// on -, for a step of it. Without one - a step of a turn is stored with the turn
-    /// (`TurnState::standing`) - the step fails as a turn's step does.
-    pub(super) fn turn_under_way<'s>(
-        &self,
-        agent_channel: &'s mut AgentChannel,
-        thread: Option<ThreadId>,
-    ) -> Result<TurnUnderWay<'s>> {
-        let thread = thread.ok_or_else(|| anyhow!("Agent {} works on no turn", self.id()))?;
-        self.turn(agent_channel, thread).ok_or_else(|| {
-            anyhow!("Agent {} has no turn under way in thread {}", self.id(), thread)
-        })
-    }
-
     /// The channel's classification as it is now, if `work` - begun under another - may no longer
     /// flow into it (`WorkRuntime::may_publish`, in the work's name, as its tools' results are
     /// admitted): once the channel was lowered below the classification the work began with
@@ -191,37 +165,6 @@ impl AgentBody {
         (answering, work)
     }
 
-    /// Begins carrying out the person's call `request` asks for (`CommandRequested`, issue 645) in
-    /// a turn of its own on `agent_channel` (`AgentChannel::begin_call_turn`), in the thread of the
-    /// request, in its context continued in the agent's name (`work_for`): its owner's rights, the
-    /// person its initiator - the request the work answers being what the kernel checks the call
-    /// against. Told begun as every turn is (`ResponseStarted`); the call is made and admitted as
-    /// its first step (`ToolExecutor::invoked`). Returns its thread and the person who asked;
-    /// `None`, and nothing begun, for a request of anyone but a person, which the channel admits
-    /// from none.
-    pub(super) fn begin_call(
-        &self,
-        agent_channel: &mut AgentChannel,
-        request: &Envelope,
-        telling: &mut Telling,
-    ) -> Option<(ThreadId, UserId)> {
-        let ActorId::User(by) = request.context.sender_id else {
-            warn!(
-                "Agent {} was asked for a call by {}, who is no person",
-                self.id(),
-                request.context.sender_id
-            );
-            return None;
-        };
-        let (_, work) = self.work_for(request);
-        let thread = request.context.thread_id;
-        let turn_id = agent_channel.begin_call_turn(thread, work.given_as(self.profile));
-        if let Some(turn) = self.turn(agent_channel, thread) {
-            turn.tell(ActorEvent::ResponseStarted { turn_id }, telling);
-        }
-        Some((thread, by))
-    }
-
     /// The situation of `work`, served as `work_runtime` (`ActorRuntime::work`), on the branch of
     /// `thread`, as the agent's components read it, with the tools it was offered as its `state` in
     /// the channel keeps them - for work that is no turn of `state`, as an external agent's answer
@@ -233,8 +176,7 @@ impl AgentBody {
         thread: ThreadId,
         state: &'a AgentChannelState,
     ) -> Situation<'a> {
-        let tool_sets = state.record.tool_sets(work);
-        Situation::new(work, work_runtime, thread, tool_sets, &*self.runtime)
+        Situation::in_state(work, work_runtime, thread, state, &*self.runtime)
     }
 
     /// The prompt parts and the knowledge they hold that its context provider assembles for
@@ -401,8 +343,24 @@ impl Told {
 #[cfg(test)]
 mod testing {
     use super::*;
-    use crate::prompt::external_context::ExternalContextProvider;
+    use crate::prompt::ContextError;
     use crate::testing::detached_actor_runtime;
+    use async_trait::async_trait;
+
+    /// The context provider of a detached body, which frames nothing.
+    #[derive(Debug)]
+    struct Unframed;
+
+    #[async_trait]
+    impl ContextProvider for Unframed {
+        async fn current_context(
+            &self,
+            _: &Situation<'_>,
+            _: &AgentChannelState,
+        ) -> Result<(Vec<PromptPart>, Vec<KnowledgeRef>), ContextError> {
+            Ok((Vec::new(), Vec::new()))
+        }
+    }
 
     /// What the tests make of an agent's body past its own API.
     impl AgentBody {
@@ -416,7 +374,7 @@ mod testing {
                 context_provider: ComponentImpl {
                     id: "context".to_string(),
                     fail_policy: Default::default(),
-                    facet: Arc::new(ExternalContextProvider { prompt_providers: Vec::new() }),
+                    facet: Arc::new(Unframed),
                 },
                 profile: ModelProfile::default(),
                 built_from: ComponentConfig::default(),

@@ -1,43 +1,36 @@
-//! What a person is told of an error of the agents' logic (issue 370): the error types of its
-//! facets - an external agent's (`ExternalAgentError`), a tool's (`ToolError`), an activity's
-//! (`ActivityFailed`, issue 645), a context's (`ContextError`) and a message stage's
-//! (`ProcessingError`) - which the plugins that serve those facets answer in (PLUGINS.md), judged
-//! here, by whoever defines them; everything else - a model's error among it - as the kernel
-//! judges it (`caelumora_api::error::user_message_with`).
+//! What a person is told of an error of the agents' logic: the errors of the facets every agent
+//! has, judged here, and the message an answer that failed ends with (`failure_message_with`).
+//!
+//! Those facets are a context's (`ContextError`) and a message stage's (`ProcessingError`), which
+//! the plugins that serve them answer in (PLUGINS.md). A kind of agent judges the errors of its
+//! own facets first. Everything else, a model's error among it, is judged as the kernel judges it
+//! (`caelumora_api::error::user_message_with`).
 
-use crate::activity::ActivityFailed;
-use crate::external::ExternalAgentError;
 use crate::message::ProcessingError;
 use crate::prompt::ContextError;
-use crate::tool::ToolError;
 use caelumora_api::error::{store_message, user_message_with, view_message};
 use std::error::Error;
 
-/// The message to show a user for `error`: the outermost error in its chain whose type - the
-/// agents' logic's or the kernel's - is known to be safe to disclose, or `None` if there is none.
+/// The message to show a user for `error`: the outermost error in its chain whose type, of a facet
+/// every agent has or the kernel's, is known to be safe to disclose, or `None` if there is none.
 pub fn user_message(error: &anyhow::Error) -> Option<String> {
     user_message_with(error, judged)
 }
 
-/// What the channel's users are told of `error`, which ended an answer: its
-/// message where it is one for them (`user_message`), else that the details
-/// are in the server log - which has them, and nothing else about the
-/// server.
-pub(crate) fn failure_message(error: &anyhow::Error) -> String {
-    user_message(error)
+/// What the channel's users are told of `error`, which ended an answer: its message where it is
+/// one for them, `judge` asked first of every error in its chain (`user_message_with`), else that
+/// the details are in the server log, which has them, and nothing else about the server.
+pub(crate) fn failure_message_with(
+    error: &anyhow::Error,
+    judge: impl Fn(&(dyn Error + 'static)) -> Option<String>,
+) -> String {
+    user_message_with(error, |e| judge(e).or_else(|| judged(e)))
         .unwrap_or_else(|| "internal error - the details are in the server log".to_string())
 }
 
-/// What is shown of `e`, if it is of a type of the agents' logic that may be
-/// shown.
+/// What is shown of `e`, if it is of a type of the facets every agent has that may be shown.
 fn judged(e: &(dyn Error + 'static)) -> Option<String> {
-    if let Some(e) = e.downcast_ref::<ExternalAgentError>() {
-        Some(e.to_string())
-    } else if let Some(e) = e.downcast_ref::<ActivityFailed>() {
-        Some(e.to_string())
-    } else if let Some(e) = e.downcast_ref::<ToolError>() {
-        Some(e.to_string())
-    } else if let Some(e) = e.downcast_ref::<ContextError>() {
+    if let Some(e) = e.downcast_ref::<ContextError>() {
         context_message(e)
     } else if let Some(e) = e.downcast_ref::<ProcessingError>() {
         match e {
@@ -104,7 +97,7 @@ mod tests {
         ));
         assert_eq!(user_message(&backend), None, "not what the kernel does not show");
         assert_eq!(
-            failure_message(&anyhow::anyhow!("something internal")),
+            failure_message_with(&anyhow::anyhow!("something internal"), |_| None),
             "internal error - the details are in the server log"
         );
     }

@@ -2,19 +2,19 @@
 //! (`shell::run`), and the steps it runs for it (`Effects`) - preparing a turn, a model call
 //! (`ModelCall`), an activity, a tool's call, making a person's call.
 
-use super::agent_control::{AgentControl, Published, Signal};
+use super::agent_control::{AgentControl, Signal};
 use super::body::AgentBody;
 use super::doing::Doing;
 use super::machine::{AgentMachine, Step, StepEnd};
 use super::model_call::ModelCall;
 use super::shell::{self, Aborted, Effects};
+use super::Interruption;
 use crate::activity::{self, ActivityFailed, ActivityProvider};
 use crate::agent_channel::AgentChannel;
 use crate::message::{EmitOutProcessor, PerceiveInProcessor};
 use crate::prompt::ContextProvider;
-use crate::tool::Interruption;
 use crate::tool::{tool_providers, unrun_results, ToolExecutor, ToolProvider};
-use crate::turn::{Turn, TurnSnapshot};
+use crate::turn::{Turn, TurnSnapshot, TurnUnderWay};
 use anyhow::{anyhow, Context, Result};
 use async_trait::async_trait;
 use caelumora_api::actor::{Actor, Turns};
@@ -121,8 +121,7 @@ impl AgentActor {
         );
 
         let agent_channel = body.agent_channel.lock().await;
-        let control =
-            AgentControl::new(Published::of(&Doing::resuming(&agent_channel), &agent_channel));
+        let control = AgentControl::new(Doing::resuming(&agent_channel).published(&agent_channel));
         drop(agent_channel);
         Ok(AgentActor { body, model_call, activities, tool_executor, control })
     }
@@ -168,8 +167,11 @@ impl AgentActor {
         let executor = &self.tool_executor;
         let (result, changes) = match agent_channel {
             Some(mut agent_channel) => {
-                let under_way =
-                    self.body.turn_under_way(&mut agent_channel, Some(turn.thread()))?;
+                let under_way = TurnUnderWay::of_step(
+                    &mut agent_channel,
+                    Some(turn.thread()),
+                    Arc::clone(&self.body.runtime),
+                )?;
                 let branch = under_way.branch();
                 let view = Turn::new(turn, &*self.body.runtime).on_branch(&branch);
                 executor.execute(call, answers, &view, aborted).await
@@ -215,7 +217,8 @@ impl AgentActor {
     /// (`ContextProvider`). Fails without a channel, which happens only while it is being torn
     /// down, or where a context provider that fails closed fails: the turn never starts.
     async fn prepare(&self, agent_channel: &mut AgentChannel, thread: ThreadId) -> Result<StepEnd> {
-        let turn = self.body.turn_under_way(agent_channel, Some(thread))?;
+        let turn =
+            TurnUnderWay::of_step(agent_channel, Some(thread), Arc::clone(&self.body.runtime))?;
         let situation = turn.situation();
         let tool_sets = self.tool_executor.tool_sets(&situation, &Invoker::Model).await;
         let offered = situation.offered(&tool_sets);
@@ -236,7 +239,8 @@ impl AgentActor {
         activity: usize,
         aborted: impl Future<Output = Interruption>,
     ) -> Result<StepEnd> {
-        let turn = self.body.turn_under_way(agent_channel, Some(thread))?;
+        let turn =
+            TurnUnderWay::of_step(agent_channel, Some(thread), Arc::clone(&self.body.runtime))?;
         let component = &self.activities[activity];
         tokio::select! {
             biased;

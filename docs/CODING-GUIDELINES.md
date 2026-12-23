@@ -353,11 +353,12 @@ A running object (`SessionLoop`, `ChannelLoop`, `ParticipantRuntime`) and the en
 
 Whoever defines an error type decides in one function what users see: `user_message_with` in
 `caelumora_api::error`, `user_message` in `caelumora_kernel::error` and in
-`caelumora_agents::error`, `error_printed` in `caelumora-tui`. Each looks through the chain for an
-error written to be read; the kernel's, the agents' and the terminal's ask their own judgement first
-and the API's for the rest, in one walk, so the outermost error that may be shown is shown. Anything
-else stays in the log. A new error type for users is added to its definer's function; a plugin's
-never.
+`caelumora_agents::error`, `error_printed` in `caelumora-tui`; a kind of agent judges its own
+facets' errors as it tells a failed answer (`failure_message_with`). Each looks through the chain
+for an error written to be read; the kernel's, the agents' and the terminal's ask their own
+judgement first and the API's for the rest, in one walk, so the outermost error that may be shown is
+shown. Anything else stays in the log. A new error type for users is added to its definer's
+function; a plugin's never.
 
 ### Rolling back
 

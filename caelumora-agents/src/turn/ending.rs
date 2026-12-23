@@ -6,18 +6,15 @@
 //! taken over - what it staged for system services, which the kernel commits (`StagedCommit`).
 
 use super::TurnUnderWay;
+use crate::staged::StagedCommit;
 use crate::telling::Telling;
 use caelumora_api::actor::Answering;
-use caelumora_api::error::describe_chain;
-use caelumora_api::runtime::WorkRuntime;
-use caelumora_domain::agent::AgentId;
 use caelumora_domain::course::TurnEnd;
-use caelumora_domain::message::{Message, MessageId};
+use caelumora_domain::message::Message;
 use caelumora_domain::tool::ToolCallState;
+use caelumora_domain::turn::GivenUpReason;
 use caelumora_domain::turn::TurnState;
-use caelumora_domain::turn::{GivenUpReason, StagedChanges};
 use std::sync::Arc;
-use tracing::warn;
 
 /// What is still needed of a turn once it is taken over (`commit`).
 #[derive(Debug)]
@@ -33,35 +30,6 @@ pub(crate) struct CommittedTurn {
     pub(crate) abandoned_calls: Vec<ToolCallState>,
     /// What it staged for system services, for the kernel to commit (issue 518).
     pub(crate) staged: StagedCommit,
-}
-
-/// What a turn taken over staged for system services - the agent's memory, its notes -, for the
-/// kernel to commit in the turn's name, kind by kind, anchored after the last message of the
-/// agent's channel it took in (issue 518).
-#[derive(Debug)]
-pub(crate) struct StagedCommit {
-    /// The turn's work as the kernel serves it (`ActorRuntime::work`), in whose name it commits.
-    work_runtime: Arc<dyn WorkRuntime>,
-    agent: AgentId,
-    staged: StagedChanges,
-    after: MessageId,
-}
-
-impl StagedCommit {
-    /// Has the kernel commit what was staged. The turn's answer is out already, so what cannot be
-    /// committed costs the turn's changes of that kind, not the turn: it is logged.
-    pub(crate) async fn commit(self) {
-        let Self { work_runtime, agent, staged, after } = self;
-        for kind in staged.kinds() {
-            let committed = work_runtime.commit_staged(&staged, kind, after).await;
-            if let Err(e) = committed {
-                warn!(
-                    "Agent {agent}: what its turn staged as '{kind}' is lost: {}",
-                    describe_chain(&e)
-                );
-            }
-        }
-    }
 }
 
 impl TurnUnderWay<'_> {
@@ -92,7 +60,7 @@ impl TurnUnderWay<'_> {
         let TurnState { staged, answer: final_messages, .. } = turn;
         let after = self.agent_channel.state().last_message.unwrap_or_default();
         let agent = self.agent_id;
-        let staged = StagedCommit { work_runtime, agent, staged, after };
+        let staged = StagedCommit::new(work_runtime, agent, staged, after);
         CommittedTurn { final_messages, answering, abandoned_calls, staged }
     }
 

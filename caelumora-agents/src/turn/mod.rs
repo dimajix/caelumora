@@ -47,7 +47,7 @@ mod view;
 
 pub use changes::TurnChanges;
 pub(crate) use context::ModelRequest;
-pub(crate) use ending::{CommittedTurn, StagedCommit};
+pub(crate) use ending::CommittedTurn;
 pub(crate) use snapshot::TurnSnapshot;
 pub use view::Turn;
 
@@ -55,7 +55,7 @@ use crate::agent_channel::AgentChannel;
 use crate::situation::Situation;
 use crate::telling::Telling;
 use crate::tool::{ToolError, ToolOutput, ToolResult};
-use anyhow::{Context, Result};
+use anyhow::{anyhow, Context, Result};
 use caelumora_api::actor::Answering;
 use caelumora_api::runtime::{ActorRuntime, WorkRuntime};
 use caelumora_domain::actor::{ActorEvent, ActorId};
@@ -118,14 +118,31 @@ impl<'a> TurnUnderWay<'a> {
         Some(Self { agent_id, agent_name, agent_channel, thread, runtime, work_runtime })
     }
 
+    /// The turn under way in `thread` of `agent_channel`, the thread of the turn the agent works
+    /// on, for a step of it (`of`).
+    ///
+    /// # Errors
+    /// Without a thread or a turn under way in it, as a step of a turn is stored with the turn
+    /// (`TurnState::standing`): the step fails as a turn's step does.
+    pub fn of_step(
+        agent_channel: &'a mut AgentChannel,
+        thread: Option<ThreadId>,
+        runtime: Arc<dyn ActorRuntime>,
+    ) -> Result<Self> {
+        let agent = runtime.agent().id;
+        let thread = thread.ok_or_else(|| anyhow!("Agent {agent} works on no turn"))?;
+        Self::of(agent_channel, thread, runtime)
+            .ok_or_else(|| anyhow!("Agent {agent} has no turn under way in thread {thread}"))
+    }
+
     /// The situation of the turn, to read (issues 204, 399): what the turn
     /// reads through - who works, where, in whose name, bound by what - and
     /// what components that only read are given, as an external agent's
     /// work gives it too.
     pub fn situation(&self) -> Situation<'_> {
         let work = &self.current().work;
-        let tool_sets = self.agent_channel.state().record.tool_sets(work);
-        Situation::new(work, &*self.work_runtime, self.thread, tool_sets, &*self.runtime)
+        let state = self.agent_channel.state();
+        Situation::in_state(work, &*self.work_runtime, self.thread, state, &*self.runtime)
     }
 
     /// The agent's state in its channel as it stands, the turn's working state in it: what the

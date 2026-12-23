@@ -1,8 +1,10 @@
-//! What an agent run here works on, and how far its step is (issue 667): nothing, a turn - being
-//! prepared, a step of it running, an activity among them, the calls of its tool step that run, or
-//! between its steps (`Doing`); where the agent stands is derived from it and its
-//! state, never kept.
+//! What an agent run here works on, and how far its step is (`Doing`).
+//!
+//! It works on nothing or on a turn: being prepared, a step of it running, an activity among them,
+//! the calls of its tool step that run, or between its steps. Where the agent stands is derived
+//! from it and its state, never kept, and so is what the agent publishes (`Doing::published`).
 
+use super::agent_control::{Published, PublishedTurn};
 use super::waiting::Waiting;
 use crate::agent_channel::AgentChannel;
 use crate::telling::Telling;
@@ -254,6 +256,31 @@ impl Doing {
         matches!(self.at(), Some(TurnAt::Calling { failed: Some(_), .. }))
     }
 
+    /// What the agent publishes that works on this, its state in its channel `agent_channel`: where
+    /// it stands (`standing`), where it answers, and its turns under way, the one it works on, then
+    /// those that wait (`waiting_threads`), each as its state holds it.
+    pub fn published(&self, agent_channel: &AgentChannel) -> Published {
+        let standing = self.standing(agent_channel);
+        let turns =
+            self.thread().into_iter().chain(self.waiting_threads(agent_channel)).filter_map(
+                |thread| {
+                    let turn = agent_channel.state().turn(thread)?;
+                    // A call that ended, its end held back (`ended_calls`), is none to interrupt.
+                    let ended: Vec<String> = match self.thread() == Some(thread) {
+                        true => self.ended_calls().filter_map(|at| call_id(turn, at)).collect(),
+                        false => Vec::new(),
+                    };
+                    let mut calls = calls_to_interrupt(turn);
+                    calls.retain(|call| !ended.contains(call));
+                    let published =
+                        PublishedTurn { turn: turn.work.turn_id, ending: turn.ending, calls };
+                    Some((thread, published))
+                },
+            );
+        let answering_in = self.thread().filter(|_| standing.answers());
+        Published::new(standing, answering_in, turns)
+    }
+
     /// Where the agent stands as a whole, its state in its channel `agent_channel`: asleep,
     /// whatever it works on - a person's call carried out asleep, or a turn that waited ended
     /// asleep (issue 667) -, else busy while an activity of the turn it works on runs (issue 688),
@@ -293,6 +320,17 @@ impl Doing {
         let waiting = self.waiting_threads(agent_channel).into_iter();
         waiting.map(|thread| (thread, step(thread))).collect()
     }
+}
+
+/// The calls of the tool step of `turn` a user may interrupt alone (`ToolStep::interruptible`).
+fn calls_to_interrupt(turn: &TurnState) -> Vec<String> {
+    let Some(step) = turn.tool_step() else { return Vec::new() };
+    step.interruptible().filter_map(|(_, call)| call.tool_call.id.clone()).collect()
+}
+
+/// The id of the call at `at` of the tool step of `turn`, if it has one.
+fn call_id(turn: &TurnState, at: usize) -> Option<String> {
+    turn.tool_step()?.calls().get(at)?.tool_call.id.clone()
 }
 
 #[cfg(test)]
