@@ -44,8 +44,8 @@ have them. A script writes one line per module, path and first sentence, by crat
 pre-commit hook keeps it in step, as `scripts/crate-graph.sh` keeps the graph in CRATES.md. A
 prototype gives 696 lines and 155 KB: too much to read whole, readable by crate and searchable.
 It also shows where the rule is kept loosely: some first sentences run over several lines, and
-are sharpened with it. CODING-GUIDELINES.md (*What goes where*) already says that inventories of
-code are generated, not written.
+are sharpened with it. Issue 313 left inventories of code to the issue that made them, or to a
+generator.
 
 **The decisions of a module.** Comments name no issue (issue
 [699](699-comments-say-what-holds.md)); the history does, by the commit subjects (`Issue 264:
@@ -100,3 +100,11 @@ they are no part of the rulebook. What the rulebook gains is the pointer to them
 - **2026-12-23** — Step 1: step 1 of the workflow (AGENTS.md) and *Creating a new issue*
   (`issues/README.md`) search `issues/INDEX.md` by the terms and area of the work instead of
   reading it.
+- **2026-12-23** — Step 2: `scripts/module-map.sh` writes `docs/MODULES.md`, the module map,
+  from the module docs of the 713 Rust files of the crates (174 KB; the kernel's section about
+  37 KB); the pre-commit hook generates it from the staged files, as it does INDEX.md. AGENTS.md,
+  CODING-GUIDELINES.md (*Module docs*) and ARCHITECTURE.md point to it. Not done in this step: the
+  first sentences are not sharpened (183 run over 250 characters, many still carry issue numbers);
+  the maintainer decided that [699](699-comments-say-what-holds.md) sharpens them with the
+  comments. And a module's issues are not taken from the history into the map, since the hook
+  cannot know the subject of the commit it runs for.

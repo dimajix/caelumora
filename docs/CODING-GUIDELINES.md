@@ -114,9 +114,10 @@ What no tool checks:
     (` - … -`); a list instead of a chain of semicolons. A doc comment longer than its code is a
     sign the concept is not clear.
 *   **Module docs** (`//!`): the first sentence names the module's one responsibility, without
-    "and also"; details follow. A change after which it no longer holds is a
-    [finding](../AGENTS.md#findings). A module without it gets it when its content changes anyway;
-    a mechanical change across many modules does not count.
+    "and also"; details follow. It stands alone as the module's line in [MODULES.md](MODULES.md).
+    A change after which it no longer holds is a [finding](../AGENTS.md#findings). A module
+    without it gets it when its content changes anyway; a mechanical change across many modules
+    does not count.
 *   **Plain comments** (`//`) say why, where the code does not show it.
 *   **Wrapping:** prose in comments (Rust and TypeScript) and in Markdown (`docs/`, `issues/`,
     `AGENTS.md`, `.claude/agents/`) wraps at 100 characters. Headings, table rows, code blocks,

@@ -14,7 +14,10 @@ when the code around it reads as if it had been designed with the change in mind
 ## Documentation
 
 Start with [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), the map, and
-[docs/PATTERNS.md](docs/PATTERNS.md). Before changing something, read the document on its subject:
+[docs/PATTERNS.md](docs/PATTERNS.md). Every module with its one responsibility is in
+[docs/MODULES.md](docs/MODULES.md), generated: search it by the terms of the work, or read a
+crate's section, before reading the code. Before changing something, read the document on its
+subject:
 
 | When you work on ... | read |
 |---|---|

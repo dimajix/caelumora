@@ -1,9 +1,12 @@
 #!/bin/sh
-# Fourteen checks before a commit, enabled per clone with `git config core.hooksPath .githooks`:
+# Fifteen checks before a commit, enabled per clone with `git config core.hooksPath .githooks`:
 #
 # - issues/INDEX.md and issues/OPEN.md are kept in step with the issue files: whenever something in
 #   issues/ is part of a commit, both are generated from the issue files as they are staged and
 #   added to the commit. An issue file whose fields are missing or unknown refuses the commit.
+# - docs/MODULES.md, the module map, is kept in step with the module docs: whenever Rust code, the
+#   map or scripts/module-map.sh is part of a commit, the map is generated from the Rust files of
+#   the crates as they are staged and added to the commit.
 # - Rust code is laid out by rustfmt (docs/CODING-GUIDELINES.md): whenever Rust code is part of a
 #   commit, or rustfmt.toml, `cargo fmt --all --check` must pass, or the commit is refused. It
 #   checks the working tree, as clippy does.
@@ -53,7 +56,7 @@
 # - The rulebook stays within its budget (AGENTS.md, "The rulebook"): whenever one of its files is
 #   part of a commit, `scripts/rules-size.sh` must find the sum within it.
 #
-# `git commit --no-verify` skips all fourteen.
+# `git commit --no-verify` skips all fifteen.
 set -eu
 
 . scripts/crates.sh
@@ -64,6 +67,17 @@ if ! git diff --cached --quiet -- issues/; then
     git ls-files -- 'issues/[0-9]*.md' | git checkout-index --prefix="$staged/" --stdin
     issues/generate.sh "$staged/issues"
     git add issues/INDEX.md issues/OPEN.md
+fi
+
+if ! git diff --cached --quiet -- '*.rs' docs/MODULES.md scripts/module-map.sh; then
+    modules=$(mktemp -d)
+    git ls-files -- 'caelumora-*/*.rs' | git checkout-index --prefix="$modules/" --stdin
+    if ! scripts/module-map.sh "$modules"; then
+        rm -rf "$modules"
+        exit 1
+    fi
+    rm -rf "$modules"
+    git add docs/MODULES.md
 fi
 
 if ! git diff --cached --quiet -- '*.rs' rustfmt.toml; then

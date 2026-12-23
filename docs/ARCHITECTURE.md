@@ -322,6 +322,7 @@ of [PATTERNS.md](PATTERNS.md); these need the overall picture.
 
 *   [PATTERNS.md](PATTERNS.md): the patterns, each with what it rules out.
 *   [CRATES.md](CRATES.md): how the crates depend on each other.
+*   [MODULES.md](MODULES.md): every module with its one responsibility, generated.
 *   [COMPONENTS.md](COMPONENTS.md): components, facets, wiring, the built-in components.
 *   [TOOLS.md](TOOLS.md): tools and how their calls run.
 *   [APPROVALS.md](APPROVALS.md): approvals of tool calls, questions to a person.
