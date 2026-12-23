@@ -9,10 +9,9 @@
 # Checks the glossary, the documents and the code of the working tree, or with `--cached` as they
 # are staged. The names are what stands in backticks in the column "Types" of its tables; each part
 # of a path has to be a word of the code. Every row links at least one section in the column
-# "Described in", as `X.md` or `X.md#anchor`: its document has to be one of docs/, and its anchor a
-# heading of it, as a Markdown viewer makes the anchor of a heading: in lower case, without what is
-# no ASCII letter, digit, space, `_` or `-`, its spaces written `-`. Every name and link found is
-# printed as `docs/GLOSSARY.md: no type X`, `docs/GLOSSARY.md: no section X` or
+# "Described in", as `X.md` or `X.md#anchor`: its document has to be one of docs/, and its anchor
+# that of a heading of it (`read_heading` and `anchor` of `scripts/prose.awk`). Every name and link
+# found is printed as `docs/GLOSSARY.md: no type X`, `docs/GLOSSARY.md: no section X` or
 # `docs/GLOSSARY.md: term X links no section`, and the script fails if there is one.
 set -eu
 
@@ -26,6 +25,11 @@ read_file() {
 }
 parts=$(mktemp -d)
 trap 'rm -rf "$parts"' EXIT
+# Whether a heading of the document has the anchor `want`, read as `scripts/prose.awk` reads them.
+cat > "$parts/headings.awk" <<'EOF'
+read_heading($0) && anchor(P_title) == want { found = 1 }
+END { exit !found }
+EOF
 
 read_file docs/GLOSSARY.md > "$parts/glossary"
 awk -F '|' -v names="$parts/names" -v links="$parts/links" -v unlinked="$parts/unlinked" '
@@ -91,17 +95,8 @@ for link in $(sort -u "$parts/links"); do
         continue
     fi
     [ -z "$anchor" ] && continue
-    if ! read_file "$document" | awk -v anchor="$anchor" '
-        /^```/ { fenced = !fenced; next }
-        !fenced && /^#+ / {
-            heading = tolower($0)
-            sub(/^#+ /, "", heading)
-            gsub(/[^a-z0-9 _-]/, "", heading)
-            gsub(/ /, "-", heading)
-            if (heading == anchor) found = 1
-        }
-        END { exit !found }
-    '; then
+    if ! read_file "$document" | awk -f scripts/prose.awk -f "$parts/headings.awk" \
+        -v want="$anchor"; then
         echo "docs/GLOSSARY.md: no section $link" >&2
         failed=1
     fi

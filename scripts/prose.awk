@@ -1,7 +1,7 @@
 # How prose is read, in a Markdown document or in a comment of Rust or TypeScript, by the rules of
-# docs/CODING-GUIDELINES.md, "Comments and documentation": a line, a code span and the first
-# sentence of a text - loaded with `awk -f` beside a program; it defines functions only. A comment's
-# lines are read as Markdown.
+# docs/CODING-GUIDELINES.md, "Comments and documentation": a line, a code span, the first sentence
+# of a text, a heading and its anchor - loaded with `awk -f` beside a program; it defines functions only. A
+# comment's lines are read as Markdown.
 
 # Reads `l`, a line of a file of `kind` ("md", "rs" or "ts"), and returns whether it can hold
 # prose: any line of a document, the line of a comment in code. It sets `P_marker`, what the line
@@ -135,3 +135,32 @@ function first_sentence(text,    i, n, len) {
     return text
 }
 
+# Reads `l`, a line of a document, and returns the level of the heading it is, 0 if it is none: a
+# heading of `#`s, at most three spaces in, outside a code block. It sets `P_title`, the heading's
+# text without its opening and closing `#`s, and keeps in `P_fenced` whether the lines read are in a
+# code block. Underlined headings are none.
+function read_heading(l,    level) {
+    read_line(l, "md")
+    if (P_kind == "a fence" && P_indent < 4) {
+        P_fenced = !P_fenced
+        return 0
+    }
+    if (P_fenced || P_kind != "a heading" || P_indent > 3 || P_item) return 0
+    match(P_text, /^#+/)
+    level = RLENGTH
+    P_title = substr(P_text, level + 1)
+    sub(/^[ \t]+/, "", P_title)
+    if (P_title ~ /^#+[ \t]*$/) P_title = ""
+    sub(/[ \t]+#+[ \t]*$/, "", P_title)
+    sub(/[ \t]+$/, "", P_title)
+    return level
+}
+
+# The anchor of a heading whose title is `text` (`P_title`), as a link names it: the text in lower
+# case, without what is no letter, digit, space, `-` or `_` of ASCII, its spaces `-`.
+function anchor(text) {
+    text = tolower(text)
+    gsub(/[^a-z0-9 _-]/, "", text)
+    gsub(/ /, "-", text)
+    return text
+}
