@@ -166,6 +166,15 @@ is in [ARCHITECTURE.md](ARCHITECTURE.md#crates). A file whose line is empty has 
 | `caelumora-compaction/src/testing.rs` | What the tests of the crate share: the texts, a strategy that answers as it is told, and a turn whose context can be compacted. |
 | `caelumora-compaction/tests/compaction.rs` | Compaction through the whole kernel (issues 16, 284, 464): the library joined to the world of the security suite - the ownership policy, recording what it is asked, and alice, bob and carol (`caelumora_kernel::testing`) - with the agents' library. |
 
+## caelumora-content
+
+| File | Responsibility |
+|---|---|
+| `caelumora-content/src/lib.rs` | Where binary content lies: the storages of content (`ContentStorage`), which keep bytes under keys and ask nothing, and the service `content` that makes them (`plugin`). |
+| `caelumora-content/src/local.rs` | The `local` storage of content (`LocalContentStorage`): a file per key under a root on Caelumora's host. |
+| `caelumora-content/src/local_file.rs` | Files on Caelumora's host written whole or not at all (`write_whole`). |
+| `caelumora-content/src/plugin.rs` | How the storages of content are joined to a program: as the service `content` of the microkernel, over the backends the plugins bring. |
+
 ## caelumora-decision
 
 | File | Responsibility |
@@ -365,15 +374,12 @@ is in [ARCHITECTURE.md](ARCHITECTURE.md#crates). A file whose line is empty has 
 | `caelumora-kernel/src/component/mod.rs` | Components and how they are wired (issue 99), the way Spring Boot wires beans: a component kind declares, when it is registered, which facets it provides; what a component needs, its factory asks its context for by type while it is built - `context.all::<dyn PromptProvider>()` - which builds the components that provide it on demand. |
 | `caelumora-kernel/src/component/registry.rs` | The registry of component kinds (`ComponentRegistry`): what each kind provides and needs, the singles with their defaults (issue 445), and how a component of a kind is built - filled while the kernel is built, and read once it is. |
 | `caelumora-kernel/src/component/testing.rs` | What tests share to build components: for the tests of the module, facets, kinds of components that provide them, descriptors and the context they are built with; for the tests of a kind that a library or a plugin registers, a component of it built through a kernel (`built`). |
-| `caelumora-kernel/src/content/local.rs` | The `local` storage of content (issue 282): a file per key under the configured root on Caelumora's host, a key's segments its directories - written whole or not at all, as the files of a local workspace are. |
-| `caelumora-kernel/src/content/local_file.rs` | Files on Caelumora's host written whole or not at all (`write_whole`, issue 282), which the local storages of workspaces and of content share. |
-| `caelumora-kernel/src/content/mod.rs` | Where binary content lies (issue 282): the storages of content, each served by one `ContentStorage`, which keeps bytes under keys and asks nothing - who may read or change what a key names is the owner's of what it names, an artifact's version the `ArtifactManager`'s. |
 | `caelumora-kernel/src/dependent.rs` | The dependents of the kernel's kinds, the kernel's own and those of the plugins. |
 | `caelumora-kernel/src/error.rs` | Turning errors into messages that may be shown to users (issue 02). |
 | `caelumora-kernel/src/kernel/acting.rs` | In whose name something acts or is built (`Acting`): what the kernel builds the context of each call from, never handed in by whoever acts. |
 | `caelumora-kernel/src/kernel/actor.rs` | `ParticipantRuntime`: what the actor of a participant runs with in its channel (issue 69), made by the kernel of the participant, and asking the kernel in its name. |
 | `caelumora-kernel/src/kernel/agent.rs` | `AgentRuntime`: the kernel's implementation of the interface it gives the actor of an agent (`caelumora_api::runtime::ActorRuntime`, issue 516). |
-| `caelumora-kernel/src/kernel/builder.rs` | `KernelBuilder`: what makes the `Kernel` of a process - its own services and managers first, then what each plugin registers (issue 323), then what goes with both: the `AgentManager` with the plugins' dependents of agents, and the members of a scope. |
+| `caelumora-kernel/src/kernel/builder.rs` | `KernelBuilder`: what makes the `Kernel` of a process, of its own services and managers and of what each plugin registers. |
 | `caelumora-kernel/src/kernel/call_policy.rs` | `CallPolicy`: the policy of calls (issue 645, T9.4 of the architecture review) - what the kernel decides of a call an agent's work makes: whether the access policy lets it be called (`CallTool`), what the strongest rule of the system, the session and the channel decides of it (issue 13), whether a person who invoked it agreed to it by invoking it, and else whether a person is asked - by a rule, its invoker or its tool's own flag - and could be. |
 | `caelumora-kernel/src/kernel/channel.rs` | `ChannelRuntime`: what a channel is built with (issues 360, 361), and the one source of the runtimes of its participants. |
 | `caelumora-kernel/src/kernel/directories.rs` | How the kernel tells an agent's work where the stores keep its session and its channel on the host (issue 577): an extension of the kernel's, the reader `StoreDirectoriesReader`, found as it is bound from the `StoreDirectories` made beside the entity store, where its type has them. |

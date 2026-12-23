@@ -25,7 +25,8 @@ sentence each, are in [MODULES.md](MODULES.md).
 | `caelumora-locks` | What keeps procedures apart: the trait `Procedure`, the `ProcedureExecutor`, which carries one out while it holds the objects it locks, the proof of a key held that a step takes (`Locked`), and the leases of sessions against the other processes (`SessionLeases`, `SessionLocks`). It holds no subject: the objects it locks and the sessions it leases are named by the domain (`Key`, `SessionId`). See [Managers and controllers](#managers-and-controllers). |
 | `caelumora-users` | The users: the sources of their identities (`UserBackend`), the verification of their credentials (`Credential`), their controllers (`UserController`) and the `UserManager`, which asks the backends in their order and keeps the records of the users; the service `users`, which makes the manager over the chain the configuration names (`UsersPlugin`), of files, the acceptance of anyone and the backends the plugins bring. See [SECURITY.md](SECURITY.md#users). |
 | `caelumora-groups` | The groups: the teams users make (`GroupManager`, `TeamController`) and the groups that sessions, channels and projects keep of their participants and members, as a dependent part of their lifecycles (`ParticipantGroups`); the service `groups`, which makes them over the one lifecycle of groups and tells the policies who belongs to a group (`GroupsPlugin`). See [SECURITY.md](SECURITY.md#groups). |
-| `caelumora-kernel` | Where everything runs, [by subject](#the-kernels-modules): sessions with their channels, agents, workspaces, projects, and beneath them components, content storages, and the binding of the procedures to the kernel. Its centre is the `Kernel`, built once by the `KernelBuilder`. |
+| `caelumora-content` | Where binary content lies: the storages of content (`ContentStorage`), which keep bytes under keys and ask nothing, with the backend `local` (`LocalContentStorage`); the service `content`, which makes the storages the configuration names over the backends the plugins bring (`ContentPlugin`). See [STORAGE.md](STORAGE.md#content). |
+| `caelumora-kernel` | Where everything runs, [by subject](#the-kernels-modules): sessions with their channels, agents, workspaces, projects, and beneath them components and the binding of the procedures to the kernel. Its centre is the `Kernel`, built once by the `KernelBuilder`. |
 | `caelumora-api` | What a library is given and declares: `ActorRuntime`, `WorkRuntime`, the readers, the components, `LibraryBuilder`, the facets of the models, and the errors they answer in. It depends on the domain and the factory alone. |
 | `caelumora-agents` | What an agent does in a channel: both kinds of agent, the one owner of an agent's state in a channel, the turn, and the facets components serve. The essential library (`AgentsLibrary`); without it the program is a chat between users. |
 | `caelumora-rest-api` | The wire of the REST API, so that a client reads it without the server. |
@@ -37,7 +38,7 @@ sentence each, are in [MODULES.md](MODULES.md).
 | `caelumora-skills`, `-artifacts`, `-memory`, `-notes` | Plugins with a library beside them, cut into layers by Cargo features: a kind with its manager, views, routes and components. See [SKILLS.md](SKILLS.md), [TOOLS.md](TOOLS.md#artifacts), [MEMORY.md](MEMORY.md). |
 | `caelumora-subagents`, `-decision` | Plugins that bring one component: a session's sub-agents ([COMMANDS.md](COMMANDS.md#sub-agents)), a channel's `decision_policy` ([CHANNELS.md](CHANNELS.md#choosing-by-what-was-said)). |
 | `caelumora-model`, `-model-ollama`, `-model-comfyui`, `-model-systemone` | The models the platform offers (language, image, decision) as a plugin, and their backends as plugins of the microkernel. See [CONFIGURATION.md](CONFIGURATION.md#the-model). |
-| `caelumora-store-json`, `-store-home`, `-store-postgres`, `-open-terminal` | Plugins of the microkernel that bring backends alone: of the stores ([STORAGE.md](STORAGE.md)) and of the storages of workspaces ([WORKSPACE.md](WORKSPACE.md#storages)). |
+| `caelumora-store-json`, `-store-home`, `-store-postgres`, `-open-terminal` | Plugins of the microkernel that bring backends alone: of the stores ([STORAGE.md](STORAGE.md)), of the storages of content ([STORAGE.md](STORAGE.md#content)) and of the storages of workspaces ([WORKSPACE.md](WORKSPACE.md#storages)). |
 | `caelumora-tool-*`, `-a2a`, `-compaction`, `-functions` | Libraries that bring component kinds alone: tools, external agents, compaction, functions. See [TOOLS.md](TOOLS.md), [AGENT-TURN.md](AGENT-TURN.md#compaction). |
 
 ### The kernel's modules
@@ -47,13 +48,12 @@ kinds have of a manager, controllers, views and procedures. What belongs to a se
 `session`: its channels, the actors, the moderators, the commands, the attachments and the views
 from which everything else is reached.
 
-Beneath the subjects lies what they share: `component`, `content`, the kinds' common
-machinery, and `lock`, which binds the executor of the procedures to the kernel. Only `component`
-reaches back up: its registry registers the moderators and commands of `session`. A procedure over
-several subjects, such as creating a session from a template, lies in `procedure`, which calls the
-subjects and is called by none. `kernel` builds it all and is what the rest is reached through
-(`KernelBuilder`, `Kernel`, `KernelPlugin`).
-A plugin's crate is cut the same way for its kind.
+Beneath the subjects lies what they share: `component`, the kinds' common machinery, and `lock`,
+which binds the executor of the procedures to the kernel. Only `component` reaches back up: its
+registry registers the moderators and commands of `session`. A procedure over several subjects, such
+as creating a session from a template, lies in `procedure`, which calls the subjects and is called
+by none. `kernel` builds it all and is what the rest is reached through (`KernelBuilder`, `Kernel`,
+`KernelPlugin`). A plugin's crate is cut the same way for its kind.
 
 ## The microkernel
 
@@ -75,12 +75,11 @@ does.
 The services of today are the policies, which bind the memberships of the groups (`PoliciesPlugin`),
 the event bus (`EventsPlugin`), the locks, the secrets (`SecretsPlugin`), the stores, which open
 their backends (`StorePlugin`), the users (`UsersPlugin`), the groups, which provide the memberships
-(`GroupsPlugin`), the kernel, which loads its seed as it opens (`KernelPlugin`), and those of the
-plugins that bring backends of them, which provide their factories to the service they serve
-(`BackendFactories`). The kernel reaches the frontends alone. Its plugins and libraries register
-with the `KernelBuilder`.
-Which crate leaves the kernel as a service of its own, and when, is epic
-[692](../issues/692-epic-a-service-architecture.md).
+(`GroupsPlugin`), the content (`ContentPlugin`), the kernel, which loads its seed as it opens
+(`KernelPlugin`), and those of the plugins that bring backends of them, which provide their
+factories to the service they serve (`BackendFactories`). The kernel reaches the frontends alone.
+Its plugins and libraries register with the `KernelBuilder`. Which crate leaves the kernel as a
+service of its own, and when, is epic [692](../issues/692-epic-a-service-architecture.md).
 
 ## Plugins
 

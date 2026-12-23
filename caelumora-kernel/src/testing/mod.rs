@@ -63,6 +63,7 @@ use caelumora_api::library::Library;
 use caelumora_api::session_operations::InvokedIn;
 use caelumora_api::workspace::files::{WorkspaceFilesReader, WorkspacePath};
 use caelumora_api::workspace::WorkspaceError;
+use caelumora_content::plugin::ContentPlugin;
 use caelumora_domain::actor::ActorEvent;
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::agent::testing::make_personality;
@@ -442,6 +443,7 @@ impl TestKernel {
         platform.push(Arc::new(SecretsPlugin::over(secrets)));
         platform.push(Arc::new(UsersPlugin::new(config.users.clone())));
         platform.push(Arc::new(GroupsPlugin));
+        platform.push(Arc::new(ContentPlugin::new(config.content.clone())));
         platform.push(Arc::new(StorePlugin::over(store)));
         platform.push(Arc::new(Parts {
             config,
@@ -458,8 +460,8 @@ impl TestKernel {
 
 /// The plugin of the microkernel a `TestKernel` is built by: the service `locks`, and the service
 /// `kernel`, which puts the kernel it builds, or why it could not, into `built`. It holds the parts
-/// of the `TestKernel` but its policies, its secrets, its users, its groups, its stores and its
-/// platform, which are plugins of their own.
+/// of the `TestKernel` but its policies, its secrets, its users, its groups, its storages of
+/// content, its stores and its platform, which are plugins of their own.
 struct Parts {
     config: AppConfig,
     /// Taken as the service `kernel` is made.
@@ -516,6 +518,7 @@ pub async fn kernel_of(
     platform.push(Arc::new(SecretsPlugin::new(config.secrets.clone())));
     platform.push(Arc::new(UsersPlugin::new(config.users.clone())));
     platform.push(Arc::new(GroupsPlugin));
+    platform.push(Arc::new(ContentPlugin::new(config.content.clone())));
     platform.push(Arc::new(StorePlugin::new(config.persistence.clone())));
     platform.push(Arc::new(KernelPlugin::new(config, plugins, Vec::new())));
     let wired = microkernel_with(platform).build()?;

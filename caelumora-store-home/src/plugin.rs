@@ -5,8 +5,8 @@
 use crate::{HomeContent, HomeContentConfig, HomeLocks, HomeStore, HomeStoreConfig, HOME};
 use caelumora_api::component::{FactoryError, Params};
 use caelumora_api::error::RegisteredTwice;
+use caelumora_content::ContentStorage;
 use caelumora_factory::{BackendFactories, Backends};
-use caelumora_kernel::content::ContentStorage;
 use caelumora_locks::SessionLocks;
 use caelumora_microkernel::{Plugin, PluginBuilder, Reach, ServiceDecl, WiringError};
 use caelumora_store::directories::StoreDirectories;

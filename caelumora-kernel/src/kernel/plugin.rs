@@ -2,16 +2,16 @@
 
 use super::{Kernel, KernelBuilder};
 use crate::backend::brought;
-use crate::content::ContentStorage;
 use crate::plugin::Plugin;
 use crate::workspace::storage::WorkspaceStorage;
 use anyhow::Result;
 use async_trait::async_trait;
 use caelumora_api::component::Services;
 use caelumora_api::library::Library;
+use caelumora_content::ContentStorage;
 use caelumora_domain::config::AppConfig;
 use caelumora_events::bus::EventBus;
-use caelumora_factory::{BackendError, BackendFactories, Backends};
+use caelumora_factory::{BackendError, BackendFactories, Backends, NamedBackends};
 use caelumora_groups::{GroupManager, ParticipantGroups};
 use caelumora_locks::{ProcedureExecutor, SessionLeases, SessionLocks};
 use caelumora_microkernel::{
@@ -40,9 +40,10 @@ const LOCKS: &str = "locks";
 /// | `kernel` | `Kernel` | the seed |
 ///
 /// The kernel uses the stores (`Persistence`), the secrets (`SecretManager`), the users
-/// (`UserManager`), the groups (`GroupManager`, `ParticipantGroups`) and the `EventBus` beside
-/// them, which the plugins of the stores, of the secrets, of the users, of the groups and of the
-/// bus provide; it checks by the policies its stores check by.
+/// (`UserManager`), the groups (`GroupManager`, `ParticipantGroups`), the storages of content
+/// (`NamedBackends<dyn ContentStorage>`) and the `EventBus` beside them, which the plugins of the
+/// stores, of the secrets, of the users, of the groups, of the content and of the bus provide; it
+/// checks by the policies its stores check by.
 pub struct KernelPlugin {
     composition: Arc<Composition>,
 }
@@ -150,8 +151,8 @@ pub(crate) fn kernel_service(
         .uses::<EventBus>()
         .uses::<ProcedureExecutor>()
         .uses::<SessionLeases>()
+        .uses::<NamedBackends<dyn ContentStorage>>()
         .needs::<dyn BackendFactories<dyn WorkspaceStorage>>()
-        .needs::<dyn BackendFactories<dyn ContentStorage>>()
         .needs::<dyn BackendFactories<dyn StoreDirectories>>();
     plugins.iter().fold(kernel, |kernel, plugin| plugin.wired(kernel))
 }
@@ -195,6 +196,7 @@ mod tests {
     use crate::workspace::storage::WorkspaceStorage;
     use caelumora_api::component::service_of;
     use caelumora_api::component::NoParams;
+    use caelumora_content::plugin::ContentPlugin;
     use caelumora_domain::config::BackendConfig;
     use caelumora_domain::lock::Key;
     use caelumora_domain::query::Query;
@@ -297,6 +299,7 @@ mod tests {
         let secrets = Arc::new(SecretsPlugin::new(config.secrets.clone()));
         let users = Arc::new(UsersPlugin::new(config.users.clone()));
         let groups = Arc::new(GroupsPlugin);
+        let content = Arc::new(ContentPlugin::new(config.content.clone()));
         let stores = Arc::new(StorePlugin::new(config.persistence.clone()));
         let plugin = Arc::new(KernelPlugin::new(config, vec![notes], vec![]));
         let noted = Arc::clone(&log);
@@ -311,8 +314,17 @@ mod tests {
             },
         ));
 
-        let platform: Vec<Arc<dyn caelumora_microkernel::Plugin>> =
-            vec![Arc::new(EventsPlugin), noting, policies, secrets, users, groups, stores, plugin];
+        let platform: Vec<Arc<dyn caelumora_microkernel::Plugin>> = vec![
+            Arc::new(EventsPlugin),
+            noting,
+            policies,
+            secrets,
+            users,
+            groups,
+            content,
+            stores,
+            plugin,
+        ];
         let wired = MicrokernelBuilder::new().with_platform(platform).build().unwrap();
         let made = log.noted();
         assert!(made.iter().all(|what| what.starts_with("kind ")), "nothing opened: {made:?}");
@@ -359,6 +371,7 @@ mod tests {
             Arc::new(SecretsPlugin::new(config.secrets.clone())),
             Arc::new(UsersPlugin::new(config.users.clone())),
             Arc::new(GroupsPlugin),
+            Arc::new(ContentPlugin::new(config.content.clone())),
             Arc::new(StorePlugin::over(stores)),
             Arc::<SharedStore>::clone(&shared),
             Arc::new(KernelPlugin::new(config, Vec::new(), Vec::new())),

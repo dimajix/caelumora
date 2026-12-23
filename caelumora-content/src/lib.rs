@@ -1,39 +1,39 @@
-//! Where binary content lies (issue 282): the storages of content, each
-//! served by one `ContentStorage`, which keeps bytes under keys and asks
-//! nothing - who may read or change what a key names is the owner's of what
-//! it names, an artifact's version the `ArtifactManager`'s. Each owner keeps
-//! its content in a key space of its own, the first segment of its keys
-//! (`artifacts/…`), so that one storage serves them all and removes what one
+//! Where binary content lies: the storages of content (`ContentStorage`), which keep bytes under
+//! keys and ask nothing, and the service `content` that makes them (`plugin`).
+//!
+//! Who may read or change what a key names is the owner's of what it names, an artifact's version
+//! the `ArtifactManager`'s. Each owner keeps its content in a key space of its own, the first
+//! segment of its keys (`artifacts/…`), so that one storage serves them all and removes what one
 //! owner keeps of a thing by the prefix of its keys (`remove_under`).
 //!
-//! A storage is a backend (issue 324): made by the factory registered for its type - `local` here
-//! (`register_backends`), others by a plugin, such as an object store (issue 272) - from its
-//! parameters. The storages the configuration names (`content.storage`) are made when the kernel is
-//! built, once for the process, and handed to their owners by name (`NamedBackends`).
+//! A storage is a backend, made from its parameters by the factory registered for its type. The
+//! service brings `local`; a plugin may bring others, such as an object store. The storages the
+//! configuration names (`content.storage`) are made by the service, once for the process, and
+//! handed to their owners by name (`NamedBackends`).
 
 mod local;
-pub(crate) mod local_file;
+pub mod local_file;
+pub mod plugin;
 
 pub use local::LocalContentStorage;
 
 use async_trait::async_trait;
 use caelumora_api::content::ByteStream;
 use caelumora_api::error::ContentError;
-use caelumora_api::error::RegisteredTwice;
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::digest::{ContentDigest, Digest};
-use caelumora_factory::Backends;
 use futures::StreamExt;
 use std::fmt;
 use std::sync::{Arc, Mutex, PoisonError};
 use tracing::warn;
 
+/// What a storage of content answers.
 pub type ContentResult<T> = Result<T, ContentError>;
 
-/// A storage of binary content (issue 282): bytes under keys, nothing of permissions. A key is a
-/// path of segments separated by `/` - its first the key space of its owner -, and what lies under
-/// a key is kept whole or not at all. The service a storage of content is a backend of (issue 324):
-/// the kernel brings `local`, a plugin may register another.
+/// A storage of binary content: bytes under keys, nothing of permissions. A key is a path of
+/// segments separated by `/`, whose first is the key space of its owner. What lies under a key is
+/// kept whole or not at all. A backend of the service `content`, which brings `local`; a plugin may
+/// register another.
 #[async_trait]
 pub trait ContentStorage: Send + Sync + fmt::Debug {
     /// Keeps `content` under `key`, at most `limit` bytes, or nothing;
@@ -43,9 +43,9 @@ pub trait ContentStorage: Send + Sync + fmt::Debug {
     async fn get(&self, key: &str) -> ContentResult<(u64, ByteStream)>;
     /// Removes what lies under `key`; nothing there is no error.
     async fn delete(&self, key: &str) -> ContentResult<()>;
-    /// Puts a copy of what lies under `from` under `to`, as cheaply as the backend can (issue
-    /// 282): two keys, each removed on its own. A backend may share the bytes between them - a
-    /// hard link, keys it counts itself (issue 535) - as long as removing one leaves the other.
+    /// Puts a copy of what lies under `from` under `to`, as cheaply as the backend can: two keys,
+    /// each removed on its own. A backend may share the bytes between them, by a hard link or by
+    /// keys it counts itself, as long as removing one leaves the other.
     ///
     /// # Errors
     /// `NotFound` if nothing lies under `from`.
@@ -60,7 +60,7 @@ pub trait ContentStorage: Send + Sync + fmt::Debug {
 
 /// Keeps `content`, said to be `size` bytes, under `key` in `storage`, at most `limit` bytes, and
 /// answers the digest of its bytes (`digest::content`), taken as they are kept - by an owner that
-/// records what it keeps (issue 282). What is not as large as it was said to be is removed again.
+/// records what it keeps. What is not as large as it was said to be is removed again.
 ///
 /// # Errors
 /// `TooLarge` for more than `limit` bytes, said or kept, `Changed` for other than `size`, and what
@@ -94,17 +94,6 @@ pub async fn keep_digested(
             Err(ContentError::Changed)
         }
     }
-}
-
-/// Registers the kernel's storages of content with `backends`: `local`.
-///
-/// # Errors
-/// `RegisteredTwice` if what it registers is registered already.
-pub(crate) fn register_backends(
-    origin: &str,
-    backends: &mut Backends<dyn ContentStorage>,
-) -> Result<(), RegisteredTwice> {
-    local::register_backend(origin, backends)
 }
 
 #[cfg(test)]

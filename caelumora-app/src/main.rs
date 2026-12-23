@@ -16,6 +16,7 @@ use caelumora_api::library::Library;
 use caelumora_artifacts::library::ArtifactsLibrary;
 use caelumora_artifacts::plugin::ArtifactsPlugin;
 use caelumora_compaction::library::CompactionLibrary;
+use caelumora_content::plugin::ContentPlugin;
 use caelumora_decision::plugin::DecisionPlugin;
 use caelumora_domain::config::AppConfig;
 use caelumora_events::plugin::EventsPlugin;
@@ -83,8 +84,9 @@ struct Args {
 }
 
 /// The kernel of the program, as `plugin` makes it of the services it is wired with, under the
-/// policies of `policies`, over the vaults of `secrets`, the users of `users`, the groups and the
-/// stores of `stores`: built, its stores opened and its seed loaded.
+/// policies of `policies`, over the vaults of `secrets`, the users of `users`, the groups, the
+/// storages of content of `content` and the stores of `stores`: built, its stores opened and its
+/// seed loaded.
 ///
 /// # Errors
 /// As `MicrokernelBuilder::build` and `WiredMicrokernel::open`.
@@ -92,6 +94,7 @@ async fn kernel_of(
     policies: PoliciesPlugin,
     secrets: SecretsPlugin,
     users: UsersPlugin,
+    content: ContentPlugin,
     stores: StorePlugin,
     plugin: KernelPlugin,
 ) -> Result<Arc<Kernel>> {
@@ -101,6 +104,7 @@ async fn kernel_of(
         Arc::new(secrets),
         Arc::new(users),
         Arc::new(GroupsPlugin),
+        Arc::new(content),
         Arc::new(stores),
         Arc::new(plugin),
     ];
@@ -126,9 +130,10 @@ async fn main() -> Result<()> {
     let policies = PoliciesPlugin::new(&config);
     let secrets = SecretsPlugin::new(config.secrets.clone());
     let users = UsersPlugin::new(config.users.clone());
+    let content = ContentPlugin::new(config.content.clone());
     let stores = StorePlugin::new(config.persistence.clone());
     let plugin = KernelPlugin::new(config.clone(), plugins(&rest_plugins), libraries());
-    let kernel = kernel_of(policies, secrets, users, stores, plugin).await?;
+    let kernel = kernel_of(policies, secrets, users, content, stores, plugin).await?;
     // Whether the agents of the running sessions exist, and the delegations let go in them,
     // followed as long as the server runs.
     let _followed = SessionFollower::spawn(&kernel);
@@ -411,10 +416,11 @@ mod tests {
         let (plugins, libraries) = (plugins(&rest_plugins()), libraries());
         let secrets = SecretsPlugin::new(config.secrets.clone());
         let users = UsersPlugin::new(config.users.clone());
+        let content = ContentPlugin::new(config.content.clone());
         let plugin = KernelPlugin::new(config, plugins, libraries);
         let stores = StorePlugin::over(store.clone());
         let policies = PoliciesPlugin::over(policies, Binding::default());
-        (kernel_of(policies, secrets, users, stores, plugin).await.unwrap(), store)
+        (kernel_of(policies, secrets, users, content, stores, plugin).await.unwrap(), store)
     }
 
     /// Every component kind of the program refuses a parameter it does not
@@ -714,10 +720,11 @@ mod tests {
             let (plugins, libraries) = (plugins(&rest_plugins()), libraries());
             let secrets = SecretsPlugin::new(config.secrets.clone());
             let users = UsersPlugin::new(config.users.clone());
+            let content = ContentPlugin::new(config.content.clone());
             let stores = StorePlugin::over(Persistence::in_memory(policies.clone()));
             let plugin = KernelPlugin::new(config, plugins, libraries);
             let policies = PoliciesPlugin::over(policies, Binding::default());
-            kernel_of(policies, secrets, users, stores, plugin).await
+            kernel_of(policies, secrets, users, content, stores, plugin).await
         };
         let example = AppConfig::load(example("config.yaml")).unwrap();
         let kernel = kernel_with(example.workspaces).await.expect("every type is known");

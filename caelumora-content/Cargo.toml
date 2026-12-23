@@ -1,0 +1,31 @@
+[package]
+name = "caelumora-content"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+caelumora-api.workspace = true
+caelumora-domain.workspace = true
+caelumora-factory.workspace = true
+caelumora-microkernel.workspace = true
+caelumora-secrets.workspace = true
+caelumora-security.workspace = true
+async-trait.workspace = true
+futures.workspace = true
+serde.workspace = true
+tokio = { workspace = true, features = ["fs", "io-util"] }
+tokio-util = { workspace = true, features = ["io"] }
+tracing.workspace = true
+uuid = { workspace = true, features = ["v4"] }
+
+[dev-dependencies]
+caelumora-secrets = { workspace = true, features = ["test-support"] }
+caelumora-security = { workspace = true, features = ["test-support"] }
+bytes.workspace = true
+serde_json.workspace = true
+tempfile.workspace = true
+tokio = { workspace = true, features = ["macros", "rt"] }
+
+[lints]
+workspace = true

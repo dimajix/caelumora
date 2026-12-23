@@ -473,6 +473,7 @@ dependencies = [
  "caelumora-api",
  "caelumora-artifacts",
  "caelumora-compaction",
+ "caelumora-content",
  "caelumora-decision",
  "caelumora-domain",
  "caelumora-events",
@@ -524,6 +525,7 @@ dependencies = [
  "bytes",
  "caelumora-agents",
  "caelumora-api",
+ "caelumora-content",
  "caelumora-domain",
  "caelumora-entity",
  "caelumora-events",
@@ -562,6 +564,28 @@ dependencies = [
  "thiserror",
  "tokio",
  "tracing",
+]
+
+[[package]]
+name = "caelumora-content"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "bytes",
+ "caelumora-api",
+ "caelumora-domain",
+ "caelumora-factory",
+ "caelumora-microkernel",
+ "caelumora-secrets",
+ "caelumora-security",
+ "futures",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tokio-util",
+ "tracing",
+ "uuid",
 ]
 
 [[package]]
@@ -689,6 +713,7 @@ dependencies = [
  "axum",
  "bytes",
  "caelumora-api",
+ "caelumora-content",
  "caelumora-domain",
  "caelumora-entity",
  "caelumora-events",
@@ -1044,9 +1069,9 @@ dependencies = [
  "async-trait",
  "bytes",
  "caelumora-api",
+ "caelumora-content",
  "caelumora-domain",
  "caelumora-factory",
- "caelumora-kernel",
  "caelumora-locks",
  "caelumora-microkernel",
  "caelumora-security",
@@ -1265,6 +1290,7 @@ dependencies = [
  "caelumora-api",
  "caelumora-artifacts",
  "caelumora-compaction",
+ "caelumora-content",
  "caelumora-decision",
  "caelumora-domain",
  "caelumora-events",

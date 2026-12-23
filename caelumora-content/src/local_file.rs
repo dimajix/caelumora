@@ -1,5 +1,4 @@
-//! Files on Caelumora's host written whole or not at all (`write_whole`, issue 282), which the
-//! local storages of workspaces and of content share.
+//! Files on Caelumora's host written whole or not at all (`write_whole`).
 
 use caelumora_api::content::ByteStream;
 use futures::StreamExt;
@@ -18,7 +17,7 @@ fn partial(target: &Path) -> PathBuf {
 
 /// Why writing a file whole failed (`write_whole`).
 #[derive(Debug)]
-pub(crate) enum WriteFailure {
+pub enum WriteFailure {
     /// More than the limit came.
     TooLarge,
     /// What was to be written broke off.
@@ -30,7 +29,7 @@ pub(crate) enum WriteFailure {
 /// Writes `content` to `target` whole, at most `limit` bytes, or not at
 /// all: into a file beside it, renamed over it once complete. The directory
 /// it lies in must exist. Answers how many bytes were written.
-pub(crate) async fn write_whole(
+pub async fn write_whole(
     target: &Path,
     mut content: ByteStream,
     limit: u64,

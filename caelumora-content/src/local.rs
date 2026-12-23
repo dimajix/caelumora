@@ -1,9 +1,11 @@
-//! The `local` storage of content (issue 282): a file per key under the
-//! configured root on Caelumora's host, a key's segments its directories -
-//! written whole or not at all, as the files of a local workspace are.
+//! The `local` storage of content (`LocalContentStorage`): a file per key under a root on
+//! Caelumora's host.
+//!
+//! A key's segments are its directories, and a file is written whole or not at all, as the files of
+//! a local workspace are.
 
 use super::{ContentResult, ContentStorage};
-use crate::content::local_file::{write_whole, WriteFailure};
+use crate::local_file::{write_whole, WriteFailure};
 use async_trait::async_trait;
 use caelumora_api::component::Params;
 use caelumora_api::content::ByteStream;
@@ -37,7 +39,7 @@ impl Params for LocalContentConfig {}
 ///
 /// # Errors
 /// `RegisteredTwice` if what it registers is registered already.
-pub(super) fn register_backend(
+pub(crate) fn register_backend(
     origin: &str,
     backends: &mut Backends<dyn ContentStorage>,
 ) -> Result<(), RegisteredTwice> {

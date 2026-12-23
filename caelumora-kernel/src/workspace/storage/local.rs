@@ -10,7 +10,6 @@ use super::{
     check_max_file_bytes, check_max_run_secs, default_max_file_bytes, default_max_run_secs,
     ProcessKey, WorkspaceStorage,
 };
-use crate::content::local_file::{write_whole, WriteFailure};
 use async_trait::async_trait;
 use caelumora_api::component::{FactoryError, FactoryResult, Params};
 use caelumora_api::content::ByteStream;
@@ -20,6 +19,7 @@ use caelumora_api::workspace::files::{
 };
 use caelumora_api::workspace::shell::Shell;
 use caelumora_api::workspace::{StorageError, StorageResult};
+use caelumora_content::local_file::{write_whole, WriteFailure};
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::workspace::WorkspaceId;
 use caelumora_factory::Backends;

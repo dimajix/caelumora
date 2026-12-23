@@ -57,3 +57,6 @@ question 15).
 
 - **2026-12-23** — Opened as the content's step of
   [696](696-the-subjects-into-crates-of-their-own.md), after the groups'.
+- **2026-12-23** — The maintainer accepted the plan: the service provides the storages by their
+  names (`NamedBackends<dyn ContentStorage>`), and its backends are given the policies and the
+  secrets, as the kernel gave them.

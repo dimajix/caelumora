@@ -28,6 +28,7 @@ use caelumora_api::library::Library;
 use caelumora_artifacts::library::ArtifactsLibrary;
 use caelumora_artifacts::plugin::ArtifactsPlugin;
 use caelumora_compaction::library::CompactionLibrary;
+use caelumora_content::plugin::ContentPlugin;
 use caelumora_decision::plugin::DecisionPlugin;
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::agent::Personality;
@@ -253,6 +254,7 @@ async fn kernel_of(config: &AppConfig, log: LogTarget) -> Result<Arc<Kernel>> {
     let policies = PoliciesPlugin::new(config);
     let secrets = SecretsPlugin::new(config.secrets.clone());
     let users = UsersPlugin::new(config.users.clone());
+    let content = ContentPlugin::new(config.content.clone());
     let stores = StorePlugin::new(config.persistence.clone());
     let plugin = KernelPlugin::new(config.clone(), plugins(), libraries(log));
     let events: Arc<dyn microkernel::Plugin> = Arc::new(EventsPlugin);
@@ -261,6 +263,7 @@ async fn kernel_of(config: &AppConfig, log: LogTarget) -> Result<Arc<Kernel>> {
         Arc::new(secrets),
         Arc::new(users),
         Arc::new(GroupsPlugin),
+        Arc::new(content),
         Arc::new(stores),
         Arc::new(plugin),
     ];
