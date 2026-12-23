@@ -1066,11 +1066,11 @@ impl Drop for EndOfRun<'_> {
 }
 
 impl UserActor {
-    /// The context this user acts in, here: what the commands they run and
-    /// what they ask of the channel are checked in. What they send is
-    /// admitted in the context the channel builds for them (issue 516).
+    /// The context this user acts in, here: what the commands they run and what they ask of the
+    /// channel are checked in. What they send is admitted in the context the channel builds for
+    /// them.
     pub(crate) fn security_context(&self) -> SecurityContext {
-        self.participant_runtime.acting_for(self.id)
+        self.participant_runtime.acting().context_for(self.id)
     }
 }
 
