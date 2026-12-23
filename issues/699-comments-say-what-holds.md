@@ -35,3 +35,9 @@ of every `#[expect]` names what is to be simplified.
 *   2026-12-19: the comments of `caelumora-entity` brought in line as it moved, within step 3 of
     epic [692](692-epic-a-service-architecture.md) (issue
     [694](694-the-entity-machinery-into-a-library.md)), with those the step adds in other crates.
+*   2026-12-23: within issue [718](718-an-agent-finds-its-way-by-reading-the-code.md), the
+    maintainer decided that this issue also sharpens the first sentences of the module docs. Each
+    is the module's line in the generated module map (`docs/MODULES.md`), so it stands alone, says
+    the concept in the documents' words, names the module's main type if it has one, and fits in
+    two lines of `//!` (CODING-GUIDELINES.md, *Module docs*). In the map of 2026-12-23, 183 run
+    over 250 characters.

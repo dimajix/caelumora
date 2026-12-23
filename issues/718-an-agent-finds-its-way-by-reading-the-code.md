@@ -133,3 +133,7 @@ they are no part of the rulebook. What the rulebook gains is the pointer to them
   `scripts/documents.sh`, run by the pre-commit hook, finds a document of `docs/` the section
   does not link and a link there to a document that does not exist. ARCHITECTURE.md names the
   module map under *Crates*.
+- **2026-12-23** — Asked for by the maintainer: CODING-GUIDELINES.md (*Module docs*) says that the
+  first sentence is searched in the module map, so it stands alone, says the concept in the
+  documents' words, names the main type and fits in two lines of `//!`; a module without such a
+  sentence gets it when its content changes anyway.

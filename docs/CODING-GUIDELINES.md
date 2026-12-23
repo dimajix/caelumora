@@ -14,7 +14,8 @@ reported.
     ([Checked by tools](#checked-by-tools)).
 *   Comments say what holds: no issue numbers, no history, no callers
     ([Comments and documentation](#comments-and-documentation)).
-*   Every module begins with `//!` whose first sentence names its one responsibility.
+*   Every module begins with `//!` whose first sentence names its one responsibility, in two lines
+    of `//!` at most ([Module docs](#comments-and-documentation)).
 *   Doc comments: first sentence standing alone, then only what the signature does not say.
 *   No `unwrap()` or `expect()` in production code.
 *   A trait method answers a specific error type, never `anyhow`, but for the few named in
@@ -116,10 +117,12 @@ What no tool checks:
     (` - … -`); a list instead of a chain of semicolons. A doc comment longer than its code is a
     sign the concept is not clear.
 *   **Module docs** (`//!`): the first sentence names the module's one responsibility, without
-    "and also"; details follow. It stands alone as the module's line in [MODULES.md](MODULES.md).
-    A change after which it no longer holds is a [finding](../AGENTS.md#findings). A module
-    without it gets it when its content changes anyway; a mechanical change across many modules
-    does not count.
+    "and also"; details follow. It is the module's line in [MODULES.md](MODULES.md), which is
+    searched to find where something lies. So the first sentence stands alone, says the concept in
+    the words the documents use for it, names the module's main type if it has one, and fits in
+    two lines of `//!`. A change after which it no longer holds is a
+    [finding](../AGENTS.md#findings). A module without such a sentence gets it when its content
+    changes anyway; a mechanical change across many modules does not count.
 *   **Plain comments** (`//`) say why, where the code does not show it.
 *   **Wrapping:** prose in comments (Rust and TypeScript) and in Markdown (`docs/`, `issues/`,
     `AGENTS.md`, `.claude/agents/`) wraps at 100 characters. Headings, table rows, code blocks,
