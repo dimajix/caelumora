@@ -1,6 +1,6 @@
 # 718 — An agent finds its way by reading the code
 
-**Status:** open
+**Status:** in progress
 **Type:** feature
 **Priority:** medium
 **Area:** Maintenance
@@ -97,3 +97,6 @@ they are no part of the rulebook. What the rulebook gains is the pointer to them
 ## History
 
 - **2026-12-23** — Opened from a discussion with the maintainer on how agents find their way.
+- **2026-12-23** — Step 1: step 1 of the workflow (AGENTS.md) and *Creating a new issue*
+  (`issues/README.md`) search `issues/INDEX.md` by the terms and area of the work instead of
+  reading it.

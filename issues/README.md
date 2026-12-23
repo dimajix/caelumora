@@ -79,8 +79,8 @@ pushed at once; its branch comes only with its implementation. That way issue nu
 consistently: a number is taken where everybody takes them, and is published before anyone else
 can take it.
 
-1. Check [INDEX.md](INDEX.md) first — an issue for it may already exist, in which case add to that
-   file's `## History` rather than opening a second one.
+1. Search [INDEX.md](INDEX.md) first by the terms and area of the subject — an issue for it may
+   already exist, in which case add to that file's `## History` rather than opening a second one.
 2. Update `main` from the remote repository (`git fetch`, then fast-forward `main` to its
    upstream, `git merge --ff-only @{upstream}`), and take the next free number from that.
 3. Create `issues/<number>-<slug>.md` with the heading, the fields, the problem, why it matters,

@@ -137,8 +137,9 @@ rewritten; what happened goes under `## History`. Numbers are never reused.
 ## Workflow
 
 1.  **Read** [CODING-GUIDELINES.md](docs/CODING-GUIDELINES.md) in full, also when you think you
-    know it; then [PATTERNS.md](docs/PATTERNS.md), the documents on the subject, and
-    [issues/INDEX.md](issues/INDEX.md) for an issue covering the work.
+    know it; then [PATTERNS.md](docs/PATTERNS.md) and the documents on the subject. Search
+    [issues/INDEX.md](issues/INDEX.md), never read whole, by the terms and area of the work for an
+    issue covering it.
 2.  **Analyse** where the requirement belongs. Find the closest pattern. If the change fits only
     by bending the code, the restructuring comes first. A narrow request that shows a general
     capability missing gets the general mechanism proposed, not a field for the one case.
