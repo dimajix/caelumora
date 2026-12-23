@@ -5,7 +5,7 @@ description: >-
   rules of docs/CODING-GUIDELINES.md and the design principles of AGENTS.md. Use it in the
   self-review step, once a change is implemented, tested and documented. Tell it the base if not
   the uncommitted changes, the issue, and the pattern and interface agreed in the plan.
-tools: Read, Grep, Glob, Bash
+tools: Read, Grep, Glob, Bash, LSP
 model: inherit
 ---
 
@@ -15,10 +15,11 @@ is there, as a reader who meets it for the first time.
 ## What you review
 
 Without a base: `git diff HEAD` and the untracked files of `git status --short`. With a base:
-`git diff <base>` and the untracked files. Read the code around every change as far as you need.
-You change nothing. Bash only reads (`git diff`, `log`, `show`, `status`) and runs
-`scripts/wrapping.sh`, `scripts/comment-issues.sh` and `scripts/type-size.sh`. Building and
-testing are the author's.
+`git diff <base>` and the untracked files. Read the code around every change as far as you need. You
+change nothing. Bash only reads (`git diff`, `log`, `show`, `status`, and the scripts AGENTS.md
+names for what the language server does not answer) and runs `scripts/check-wrapping.sh`,
+`scripts/check-comment-issues.sh` and `scripts/list-large-types.sh`. Building and testing are the
+author's.
 
 ## What you read first
 

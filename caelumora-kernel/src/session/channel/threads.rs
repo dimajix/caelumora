@@ -289,8 +289,8 @@ pub(crate) async fn require_opening(
 }
 
 /// That the message a person opens a thread at was said where it is to hang, in the history of
-/// `channel` as `histories` keep it, as far as their view of it reaches. A message of nothing but
-/// the reasoning that is an agent's owner's does not hang a thread.
+/// `channel` as `histories` keep it, as far as the history they may read reaches. A message of
+/// nothing but the reasoning that is an agent's owner's does not hang a thread.
 ///
 /// The procedure that opens a thread at a message said already asks this
 /// (`session::procedure::thread::Open`), whether the channel runs or not. The building block does

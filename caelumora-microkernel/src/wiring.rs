@@ -293,7 +293,7 @@ struct Provider {
 
 impl Provider {
     /// Requires that its reach admits `client`, named `name`, to `interface`: a client is handed
-    /// only what its circle and role may reach.
+    /// only what its trust and role may reach.
     ///
     /// # Errors
     /// `Unreachable` if it does not.
@@ -306,9 +306,9 @@ impl Provider {
         if admits(self.reach, client) {
             return Ok(());
         }
-        let Client { circle, role } = client;
+        let Client { trust, role } = client;
         let (client, interface) = (name.to_string(), interface.name);
-        Err(WiringError::Unreachable { client, interface, circle, role })
+        Err(WiringError::Unreachable { client, interface, trust, role })
     }
 }
 

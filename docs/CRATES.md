@@ -12,7 +12,7 @@ An arrow points from a crate to one it depends on. A dashed arrow is a dependenc
 named by the feature that brings it. An arrow from a box stands for an arrow from each crate in it,
 drawn so where every one of them has it.
 
-<!-- crate-graph.sh: graph -->
+<!-- gen-crate-graph.sh: graph -->
 ```mermaid
 flowchart TD
     subgraph both["Plugin and library"]
@@ -100,7 +100,7 @@ flowchart TD
     kernel & store_home & subagents --> locks
     kernel & model_systemone & open_terminal & rest_server & store & store_postgres & users --> secrets
 ```
-<!-- crate-graph.sh: end -->
+<!-- gen-crate-graph.sh: end -->
 
 ## The programs
 
@@ -109,12 +109,12 @@ libraries it runs with, and the crates beneath them. Drawn into the graph, their
 every crate, so they are listed here instead, each with the crates it depends on directly, and with
 those it takes with other features than their default ones.
 
-<!-- crate-graph.sh: programs -->
+<!-- gen-crate-graph.sh: programs -->
 | Program | Depends on |
 |---|---|
 | `caelumora-app` | every crate of the graph but `caelumora-entity`, `caelumora-factory`, `caelumora-locks`, `caelumora-rest-api` and `caelumora-store-home` |
 | `caelumora-tui` | every crate of the graph but `caelumora-entity`, `caelumora-factory`, `caelumora-locks`, `caelumora-rest-api` and `caelumora-rest-server`; `caelumora-artifacts`, `caelumora-memory`, `caelumora-notes` and `caelumora-skills` with `kernel` and `library` alone |
-<!-- crate-graph.sh: end -->
+<!-- gen-crate-graph.sh: end -->
 
 Until issue [522](../issues/522-two-crates-named-model.md), `caelumora-domain` was named
 `caelumora-model`, `caelumora-model` `caelumora-models` and `caelumora-model-ollama`
@@ -139,14 +139,14 @@ The graph is not only what has grown, but holds rules of the design:
     and a plugin of the kernel name it by them.
 *   A library links the API, the domain and other libraries, never the kernel, `caelumora-security`
     or `caelumora-store` (issues 516, 517): it reaches the kernel through the API alone, and nothing
-    that decides is there for it to name. `scripts/library-deps.sh` checks it, from the pre-commit
-    hook, for the libraries and for the library side of the crates that are a plugin and a library
-    at once - without their features, and with `library` alone. `caelumora-agents` links the kernel
-    and the stores only with `test-support`, the feature its tests and those of other libraries
-    build the kernel's world with.
+    that decides is there for it to name. `scripts/check-library-deps.sh` checks it, from the
+    pre-commit hook, for the libraries and for the library side of the crates that are a plugin and
+    a library at once - without their features, and with `library` alone. `caelumora-agents` links
+    the kernel and the stores only with `test-support`, the feature its tests and those of other
+    libraries build the kernel's world with.
 *   `caelumora-microkernel` and `caelumora-factory` link no crate of the workspace: the one wires
     services by type, the other makes a backend or a component of its configuration, and neither
-    knows a subject. `scripts/library-deps.sh` checks it.
+    knows a subject. `scripts/check-library-deps.sh` checks it.
 *   A plugin of the kernel links the kernel, which it extends (see [PLUGINS.md](PLUGINS.md)). A
     plugin of the microkernel alone, as `caelumora-events`, `caelumora-security`
     (`PoliciesPlugin`), `caelumora-secrets` (`SecretsPlugin`), `caelumora-store` (`StorePlugin`),
@@ -193,22 +193,22 @@ plugin or library, and the namespace of its texts, is the crate's name without `
 
 ## How the graph is written
 
-The graph and the table of the programs are written by `scripts/crate-graph.sh`, from what
-`cargo metadata` reports of the manifests, between the marks `<!-- crate-graph.sh: … -->`; they are
-never edited by hand, the prose around them is. A change to a manifest, to the binary of a crate or
-to `scripts/crates.sh` runs the script, and the pre-commit hook refuses a commit whose document, as
-it is staged, does not match the manifests (`crate-graph.sh --check`). Which box a crate is drawn in
-comes from `scripts/crates.sh`, which lists the libraries, the crates on both levels and the
-plugins; a new crate of one of these kinds is entered there.
+The graph and the table of the programs are written by `scripts/gen-crate-graph.sh`, from what
+`cargo metadata` reports of the manifests, between the marks `<!-- gen-crate-graph.sh: … -->`; they
+are never edited by hand, the prose around them is. A change to a manifest, to the binary of a crate
+or to `scripts/crates.sh` runs the script, and the pre-commit hook refuses a commit whose document,
+as it is staged, does not match the manifests (`gen-crate-graph.sh --check`). Which box a crate is
+drawn in comes from `scripts/crates.sh`, which lists the libraries, the crates on both levels and
+the plugins; a new crate of one of these kinds is entered there.
 
 ## Keeping the dependencies up to date
 
 The dependencies of the workspace are brought up to date once a month (issue 620), as work of its
 own on a branch of its own, and so are the web UI's ([WEB-UI.md](WEB-UI.md#its-dependencies)).
-`scripts/outdated.sh` says what is behind: a dry run of `cargo update` and `npm outdated`. What lies
-within the ranges of the manifests is one step - `cargo update` -, each new major version a step of
-its own, with what it changes in the code; what has to wait is recorded with its reason in the issue
-the work is done under. `licenses/generate.py` runs again once `Cargo.lock` changed (see the
-[README](../README.md#third-party-licenses)). A crate declares no dependency it does not use: the
-lint `unused_dependencies` refuses one
+`scripts/list-outdated.sh` says what is behind: a dry run of `cargo update` and `npm outdated`. What
+lies within the ranges of the manifests is one step - `cargo update` -, each new major version a
+step of its own, with what it changes in the code; what has to wait is recorded with its reason in
+the issue the work is done under. `licenses/gen-licenses.py` runs again once `Cargo.lock` changed
+(see the [README](../README.md#third-party-licenses)). A crate declares no dependency it does not
+use: the lint `unused_dependencies` refuses one
 ([CODING-GUIDELINES.md](CODING-GUIDELINES.md#crates-and-interfaces)).

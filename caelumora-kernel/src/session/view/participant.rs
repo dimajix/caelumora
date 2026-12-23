@@ -303,8 +303,7 @@ impl AgentParticipant {
             .map_err(|e| place.failed(e))
     }
 
-    /// What it saw (issue 41), its view of its channel's history beginning
-    /// at the position `from`.
+    /// What it saw, from the position `from` of its channel's history on.
     pub async fn context(&self) -> ViewResult<AgentContextView> {
         let place = &self.0;
         Ok(AgentContextView::of(

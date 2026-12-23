@@ -692,8 +692,8 @@ compaction in the middle of it may leave nothing of it on the branch it reads. W
 reads further back - what the agent saw when it produced an old message, a page of what it was
 offered and said - reads the channel's history in the store, as the agent, through the views.
 Where it stands in the channel's history is its state's (`AgentChannelState::heard`, issue 223):
-what its inbox opens at when it runs again, or when it joins again - unless its new view begins
-later. The last message it heard, said or was given is kept beside it
+what its inbox opens at when it runs again, or when it joins again - unless the history it may
+read begins later now. The last message it heard, said or was given is kept beside it
 (`AgentChannelState::last_message`), for its notes and memory to anchor at, since a branch
 begins anew with every compaction and every call of an external agent.
 
@@ -1290,9 +1290,9 @@ its sender is given what it was produced from.
     the remote agent's own.
 *   `history_page_of(before, limit, filter)` is a page of the channel's history as the agent saw
     it - what went to it, what it said in full, what it was given, where it stopped reading a part
-    given and when it compacted -, as the messages stand now, from where its view begins, read from
-    the store as the agent (issue 417), of the items that meet `filter`, as a channel's history is
-    read.
+    given and when it compacted -, as the messages stand now, from where the history it may read
+    begins, read from the store as the agent (issue 417), of the items that meet `filter`, as a
+    channel's history is read.
     `in_transcript` tells which of a page's messages reached the transcript, on whichever branch -
     not those the perceive processors dropped -, asked of the store once for the page.
 

@@ -1,0 +1,7 @@
+FILE:1: a heading
+FILE:3: a table row
+FILE:6: a field line
+FILE:8: ends in a hard break
+FILE:12: indented otherwise than the text of its block
+FILE:15: in a code block
+FILE:17: no such line

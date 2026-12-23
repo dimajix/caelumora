@@ -1,0 +1,47 @@
+//! A module whose items are read; its docs hold an umlaut, ä, so that bytes and characters differ.
+
+/// A thing, with its doc comment of two sentences. Only the first is listed.
+#[derive(Debug)]
+pub struct Thing {
+    /// How many there are.
+    count: u32,
+}
+
+impl Thing {
+    /// Runs the thing, e.g. now: not before.
+    pub fn run(&self) -> u32 {
+        let doubled = self.count * 2;
+        doubled
+    }
+}
+
+impl std::fmt::Display for Thing {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "ä {}", self.count)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn thing_runs() {}
+}
+
+/// A runtime of work.
+pub trait WorkRuntime {}
+
+impl dyn WorkRuntime + '_ {
+    /// Reads, on one platform.
+    #[cfg(unix)]
+    pub fn reader(&self) {}
+
+    /// Reads, on the other.
+    #[cfg(not(unix))]
+    pub fn reader(&self) {}
+}
+
+/// A borrowed thing is shown as the thing.
+impl<'a1> Shown for &'a1 mut Thing {
+    /// Shows it.
+    fn show(&self) {}
+}

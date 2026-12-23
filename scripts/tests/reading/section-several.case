@@ -1,0 +1,6 @@
+read-section.sh sections.md o
+read-section.sh: 3 headings in sections.md hold o:
+     1	# A document
+     3	## Comments and documentation
+    15	## Checked by tools
+exit 1

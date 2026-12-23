@@ -1,7 +1,7 @@
 //! The microkernel: makes the services of a program of each other, by type and by reach, and opens
 //! them.
 //!
-//! It knows services, interfaces, circles and roles, never a subject: it links no crate of the
+//! It knows services, interfaces, trust and roles, never a subject: it links no crate of the
 //! workspace. A program starts in three steps, each a type that offers the next alone:
 //!
 //! 1. A `MicrokernelBuilder` lists the plugins, which register their services (`Plugin`).
@@ -25,5 +25,5 @@ pub use error::{OpenError, WiringError};
 pub use microkernel::{FrontendDecl, Microkernel, MicrokernelBuilder, WiredMicrokernel};
 pub use opening::Opens;
 pub use plugin::{Plugin, PluginBuilder, ServiceDecl};
-pub use reach::{Circle, Reach, Role};
+pub use reach::{Reach, Role, Trust};
 pub use wiring::{Binding, Provided, Wiring};

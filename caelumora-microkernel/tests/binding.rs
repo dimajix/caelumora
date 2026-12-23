@@ -6,7 +6,7 @@
 mod common;
 
 use caelumora_microkernel::{
-    Binding, Circle, FrontendDecl, Plugin, Provided, Reach, Role, ServiceDecl, WiringError,
+    Binding, FrontendDecl, Plugin, Provided, Reach, Role, ServiceDecl, Trust, WiringError,
 };
 use common::{built, refused, Brings, FRONTENDS};
 use std::sync::Arc;
@@ -49,7 +49,7 @@ fn gate() -> ServiceDecl {
         Ok(Provided::new().with(Arc::new(Gate { roster, bound_as_made })))
     })
     .binds::<dyn Roster>()
-    .provides::<Gate>(Reach::of(Circle::Platform, &[Role::Service, Role::Frontend]))
+    .provides::<Gate>(Reach::of(Trust::Platform, &[Role::Service, Role::Frontend]))
 }
 
 /// The service `list`, made of the gate, which binds the roster it provides. It keeps nothing of

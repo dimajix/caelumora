@@ -1,0 +1,21 @@
+A title of a heading
+underlined
+---
+
+A paragraph before a rule.
+***
+
+A paragraph, then indented code:
+
+    let x = 1;
+    let y = 2;
+
+[a reference]: https://example.com
+[another]: https://example.com
+
+A line ending in a backslash\
+and the next.
+
+1.  ```
+    code in an item
+    ```

@@ -1,0 +1,14 @@
+read-section.sh sections.md 'comments AND documentation'
+     3	## Comments and documentation
+     4	
+     5	Words.
+     6	
+     7	### Its rules
+     8	
+     9	More words.
+    10	
+    11	```
+    12	## Not a heading
+    13	```
+    14	
+exit 0

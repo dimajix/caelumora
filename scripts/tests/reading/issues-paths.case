@@ -1,0 +1,4 @@
+find-issues.sh b.rs
+    9    1  ?            
+    7    1  open         Seven
+exit 0

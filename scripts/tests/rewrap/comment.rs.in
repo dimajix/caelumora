@@ -1,0 +1,13 @@
+//! A module whose docs are
+//! rewrapped.
+
+/// The doc comment of an item, whose lines are short and
+/// are joined, with `code` and a [link](crate::Thing) that is never broken apart by the rewrapping.
+///
+/// ```
+/// let code = "is no prose";
+/// ```
+fn thing() {
+    // A comment inside the function, indented, with words enough to be rewrapped into more lines than one.
+    let x = 1; // A comment after code.
+}

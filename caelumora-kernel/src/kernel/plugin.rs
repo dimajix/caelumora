@@ -15,7 +15,7 @@ use caelumora_factory::{BackendError, BackendFactories, Backends};
 use caelumora_groups::{GroupManager, ParticipantGroups};
 use caelumora_locks::{ProcedureExecutor, SessionLeases, SessionLocks};
 use caelumora_microkernel::{
-    Circle, Opens, PluginBuilder, Provided, Reach, Role, ServiceDecl, Wiring, WiringError,
+    Opens, PluginBuilder, Provided, Reach, Role, ServiceDecl, Trust, Wiring, WiringError,
 };
 use caelumora_secrets::SecretManager;
 use caelumora_store::directories::StoreDirectories;
@@ -132,7 +132,7 @@ fn kernel(composition: &Arc<Composition>) -> ServiceDecl {
         let seed = Arc::new(Seeding { kernel: Arc::clone(&kernel), files });
         Ok(Provided::new().with(kernel).opens(seed))
     })
-    .provides::<Kernel>(Reach::of(Circle::Platform, &[Role::Frontend]))
+    .provides::<Kernel>(Reach::of(Trust::Platform, &[Role::Frontend]))
 }
 
 /// The service `kernel`, made by `factory`, with what it uses and needs: the services the kernel

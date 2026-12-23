@@ -1,0 +1,19 @@
+    let x = 1;
+    let y = 2;
+
+# A heading
+    let z = 3;
+
+a | b
+:--|--
+1 | 2
+
+	let tab = 1;
+
+<pre>
+line one
+line two
+</pre>
+
+1.  **Verify:** a list item whose title in bold ends in a colon
+    is a list item like any other one, and is rewrapped.

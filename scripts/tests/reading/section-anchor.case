@@ -1,0 +1,10 @@
+read-section.sh sections.md '#checked-by-tools'
+    15	## Checked by tools ##
+    16	
+    17	The end.
+    18	
+    19	~~~
+    20	# Not one either
+    21	~~~
+    22	
+exit 0

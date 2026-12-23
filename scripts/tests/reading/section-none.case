@@ -1,0 +1,3 @@
+read-section.sh sections.md heading
+read-section.sh: no heading in sections.md holds heading
+exit 1

@@ -192,13 +192,12 @@ impl ChannelLoop {
                 if let Some(old) = running.take_left(id) {
                     self.task_ended(old, running).await;
                 }
-                // Who joined is recorded before the newcomer runs, in each thread it takes part in
-                // (issue 602), so that its join - and with it where its view of the history
-                // begins - is recorded before it reads (issue 223); also if it was removed again
-                // before it got to run: it was added, and its removal follows. With what it was
-                // given of the history (`ChannelStateController::join`). An actor that starts
-                // again with its channel joins nothing, but one listed without a membership
-                // (`ChannelLoop::start_member`, issue 659).
+                // Who joined is recorded before the newcomer runs, in each thread it takes part in,
+                // so that its join - and with it where the history it may read begins - is
+                // recorded before it reads; also if it was removed again before it got to run: it
+                // was added, and its removal follows. With what it was given of the history
+                // (`ChannelStateController::join`). An actor that starts again with its channel
+                // joins nothing, but one listed without a membership (`ChannelLoop::start_member`).
                 let end = self.state.read(|state| state.history().end()).await;
                 if let Some(adder) = &joined {
                     let threads = BTreeSet::clone(&started.threads.load());
@@ -700,7 +699,7 @@ impl ChannelLoop {
 
     /// Where the inbox of an actor opens (issue 223) in a history that ended
     /// at `end` before its join was announced: where it stands as it kept it
-    /// (`kept`, `Actor::heard`), or, as it joins, where its view begins
+    /// (`kept`, `Actor::heard`), or, as it joins, where the history it may read begins
     /// (`joins_at`) if that lies after - what it heard before is in its
     /// transcript already (issue 387). An actor that keeps nothing opens at
     /// `end`, and so reads its own join alone.

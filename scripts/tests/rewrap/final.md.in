@@ -1,0 +1,2 @@
+A file whose last line
+has no newline at its end, which stays so after it is rewrapped.

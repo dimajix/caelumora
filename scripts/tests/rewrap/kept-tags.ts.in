@@ -1,0 +1,5 @@
+/**
+ * A comment whose word that begins with an at sign would begin a tag of the comment: xxxxxxxxxxxxx @Component
+ * goes on.
+ * @param a is a tag.
+ */

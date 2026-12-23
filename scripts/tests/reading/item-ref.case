@@ -1,0 +1,5 @@
+read-item.sh items.rs Thing::show
+items.rs:45-46
+    45	    /// Shows it.
+    46	    fn show(&self) {}
+exit 0

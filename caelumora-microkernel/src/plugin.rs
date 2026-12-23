@@ -21,7 +21,7 @@ pub trait Plugin {
 /// A service as it is declared: its name, the interfaces it provides, uses, needs and binds, and
 /// its factory.
 ///
-/// Its circle and role are those of the plugin that registers it.
+/// Its trust and role are those of the plugin that registers it.
 pub struct ServiceDecl {
     name: &'static str,
     provides: Vec<Provision>,

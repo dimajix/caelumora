@@ -1,5 +1,5 @@
-//! How much of a channel's history a participant is given (issue 46, `HistoryAccess`), and where
-//! their view of it begins (`HistoryStart`, issue 417).
+//! How much of a channel's history a participant is given (`HistoryAccess`), and where the history
+//! they may read begins (`HistoryStart`).
 
 use crate::message::{Message, MessageId};
 use chrono::{DateTime, Duration, Utc};
@@ -8,8 +8,8 @@ use serde::{Deserialize, Serialize};
 /// How much of a channel's history a new participant may see, as asked for when adding them (issue
 /// 46). The `ChannelLoop` fixes it as a position when they join (`start_in`, `HistoryStart`) and
 /// applies that. A grant counts and dates messages alone - joins and other events are none: the
-/// view begins at the oldest message granted, with the joins and other events that follow it, and
-/// at the join if none is (issue 568); only `All` reaches back to the beginning.
+/// history they may read begins at the oldest message granted, with the joins and other events
+/// that follow it, and at the join if none is; only `All` reaches back to the beginning.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum HistoryAccess {
@@ -26,8 +26,8 @@ pub enum HistoryAccess {
 
 impl HistoryAccess {
     /// Whether `newest` - a channel's messages, newest first, as far as they were read - is enough
-    /// to tell where the view begins (`start_in`): the history is read from its end only as far
-    /// back as the grant reaches (issue 379), not at all for all of it or nothing.
+    /// to tell where the history a participant may read begins (`start_in`): the history is read
+    /// from its end only as far back as the grant reaches, not at all for all of it or nothing.
     pub fn read_enough(&self, newest: &[Message], now: DateTime<Utc>) -> bool {
         match *self {
             HistoryAccess::All | HistoryAccess::None => true,
@@ -37,8 +37,8 @@ impl HistoryAccess {
         }
     }
 
-    /// Where the view of a channel's history begins for a participant granted this, fixed `now` -
-    /// so that "the last three days" does not move day by day. `newest` are its messages, newest
+    /// Where the history a participant granted this may read begins, fixed `now` - so that "the
+    /// last three days" does not move day by day. `newest` are its messages, newest
     /// first, as many as `read_enough` asks for, or all there are.
     pub fn start_in(&self, newest: &[Message], now: DateTime<Utc>) -> HistoryStart {
         // From the oldest of the `granted` newest, as far as there are; at the join if none is.
@@ -65,9 +65,9 @@ impl HistoryAccess {
     }
 }
 
-/// Where a participant's view of a channel's history begins, as a grant reads it off the messages
-/// (`HistoryAccess::start_in`); fixed as a position as they join (`ChannelLoop::history_start`),
-/// which the `HistoryShared` they are given records (issue 417).
+/// Where the history of a channel a participant may read begins, as a grant reads it off the
+/// messages (`HistoryAccess::start_in`); fixed as a position as they join
+/// (`ChannelLoop::history_start`), which the `HistoryShared` they are given records.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HistoryStart {
     /// From the beginning: all of it is visible, granted whole.
@@ -101,7 +101,7 @@ mod tests {
     }
 
     /// What `access` grants of `history`, oldest first, read from the end
-    /// only as far as it asks: the ids from where the view begins.
+    /// only as far as it asks: the ids from where the history it grants begins.
     fn granted(access: HistoryAccess, history: &[Message], now: DateTime<Utc>) -> Vec<MessageId> {
         let mut newest: Vec<Message> = Vec::new();
         for message in history.iter().rev() {

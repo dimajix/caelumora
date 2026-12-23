@@ -55,6 +55,12 @@ The steps of the design's section 11, each reviewed and committed on its own:
 6.  **The sessions service's client API:**
     [673](673-the-rest-routes-act-on-running-loops.md), with the person's actor.
 7.  **One container:** [697](697-one-container-for-services-and-components.md).
+8.  **The words of the cut:** service, plugin, library and system service sharpened and told
+    apart. They mix independent axes today: where a part is registered and made (the
+    microkernel, the `KernelBuilder`, the `LibraryBuilder`), how far it is trusted (it decides, or
+    it is the agent side), what it offers an agent's work (a reader and a writer), and the crate
+    it comes in; "plugin" names both a crate and a level of trust. Each axis gets one word, decided
+    with the maintainer, and GLOSSARY.md and ARCHITECTURE.md say them.
 
 ## What it answers
 
@@ -71,6 +77,7 @@ it stays with epic 632.
 
 - The steps 3 to 7 are done, 684 with step 3: today's kernel is gone, its subjects are services
   in crates of their own, and everything is wired through the microkernel.
+- Step 8 is done: each axis of the cut has one word, in the code and the documents.
 
 ## History
 
@@ -122,3 +129,6 @@ it stays with epic 632.
 - **2026-12-22** — [684](684-plugins-keep-their-controllers-past-the-kernels-registry.md) done:
   the memory's and the notes' reservations are stored in their ledgers, and their managers keep
   their controllers weakly in a `LiveRegistry`.
+- **2026-12-23** — Step 8 added by the maintainer, from the glossary of issue
+  [718](718-an-agent-finds-its-way-by-reading-the-code.md): the words service, plugin, library and
+  system service mix independent axes and are sharpened with the cut that moves them.

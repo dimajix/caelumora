@@ -4,13 +4,13 @@
 #![allow(dead_code, reason = "each test crate uses a part of it")]
 
 use caelumora_microkernel::{
-    Circle, MicrokernelBuilder, Plugin, PluginBuilder, Reach, Role, ServiceDecl, WiredMicrokernel,
+    MicrokernelBuilder, Plugin, PluginBuilder, Reach, Role, ServiceDecl, Trust, WiredMicrokernel,
     WiringError,
 };
 use std::sync::Arc;
 
 /// Reaches the frontends alone.
-pub const FRONTENDS: Reach = Reach::of(Circle::Platform, &[Role::Frontend]);
+pub const FRONTENDS: Reach = Reach::of(Trust::Platform, &[Role::Frontend]);
 
 /// A plugin that registers the services its function gives.
 pub struct Brings<F>(pub &'static str, pub F);

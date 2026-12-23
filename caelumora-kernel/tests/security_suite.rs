@@ -659,7 +659,7 @@ async fn the_messages_carrying_attachments_are_read_as_far_as_the_readers_view_g
 
 /// S5 (issue 404): a reader marks up to where they read a channel as they
 /// reach it - the store asks to read it - and nothing more; the mark is
-/// theirs alone, and a message before where their view begins is none they
+/// theirs alone, and a message before where the history they may read begins is none they
 /// read. Carol, who does not reach the channel, marks nothing.
 #[tokio::test]
 async fn up_to_where_a_channel_was_read_is_marked_by_its_reader_alone() {
@@ -723,7 +723,7 @@ async fn up_to_where_a_channel_was_read_is_marked_by_its_reader_alone() {
             mark(world.bob, before).await,
             Err(StoreError::NotFound { entity: "message", .. })
         ),
-        "not before where his view begins"
+        "not before where the history he may read begins"
     );
 
     let (marked, asked) = world.asked(mark(world.carol, after)).await;

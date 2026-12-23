@@ -1,0 +1,8 @@
+read-section.sh sections.md repeated
+    23	## Repeated
+    24	
+
+    25	## Repeated
+    26	
+    27	Twice.
+exit 0

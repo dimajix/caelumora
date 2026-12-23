@@ -1,0 +1,8 @@
+read-item.sh items.rs 'impl std::fmt::Display for Thing'
+items.rs:18-22
+    18	impl std::fmt::Display for Thing {
+    19	    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+    20	        write!(f, "ä {}", self.count)
+    21	    }
+    22	}
+exit 0

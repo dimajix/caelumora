@@ -1,0 +1,5 @@
+find-issues.sh .
+    7    3  open         Seven
+    5    2  done         Five
+    9    1  ?            
+exit 0

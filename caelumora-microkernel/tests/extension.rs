@@ -6,7 +6,7 @@
 mod common;
 
 use caelumora_microkernel::{
-    Circle, FrontendDecl, MicrokernelBuilder, Plugin, Provided, Reach, Role, ServiceDecl,
+    FrontendDecl, MicrokernelBuilder, Plugin, Provided, Reach, Role, ServiceDecl, Trust,
     WiringError,
 };
 use common::{built, refused, Brings, FRONTENDS};
@@ -138,7 +138,7 @@ fn an_extension_point_is_handed_to_its_holder_alone() {
 
 #[tokio::test]
 async fn a_frontend_reaches_no_extension_point() {
-    let both = Reach::of(Circle::Platform, &[Role::Service, Role::Frontend]);
+    let both = Reach::of(Trust::Platform, &[Role::Service, Role::Frontend]);
     let house = Brings("house", move || vec![hall(FRONTENDS), candle("wax", 3, both)]);
     let microkernel = built(vec![Arc::new(house)]).expect("wired").open().await.expect("opened");
     let looking = FrontendDecl::<()>::new("visitor", |_| panic!("built")).uses::<dyn Light>();

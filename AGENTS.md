@@ -14,7 +14,23 @@ when the code around it reads as if it had been designed with the change in mind
 ## Documentation
 
 Start with [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), the map, and
-[docs/PATTERNS.md](docs/PATTERNS.md). Before changing something, read the document on its subject:
+[docs/PATTERNS.md](docs/PATTERNS.md). Every module with its one responsibility is in
+[docs/MODULES.md](docs/MODULES.md), generated: search it by the terms of the work, or read a crate's
+section, before reading the code. The project's words, each with its types and section, are in
+[docs/GLOSSARY.md](docs/GLOSSARY.md).
+
+In the Rust code a symbol, its definition, uses, implementations and callers are found by the
+language server (Claude Code: the `LSP` tool of the plugin
+`rust-analyzer-lsp@claude-plugins-official`, with `rust-analyzer` on the `PATH`, by
+`workspaceSymbol`, `goToDefinition`, `findReferences`, `goToImplementation`, `incomingCalls`); right
+after a session starts it may still be indexing, and an empty answer is asked again. What the server
+does not answer, scripts do: `scripts/list-items.sh file.rs` the items of a file with their first
+sentences, `scripts/read-item.sh file.rs item` one item whole, `scripts/read-section.sh file.md
+heading` one section of a document, `scripts/find-issues.sh path…` the issues that made the files
+what they are. `grep` finds the rest of the text: documents, comments, strings and the TypeScript
+code, which has no server.
+
+Before changing something, read the document on its subject:
 
 | When you work on ... | read |
 |---|---|
@@ -27,6 +43,7 @@ Start with [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), the map, and
 | approvals, questions a tool asks a person | [APPROVALS.md](docs/APPROVALS.md) |
 | user commands, commands of an agent | [COMMANDS.md](docs/COMMANDS.md) |
 | the agent's cognitive cycle, `Turn`, transcript, prompt parts | [AGENT-TURN.md](docs/AGENT-TURN.md) |
+| an agent's states and their transitions, `AgentMachine` | [AGENT-STATES.md](docs/AGENT-STATES.md) |
 | notes, private notes, agent memory, reading other channels | [MEMORY.md](docs/MEMORY.md) |
 | skills: the catalogue, loading and writing them | [SKILLS.md](docs/SKILLS.md) |
 | sessions, channels, actors, participants, moderators | [CHANNELS.md](docs/CHANNELS.md) |
@@ -43,11 +60,13 @@ Start with [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), the map, and
 | which settings suit which language model | [LLM-MODELS.md](docs/LLM-MODELS.md) |
 | issues: their fields, keeping them, opening one | [issues/README.md](issues/README.md) |
 
+Every document of `docs/` is linked in this section (`scripts/check-documents.sh`).
+
 ### Issues
 
 Issues live in this repository: one file `issues/<number>-<slug>.md` each, with its fields, the
 reasoning, the options weighed and the decision. [issues/INDEX.md](issues/INDEX.md) lists all,
-[issues/OPEN.md](issues/OPEN.md) the open ones; `issues/generate.sh` makes both, never by hand.
+[issues/OPEN.md](issues/OPEN.md) the open ones; `issues/gen-index.sh` makes both, never by hand.
 Work on something an issue covers starts from its file: it records why an obvious approach was
 rejected. The file is the one place of its status. A resolved issue's description is never
 rewritten; what happened goes under `## History`. Numbers are never reused.
@@ -67,7 +86,8 @@ rewritten; what happened goes under `## History`. Numbers are never reused.
     deliberate difference states its reason.
 *   **Concepts need a reason.** A new concept protects something (a trust boundary, concurrency,
     persistence) or opens something (an extension point); otherwise it is a method or a value of
-    an existing one. Before adding one, check whether two existing ones merge. A rule that needs an
+    an existing one. Before adding one, check in [GLOSSARY.md](docs/GLOSSARY.md) whether it
+    exists or two existing ones merge; a new concept gets its entry there. A rule that needs an
     exception ("but …") signals a cut that is wrong: question the cut before writing the
     exception. Simpler means fewer: concepts, special cases (`if kind == …`), parameters passed on
     only to be passed on, ways of doing the same thing.
@@ -84,7 +104,10 @@ rewritten; what happened goes under `## History`. Numbers are never reused.
     name is a noun of a thing or a role (`ChannelView`, `Lifecycle`), not a participle or
     preposition; enum variants may name states (`Deleted`). Finding no name for a new concept means
     it is probably none. Fixed conventions: `…_id` for what identifies, `load_…` for loading,
-    `…Provider` for a facet, `_named` and `_for` for finding (see CODING-GUIDELINES).
+    `…Provider` for a facet, `_named` and `_for` for finding (see CODING-GUIDELINES); a script by
+    what it does, verb first (`read-item.sh`): `gen-` writes what is generated, `check-` fails where
+    a rule is broken, `list-` lists and refuses nothing; a test or a file that scripts only load
+    (`scripts/tests/rewrap.sh`, `prose.awk`) by its subject.
 *   **Methods are generic, callers specialise.** A method says what it does to its concept, not
     what a caller needs it for. The owner offers what holds of its concept: rules, checks and
     derivations that must agree everywhere. The caller composes what only its case needs: a fixed
@@ -107,10 +130,10 @@ rewritten; what happened goes under `## History`. Numbers are never reused.
     keeps what holds them together: it builds the parts, hands each what it needs and decides the
     order. A part is cut by its data, not its code: one that would need the orchestrator's other
     parts handed to every method stays in the orchestrator. The touchstone is the test: a part
-    testable without its orchestrator is well cut, and is offered by a module of its own whose
-    tests use what it offers. A type with more than about 25 methods is looked at
-    (`scripts/type-size.sh`); a type whose methods all serve one concept stays. The number is a
-    pointer, not a limit. Cutting a type is an architecture decision.
+    testable without its orchestrator is well cut, and is offered by a module of its own whose tests
+    use what it offers. A type with more than about 25 methods is looked at
+    (`scripts/list-large-types.sh`); a type whose methods all serve one concept stays. The number is
+    a pointer, not a limit. Cutting a type is an architecture decision.
 *   **Few generic types, not many helpers.** A type or trait needs a responsibility of its own;
     one that bundles parameters, wraps one call or serves one call site belongs to an existing
     type. A `…Spec` is no such bundle: it is the entity as asked for. Before adding a trait, a
@@ -137,8 +160,9 @@ rewritten; what happened goes under `## History`. Numbers are never reused.
 ## Workflow
 
 1.  **Read** [CODING-GUIDELINES.md](docs/CODING-GUIDELINES.md) in full, also when you think you
-    know it; then [PATTERNS.md](docs/PATTERNS.md), the documents on the subject, and
-    [issues/INDEX.md](issues/INDEX.md) for an issue covering the work.
+    know it; then [PATTERNS.md](docs/PATTERNS.md) and the documents on the subject. Search
+    [issues/INDEX.md](issues/INDEX.md), never read whole, by the terms and area of the work for an
+    issue covering it.
 2.  **Analyse** where the requirement belongs. Find the closest pattern. If the change fits only
     by bending the code, the restructuring comes first. A narrow request that shows a general
     capability missing gets the general mechanism proposed, not a field for the one case.
@@ -219,8 +243,8 @@ The rulebook is this file, CODING-GUIDELINES.md, PATTERNS.md, ARCHITECTURE.md an
 
 *   A correction of the maintainer that no document states becomes a rule, proposed in the same
     work for the document on its subject; never only in an agent's memory.
-*   A new rule replaces, sharpens or merges an existing one where it can. The rulebook has a
-    budget of 26,000 tokens (characters / 4), which `scripts/rules-size.sh` checks; a change that
+*   A new rule replaces, sharpens or merges an existing one where it can. The rulebook has a budget
+    of 26,000 tokens (characters / 4), which `scripts/check-rules-size.sh` checks; a change that
     exceeds it removes as much as it adds.
 *   A rule missed twice is checked by a tool (a lint, a test, a check of the pre-commit hook), not
     written more emphatically; propose the tool as a finding. A rule a tool checks is stated in one
@@ -263,14 +287,14 @@ yours, since a fork has seen the work.
 
 *   Markdown stays within 100 characters
     ([rules](docs/CODING-GUIDELINES.md#comments-and-documentation)); the pre-commit hook runs
-    `scripts/wrapping.sh`. Rewrap by script one paragraph of prose at a time, never a list, table
-    or code block, never across files, then read the diff; edit a few words by hand.
+    `scripts/check-wrapping.sh`. A paragraph, list item or comment edited is rewrapped by
+    `scripts/rewrap.sh file line…`, which changes nothing but the breaks; read the diff only where
+    it reports.
 *   A rename across the repository leaves `issues/` alone.
 *   Long runs (the test suite, a commit through the hook) go to the background, so that the next
     steps can be discussed meanwhile; the working tree stays untouched until they end.
 *   Never `pkill -f` a pattern that is in the current command line; kill the exact PID.
-*   With the IDE's MCP server (`mcp__rustrover__*`), rename a Rust symbol by
-    `rename_refactoring` at its declaration (`contextSnippet`), then check `git diff --stat` and
-    `cargo check` and fix names in comments and documents by hand. `get_file_problems` checks one
-    file fast; `get_symbol_info` resolves a symbol at a position. Not used: `analyze_calls` (finds
-    no Rust symbol), `build_project` (slower than `cargo check`).
+*   With the IDE's MCP server (`mcp__rustrover__*`), rename a Rust symbol by `rename_refactoring` at
+    its declaration (`contextSnippet`), then check `git diff --stat` and `cargo check` and fix names
+    in comments and documents by hand. `get_file_problems` checks one file fast. Not used:
+    `analyze_calls` (finds no Rust symbol), `build_project` (slower than `cargo check`).

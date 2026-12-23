@@ -8,7 +8,7 @@ use crate::reach::Client;
 use crate::wiring::{Interface, Made, Providers, Wiring};
 use std::sync::Arc;
 
-/// The composition of a program: its plugins, each with the circle and role the program gives it.
+/// The composition of a program: its plugins, each with the trust and role the program gives it.
 #[derive(Default)]
 pub struct MicrokernelBuilder {
     plugins: Vec<(Arc<dyn Plugin>, Client)>,

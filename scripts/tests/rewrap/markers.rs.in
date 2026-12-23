@@ -1,0 +1,5 @@
+//word after a marker without a space, and words enough to be rewrapped, so that a slash /path would come first.
+/// A doc comment whose words are filled so that a word beginning with a slash comes first: xxxxxx /x
+/// goes on.
+///
+///     let x = "indented code in a doc comment";

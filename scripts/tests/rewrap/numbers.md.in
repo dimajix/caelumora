@@ -1,0 +1,5 @@
+A paragraph whose line breaks before the number of an issue, as in (issue
+323) - which goes on with its sentence, and is no item of a list.
+
+1.  A numbered item.
+2.  The next one, which goes on with words enough to be rewrapped into two lines of a hundred characters.

@@ -1,0 +1,16 @@
+# A heading that is refused
+
+| A | table |
+|---|---|
+
+**Status:** open
+
+A paragraph ending in a hard break  
+and its next line.
+
+*   An item
+      indented otherwise.
+
+```
+code
+```
