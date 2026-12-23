@@ -16,7 +16,8 @@ when the code around it reads as if it had been designed with the change in mind
 Start with [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), the map, and
 [docs/PATTERNS.md](docs/PATTERNS.md). Every module with its one responsibility is in
 [docs/MODULES.md](docs/MODULES.md), generated: search it by the terms of the work, or read a
-crate's section, before reading the code. Before changing something, read the document on its
+crate's section, before reading the code. The project's words, each with its types and section,
+are in [docs/GLOSSARY.md](docs/GLOSSARY.md). Before changing something, read the document on its
 subject:
 
 | When you work on ... | read |
@@ -73,7 +74,8 @@ rewritten; what happened goes under `## History`. Numbers are never reused.
     deliberate difference states its reason.
 *   **Concepts need a reason.** A new concept protects something (a trust boundary, concurrency,
     persistence) or opens something (an extension point); otherwise it is a method or a value of
-    an existing one. Before adding one, check whether two existing ones merge. A rule that needs an
+    an existing one. Before adding one, check in [GLOSSARY.md](docs/GLOSSARY.md) whether it
+    exists or two existing ones merge; a new concept gets its entry there. A rule that needs an
     exception ("but …") signals a cut that is wrong: question the cut before writing the
     exception. Simpler means fewer: concepts, special cases (`if kind == …`), parameters passed on
     only to be passed on, ways of doing the same thing.

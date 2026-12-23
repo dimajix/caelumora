@@ -72,6 +72,7 @@ by hand or with another tool.
 | The rulebook within its budget | `scripts/rules-size.sh` |
 | The graph of the crates in CRATES.md as the manifests say | `scripts/crate-graph.sh --check` |
 | Every document of `docs/` linked from AGENTS.md, *Documentation* | `scripts/documents.sh` |
+| The types and sections GLOSSARY.md names exist | `scripts/glossary.sh` |
 | Clippy silent, with the lints of `[workspace.lints]` and `clippy.toml` | `cargo clippy --workspace --all-targets` |
 
 `scripts/type-size.sh` lists the types over about 25 methods that a change touches; it informs

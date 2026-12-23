@@ -137,3 +137,8 @@ they are no part of the rulebook. What the rulebook gains is the pointer to them
   first sentence is searched in the module map, so it stands alone, says the concept in the
   documents' words, names the main type and fits in two lines of `//!`; a module without such a
   sentence gets it when its content changes anyway.
+- **2026-12-23** — Step 4: `docs/GLOSSARY.md`, 100 words in six subjects, drafted from the
+  documents and accepted by the maintainer as it stands; it serves too to find concepts that may
+  be one. `scripts/glossary.sh`, run by the pre-commit hook, finds a type or a section it names
+  that does not exist. AGENTS.md points to it under *Documentation* and in *Concepts need a
+  reason*: a new concept gets its entry.
