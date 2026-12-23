@@ -39,6 +39,7 @@
 mod channel;
 mod context;
 mod entity;
+mod group;
 mod names;
 mod participant;
 mod reach;
@@ -50,12 +51,12 @@ pub(crate) mod testing;
 pub use channel::{ChannelView, ParticipantView};
 pub use context::{AgentContextError, AgentContextView};
 pub use entity::EntityView;
+pub use group::GroupView;
 pub use reach::Reached;
 pub(crate) use reach::{channel_reading, ReadingBasis};
 pub use session::SessionView;
 
 use crate::component::ComponentRegistry;
-use crate::group::GroupView;
 use crate::kernel::Kernel;
 use crate::session::actor::OutboxManager;
 use crate::session::attachment::AttachmentManager;

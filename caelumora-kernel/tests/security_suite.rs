@@ -52,9 +52,9 @@ use caelumora_domain::value::name::{Name, NameMatch, ScopedName};
 use caelumora_domain::value::text::{Description, Introduction};
 use caelumora_domain::workspace::{ProcessState, ProcessStatus, Workspace, WorkspaceId};
 use caelumora_events::bus::{EventSubscription, SubscriptionTopic};
+use caelumora_groups::{GroupError, GroupSpec};
 use caelumora_kernel::agent::{AgentError, AgentSpec};
 use caelumora_kernel::component::BUNDLE_REF_KIND;
-use caelumora_kernel::group::{GroupError, GroupSpec, GroupView};
 use caelumora_kernel::procedure::workspace::{AttachWorkspace, DetachWorkspace};
 use caelumora_kernel::project::{ProjectError, ProjectSpec, ProjectView};
 use caelumora_kernel::session::actor::user::UserActor;
@@ -64,6 +64,7 @@ use caelumora_kernel::session::command::SHELL_KIND;
 use caelumora_kernel::session::procedure::participant::{LetGo, TakeIn, TakeIntoThread};
 use caelumora_kernel::session::procedure::{self, channel, thread};
 use caelumora_kernel::session::testing::{create, ended};
+use caelumora_kernel::session::view::GroupView;
 use caelumora_kernel::session::view::{Reached, Viewer};
 use caelumora_kernel::session::{ChannelSpec, SessionError, SessionLoop, SessionSpec};
 use caelumora_kernel::testing::{

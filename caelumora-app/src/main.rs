@@ -20,6 +20,7 @@ use caelumora_decision::plugin::DecisionPlugin;
 use caelumora_domain::config::AppConfig;
 use caelumora_events::plugin::EventsPlugin;
 use caelumora_functions::library::FunctionsLibrary;
+use caelumora_groups::plugin::GroupsPlugin;
 use caelumora_kernel::kernel::{Kernel, KernelPlugin};
 use caelumora_kernel::lock::KernelExecutor;
 use caelumora_kernel::plugin::Plugin;
@@ -82,8 +83,8 @@ struct Args {
 }
 
 /// The kernel of the program, as `plugin` makes it of the services it is wired with, under the
-/// policies of `policies`, over the vaults of `secrets`, the users of `users` and the stores of
-/// `stores`: built, its stores opened and its seed loaded.
+/// policies of `policies`, over the vaults of `secrets`, the users of `users`, the groups and the
+/// stores of `stores`: built, its stores opened and its seed loaded.
 ///
 /// # Errors
 /// As `MicrokernelBuilder::build` and `WiredMicrokernel::open`.
@@ -99,6 +100,7 @@ async fn kernel_of(
         Arc::new(policies),
         Arc::new(secrets),
         Arc::new(users),
+        Arc::new(GroupsPlugin),
         Arc::new(stores),
         Arc::new(plugin),
     ];

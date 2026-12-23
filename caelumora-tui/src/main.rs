@@ -37,6 +37,7 @@ use caelumora_domain::template::SessionTemplate;
 use caelumora_events::bus::EventBus;
 use caelumora_events::plugin::EventsPlugin;
 use caelumora_functions::library::FunctionsLibrary;
+use caelumora_groups::plugin::GroupsPlugin;
 use caelumora_kernel::kernel::{Kernel, KernelPlugin};
 use caelumora_kernel::plugin::Plugin;
 use caelumora_kernel::session::procedure::follower::SessionFollower;
@@ -259,6 +260,7 @@ async fn kernel_of(config: &AppConfig, log: LogTarget) -> Result<Arc<Kernel>> {
         Arc::new(policies),
         Arc::new(secrets),
         Arc::new(users),
+        Arc::new(GroupsPlugin),
         Arc::new(stores),
         Arc::new(plugin),
     ];

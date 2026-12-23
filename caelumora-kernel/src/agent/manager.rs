@@ -286,9 +286,9 @@ impl AgentManager {
         events: &Arc<EventBus>,
         policies: &Policies,
     ) -> Self {
-        use crate::group::GroupManager;
         use crate::scoped::scope_holders;
         use caelumora_entity::dependent::Dependent;
+        use caelumora_groups::GroupManager;
         let announcing = Arc::<EventBus>::clone(events);
         let policy = Arc::clone(policies.access_policy());
         let controllers = Arc::new(LiveRegistry::default());

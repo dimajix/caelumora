@@ -12,14 +12,13 @@ use caelumora_api::library::Library;
 use caelumora_domain::config::AppConfig;
 use caelumora_events::bus::EventBus;
 use caelumora_factory::{BackendError, BackendFactories, Backends};
+use caelumora_groups::{GroupManager, ParticipantGroups};
 use caelumora_locks::{ProcedureExecutor, SessionLeases, SessionLocks};
 use caelumora_microkernel::{
     Circle, Opens, PluginBuilder, Provided, Reach, Role, ServiceDecl, Wiring, WiringError,
 };
 use caelumora_secrets::SecretManager;
-use caelumora_security::Memberships;
 use caelumora_store::directories::StoreDirectories;
-use caelumora_store::memberships::StoreMemberships;
 use caelumora_store::Persistence;
 use caelumora_users::UserManager;
 use std::error::Error;
@@ -38,12 +37,12 @@ const LOCKS: &str = "locks";
 /// | Service | Provides | Opens |
 /// |---|---|---|
 /// | `locks` | `ProcedureExecutor`, `SessionLeases` | |
-/// | `kernel` | `Kernel`, `dyn Memberships` | the seed |
+/// | `kernel` | `Kernel` | the seed |
 ///
 /// The kernel uses the stores (`Persistence`), the secrets (`SecretManager`), the users
-/// (`UserManager`) and the `EventBus` beside them, which the plugins of the stores, of the secrets,
-/// of the users and of the bus provide; it checks by the policies its stores check by, and tells
-/// them who belongs to a group (`dyn Memberships`), which the service of the policies binds.
+/// (`UserManager`), the groups (`GroupManager`, `ParticipantGroups`) and the `EventBus` beside
+/// them, which the plugins of the stores, of the secrets, of the users, of the groups and of the
+/// bus provide; it checks by the policies its stores check by.
 pub struct KernelPlugin {
     composition: Arc<Composition>,
 }
@@ -126,20 +125,18 @@ fn kernel(composition: &Arc<Composition>) -> ServiceDecl {
     let plugins = composition.plugins.clone();
     let composition = Arc::clone(composition);
     kernel_service(&plugins, move |wiring| {
-        let builder = KernelBuilder::new(&composition.config, wiring);
-        let builder = builder.map_err(|e| wiring.failed(e))?;
-        let memberships = memberships(&builder);
-        let kernel = composition.kernel(builder).map_err(|e| wiring.failed(e))?;
+        let kernel = KernelBuilder::new(&composition.config, wiring)
+            .and_then(|builder| composition.kernel(builder))
+            .map_err(|e| wiring.failed(e))?;
         let files = composition.config.seed.clone();
         let seed = Arc::new(Seeding { kernel: Arc::clone(&kernel), files });
-        Ok(Provided::new().with(kernel).with(memberships).opens(seed))
+        Ok(Provided::new().with(kernel).opens(seed))
     })
     .provides::<Kernel>(Reach::of(Circle::Platform, &[Role::Frontend]))
 }
 
 /// The service `kernel`, made by `factory`, with what it uses and needs: the services the kernel
-/// is made of, the backends of what it serves, and what `plugins` declare beside them. It provides
-/// the memberships of its store of groups (`memberships`) beside the kernel.
+/// is made of, the backends of what it serves, and what `plugins` declare beside them.
 pub(crate) fn kernel_service(
     plugins: &[Arc<dyn Plugin>],
     factory: impl Fn(&Wiring<'_>) -> Result<Provided, WiringError> + Send + Sync + 'static,
@@ -148,20 +145,15 @@ pub(crate) fn kernel_service(
         .uses::<Persistence>()
         .uses::<SecretManager>()
         .uses::<UserManager>()
+        .uses::<GroupManager>()
+        .uses::<ParticipantGroups>()
         .uses::<EventBus>()
         .uses::<ProcedureExecutor>()
         .uses::<SessionLeases>()
         .needs::<dyn BackendFactories<dyn WorkspaceStorage>>()
         .needs::<dyn BackendFactories<dyn ContentStorage>>()
-        .needs::<dyn BackendFactories<dyn StoreDirectories>>()
-        .provides::<dyn Memberships>(Reach::SERVICES);
+        .needs::<dyn BackendFactories<dyn StoreDirectories>>();
     plugins.iter().fold(kernel, |kernel, plugin| plugin.wired(kernel))
-}
-
-/// Who belongs to a group, read from the store of groups of the kernel `builder` builds, which the
-/// kernel holds: what the policies are told.
-pub(crate) fn memberships(builder: &KernelBuilder) -> Arc<dyn Memberships> {
-    Arc::new(StoreMemberships::over(&builder.entity_stores().groups))
 }
 
 impl Composition {
@@ -210,6 +202,7 @@ mod tests {
     use caelumora_domain::store::StoreError;
     use caelumora_domain::store::{EntityKind, StoreResult};
     use caelumora_events::plugin::EventsPlugin;
+    use caelumora_groups::plugin::GroupsPlugin;
     use caelumora_microkernel::{Binding, FrontendDecl, MicrokernelBuilder};
     use caelumora_secrets::plugin::SecretsPlugin;
     use caelumora_security::plugin::PoliciesPlugin;
@@ -303,6 +296,7 @@ mod tests {
         let policies = Arc::new(PoliciesPlugin::new(&config));
         let secrets = Arc::new(SecretsPlugin::new(config.secrets.clone()));
         let users = Arc::new(UsersPlugin::new(config.users.clone()));
+        let groups = Arc::new(GroupsPlugin);
         let stores = Arc::new(StorePlugin::new(config.persistence.clone()));
         let plugin = Arc::new(KernelPlugin::new(config, vec![notes], vec![]));
         let noted = Arc::clone(&log);
@@ -318,7 +312,7 @@ mod tests {
         ));
 
         let platform: Vec<Arc<dyn caelumora_microkernel::Plugin>> =
-            vec![Arc::new(EventsPlugin), noting, policies, secrets, users, stores, plugin];
+            vec![Arc::new(EventsPlugin), noting, policies, secrets, users, groups, stores, plugin];
         let wired = MicrokernelBuilder::new().with_platform(platform).build().unwrap();
         let made = log.noted();
         assert!(made.iter().all(|what| what.starts_with("kind ")), "nothing opened: {made:?}");
@@ -364,6 +358,7 @@ mod tests {
             Arc::new(PoliciesPlugin::over(policies, Binding::default())),
             Arc::new(SecretsPlugin::new(config.secrets.clone())),
             Arc::new(UsersPlugin::new(config.users.clone())),
+            Arc::new(GroupsPlugin),
             Arc::new(StorePlugin::over(stores)),
             Arc::<SharedStore>::clone(&shared),
             Arc::new(KernelPlugin::new(config, Vec::new(), Vec::new())),

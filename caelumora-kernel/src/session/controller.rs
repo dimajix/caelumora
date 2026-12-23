@@ -1,6 +1,5 @@
 //! `SessionController`: the one writer of a session's document in this instance.
 
-use crate::group::ParticipantGroups;
 use crate::session::SessionError;
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::approval::ApprovalRule;
@@ -18,6 +17,7 @@ use caelumora_domain::workspace::WorkspaceId;
 use caelumora_entity::compensation::Compensated;
 use caelumora_entity::document::LiveDocument;
 use caelumora_entity::registry::LiveRegistry;
+use caelumora_groups::ParticipantGroups;
 use caelumora_locks::Locked;
 use caelumora_security::SecurityContext;
 use std::convert::Infallible;
@@ -395,17 +395,21 @@ pub(super) fn check_restricting(rules: &[ApprovalRule]) -> StoreResult<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::group::GroupManager;
     use caelumora_domain::actor::ActorId;
     use caelumora_domain::event::EventPublisher;
+    use caelumora_domain::group::Group;
     use caelumora_domain::session::testing::bare_session;
     use caelumora_domain::user::UserId;
     use caelumora_domain::value::ValueError;
     use caelumora_entity::lifecycle::Lifecycle;
     use caelumora_entity::testing::Announced;
+    use caelumora_groups::testing::FailingGroups;
+    use caelumora_groups::GroupManager;
     use caelumora_security::Policies;
+    use caelumora_store::EntityStore;
     use caelumora_store::{EntityStores, Persistence};
     use chrono::{Duration, Utc};
+    use std::sync::atomic::Ordering;
 
     /// A session's document alone, owned by the system: what the controller changes and stores. Its
     /// tests are about storing a change, not about a session the kernel makes, with the groups of
@@ -415,15 +419,15 @@ mod tests {
     }
 
     /// The controller of `session` in `stores`, announcing on `events`, the group of its
-    /// participants kept in them, too.
+    /// participants kept in `groups`.
     fn controller(
         session: Session,
         events: Arc<dyn EventPublisher>,
         stores: &EntityStores,
+        groups: &Arc<dyn EntityStore<Group>>,
     ) -> SessionController {
+        let participants = Arc::new(ParticipantGroups::permitting(groups, Arc::clone(&events)));
         let groups = Arc::new(GroupManager::permitting(stores, Arc::clone(&events)));
-        let lifecycle = Lifecycle::permitting(&stores.groups, Arc::clone(&events));
-        let participants = Arc::new(ParticipantGroups::new(&Arc::new(lifecycle)));
         let sessions =
             Lifecycle::permitting(&stores.sessions, events)
                 .with_part(Arc::<ParticipantGroups>::clone(&participants));
@@ -437,7 +441,7 @@ mod tests {
         let stores = EntityStores::open(&store).unwrap();
         let ctx = SecurityContext::default();
         stores.sessions.create(&ctx, &mut session).await.unwrap();
-        let controller = controller(session.clone(), Arc::new(()), &stores);
+        let controller = controller(session.clone(), Arc::new(()), &stores, &stores.groups);
 
         controller.set_name(&ctx, "renamed").await.unwrap();
 
@@ -454,7 +458,7 @@ mod tests {
         let ctx = SecurityContext::default();
         let stores = EntityStores::open(&store).unwrap();
         stores.sessions.create(&ctx, &mut session).await.unwrap();
-        let controller = controller(session.clone(), Arc::new(()), &stores);
+        let controller = controller(session.clone(), Arc::new(()), &stores, &stores.groups);
         let mut renamed = session.clone();
         renamed.name = Name::new("renamed").unwrap();
         stores.sessions.update(&ctx, &mut renamed).await.unwrap();
@@ -478,7 +482,7 @@ mod tests {
         let stores = EntityStores::open(&store).unwrap();
         let ctx = SecurityContext::default();
         stores.sessions.create(&ctx, &mut session).await.unwrap();
-        let controller = controller(session.clone(), Arc::new(()), &stores);
+        let controller = controller(session.clone(), Arc::new(()), &stores, &stores.groups);
         let stored = || async { stores.sessions.get(&ctx, session.id).await.unwrap().updated_at };
 
         controller.set_name(&ctx, "renamed").await.unwrap();
@@ -499,7 +503,12 @@ mod tests {
         let ctx = SecurityContext::default();
         stores.sessions.create(&ctx, &mut session).await.unwrap();
         let announced = Arc::new(Announced::default());
-        let controller = controller(session.clone(), Arc::<Announced>::clone(&announced), &stores);
+        let controller = controller(
+            session.clone(),
+            Arc::<Announced>::clone(&announced),
+            &stores,
+            &stores.groups,
+        );
         let bob = UserId::new();
 
         controller.add_participant(&ctx, Participant::User(bob)).await.expect("taken in");
@@ -531,7 +540,12 @@ mod tests {
         let ctx = SecurityContext::default();
         stores.sessions.create(&ctx, &mut session).await.unwrap();
         let announced = Arc::new(Announced::default());
-        let controller = controller(session.clone(), Arc::<Announced>::clone(&announced), &stores);
+        let controller = controller(
+            session.clone(),
+            Arc::<Announced>::clone(&announced),
+            &stores,
+            &stores.groups,
+        );
 
         controller.set_purpose(&ctx, Some("Release 2.0"), Some("")).await.unwrap();
         let stored = stores.sessions.get(&ctx, session.id).await.unwrap();
@@ -565,5 +579,75 @@ mod tests {
             "unchanged by what is refused"
         );
         assert!(announced.taken().is_empty(), "nothing announced of what is refused");
+    }
+
+    /// One removed from a session is removed only once its group lets them go, so that a group that
+    /// cannot be written fails the removal rather than leaving them what it grants; one added whose
+    /// group cannot be written joins it with the next change of the participants.
+    #[tokio::test]
+    async fn a_removal_is_stored_only_once_the_group_lets_go() {
+        let stores =
+            EntityStores::open(&Persistence::in_memory(Policies::permitting_all())).unwrap();
+        let failing = Arc::new(FailingGroups::on(&stores.groups));
+        let groups: Arc<dyn EntityStore<Group>> = Arc::<FailingGroups>::clone(&failing);
+        let system = SecurityContext::system();
+        let mut session = session();
+        stores.sessions.create(&system, &mut session).await.unwrap();
+        let controller = controller(session.clone(), Arc::new(()), &stores, &groups);
+        let (bob, carol, dave) = (UserId::new(), UserId::new(), UserId::new());
+        controller.add_participant(&system, Participant::User(bob)).await.unwrap();
+        let group = |groups: Arc<dyn EntityStore<Group>>| async move {
+            groups.get(&SecurityContext::system(), GroupId::of_session(session.id)).await.unwrap()
+        };
+
+        failing.writes_fail.store(true, Ordering::SeqCst);
+        let refused = controller.remove_participant(&system, ActorId::User(bob)).await;
+        controller.add_participant(&system, Participant::User(carol)).await.unwrap();
+        failing.writes_fail.store(false, Ordering::SeqCst);
+        let lacking = group(Arc::clone(&stores.groups)).await;
+        controller.add_participant(&system, Participant::User(dave)).await.unwrap();
+
+        assert!(refused.is_err(), "the group not written, nor is the removal");
+        let stored = stores.sessions.get(&system, session.id).await.unwrap();
+        assert!(stored.takes_part(ActorId::User(bob)), "bob still takes part");
+        assert!(lacking.has_member(ActorId::User(bob)), "and is in the group, as he takes part");
+        assert!(!lacking.has_member(ActorId::User(carol)), "carol joined, her group not written");
+        let corrected = group(Arc::clone(&stores.groups)).await;
+        for (user, name) in [(bob, "bob"), (carol, "carol"), (dave, "dave")] {
+            assert!(corrected.has_member(ActorId::User(user)), "{name}, with the next change");
+        }
+    }
+
+    /// A rollback of taking someone in lets them go from the group first only where it takes them
+    /// out - one listed before stays in it -, and fails where the group cannot be written, leaving
+    /// them in the session and the group.
+    #[tokio::test]
+    async fn a_rollback_lets_go_from_the_group_only_whom_it_takes_out() {
+        let stores =
+            EntityStores::open(&Persistence::in_memory(Policies::permitting_all())).unwrap();
+        let failing = Arc::new(FailingGroups::on(&stores.groups));
+        let groups: Arc<dyn EntityStore<Group>> = Arc::<FailingGroups>::clone(&failing);
+        let system = SecurityContext::system();
+        let mut session = session();
+        stores.sessions.create(&system, &mut session).await.unwrap();
+        let controller = controller(session.clone(), Arc::new(()), &stores, &groups);
+        let (bob, carol) = (ActorId::User(UserId::new()), ActorId::User(UserId::new()));
+        controller.add_participant(&system, Participant::of(bob).unwrap()).await.unwrap();
+        let listed_before = controller.add_participant(&system, Participant::of(bob).unwrap());
+        let listed_before = listed_before.await.unwrap();
+        let unlisted_before = controller.add_participant(&system, Participant::of(carol).unwrap());
+        let unlisted_before = unlisted_before.await.unwrap();
+        let group_id = GroupId::of_session(session.id);
+
+        controller.roll_back_participant_addition(bob, &listed_before).await.unwrap();
+        failing.writes_fail.store(true, Ordering::SeqCst);
+        let refused = controller.roll_back_participant_addition(carol, &unlisted_before).await;
+        failing.writes_fail.store(false, Ordering::SeqCst);
+
+        let group = stores.groups.get(&system, group_id).await.unwrap();
+        assert!(group.has_member(bob), "bob was listed before, and stays in the group");
+        assert!(refused.is_err(), "the group not written, nor is the rollback");
+        let stored = stores.sessions.get(&system, session.id).await.unwrap();
+        assert!(stored.takes_part(carol) && group.has_member(carol), "carol stays, in both");
     }
 }

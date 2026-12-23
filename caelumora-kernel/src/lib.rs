@@ -4,7 +4,6 @@ pub mod component;
 pub mod content;
 pub mod dependent;
 pub mod error;
-pub mod group;
 pub mod kernel;
 mod library;
 pub mod lock;

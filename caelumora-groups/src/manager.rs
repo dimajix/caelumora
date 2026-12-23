@@ -150,9 +150,8 @@ impl GroupManager {
 /// The groups an access list names, as their owner tells of them.
 ///
 /// A group is readable by whom its store lets read it (`GetGroup`). It is gone once its store keeps
-/// none, neither there nor deleted, looked for in the kernel's name (`EntityStore::get_kept`).
-/// There is one in the instance, which the writing of every document asks, the plugins' too
-/// (`KernelBuilder::named_groups`).
+/// none, neither there nor deleted, looked for in the system's name (`EntityStore::get_kept`).
+/// There is one in the instance, which the writing of every document asks, the plugins' too.
 #[async_trait]
 impl NamedGroups for GroupManager {
     async fn readable(&self, ctx: &SecurityContext, id: GroupId) -> StoreResult<bool> {

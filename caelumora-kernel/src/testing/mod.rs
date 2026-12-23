@@ -30,9 +30,8 @@ pub use unasked_language_model::with_unasked_language_model;
 use crate::agent::AgentError;
 use crate::component::ComponentRegistry;
 use crate::error::refusal;
-use crate::group::GroupManager;
 use crate::kernel::{
-    kernel_service, locks, memberships, Kernel, KernelBuilder, KernelPlugin, ParticipantRuntime,
+    kernel_service, locks, Kernel, KernelBuilder, KernelPlugin, ParticipantRuntime,
 };
 use crate::plugin::Plugin;
 use crate::procedure::project::Move;
@@ -104,8 +103,8 @@ use caelumora_domain::value::name::{Name, ScopedName};
 use caelumora_domain::value::text::{Description, Introduction};
 use caelumora_domain::workspace::WorkspaceId;
 use caelumora_entity::compensation::CompensationLog;
-use caelumora_entity::lifecycle::Lifecycle;
 use caelumora_events::plugin::EventsPlugin;
+use caelumora_groups::plugin::GroupsPlugin;
 use caelumora_locks::testing::SharedLocks;
 use caelumora_locks::{Conflict, Locks, Procedure};
 use caelumora_microkernel::{
@@ -116,15 +115,14 @@ use caelumora_secrets::SecretManager;
 use caelumora_security::confidentiality::{ConfidentialityPolicy, ConfidentialityRules};
 use caelumora_security::plugin::PoliciesPlugin;
 use caelumora_security::{
-    AccessPolicy, ActionType, Admission, Enforcement, Memberships, NoMemberships, OwnershipPolicy,
-    Policies, SecurityContext, Verb,
+    AccessPolicy, ActionType, Admission, Enforcement, Memberships, OwnershipPolicy, Policies,
+    SecurityContext, Verb,
 };
 use caelumora_store::memory::MemoryStore;
 use caelumora_store::plugin::StorePlugin;
 use caelumora_store::testing::record_users;
-use caelumora_store::{EntityStore, EntityStores, Persistence};
+use caelumora_store::{EntityStore, Persistence};
 use caelumora_users::plugin::UsersPlugin;
-use caelumora_users::UserManager;
 use futures::stream;
 use futures::StreamExt;
 use serde_json::json;
@@ -393,7 +391,7 @@ pub struct TestKernel {
     /// empty stores in memory, permitting everything by the default rules.
     pub store: Persistence,
     /// What the policies of `store` learn who belongs to a group from, bound to the memberships the
-    /// kernel tells of its store of groups, as a program's are; bound to nothing yet.
+    /// service `groups` tells of its store of groups, as a program's are; bound to nothing yet.
     pub memberships: Binding<dyn Memberships>,
     /// The default configuration.
     pub config: AppConfig,
@@ -443,6 +441,7 @@ impl TestKernel {
         platform.push(Arc::new(PoliciesPlugin::over(policies, memberships)));
         platform.push(Arc::new(SecretsPlugin::over(secrets)));
         platform.push(Arc::new(UsersPlugin::new(config.users.clone())));
+        platform.push(Arc::new(GroupsPlugin));
         platform.push(Arc::new(StorePlugin::over(store)));
         platform.push(Arc::new(Parts {
             config,
@@ -459,8 +458,8 @@ impl TestKernel {
 
 /// The plugin of the microkernel a `TestKernel` is built by: the service `locks`, and the service
 /// `kernel`, which puts the kernel it builds, or why it could not, into `built`. It holds the parts
-/// of the `TestKernel` but its policies, its secrets, its stores and its platform, which are
-/// plugins of their own.
+/// of the `TestKernel` but its policies, its secrets, its users, its groups, its stores and its
+/// platform, which are plugins of their own.
 struct Parts {
     config: AppConfig,
     /// Taken as the service `kernel` is made.
@@ -484,10 +483,7 @@ impl caelumora_microkernel::Plugin for Parts {
         builder.service(kernel_service(&self.plugins, move |wiring| {
             let components = components.lock().unwrap().take();
             let components = components.expect("the service kernel is made once");
-            // Who belongs to a group, as the kernel tells it; nobody, where it cannot be built.
-            let mut told: Arc<dyn Memberships> = Arc::new(NoMemberships);
             let kernel = KernelBuilder::new(&config, wiring).and_then(|mut builder| {
-                told = memberships(&builder);
                 builder.registering_as(Origin::Test, |builder| components(builder.components()))?;
                 for plugin in &plugins {
                     builder.plugin(plugin.as_ref())?;
@@ -501,7 +497,7 @@ impl caelumora_microkernel::Plugin for Parts {
                 builder.build()
             });
             *built.lock().unwrap() = Some(kernel);
-            Ok(Provided::new().with(told))
+            Ok(Provided::new())
         }))
     }
 }
@@ -519,6 +515,7 @@ pub async fn kernel_of(
     platform.push(Arc::new(PoliciesPlugin::new(&config)));
     platform.push(Arc::new(SecretsPlugin::new(config.secrets.clone())));
     platform.push(Arc::new(UsersPlugin::new(config.users.clone())));
+    platform.push(Arc::new(GroupsPlugin));
     platform.push(Arc::new(StorePlugin::new(config.persistence.clone())));
     platform.push(Arc::new(KernelPlugin::new(config, plugins, Vec::new())));
     let wired = microkernel_with(platform).build()?;
@@ -1091,17 +1088,6 @@ pub async fn read(files: &dyn WorkspaceFilesReader, path: &str) -> String {
 pub async fn workspace(world: &World, id: WorkspaceId) -> Arc<WorkspaceController> {
     let system = SecurityContext::system();
     world.kernel.workspace_manager().controller(&system, id).await.expect("the workspace")
-}
-
-/// What tests do with groups past the builder: make a manager on its own.
-impl GroupManager {
-    /// The manager of the groups in `stores`, announced through `events`, by a lifecycle permitting
-    /// all (`Lifecycle::permitting`).
-    pub fn permitting(stores: &EntityStores, events: Arc<dyn EventPublisher>) -> Self {
-        let groups = Lifecycle::permitting(&stores.groups, Arc::clone(&events));
-        let users = UserManager::permitting(Vec::new(), stores, Arc::clone(&events));
-        Self::new(Arc::new(groups), Arc::new(users))
-    }
 }
 
 /// What the tests do with sessions and projects as the entry points do (issues 593, 601, 633): each

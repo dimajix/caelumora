@@ -39,12 +39,11 @@ pub use builder::KernelBuilder;
 pub(crate) use channel::ChannelRuntime;
 pub use plugin::KernelPlugin;
 #[cfg(any(test, feature = "test-support"))]
-pub(crate) use plugin::{kernel_service, locks, memberships};
+pub(crate) use plugin::{kernel_service, locks};
 
 use crate::agent::AgentManager;
 use crate::component::BuildContext;
 use crate::component::ComponentBuilder;
-use crate::group::GroupManager;
 use crate::lock::KernelExecutor;
 use crate::project::ProjectManager;
 use crate::seed::{self, SeedSection};
@@ -64,6 +63,7 @@ use caelumora_domain::prompt_catalogue::PromptCatalogue;
 use caelumora_domain::session::Session;
 use caelumora_entity::scoped::ScopedEntities;
 use caelumora_events::bus::EventBus;
+use caelumora_groups::GroupManager;
 use caelumora_secrets::SecretManager;
 use caelumora_security::confidentiality::ConfidentialityPolicy;
 use caelumora_security::{AccessPolicy, Policies};

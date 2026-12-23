@@ -387,9 +387,10 @@ lose theirs.
     system's name (`StoreMemberships`) -, only where an entry names a group, and only about that
     one group - never what an actor is a member of, which may be thousands of places. The source
     answers the group with its members, also one that was deleted; whether that still counts is
-    the policy's to decide. The service `policies` binds the source, which the kernel provides of
-    its store of groups, made of the policies in turn (`PoliciesPlugin`). Until the source is
-    bound, and once the store is gone, nobody is a member of anything.
+    the policy's to decide. The service `policies` binds the source, which the service `groups`
+    provides of its store of groups, made of the policies in turn (`PoliciesPlugin`,
+    `GroupsPlugin`). Until the source is bound, and once the store is gone, nobody is a member of
+    anything.
 *   **Who may name a group.** Whoever writes an access list names a group in it only if they read
     the group (`GetGroup`): naming one grants its members something, and nobody grants what they
     cannot tell to whom. It is asked after the permission to change the list, and only of a group
@@ -409,10 +410,10 @@ lose theirs.
 
 ### Groups
 
-A group (`caelumora_domain::group::Group`) is a list of actors that access lists name as one
-subject, so that what is shared with a team or with a session's participants follows who belongs
-to it, without a copy of the members in every list. There are three kinds, told apart by where a
-group lies:
+A group (`caelumora_domain::group::Group`, kept by `caelumora-groups`) is a list of actors that
+access lists name as one subject, so that what is shared with a team or with a session's
+participants follows who belongs to it, without a copy of the members in every list. There are three
+kinds, told apart by where a group lies:
 
 *   **A team** is made by a user and lies in the global scope or its owner's; it holds users only
     (an agent is reached through its owner). The `GroupManager` makes it, its one writer is its

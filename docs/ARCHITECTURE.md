@@ -22,7 +22,8 @@ the rules the graph keeps, is in [CRATES.md](CRATES.md).
 | `caelumora-events` | The event bus: changes of entities, announced to whoever follows them and may read them. See [EVENTS.md](EVENTS.md). |
 | `caelumora-locks` | What keeps procedures apart: the trait `Procedure`, the `ProcedureExecutor`, which carries one out while it holds the objects it locks, the proof of a key held that a step takes (`Locked`), and the leases of sessions against the other processes (`SessionLeases`, `SessionLocks`). It holds no subject: the objects it locks and the sessions it leases are named by the domain (`Key`, `SessionId`). See [Managers and controllers](#managers-and-controllers). |
 | `caelumora-users` | The users: the sources of their identities (`UserBackend`), the verification of their credentials (`Credential`), their controllers (`UserController`) and the `UserManager`, which asks the backends in their order and keeps the records of the users; the service `users`, which makes the manager over the chain the configuration names (`UsersPlugin`), of files, the acceptance of anyone and the backends the plugins bring. See [SECURITY.md](SECURITY.md#users). |
-| `caelumora-kernel` | Where everything runs, [by subject](#the-kernels-modules): sessions with their channels, agents, groups, workspaces, projects, and beneath them components, content storages, and the binding of the procedures to the kernel. Its centre is the `Kernel`, built once by the `KernelBuilder`. |
+| `caelumora-groups` | The groups: the teams users make (`GroupManager`, `TeamController`) and the groups that sessions, channels and projects keep of their participants and members, as a dependent part of their lifecycles (`ParticipantGroups`); the service `groups`, which makes them over the one lifecycle of groups and tells the policies who belongs to a group (`GroupsPlugin`). See [SECURITY.md](SECURITY.md#groups). |
+| `caelumora-kernel` | Where everything runs, [by subject](#the-kernels-modules): sessions with their channels, agents, workspaces, projects, and beneath them components, content storages, and the binding of the procedures to the kernel. Its centre is the `Kernel`, built once by the `KernelBuilder`. |
 | `caelumora-api` | What a library is given and declares: `ActorRuntime`, `WorkRuntime`, the readers, the components, `LibraryBuilder`, the facets of the models, and the errors they answer in. It depends on the domain and the factory alone. |
 | `caelumora-agents` | What an agent does in a channel: both kinds of agent, the one owner of an agent's state in a channel, the turn, and the facets components serve. The essential library (`AgentsLibrary`); without it the program is a chat between users. |
 | `caelumora-rest-api` | The wire of the REST API, so that a client reads it without the server. |
@@ -39,10 +40,10 @@ the rules the graph keeps, is in [CRATES.md](CRATES.md).
 
 ### The kernel's modules
 
-The kernel is cut by subject: `group`, `agent`, `workspace`, `project` and `session` each
-hold what their kinds have of a manager, controllers, views and procedures. What belongs to a
-session lies in `session`: its channels, the actors, the moderators, the commands, the attachments
-and the views from which everything else is reached.
+The kernel is cut by subject: `agent`, `workspace`, `project` and `session` each hold what their
+kinds have of a manager, controllers, views and procedures. What belongs to a session lies in
+`session`: its channels, the actors, the moderators, the commands, the attachments and the views
+from which everything else is reached.
 
 Beneath the subjects lies what they share: `component`, `content`, the kinds' common
 machinery, and `lock`, which binds the executor of the procedures to the kernel. Only `component`
@@ -71,9 +72,9 @@ does.
 
 The services of today are the policies, which bind the memberships of the groups (`PoliciesPlugin`),
 the event bus (`EventsPlugin`), the locks, the secrets (`SecretsPlugin`), the stores, which open
-their backends (`StorePlugin`), the users (`UsersPlugin`), the kernel, which loads its seed as it
-opens and provides the memberships of the groups (`KernelPlugin`), and those of the plugins that
-bring backends of them, which provide their factories to the service they serve
+their backends (`StorePlugin`), the users (`UsersPlugin`), the groups, which provide the memberships
+(`GroupsPlugin`), the kernel, which loads its seed as it opens (`KernelPlugin`), and those of the
+plugins that bring backends of them, which provide their factories to the service they serve
 (`BackendFactories`). The kernel reaches the frontends alone. Its plugins and libraries register
 with the `KernelBuilder`.
 Which crate leaves the kernel as a service of its own, and when, is epic

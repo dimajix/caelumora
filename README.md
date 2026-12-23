@@ -24,6 +24,8 @@ The project is organized as a Rust workspace with the following crates:
 - **`caelumora-store`**: The stores of the entities, the states, the histories and the transcripts.
 - **`caelumora-users`**: The users: the sources of their identities, the verification of their
   credentials, their controllers and the service `users` that makes their manager.
+- **`caelumora-groups`**: The groups: the teams users make, the groups of the participants of
+  sessions, channels and projects, and the service `groups` that makes their manager.
 - **`caelumora-entity`**: The machinery every kind of entity is built on: its lifecycle, the
   writing of its document and the controllers an instance shares.
 - **`caelumora-microkernel`**: Makes the services of a program of each other, by type and by

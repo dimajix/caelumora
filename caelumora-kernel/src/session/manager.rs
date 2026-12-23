@@ -3,7 +3,6 @@
 //! `session::procedure::channel`), the sessions' own projects, which go with them, and the one
 //! controller of each session and channel in this instance.
 
-use crate::group::ParticipantGroups;
 use crate::project::OwnProject;
 use crate::session::channel::ChannelController;
 use crate::session::SessionController;
@@ -12,6 +11,7 @@ use caelumora_domain::session::{Session, SessionId};
 use caelumora_entity::document::NamedGroups;
 use caelumora_entity::lifecycle::Lifecycle;
 use caelumora_entity::registry::LiveRegistry;
+use caelumora_groups::ParticipantGroups;
 use caelumora_security::confidentiality::ConfidentialityPolicy;
 use std::fmt;
 use std::sync::Arc;

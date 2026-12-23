@@ -10,7 +10,6 @@ use crate::backend::{brought, gathered};
 use crate::component::{ComponentBuilder, ComponentRegistry};
 use crate::content::{self, ContentStorage};
 use crate::dependent::{KeepsBehind, SessionChannels, States};
-use crate::group::{GroupManager, ParticipantGroups};
 use crate::library::ForLibrary;
 use crate::lock;
 use crate::plugin::Plugin;
@@ -61,6 +60,7 @@ use caelumora_entity::registry::LiveRegistry;
 use caelumora_entity::scoped::{HeldKind, ScopeHolders, ScopedEntities};
 use caelumora_events::bus::EventBus;
 use caelumora_factory::NamedBackends;
+use caelumora_groups::{GroupManager, ParticipantGroups};
 use caelumora_locks::{ProcedureExecutor, SessionLeases};
 use caelumora_microkernel::Wiring;
 use caelumora_secrets::SecretManager;
@@ -229,9 +229,9 @@ impl<'w> KernelBuilder<'w> {
     /// `kernel`.
     ///
     /// Of `wiring` it takes the stores (`Persistence`), the `SecretManager`, the `UserManager`, the
-    /// `EventBus`, the `ProcedureExecutor` and the `SessionLeases`. The kernel checks by the
-    /// policies of its stores, and by no others. The procedures and the sessions that run here
-    /// share the leases.
+    /// `GroupManager` with the `ParticipantGroups`, the `EventBus`, the `ProcedureExecutor` and the
+    /// `SessionLeases`. The kernel checks by the policies of its stores, and by no others. The
+    /// procedures and the sessions that run here share the leases.
     ///
     /// Of `config`, the kernel takes what it runs by itself, so that a binary cannot drop a
     /// configured part for a default: the global user commands (`commands`), the components that
@@ -258,6 +258,8 @@ impl<'w> KernelBuilder<'w> {
         let persistence = wiring.get::<Persistence>()?.as_ref().clone();
         let secret_manager = wiring.get::<SecretManager>()?;
         let user_manager = wiring.get::<UserManager>()?;
+        let groups = wiring.get::<GroupManager>()?;
+        let participant_groups = wiring.get::<ParticipantGroups>()?;
         let event_bus = wiring.get::<EventBus>()?;
         let procedures = wiring.get::<ProcedureExecutor>()?;
         let leases = wiring.get::<SessionLeases>()?;
@@ -291,16 +293,6 @@ impl<'w> KernelBuilder<'w> {
             &config.workspaces.storage,
             &backend_services,
         )?);
-        // The one lifecycle of groups, the teams' and by which the groups of participants follow
-        // what they belong to.
-        let group_lifecycle = Arc::new(Lifecycle::new(
-            &entity_stores.groups,
-            Arc::<EventBus>::clone(&event_bus),
-            Arc::clone(&access_policy),
-        ));
-        let participant_groups = Arc::new(ParticipantGroups::new(&group_lifecycle));
-        let users = Arc::<UserManager>::clone(&user_manager);
-        let groups = Arc::new(GroupManager::new(group_lifecycle, users));
         let places: Arc<dyn Dependent<Workspace>> =
             Arc::new(WorkspacePlaces::new(Arc::clone(&storages)));
         let workspace_controllers = Arc::new(LiveRegistry::default());
@@ -654,7 +646,7 @@ impl<'w> KernelBuilder<'w> {
             .with_dependents(dependents)
     }
 
-    /// The groups an access list of a plugin's kind names, as the kernel's groups tell of them.
+    /// The groups an access list of a plugin's kind names, as the service `groups` tells of them.
     ///
     /// A plugin's `StoredDocument` is made with them, as `lifecycle` makes its lifecycle. It is the
     /// one `GroupManager` of the instance, which the kernel's documents ask too.
