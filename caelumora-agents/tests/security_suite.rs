@@ -3867,7 +3867,7 @@ async fn cancelling_a_channel_cancels_an_open_task_between_requests_as_whoever_a
 
 /// A session restarted by the kernel (issue 388) - nobody asked for it - has an external agent's
 /// open task followed in the name it was begun in, alice's credential, asked by bob, as when
-/// someone opens the session: the kernel's name reaches nothing the agent does.
+/// someone opens the session: the system's name reaches nothing the agent does.
 #[tokio::test]
 async fn a_task_resumed_after_a_restart_is_followed_as_whoever_asked_began_it_not_as_the_kernel() {
     let calls = Arc::new(Mutex::new(Vec::new()));

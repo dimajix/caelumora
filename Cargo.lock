@@ -477,6 +477,7 @@ dependencies = [
  "caelumora-domain",
  "caelumora-events",
  "caelumora-functions",
+ "caelumora-groups",
  "caelumora-kernel",
  "caelumora-logging",
  "caelumora-memory",
@@ -526,6 +527,7 @@ dependencies = [
  "caelumora-domain",
  "caelumora-entity",
  "caelumora-events",
+ "caelumora-groups",
  "caelumora-kernel",
  "caelumora-rest-api",
  "caelumora-rest-server",
@@ -659,6 +661,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "caelumora-groups"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "caelumora-domain",
+ "caelumora-entity",
+ "caelumora-events",
+ "caelumora-microkernel",
+ "caelumora-secrets",
+ "caelumora-security",
+ "caelumora-store",
+ "caelumora-users",
+ "serde_json",
+ "thiserror",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "caelumora-kernel"
 version = "0.1.0"
 dependencies = [
@@ -672,6 +693,7 @@ dependencies = [
  "caelumora-entity",
  "caelumora-events",
  "caelumora-factory",
+ "caelumora-groups",
  "caelumora-kernel",
  "caelumora-locks",
  "caelumora-microkernel",
@@ -919,6 +941,7 @@ dependencies = [
  "caelumora-api",
  "caelumora-domain",
  "caelumora-events",
+ "caelumora-groups",
  "caelumora-kernel",
  "caelumora-rest-api",
  "caelumora-secrets",
@@ -962,6 +985,7 @@ version = "0.1.0"
 dependencies = [
  "async-trait",
  "caelumora-domain",
+ "caelumora-microkernel",
  "serde_json",
  "tokio",
  "tracing",
@@ -1245,6 +1269,7 @@ dependencies = [
  "caelumora-domain",
  "caelumora-events",
  "caelumora-functions",
+ "caelumora-groups",
  "caelumora-kernel",
  "caelumora-logging",
  "caelumora-memory",

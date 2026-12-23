@@ -17,7 +17,7 @@ use std::sync::Arc;
 #[derive(Debug)]
 pub struct ArtifactController {
     /// The artifact as stored, which asks who may add a version (`WriteArtifact`), since the
-    /// controller adds it in the kernel's name.
+    /// controller adds it in the system's name.
     document: StoredDocument<Artifact>,
 }
 
@@ -82,7 +82,7 @@ impl ArtifactController {
 
     /// Adds `version` as the artifact's next, on behalf of `ctx`, who may add one
     /// (`WriteArtifact`) - asked ahead by whoever publishes it, asked again here -, and need not
-    /// own the artifact: written in the kernel's name, whom the version's list names let read the
+    /// own the artifact: written in the system's name, whom the version's list names let read the
     /// artifact - the participants of the channel it was published in (`Artifact::add_version`,
     /// issue 316). Begun from the
     /// artifact as stored, so that a version published meanwhile comes before it; announced to

@@ -16,7 +16,7 @@
 //!   (`extension`, issue 516); where the stores keep the work's session and channel on the host is
 //!   one of the kernel's (`directories`, issue 577).
 //! - The `KernelPlugin` (`plugin`) joins the kernel to a program as services of the microkernel:
-//!   the policies, the locks and the kernel itself.
+//!   the locks and the kernel itself.
 //! - In whose name an actor acts or a graph of components is built is an `Acting` (`acting`, issues
 //!   516, 520): what the kernel builds the context of each call from.
 
@@ -39,12 +39,11 @@ pub use builder::KernelBuilder;
 pub(crate) use channel::ChannelRuntime;
 pub use plugin::KernelPlugin;
 #[cfg(any(test, feature = "test-support"))]
-pub(crate) use plugin::{kernel_service, locks, POLICIES};
+pub(crate) use plugin::{kernel_service, locks};
 
 use crate::agent::AgentManager;
 use crate::component::BuildContext;
 use crate::component::ComponentBuilder;
-use crate::group::GroupManager;
 use crate::lock::KernelExecutor;
 use crate::project::ProjectManager;
 use crate::seed::{self, SeedSection};
@@ -64,6 +63,7 @@ use caelumora_domain::prompt_catalogue::PromptCatalogue;
 use caelumora_domain::session::Session;
 use caelumora_entity::scoped::ScopedEntities;
 use caelumora_events::bus::EventBus;
+use caelumora_groups::GroupManager;
 use caelumora_secrets::SecretManager;
 use caelumora_security::confidentiality::ConfidentialityPolicy;
 use caelumora_security::{AccessPolicy, Policies};

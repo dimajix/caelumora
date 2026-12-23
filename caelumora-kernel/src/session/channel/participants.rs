@@ -66,7 +66,7 @@ impl ChannelLoop {
     /// go on, recording nothing - starting an actor again begins no membership; with none, it joins
     /// again where it last took part, given the history from where its last range began, or - never
     /// taking part before - the line from its join on (`rejoining`), its join recorded in the
-    /// kernel's name. What `run` answers once it started it.
+    /// system's name. What `run` answers once it started it.
     ///
     /// # Errors
     /// `Uncovered` if `locked` does not cover the participant, whose actor stays as it is then; as
@@ -83,9 +83,9 @@ impl ChannelLoop {
 
     /// Has the actors of the channel's agents follow whether the agents exist (issue 314) - of
     /// `only`, or of every agent taking part if `None`: a deleted agent rests in the channel, its
-    /// actor stopped in the kernel's name and the document unchanged; a restored one has its actor
+    /// actor stopped in the system's name and the document unchanged; a restored one has its actor
     /// built and started again, given the part of the history it may see, as when it joined. Either
-    /// is announced as a leave or a join, in the kernel's name. An agent listed without an actor
+    /// is announced as a leave or a join, in the system's name. An agent listed without an actor
     /// whose membership goes on - left out as the channel started, since what it runs with was
     /// withdrawn, or deleted while the channel did not run (issue 669) - has its actor started
     /// again, recording nothing (`start_member`, issue 659): for it the join is announced on the

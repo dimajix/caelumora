@@ -1,7 +1,6 @@
-//! What the views read of actors, groups and scopes in the kernel's name (issues 120, 314, 475,
-//! 590): what each is called, as a node shows it - an entry of an access list too -, an agent's
-//! document and who deleted it; since what a name makes known is decided by where it stands, not
-//! by whether its record may be read.
+//! What the views read of actors, groups and scopes in the system's name: what each is called, as a
+//! node shows it - an entry of an access list too -, an agent's document and who deleted it; since
+//! what a name makes known is decided by where it stands, not by whether its record may be read.
 
 use super::Views;
 use caelumora_domain::actor::ActorId;
@@ -16,10 +15,9 @@ use caelumora_domain::value::name::Name;
 use caelumora_security::SecurityContext;
 
 impl Views {
-    /// The entries `acl` with whom each names called by name (issue 23), read in the kernel's name:
-    /// shown to whoever may change what they are of, who may name an actor they cannot read
-    /// themselves. An actor is called as `name_of` calls it, a group as `group_name` calls it, with
-    /// where it lies.
+    /// The entries `acl` with whom each names called by name, read in the system's name: shown to
+    /// whoever may change what they are of, who may name an actor they cannot read themselves. An
+    /// actor is called as `name_of` calls it, a group as `group_name` calls it, with where it lies.
     pub async fn access_snapshots(&self, acl: &[AclEntry]) -> Vec<AccessSnapshot> {
         let system = SecurityContext::system();
         let mut access = Vec::with_capacity(acl.len());
@@ -49,7 +47,7 @@ impl Views {
 
     /// How `group` is called: a team by its name, the participants of a session or a channel by the
     /// session's or channel's, the members of a project by the project's - of a session's own by
-    /// the session's, since every own is called alike (issue 467) -, read in the kernel's name.
+    /// the session's, since every own is called alike -, read in the system's name.
     async fn group_name(&self, group: &Group) -> Option<String> {
         let system = SecurityContext::system();
         let session_name = async |id| {
@@ -101,7 +99,7 @@ impl Views {
         ScopeSnapshot { scope: scope.clone(), user_name }
     }
 
-    /// The name of `actor`; `None` for a user or agent that no longer exists. Read in the kernel's
+    /// The name of `actor`; `None` for a user or agent that no longer exists. Read in the system's
     /// name: taking part in a session makes a name known to everybody in it - it stands at every
     /// message - even where the record itself is not theirs to read (issue 120); so does owning an
     /// agent there, which acts with its owner's authority (issue 244), reading something of a
@@ -134,7 +132,7 @@ impl Views {
     }
 
     /// The name of agent `id` if it was deleted and not purged (issue 164): what it said keeps its
-    /// sender. Read in the kernel's name, like its name while it exists.
+    /// sender. Read in the system's name, like its name while it exists.
     pub(super) async fn deleted_agent_name(&self, id: AgentId) -> Option<Name> {
         self.stores
             .agents
@@ -145,7 +143,7 @@ impl Views {
     }
 
     /// Who deleted agent `id` and when, if it was deleted and not purged (issue 314): when it left
-    /// the channels it rests in. Read in the kernel's name, like its name.
+    /// the channels it rests in. Read in the system's name, like its name.
     pub(super) async fn agent_removal(&self, id: AgentId) -> Option<Removal> {
         self.stores
             .agents
@@ -156,7 +154,7 @@ impl Views {
     }
 
     /// The document of agent `id` - its name, its attributes, its personality - or `None` if it no
-    /// longer exists. Read in the kernel's name, like its name.
+    /// longer exists. Read in the system's name, like its name.
     pub(super) async fn agent_of(&self, id: AgentId) -> Option<Agent> {
         self.stores.agents.get(&SecurityContext::system(), id).await.ok()
     }

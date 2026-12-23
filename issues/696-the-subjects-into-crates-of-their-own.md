@@ -128,3 +128,7 @@ microkernel checks hold for the kernel's own subjects.
 - **2026-12-23** — The users' step is done
   ([716](716-the-users-into-a-service-of-their-own.md)): the users are the service `users` of
   `caelumora-users`, and the kernel is handed their manager by the wiring.
+- **2026-12-23** — The groups' step is done
+  ([717](717-the-groups-into-a-service-of-their-own.md)): the groups are the service `groups` of
+  `caelumora-groups`, the policies the service `policies` of `caelumora-security`, which binds the
+  memberships the groups provide.

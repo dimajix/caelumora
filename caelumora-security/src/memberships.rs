@@ -2,6 +2,7 @@
 
 use async_trait::async_trait;
 use caelumora_domain::group::{Group, GroupId};
+use caelumora_microkernel::Binding;
 use std::fmt::Debug;
 
 /// What a policy needs to know of actors that the attributes it is handed
@@ -15,6 +16,23 @@ pub trait Memberships: Debug + Send + Sync {
     /// The group `id` - also one that was deleted, with the members it had;
     /// none that does not exist.
     async fn group(&self, id: GroupId) -> Option<Group>;
+}
+
+/// The memberships it is bound to, as the service of the policies binds them; while it is bound to
+/// nothing, nobody is a member of anything, so that the policy refuses rather than grants.
+#[async_trait]
+impl Memberships for Binding<dyn Memberships> {
+    async fn group(&self, id: GroupId) -> Option<Group> {
+        match self.get() {
+            Some(memberships) => memberships.group(id).await,
+            None => {
+                tracing::error!(
+                    "Memberships were asked for before they were bound; nobody is a member"
+                );
+                None
+            }
+        }
+    }
 }
 
 /// Knows of no membership: for a policy without access lists

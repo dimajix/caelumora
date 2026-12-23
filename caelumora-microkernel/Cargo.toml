@@ -8,6 +8,10 @@ license.workspace = true
 async-trait.workspace = true
 thiserror.workspace = true
 
+[features]
+# What tests bind by hand, past a microkernel (`Binding::default`, `bind`).
+test-support = []
+
 [dev-dependencies]
 tokio = { workspace = true, features = ["macros", "rt"] }
 

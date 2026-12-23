@@ -134,7 +134,7 @@ impl Procedure for DetachWorkspace {
 ///    whether the workspace is theirs to share and lies where this session may use it
 ///    (`require_attachable`); taking it away shares nothing and asks no more;
 /// 2. the session holds it (`SessionAt::set_workspace`): stored, and where it runs here, held by
-///    its loop. If a later step fails, `log` takes both back in the kernel's name;
+///    its loop. If a later step fails, `log` takes both back in the system's name;
 /// 3. it is shared with the group of the session's participants as far as `share` says, which adds
 ///    an entry to the workspace's access list.
 ///

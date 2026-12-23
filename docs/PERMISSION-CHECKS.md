@@ -114,7 +114,7 @@ again what it asks as it enumerates - whether its caller reaches the session it 
 A procedure within a session that reaches a channel of it while the session does not run - "reached
 as `channel_for` reaches it", or by joining it - takes that channel over as it reaches it, after
 what reaching it asks and before anything else (`ChannelStateController::reconcile_stored`, issue
-659): the leaves its history missed are recorded in S then, in the kernel's name, asking nothing -
+659): the leaves its history missed are recorded in S then, in the system's name, asking nothing -
 reconciling what its document says already, which stays recorded whether the procedure goes on or
 is refused. The rows below do not repeat it.
 
@@ -396,7 +396,7 @@ An agent's views are built per piece of work, with the agent's place, and handed
 - **Running processes.** A process in a workspace lasts; whether it may go on is asked again, in
   every participant's name, whenever the participants or the workspace change (`may_run`).
 - **A new version of an artifact.** `publish` asks `WriteArtifact` of an artifact found in the
-  kernel's name, so that one not the caller's to add to is refused as such rather than taken for a
+  system's name, so that one not the caller's to add to is refused as such rather than taken for a
   name to make anew.
 - **`GetPersonality` twice.** An agent's personality is read as the participant is admitted and
   again as the channel is built: two acts.
@@ -429,7 +429,7 @@ An agent's views are built per piece of work, with the agent's place, and handed
   `cleared_for` after every Read, the deleted alike. The views and the managers no longer ask it of
   what they read through the store; an act asks it twice where it reads before it stores,
   as it asks `Get*` twice.
-- **What the views read in the kernel's name stays theirs.** They read channels and artifacts in S
+- **What the views read in the system's name stays theirs.** They read channels and artifacts in S
   and decide the reach themselves: a channel's depends on where the reader reads from - an agent,
   or a person, reads in part one they are not cleared for as a whole (issue 655) -, which a
   context does not carry; an
@@ -469,7 +469,7 @@ An agent's views are built per piece of work, with the agent's place, and handed
   checks an artifact by its own list, as every kind, and the views read artifacts in V, no longer in
   S; they cut the versions by their own lists (`ArtifactView`, as `EntityView::of` makes it).
   Publishing lets the channel's participants read the artifact as well as the version, in the
-  kernel's name for whom `WriteArtifact` lets add a version. An event about a version reaches
+  system's name for whom `WriteArtifact` lets add a version. An event about a version reaches
   whoever reads both (`Artifact::part_announced`). No method merges the lists for the
   store: a predicate over an entity's own attributes (issue
   [332](../issues/332-policy-as-a-predicate.md)) holds for artifacts as for every kind.

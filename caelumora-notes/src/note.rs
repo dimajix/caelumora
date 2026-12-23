@@ -108,7 +108,7 @@ impl AgentNotesId {
 }
 
 /// The notes of one agent in one channel, as they are kept: its public and its private ledger,
-/// owned by the agent's owner. Read for the channel's board in the kernel's name, once the
+/// owned by the agent's owner. Read for the channel's board in the system's name, once the
 /// channel's view decided what its viewer reads; written in the name of the agent's work.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AgentNotes {

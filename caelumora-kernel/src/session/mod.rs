@@ -652,7 +652,7 @@ mod tests {
     use std::time::Duration;
     use tokio::time;
 
-    /// `actor` renamed to `name` as whoever changes users and agents does: stored in the kernel's
+    /// `actor` renamed to `name` as whoever changes users and agents does: stored in the system's
     /// name, and the announcement of it, which `done_once_renamed` publishes.
     async fn renamed(kernel: &Kernel, actor: ActorId, name: &str) -> GlobalEvent {
         let stores = kernel.entity_stores();

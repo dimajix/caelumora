@@ -72,7 +72,7 @@ impl NotesManager {
         controller
     }
 
-    /// The notes of `agent` in `channel` as they are stored, read in the kernel's name - empty ones
+    /// The notes of `agent` in `channel` as they are stored, read in the system's name - empty ones
     /// of nobody while it notes nothing: for the views, which decided already whom they are read
     /// for - the channel's board, the private notes its owner reads through the channels, those an
     /// agent knows of its other channels -, and read the ledgers alone. Without keeping a writer,
@@ -86,7 +86,7 @@ impl NotesManager {
         Ok(stored.unwrap_or_else(|| AgentNotes::new(agent, channel, ActorId::None)))
     }
 
-    /// Removes, in the kernel's name, the notes `filter` finds: all of them, no limit asked, also
+    /// Removes, in the system's name, the notes `filter` finds: all of them, no limit asked, also
     /// those a purge that failed before marked deleted already, so that it is tried again.
     async fn purge_all(&self, filter: Filter<NotesField>) -> StoreResult<()> {
         let system = SecurityContext::system();
@@ -102,7 +102,7 @@ impl NotesManager {
     }
 }
 
-/// An agent's notes go with it: removed, in the kernel's name, in every channel, when the agent is
+/// An agent's notes go with it: removed, in the system's name, in every channel, when the agent is
 /// purged.
 #[async_trait]
 impl Dependent<Agent> for NotesManager {
@@ -111,7 +111,7 @@ impl Dependent<Agent> for NotesManager {
     }
 }
 
-/// The notes noted in a channel go with it: removed, in the kernel's name, of every agent, when
+/// The notes noted in a channel go with it: removed, in the system's name, of every agent, when
 /// the channel is purged with its session, or taken back as it is made.
 #[async_trait]
 impl Dependent<Channel> for NotesManager {

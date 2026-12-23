@@ -41,7 +41,7 @@ fn lock_session(kernel: &Kernel, locks: &mut Locks<'_>, id: SessionId) -> Result
 /// procedure. The session is read as the caller once, before anything is locked: one they do not
 /// reach is neither locked nor held against the other processes, and answered as one that is not
 /// there (`SessionError::NotFound`); one they reach is locked (`lock_session`), and found for the
-/// procedure as it is carried out, in the kernel's name, running here or stored (`SessionAt`): none
+/// procedure as it is carried out, in the system's name, running here or stored (`SessionAt`): none
 /// starts it but opening it (`session::procedure::Open`). An implementor is a procedure once
 /// `procedure_in_session!` names it.
 #[async_trait]
@@ -99,7 +99,7 @@ impl SessionAt {
     /// Has it hold `workspace`, or with `None` none, on behalf of `context`, for a procedure that
     /// `locked` proves holds it: stored (`SessionController::set_workspace`), and where it runs
     /// here, held by its loop. Taken back as a whole: the workspace before stored again, in the
-    /// kernel's name, and then held by its loop. One its loop cannot hold is not stored either.
+    /// system's name, and then held by its loop. One its loop cannot hold is not stored either.
     ///
     /// # Errors
     /// As `SessionController::set_workspace`; whatever reading the workspace reports.
@@ -126,7 +126,7 @@ impl SessionAt {
     }
 
     /// Its channel `id` as `context` reaches it `by` reading or joining it: the running one, or -
-    /// the session not running - the channel read in the kernel's name and taken over
+    /// the session not running - the channel read in the system's name and taken over
     /// (`ChannelAt::stopped`), the leaves its history missed recorded then (issue 659). Who reads
     /// it is asked whether they may, as `SessionLoop::channel_for` asks (`reaches`), before it is
     /// taken over; who joins it is not - joining it decides (`participant::take_in`).
@@ -195,7 +195,7 @@ impl SessionAt {
     }
 
     /// The documents of the channels it lists: as the running session holds them, or read in the
-    /// kernel's name - one gone is passed over.
+    /// system's name - one gone is passed over.
     ///
     /// # Errors
     /// Whatever reading a channel reports but that it is gone.
@@ -221,7 +221,7 @@ impl SessionAt {
     }
 }
 
-/// Channel `id` as `session`, a session that does not run, lists it, read in the kernel's name;
+/// Channel `id` as `session`, a session that does not run, lists it, read in the system's name;
 /// `None` if it lists no such channel, or it is gone.
 ///
 /// # Errors
@@ -423,7 +423,7 @@ impl ChannelAt {
 }
 
 /// Session `id` as `context` may read it, for a procedure that holds it - one within a session as
-/// `lock_session` locks it, which reached it for its caller and reads it in the kernel's name, or
+/// `lock_session` locks it, which reached it for its caller and reads it in the system's name, or
 /// one of the session's that holds it exclusively: running here, or as the controller of its
 /// document in this instance holds it, the store's document taken over
 /// (`SessionManager::session_controller`).

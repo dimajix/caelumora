@@ -4,7 +4,7 @@
 //! name (`Project::own_name`). Once lifted into a shared one, it is the session's no longer. The
 //! procedures find it here, and make a new one here for a session whose own was lifted.
 //!
-//! The lifecycle of sessions keeps it as a dependent part, in the kernel's name:
+//! The lifecycle of sessions keeps it as a dependent part, in the system's name:
 //!
 //! - made with the session, of the id it names;
 //! - deleted with its mark, and restored before it;
@@ -35,7 +35,7 @@ impl OwnProject {
     }
 
     /// Makes a new own project for `session`, whose own was lifted (issue 467) - with the group of
-    /// its members, in the kernel's name -, for the procedure that moves the session into it.
+    /// its members, in the system's name -, for the procedure that moves the session into it.
     ///
     /// # Errors
     /// Whatever the store reports; as `Lifecycle::create`.
@@ -53,7 +53,7 @@ impl OwnProject {
     }
 
     /// The own project of `session`, if it is there - none once it was lifted (issue 467) -, read
-    /// in the kernel's name.
+    /// in the system's name.
     ///
     /// # Errors
     /// Whatever the store reports.
@@ -63,7 +63,7 @@ impl OwnProject {
         Ok(self.0.store().list(&system, &lying_in).await?.items.into_iter().next())
     }
 
-    /// The own project of `session` deleted with it - carrying `removal` -, read in the kernel's
+    /// The own project of `session` deleted with it - carrying `removal` -, read in the system's
     /// name.
     ///
     /// # Errors
@@ -79,7 +79,7 @@ impl OwnProject {
         Ok(deleted.items.into_iter().next())
     }
 
-    /// `own`, made in the kernel's name with the group of its members.
+    /// `own`, made in the system's name with the group of its members.
     async fn made(&self, mut own: Project) -> StoreResult<Project> {
         self.0.create(&SecurityContext::system(), &mut own).await?;
         Ok(own)

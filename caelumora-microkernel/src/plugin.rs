@@ -18,8 +18,8 @@ pub trait Plugin {
     fn register(&self, builder: &mut PluginBuilder<'_>) -> Result<(), WiringError>;
 }
 
-/// A service as it is declared: its name, the interfaces it provides, uses and needs, and its
-/// factory.
+/// A service as it is declared: its name, the interfaces it provides, uses, needs and binds, and
+/// its factory.
 ///
 /// Its circle and role are those of the plugin that registers it.
 pub struct ServiceDecl {
@@ -27,12 +27,13 @@ pub struct ServiceDecl {
     provides: Vec<Provision>,
     uses: Vec<Interface>,
     needs: Vec<Interface>,
+    binds: Vec<Interface>,
     factory: Box<Factory>,
 }
 
 impl ServiceDecl {
-    /// A service of the name, made once by `factory` of the interfaces it declares it uses and
-    /// needs.
+    /// A service of the name, made once by `factory` of the interfaces it declares it uses, needs
+    /// and binds.
     pub fn new(
         name: &'static str,
         factory: impl Fn(&Wiring<'_>) -> Result<Provided, WiringError> + Send + Sync + 'static,
@@ -42,6 +43,7 @@ impl ServiceDecl {
             provides: Vec::new(),
             uses: Vec::new(),
             needs: Vec::new(),
+            binds: Vec::new(),
             factory: Box::new(factory),
         }
     }
@@ -76,6 +78,14 @@ impl ServiceDecl {
         self.needs.push(Interface::of::<I>());
         self
     }
+
+    /// Declares an interface of another service it binds: handed to it alone once its provider is
+    /// made (`Wiring::binding`), whether before or after it, so that the two may each use what the
+    /// other provides.
+    pub fn binds<I: ?Sized + 'static>(mut self) -> Self {
+        self.binds.push(Interface::of::<I>());
+        self
+    }
 }
 
 /// What a plugin registers its services with.
@@ -91,7 +101,7 @@ impl PluginBuilder<'_> {
     /// # Errors
     /// `RegisteredTwice` if a service of the name is registered already, by whichever plugin.
     pub fn service(&mut self, service: ServiceDecl) -> Result<(), WiringError> {
-        let ServiceDecl { name, provides, uses, needs, factory } = service;
+        let ServiceDecl { name, provides, uses, needs, binds, factory } = service;
         let name = format!("the service {name}");
         if let Some(first) = self.services.iter().find(|registered| registered.name == name) {
             return Err(WiringError::RegisteredTwice {
@@ -101,7 +111,8 @@ impl PluginBuilder<'_> {
             });
         }
         let (plugin, client) = (self.plugin, self.client);
-        self.services.push(Service { name, plugin, client, provides, uses, needs, factory });
+        let service = Service { name, plugin, client, provides, uses, needs, binds, factory };
+        self.services.push(service);
         Ok(())
     }
 

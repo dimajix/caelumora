@@ -100,7 +100,7 @@ impl Procedure for Move {
 ///    back: a new own marked deleted again, announced so as it was announced made, and purged;
 /// 3. the session is stored as lying there (`SessionController::set_project`, which asks
 ///    `UpdateSession`);
-/// 4. the shared project it left has the entry of its participants taken away, in the kernel's
+/// 4. the shared project it left has the entry of its participants taken away, in the system's
 ///    name; what cannot be is logged.
 ///
 /// # Errors

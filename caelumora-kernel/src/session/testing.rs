@@ -44,14 +44,14 @@ use caelumora_domain::value::name::ScopedName;
 use caelumora_factory::{BackendFactories, Backends};
 use caelumora_locks::testing::SharedLocks;
 use caelumora_locks::SessionLocks;
+use caelumora_microkernel::Binding;
 use caelumora_microkernel::{PluginBuilder, Reach, ServiceDecl, WiringError};
 use caelumora_security::confidentiality::{ConfidentialityPolicy, ConfidentialityRules};
 use caelumora_security::Policies;
 use caelumora_security::SecurityContext;
-use caelumora_security::{AccessPolicy, Admission, OwnershipPolicy};
+use caelumora_security::{AccessPolicy, Admission, Memberships, OwnershipPolicy};
 use caelumora_store::directories::StoreDirectories;
 use caelumora_store::documents::{Document, DocumentOf, DocumentStorage};
-use caelumora_store::memberships::StoreMemberships;
 use caelumora_store::memory::MemoryStore;
 use caelumora_store::testing::record_users;
 use caelumora_store::Persistence;
@@ -84,18 +84,18 @@ pub fn owned_kernel_under(confidentiality: Arc<dyn ConfidentialityPolicy>) -> Ar
 }
 
 /// The stores of the entities in `entities` and of the states in `states` under the ownership
-/// policy, with `confidentiality` beside it, and the memberships the policy learns who belongs to
-/// a group from, which the kernel of the stores binds (`TestKernel::memberships`): for a kernel
-/// that checks as `owned_kernel`'s does, which a test names more of - the plugins and the
+/// policy, with `confidentiality` beside it, and the memberships the policy learns who belongs to a
+/// group from, bound to what the groups of the stores tell (`TestKernel::memberships`): for a
+/// kernel that checks as `owned_kernel`'s does, which a test names more of - the plugins and the
 /// libraries it runs with, what it writes before.
 pub fn owned_stores(
     entities: Arc<dyn PersistenceBackend>,
     states: Arc<dyn PersistenceBackend>,
     confidentiality: Arc<dyn ConfidentialityPolicy>,
-) -> (Persistence, Arc<StoreMemberships>) {
-    let memberships = Arc::new(StoreMemberships::new());
+) -> (Persistence, Binding<dyn Memberships>) {
+    let memberships = Binding::default();
     let access_policy: Arc<dyn AccessPolicy> =
-        Arc::new(OwnershipPolicy::with_memberships(Arc::<StoreMemberships>::clone(&memberships)));
+        Arc::new(OwnershipPolicy::with_memberships(Arc::new(memberships.clone())));
     let policies = Policies::new(access_policy, confidentiality);
     let store = Persistence::new(entities, states, policies).expect("its states are kept");
     (store, memberships)

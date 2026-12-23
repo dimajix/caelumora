@@ -1,4 +1,4 @@
-//! What goes with an entity unconditionally, in the kernel's name: its dependents.
+//! What goes with an entity unconditionally, in the system's name: its dependents.
 //!
 //! A dependent is something of its own that an owner keeps for an entity, such as a state store
 //! an agent's states, or the live controllers of this instance. It follows the entity's deletion

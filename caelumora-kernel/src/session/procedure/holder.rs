@@ -10,7 +10,7 @@
 //! - its dependents are purged by its `Lifecycle` as it is purged (`Dependent`).
 //!
 //! What is left that the caller may not delete keeps the holder (`ScopeNotEmpty`). A purge removes
-//! all of it, in the kernel's name.
+//! all of it, in the system's name.
 //!
 //! The procedures of a holder lock, read and ask what concerns them, and do what belongs to what
 //! runs, such as stopping a running session or taking a channel off its session's list. The
@@ -75,7 +75,7 @@ pub(crate) trait Within<H: Cascaded>: Send + Sync {
         removal: &Removal,
     );
 
-    /// Purges what lies within `holder` and is deleted, in the kernel's name.
+    /// Purges what lies within `holder` and is deleted, in the system's name.
     ///
     /// # Errors
     /// Whatever purging one fails with.
@@ -97,7 +97,7 @@ async fn scopes<H: Cascaded>(kernel: &Kernel, holder: &H) -> StoreResult<Vec<Sco
 /// In this order:
 ///
 /// 1. it is marked with its parts (`Lifecycle::delete`), so that nothing is put into its scopes
-///    afterwards; `log` takes the mark away again, in the kernel's name, if a later step fails;
+///    afterwards; `log` takes the mark away again, in the system's name, if a later step fails;
 /// 2. what lies within it is deleted, as far as `ctx` may;
 /// 3. what lies in its scopes is deleted, as far as `ctx` may.
 ///
@@ -141,7 +141,7 @@ pub(crate) async fn delete<H: Cascaded>(
 /// (`Lifecycle::restore_deleted`).
 ///
 /// `deleted` is read by its procedure (`Lifecycle::deleted`), which asks what concerns it first.
-/// It records in `log` how it is marked again with its parts, in the kernel's name, if a later
+/// It records in `log` how it is marked again with its parts, in the system's name, if a later
 /// step fails. What lay in it comes back by `restore_lying_in`, once
 /// whatever else the procedure does with the holder is done.
 ///
@@ -193,7 +193,7 @@ pub(crate) async fn restore_lying_in<H: Cascaded>(
 ///
 /// 1. its purge begun (`Purge`, asked by the store);
 /// 2. its dependents;
-/// 3. in the kernel's name, what lies within it and in its scopes;
+/// 3. in the system's name, what lies within it and in its scopes;
 /// 4. its parts and itself.
 ///
 /// A step that fails leaves it deleted, its purge begun, for the next purge to finish. `false` if

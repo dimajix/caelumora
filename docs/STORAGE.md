@@ -453,7 +453,7 @@ not by its time, which not every backend keeps exactly: restoring takes back wha
 of what is restored, and a restoring that fails puts the mark back as it was, so that it can be
 tried again. The mark names the caller; only that of the system itself
 (`SecurityContext::is_system`) names another, as it deletes the groups that go with a session in the
-kernel's name, by whoever deleted the session (`Validation` otherwise). What was deleted is reached
+system's name, by whoever deleted the session (`Validation` otherwise). What was deleted is reached
 by methods of its own, each with a permission of its own:
 
 | Method | asks | does |
@@ -486,7 +486,7 @@ from the mark of its deletion (`StoreRecord::purging`) - deleting and purging ar
 with a permission of its own -, and no restoring takes it back from then on; then what goes with it
 is removed, then the document. The order is written once, in `EntityStore::purge_with`, which every
 such purge goes through: a manager's in its caller's name and in its own errors, what goes with the
-holder of its scope in the kernel's name. A purge that fails between leaves it deleted with its
+holder of its scope in the system's name. A purge that fails between leaves it deleted with its
 purge begun, for the next purge to finish; the record holds across every writer of the store, as no
 lock in one process could. A channel is restored only through its running session, so the session's
 purge begun keeps its channels too; and nothing that lies in a project - its sessions, what lies in
@@ -931,7 +931,7 @@ controllers of documents.
     What concerns other objects - the workspace attached, a participant's admission - a procedure
     asks, and the setter it calls says so ("the caller's to have asked"); so a join or a leave by
     one's own act (`JOIN`, `LeaveSession`, `LeaveChannel`), asked of the one who comes or goes, is
-    stored in the kernel's name.
+    stored in the system's name.
 *   **One writer.** A controller is the one writer of its document. It holds a write lock while it
     changes a document it holds live, stores the change first - which is where the store asks its
     permission, beside what the controller asks itself (above) - and only then takes it over live
@@ -949,7 +949,7 @@ controllers of documents.
     stored and keeps no copy - a `LiveDocument` is a `StoredDocument` held live.
     A change of either is a `Writing`, begun on behalf of whom it is for (`write(ctx)`), whose
     reach and permissions it asks; a `StoredDocument`'s begins from the document as stored, read in
-    the kernel's name, as a `LiveDocument`'s from its live copy - whether they reach it was asked
+    the system's name, as a `LiveDocument`'s from its live copy - whether they reach it was asked
     as the controller was handed out, and is asked again where a change needs it
     (`Writing::reached`) and by the store. It does alike for every kind what is said of a change
     above: a change told by the kind's update event

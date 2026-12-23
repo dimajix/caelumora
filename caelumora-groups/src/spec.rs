@@ -5,6 +5,7 @@ use caelumora_domain::scope::Scope;
 /// What a new team should be, as it was asked: validated as `GroupManager::create` makes it.
 #[derive(Debug, Clone)]
 pub struct GroupSpec {
+    /// The name of the team in its scope.
     pub name: String,
     /// The global scope or its owner's own.
     pub scope: Scope,

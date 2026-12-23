@@ -69,7 +69,10 @@ use caelumora_domain::value::text::Introduction;
 use caelumora_domain::work::TurnId;
 use caelumora_domain::work::Work;
 use caelumora_domain::workspace::{Workspace, WorkspaceId};
-use caelumora_security::{AccessPolicy, ActionType, OwnershipPolicy, SecurityContext, Verb};
+use caelumora_microkernel::Binding;
+use caelumora_security::{
+    AccessPolicy, ActionType, Memberships, OwnershipPolicy, SecurityContext, Verb,
+};
 use chrono::Utc;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashSet};
@@ -2883,10 +2886,10 @@ pub async fn deleting_marks(stores: &EntityStores) {
 /// The ownership policy, learning who belongs to a group from what
 /// `lists_admit_what_check_decides` binds it to - for the stores that suite
 /// is run on.
-pub fn admitting_policy() -> (Arc<StoreMemberships>, Arc<dyn AccessPolicy>) {
-    let memberships = Arc::new(StoreMemberships::new());
+pub fn admitting_policy() -> (Binding<dyn Memberships>, Arc<dyn AccessPolicy>) {
+    let memberships = Binding::default();
     let access_policy: Arc<dyn AccessPolicy> =
-        Arc::new(OwnershipPolicy::with_memberships(Arc::<StoreMemberships>::clone(&memberships)));
+        Arc::new(OwnershipPolicy::with_memberships(Arc::new(memberships.clone())));
     (memberships, access_policy)
 }
 
@@ -2902,10 +2905,10 @@ pub fn admitting_policy() -> (Arc<StoreMemberships>, Arc<dyn AccessPolicy>) {
 pub async fn lists_admit_what_check_decides(
     stores: &EntityStores,
     folders: &dyn EntityStore<Folder>,
-    memberships: &StoreMemberships,
+    memberships: &Binding<dyn Memberships>,
     access_policy: &dyn AccessPolicy,
 ) {
-    memberships.bind(&stores.groups);
+    memberships.bind(Arc::new(StoreMemberships::over(&stores.groups)));
     let system = SecurityContext::system();
     let (alice, bob) = (UserId::new(), UserId::new());
     let (hers, his) = (ActorId::User(alice), ActorId::User(bob));

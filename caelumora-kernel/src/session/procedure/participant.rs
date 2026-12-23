@@ -831,7 +831,7 @@ pub(crate) async fn take_into_channel(
     Ok(())
 }
 
-/// Stores `channel`, which `participant` was added to, back as it was `before`, in the kernel's
+/// Stores `channel`, which `participant` was added to, back as it was `before`, in the system's
 /// name - as taking them in is taken back.
 fn taking_back(
     channel: &Arc<ChannelController>,
@@ -876,7 +876,7 @@ async fn start_again(
 /// whether they may leave by their own act (`require_exit_from_session`). Out of the session first,
 /// so that nobody takes them into one of its channels from then on - nothing for one out of it
 /// already, as a letting go that failed in a channel left them; then out of every channel of it in
-/// the kernel's name, kept as removed by `context`'s caller, all at once (`let_go_out_of`) - a
+/// the system's name, kept as removed by `context`'s caller, all at once (`let_go_out_of`) - a
 /// running one until its actor ended, one that does not run, in a session that runs (issue 463) or
 /// not (issue 659), in its document and its history, the copy a running session holds too, so that
 /// it is built without them. A deleted channel lets them go as it is restored
@@ -1168,7 +1168,7 @@ pub(crate) enum ThreadEntry {
 /// waited for until the join is announced; in one that does not run, their join is recorded at once
 /// in its history (issue 659). Either way the channel's state refuses what their memberships do not
 /// allow (`ChannelStateController::join_thread`). Taken back by `log` if a later step fails - let
-/// go from the thread again, or their leave recorded, in the kernel's name. The channel's document
+/// go from the thread again, or their leave recorded, in the system's name. The channel's document
 /// is not changed: it lists who takes part in the channel, not where.
 ///
 /// # Errors
@@ -1940,7 +1940,7 @@ mod tests {
     }
 
     /// Issue 659: one let go from a channel that did not run whose leave its history did not
-    /// record, taken in again before it runs, has that leave recorded first, in the kernel's name,
+    /// record, taken in again before it runs, has that leave recorded first, in the system's name,
     /// as building the channel would record it (`reconcile_stored`), so that the join opens
     /// their attendance anew.
     #[tokio::test]
@@ -1985,7 +1985,7 @@ mod tests {
     }
 
     /// Issue 659: a leave its history missed - one let go from a channel that did not run whose
-    /// leave was not stored - is recorded, in the kernel's name, as soon as any procedure reaches
+    /// leave was not stored - is recorded, in the system's name, as soon as any procedure reaches
     /// the channel while it does not run (`ChannelAt::stopped`), as building it would record it.
     #[tokio::test]
     async fn a_leave_the_history_missed_is_recorded_as_a_procedure_reaches_the_channel() {
@@ -2022,11 +2022,11 @@ mod tests {
             }
             _ => None,
         });
-        assert_eq!(left, Some(ActorId::System), "in the kernel's name");
+        assert_eq!(left, Some(ActorId::System), "in the system's name");
     }
 
     /// Issues 590, 659: a leave its history missed - one let go while their channel did not run,
-    /// their leave not stored - is recorded in the kernel's name as the channel is built, before
+    /// their leave not stored - is recorded in the system's name as the channel is built, before
     /// its actors start, and nothing runs for them.
     #[tokio::test]
     async fn a_leave_the_history_missed_is_recorded_as_the_channel_is_built() {
@@ -2057,7 +2057,7 @@ mod tests {
             }
             _ => None,
         });
-        assert_eq!(left, Some(ActorId::System), "in the kernel's name");
+        assert_eq!(left, Some(ActorId::System), "in the system's name");
         let main = session.channel(channel).expect("built");
         assert!(main.user_actor(world.bob).is_none(), "nothing runs for him");
         world.kernel.stop_session(&alice, id).await.unwrap();
@@ -2065,7 +2065,7 @@ mod tests {
 
     /// Issue 659: one the channel lists without a membership - their leave recorded but the
     /// document not changed, a store having failed in between - joins the line as the channel is
-    /// built, in the kernel's name, so that whom it lists takes part.
+    /// built, in the system's name, so that whom it lists takes part.
     #[tokio::test]
     async fn one_listed_without_a_membership_joins_the_line_as_the_channel_starts() {
         let world = World::new().await;
@@ -2108,7 +2108,7 @@ mod tests {
         assert_eq!(
             joined_by.next_back(),
             Some(ActorId::System),
-            "joined again, in the kernel's name"
+            "joined again, in the system's name"
         );
         world.kernel.stop_session(&alice, id).await.unwrap();
     }
@@ -2116,7 +2116,7 @@ mod tests {
     /// Issues 590, 659: a channel that did not run as someone was let go from its session records
     /// their leave once, so that their attendance ends there - one whose components could not be
     /// read, at once in the name of who let them go, as a running one records it; one deleted, as
-    /// it is restored, in the kernel's name.
+    /// it is restored, in the system's name.
     #[tokio::test]
     async fn a_channel_that_did_not_run_records_the_leave_once() {
         let world = World::new().await;

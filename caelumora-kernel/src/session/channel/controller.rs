@@ -1,6 +1,5 @@
 //! `ChannelController`: the one writer of a channel's document in this instance.
 
-use crate::group::ParticipantGroups;
 use crate::session::channel::ChannelError;
 use crate::session::controller::check_restricting;
 use crate::session::require_classification;
@@ -20,6 +19,7 @@ use caelumora_domain::store::{StoreError, StoreResult};
 use caelumora_domain::value::name::Name;
 use caelumora_entity::document::LiveDocument;
 use caelumora_entity::registry::LiveRegistry;
+use caelumora_groups::ParticipantGroups;
 use caelumora_security::confidentiality::ConfidentialityPolicy;
 use caelumora_security::{SecurityContext, RECLASSIFY};
 use std::convert::Infallible;
@@ -208,7 +208,7 @@ impl ChannelController {
     /// were not listed before, as a leave is announced only where they were (issue 564). Answers
     /// the channel as it was before, for [`Self::roll_back_participant_addition`]. Whether they may
     /// be taken in - their admission, a join by their own act (`JOIN`) - is the caller's to have
-    /// asked (`session::procedure::participant`), which stores one who joins in the kernel's name.
+    /// asked (`session::procedure::participant`), which stores one who joins in the system's name.
     ///
     /// # Errors
     /// Whatever the store reports, `StoreError::PermissionDenied` included;
@@ -233,7 +233,7 @@ impl ChannelController {
         Ok(before)
     }
 
-    /// Rolls back adding `participant` (`add_participant`), in the kernel's name - adding it was
+    /// Rolls back adding `participant` (`add_participant`), in the system's name - adding it was
     /// permitted -, as `before`, the channel as it was before, had them (`Channel::undo_take_in`):
     /// out of it again, a former participant again if they were one, their invitation given back;
     /// nothing if they were let go meanwhile. Taken out of the group of its participants first
@@ -273,7 +273,7 @@ impl ChannelController {
     /// participant any more when it is delivered. Whether they may be removed (`UpdateChannel`) or
     /// leave by their own act (`LeaveChannel`) is the caller's to have asked
     /// (`session::procedure::participant`) - before, as the group lets them go before the store
-    /// asks -, which stores one who leaves in the kernel's name.
+    /// asks -, which stores one who leaves in the system's name.
     ///
     /// # Errors
     /// `StoreError::NotFound` if `participant` takes no part in the channel; what writing the group
@@ -397,14 +397,21 @@ mod tests {
         create, owned_kernel, running_session_of_a_user, spec, test_kernel,
     };
     use crate::session::SessionError;
-    use caelumora_domain::channel::testing::make_channel;
+    use caelumora_domain::channel::testing::{bare_channel, make_channel};
+    use caelumora_domain::group::Group;
     use caelumora_domain::session::testing::make_session;
     use caelumora_domain::session::SessionId;
     use caelumora_domain::user::testing::make_user;
     use caelumora_domain::user::UserId;
+    use caelumora_entity::lifecycle::Lifecycle;
+    use caelumora_groups::testing::FailingGroups;
+    use caelumora_groups::GroupManager;
     use caelumora_security::ActionType;
+    use caelumora_security::Policies;
     use caelumora_security::Verb;
     use caelumora_store::testing::record_users;
+    use caelumora_store::{EntityStore, EntityStores, Persistence};
+    use std::sync::atomic::Ordering;
 
     /// Issue 564: a join is announced where who is listed changed, not for one added again - a
     /// listed agent whose actor did not run, or two takings-in of one participant racing. The
@@ -536,5 +543,43 @@ mod tests {
             "{refused}"
         );
         kernel.stop_session(&SecurityContext::system(), session.id()).await.unwrap();
+    }
+
+    /// One removed from a channel is let go from its group first, as from a session's: a group that
+    /// cannot be written refuses the removal, and a rollback of taking someone in lets go from the
+    /// group only whom it takes out.
+    #[tokio::test]
+    async fn a_channel_lets_go_from_its_group_first() {
+        let stores =
+            EntityStores::open(&Persistence::in_memory(Policies::permitting_all())).unwrap();
+        let failing = Arc::new(FailingGroups::on(&stores.groups));
+        let groups: Arc<dyn EntityStore<Group>> = Arc::<FailingGroups>::clone(&failing);
+        let system = SecurityContext::system();
+        // The channel's document alone: what is tested is how its controller stores a change.
+        let mut channel = bare_channel(SessionId::new());
+        stores.channels.create(&system, &mut channel).await.unwrap();
+        let policies = Policies::permitting_all();
+        let named = Arc::new(GroupManager::permitting(&stores, Arc::new(())));
+        let participants = Arc::new(ParticipantGroups::permitting(&groups, Arc::new(())));
+        let channels =
+            Lifecycle::permitting(&stores.channels, Arc::new(()))
+                .with_part(Arc::<ParticipantGroups>::clone(&participants));
+        let document = channels.live(channel.clone(), named);
+        let confidentiality = Arc::clone(policies.confidentiality());
+        let controller = ChannelController::new(document, confidentiality, participants);
+        let bob = ActorId::User(UserId::new());
+        controller.add_participant(&system, Participant::of(bob).unwrap()).await.unwrap();
+        let listed_before = controller.add_participant(&system, Participant::of(bob).unwrap());
+        let listed_before = listed_before.await.unwrap();
+
+        controller.roll_back_participant_addition(bob, &listed_before).await.unwrap();
+        failing.writes_fail.store(true, Ordering::SeqCst);
+        let refused = controller.remove_participant(&system, bob, bob).await;
+        failing.writes_fail.store(false, Ordering::SeqCst);
+
+        let group = stores.groups.get(&system, GroupId::of_channel(channel.id)).await.unwrap();
+        assert!(refused.is_err(), "the group not written, nor is the removal");
+        let stored = stores.channels.get(&system, channel.id).await.unwrap();
+        assert!(stored.lists(bob) && group.has_member(bob), "bob stays, in both");
     }
 }

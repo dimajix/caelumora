@@ -15,11 +15,15 @@ pub enum WiringError {
     /// The client gathered an extension point it did not declare it needs.
     #[error("{client} did not declare that it needs {interface}")]
     Unneeded { client: String, interface: &'static str },
-    /// The client uses, or needs too, an extension point its holder alone is handed.
-    #[error("{client} may not reach {interface}, an extension point of {holder}")]
+    /// The client asked for a binding it did not declare it binds.
+    #[error("{client} did not declare that it binds {interface}")]
+    Unbound { client: String, interface: &'static str },
+    /// The client uses an extension point or a binding, or needs or binds it too, which its holder
+    /// alone is handed.
+    #[error("{client} may not reach {interface}, held by {holder}")]
     NotTheHolder { client: String, interface: &'static str, holder: String },
     /// No service provides the interface.
-    #[error("no service provides {interface}, which {client} uses")]
+    #[error("no service provides {interface}, which {client} asks for")]
     Missing { client: String, interface: &'static str },
     /// The first is made of the second, by a use or a need, which cannot be made without the
     /// first.

@@ -1,0 +1,36 @@
+[package]
+name = "caelumora-groups"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+caelumora-domain.workspace = true
+caelumora-security.workspace = true
+caelumora-store.workspace = true
+caelumora-entity.workspace = true
+caelumora-events.workspace = true
+caelumora-users.workspace = true
+caelumora-microkernel.workspace = true
+async-trait.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+
+[features]
+# What the tests of other crates make of the groups on their own (`testing`): a store of groups
+# that fails when told to, the manager and the groups of participants.
+test-support = ["caelumora-entity/test-support", "caelumora-users/test-support"]
+
+[dev-dependencies]
+caelumora-domain = { workspace = true, features = ["test-support"] }
+caelumora-security = { workspace = true, features = ["test-support"] }
+caelumora-store = { workspace = true, features = ["test-support"] }
+caelumora-entity = { workspace = true, features = ["test-support"] }
+caelumora-users = { workspace = true, features = ["test-support"] }
+caelumora-events = { workspace = true, features = ["test-support"] }
+caelumora-secrets.workspace = true
+tokio = { workspace = true, features = ["macros", "rt", "sync"] }
+serde_json.workspace = true
+
+[lints]
+workspace = true

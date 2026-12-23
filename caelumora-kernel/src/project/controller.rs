@@ -114,7 +114,7 @@ impl ProjectController {
     /// Lets `subject` reach the project as far as `grant` reaches, on behalf of `ctx`: an entry
     /// added to its access list, unless one already grants `subject` as much - one that grants less
     /// is widened; who may not change the project is refused also where nothing would change. In
-    /// the kernel's name where a session shares the project it lies in with its participants: the
+    /// the system's name where a session shares the project it lies in with its participants: the
     /// session's act was asked.
     ///
     /// # Errors
@@ -130,7 +130,7 @@ impl ProjectController {
 
     /// Takes away the entry of `subject` from the project's access list, on behalf of `ctx`, if
     /// there is one - who may not change the project is refused also where there is none: a
-    /// session that leaves the project, in the kernel's name.
+    /// session that leaves the project, in the system's name.
     ///
     /// # Errors
     /// As [`Self::set_access`].

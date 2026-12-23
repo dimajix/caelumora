@@ -9,7 +9,7 @@
 //! - kept in step with each change of it, one who leaves a session or a channel taken out of it
 //!   first.
 //!
-//! All of it is done in the kernel's name. The act that was permitted is the one on what the group
+//! All of it is done in the system's name. The act that was permitted is the one on what the group
 //! belongs to, and a session, channel or project that is there has its group there as well,
 //! whatever the caller may do with groups. Each change is announced as a team's is, by the one
 //! lifecycle of groups. Which group is a kind's participants' the kind says (`WithParticipants`).
@@ -86,7 +86,7 @@ impl ParticipantGroups {
     /// first would grant one the change then refuses.
     ///
     /// The one writer of the document holds its writing meanwhile, so that nothing else in this
-    /// instance changes who takes part in it in between. It is done in the kernel's name: the
+    /// instance changes who takes part in it in between. It is done in the system's name: the
     /// caller asked whether the removal is permitted, and the store asks it again as it is stored.
     ///
     /// Another instance removing them meanwhile lets the removal find them out already
@@ -152,10 +152,10 @@ async fn put_back(groups: &Lifecycle<Group>, id: GroupId, participant: ActorId) 
 }
 
 /// Changes the group `id` as it is stored as `change` says, which answers whether it changed it,
-/// in the kernel's name, nothing else of it changed - who else joins or leaves meanwhile keeps
+/// in the system's name, nothing else of it changed - who else joins or leaves meanwhile keeps
 /// their place. Whether it changed it: not where the group is not there, deleted or never made,
 /// which this restores or makes as little as it changes what `change` leaves as it is. Written
-/// meanwhile elsewhere, the group is read again and changed once more (issue 492).
+/// meanwhile elsewhere, the group is read again and changed once more.
 ///
 /// # Errors
 /// Whatever the store reports.

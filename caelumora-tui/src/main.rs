@@ -37,6 +37,7 @@ use caelumora_domain::template::SessionTemplate;
 use caelumora_events::bus::EventBus;
 use caelumora_events::plugin::EventsPlugin;
 use caelumora_functions::library::FunctionsLibrary;
+use caelumora_groups::plugin::GroupsPlugin;
 use caelumora_kernel::kernel::{Kernel, KernelPlugin};
 use caelumora_kernel::plugin::Plugin;
 use caelumora_kernel::session::procedure::follower::SessionFollower;
@@ -54,6 +55,7 @@ use caelumora_notes::library::NotesLibrary;
 use caelumora_notes::plugin::NotesPlugin;
 use caelumora_open_terminal::plugin::OpenTerminalPlugin;
 use caelumora_secrets::plugin::SecretsPlugin;
+use caelumora_security::plugin::PoliciesPlugin;
 use caelumora_security::SecurityContext;
 use caelumora_skills::library::SkillsLibrary;
 use caelumora_skills::plugin::SkillsPlugin;
@@ -248,13 +250,20 @@ fn libraries(log: LogTarget) -> Vec<Arc<dyn Library>> {
 /// # Errors
 /// As `MicrokernelBuilder::build` and `WiredMicrokernel::open`.
 async fn kernel_of(config: &AppConfig, log: LogTarget) -> Result<Arc<Kernel>> {
+    let policies = PoliciesPlugin::new(config);
     let secrets = SecretsPlugin::new(config.secrets.clone());
     let users = UsersPlugin::new(config.users.clone());
     let stores = StorePlugin::new(config.persistence.clone());
     let plugin = KernelPlugin::new(config.clone(), plugins(), libraries(log));
     let events: Arc<dyn microkernel::Plugin> = Arc::new(EventsPlugin);
-    let kernel: Vec<Arc<dyn microkernel::Plugin>> =
-        vec![Arc::new(secrets), Arc::new(users), Arc::new(stores), Arc::new(plugin)];
+    let kernel: Vec<Arc<dyn microkernel::Plugin>> = vec![
+        Arc::new(policies),
+        Arc::new(secrets),
+        Arc::new(users),
+        Arc::new(GroupsPlugin),
+        Arc::new(stores),
+        Arc::new(plugin),
+    ];
     let microkernel = MicrokernelBuilder::new().with_platform([events]).with_platform(platform());
     let wired = microkernel.with_platform(kernel).build()?;
     let terminal = FrontendDecl::new("terminal", |wiring| wiring.get::<Kernel>());

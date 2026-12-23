@@ -67,7 +67,7 @@ pub struct Lifecycle<T: Stored> {
     parts: Vec<Arc<dyn DependentPart<T>>>,
 }
 
-/// A part that goes and comes back with each document of a kind, in the kernel's name, all or none.
+/// A part that goes and comes back with each document of a kind, in the system's name, all or none.
 ///
 /// It is implemented by the owner of what goes with the document, such as the group of the
 /// participants of a session. It is made and restored before the document, so that whoever reads
@@ -269,7 +269,7 @@ impl<T: Stored> Lifecycle<T> {
     }
 
     /// Keeps `document`, stored a moment ago, if the holder of its scope is still there, asked in
-    /// the kernel's name; takes it back otherwise.
+    /// the system's name; takes it back otherwise.
     ///
     /// Made after the holder's deletion went through the scope, it would be left behind. It is
     /// taken back as a holder's purge takes it: marked deleted, announced so as it was announced
@@ -298,7 +298,7 @@ impl<T: Stored> Lifecycle<T> {
 
     /// Marks `document` deleted with `removal` on behalf of `ctx` (`Delete…`, asked by the store),
     /// then announces it deleted, as it was, and marks its parts deleted with the same mark, in the
-    /// kernel's name.
+    /// system's name.
     ///
     /// The event carries the document as it was handed in, before its mark. It is all or none: if a
     /// part cannot go, those that went are restored and its mark is taken away again, announced so.
@@ -348,12 +348,12 @@ impl<T: Stored> Lifecycle<T> {
     /// store), then announces it restored; answers it as stored.
     ///
     /// Where it has parts, it is asked ahead whether `ctx` may see (`deleted`) and restore it,
-    /// and those that carry its mark come back first, in the kernel's name, all or none. If the
+    /// and those that carry its mark come back first, in the system's name, all or none. If the
     /// document cannot come back, its parts are deleted again with its mark.
     ///
     /// A document of a kind with a scope is kept only if the holder of its scope is still there.
     /// Otherwise it is marked deleted again with the mark it carried, and announced so. The mark is
-    /// read in the kernel's name before, since it is the kernel's to give back.
+    /// read in the system's name before, since it is the kernel's to give back.
     ///
     /// # Errors
     /// Whatever the store reports. Among it:
@@ -457,7 +457,7 @@ impl<T: Stored> Lifecycle<T> {
         Err(refused)
     }
 
-    /// Takes `document`, made a moment ago and not to be kept, back in the kernel's name.
+    /// Takes `document`, made a moment ago and not to be kept, back in the system's name.
     ///
     /// It is marked deleted with its parts and announced so, as its making was announced, then
     /// purged for good with its dependents and its parts (`purge_for_good`).
@@ -517,7 +517,7 @@ impl<T: Stored> Lifecycle<T> {
         self.store.purge_with(ctx, id, removing).await
     }
 
-    /// Removes `id` for good in the kernel's name, with its dependents and its parts, whether it
+    /// Removes `id` for good in the system's name, with its dependents and its parts, whether it
     /// was deleted or not.
     ///
     /// It marks the document deleted first if it is not, since only what was deleted is purged,

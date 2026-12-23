@@ -151,7 +151,7 @@ impl AgentController {
         owner: Option<Arc<UserController>>,
         stores: &caelumora_store::EntityStores,
     ) -> Self {
-        use crate::group::GroupManager;
+        use caelumora_groups::GroupManager;
         let groups = Arc::new(GroupManager::permitting(stores, Arc::new(())));
         let agents = Lifecycle::permitting(&stores.agents, Arc::new(()));
         Self::new(agents.live(agent, groups), owner)

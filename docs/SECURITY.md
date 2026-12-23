@@ -118,10 +118,10 @@ passes only where every one it needs says yes:
 
 ### One manager per process
 
-One `AccessPolicy` is built per process and handed to everything that checks - the stores, the
-`SecretManager`, the `Kernel` - as a constructor argument rather than built where it is needed, so
-that a deployment's policy cannot be silently replaced by a default in one corner of the kernel. The
-configuration's `security` section chooses the policy:
+One `AccessPolicy` is built per process, by the service `policies`, and handed to everything that
+checks - the stores, the `SecretManager`, the `Kernel` - as a constructor argument rather than built
+where it is needed, so that a deployment's policy cannot be silently replaced by a default in one
+corner of the kernel. The configuration's `security` section chooses the policy:
 
 *   `ownership` - the default, `OwnershipPolicy` (see below);
 *   `allow_all` - `AllowAllPolicy`, which allows every action to everybody; for tests and
@@ -212,7 +212,7 @@ list. This is the one place ownership and access are recorded; see [Access lists
     name of its personality - not the personality itself, which stays its readers' -, whether it
     runs here or elsewhere, and who owns it, by name, also when they share no session with the
     owner: the agent acts with its owner's authority, and who talks to it should know whose. All of
-    it is read in the kernel's name, like the names of participants.
+    it is read in the system's name, like the names of participants.
 
 ### The ownership policy
 
@@ -261,23 +261,23 @@ themselves, an agent its owner (see [In whose name an agent acts](#in-whose-name
     the system's owning the vault (see [Secrets](#secrets)).
 *   Deleting an agent is its owner's. The channels it takes part in are not changed: it rests in
     them, and that its actors stop there - and start again once it is restored - is done in the
-    kernel's name, a consequence of the deletion, not a change of channels owned by others. A
-    sub-agent its agent left without a word is closed with its thread and deleted in the kernel's
+    system's name, a consequence of the deletion, not a change of channels owned by others. A
+    sub-agent its agent left without a word is closed with its thread and deleted in the system's
     name too (issue 598): a consequence of what its agent did with its own sub-agent, which it
     might have ended itself.
 *   What lies in a session's or a channel's scope - personalities, session templates, component
     bundles, agents, workspaces, skills - is deleted and restored with it in the name of whoever
     deletes or restores it (issue 320), and so is what lies in a project's - artifacts - with the
     project, or with the session whose own it is (issue 467); only finding it is done in the
-    kernel's name. Whoever deletes a session deletes what of its scope they may; if something is
+    system's name. Whoever deletes a session deletes what of its scope they may; if something is
     left - a contributor's agent, an artifact another participant published into its own project -,
     the session is kept, and they are told what is left, by kind and count (`ScopeNotEmpty`, raised
     by what holds the scope). What they may is deleted all the same, so that what is left to do is
     plain: its owners delete it. Whoever restores a session restores it and what of its scope they
     may; the rest stays deleted for its owner to restore. Purging is the system's anyway and done in
-    the kernel's name.
+    the system's name.
 *   The groups of the participants of a session and its channels are not among it: they go and come
-    back with the session or channel in the kernel's name, as they are made and changed (issue 348,
+    back with the session or channel in the system's name, as they are made and changed (issue 348,
     see [Groups](#groups)), whatever whoever deletes or restores it may do with groups. They are
     deleted at once after its mark, before what lies in its scope is deleted in the caller's name
     (issue 639): a policy that granted deleting by a group would no longer find that group there.
@@ -310,7 +310,7 @@ asked by the one `CheckedStore` over a backend's storage - no backend asks a pol
     (issue [316](../issues/316-store-checks-artifact-without-versions.md)).
 *   **The clearance** is asked next of what is classified - a channel, a workspace, a skill, an
     artifact (`Stored::classification`, issue 322): who is not cleared for it does not find it
-    either, for every access below, the deleted included. What the views read in the kernel's
+    either, for every access below, the deleted included. What the views read in the system's
     name they reach themselves: a channel from the reader's place
     (`session::view::channel_reading`) - an agent, or a person, may read in part one they are not
     cleared for as a whole - what of it was released to them (issue 655) -, and act nowhere in it.
@@ -387,7 +387,10 @@ lose theirs.
     system's name (`StoreMemberships`) -, only where an entry names a group, and only about that
     one group - never what an actor is a member of, which may be thousands of places. The source
     answers the group with its members, also one that was deleted; whether that still counts is
-    the policy's to decide. Until the source is bound, nobody is a member of anything.
+    the policy's to decide. The service `policies` binds the source, which the service `groups`
+    provides of its store of groups, made of the policies in turn (`PoliciesPlugin`,
+    `GroupsPlugin`). Until the source is bound, and once the store is gone, nobody is a member of
+    anything.
 *   **Who may name a group.** Whoever writes an access list names a group in it only if they read
     the group (`GetGroup`): naming one grants its members something, and nobody grants what they
     cannot tell to whom. It is asked after the permission to change the list, and only of a group
@@ -407,10 +410,10 @@ lose theirs.
 
 ### Groups
 
-A group (`caelumora_domain::group::Group`) is a list of actors that access lists name as one
-subject, so that what is shared with a team or with a session's participants follows who belongs
-to it, without a copy of the members in every list. There are three kinds, told apart by where a
-group lies:
+A group (`caelumora_domain::group::Group`, kept by `caelumora-groups`) is a list of actors that
+access lists name as one subject, so that what is shared with a team or with a session's
+participants follows who belongs to it, without a copy of the members in every list. There are three
+kinds, told apart by where a group lies:
 
 *   **A team** is made by a user and lies in the global scope or its owner's; it holds users only
     (an agent is reached through its owner). The `GroupManager` makes it, its one writer is its
@@ -418,7 +421,7 @@ group lies:
 *   **The participants of a session or a channel** lie in its scope and have its id, so that whoever
     names them needs nothing but the session's or channel's id. They hold users and agents; a
     channel's approver is no participant (issue 420). Their one writer is what changes the
-    participants, writing in the kernel's name after the change it follows, which is the act that
+    participants, writing in the system's name after the change it follows, which is the act that
     was permitted - a group written first would grant one the change then refuses. Who is let go,
     though, the group lets go first, while the session's or channel's controller holds its writing
     (`ParticipantGroups::removing`, issue 679): so that one removed reaches nothing by it once the
@@ -445,7 +448,7 @@ documents (`ParticipantGroups`).
 The group of the participants of a session or channel goes and comes back with it (issue 348): the
 session's or channel's own list names it, and its members reach it only while the group is there, so
 a session or channel that is there has its group there, too. It is deleted and restored with its
-mark, in the kernel's name like every other write of it - not in the name of whoever deletes or
+mark, in the system's name like every other write of it - not in the name of whoever deletes or
 restores the session, as what lies in its scope is (issue 320): it is derived from the participants,
 nobody's to keep or leave behind. All of the groups go or none, and if they cannot go, the session
 or channel is kept; if they cannot come back, it stays deleted. Its mark is the session's or
@@ -456,11 +459,11 @@ A project (issue 467) is its owner's: only the owner changes it (`UpdateProject`
 lifts a session's own, or deletes it. Changing its members is asked before it is asked whether each
 member exists, so that who may not change it learns nothing of who exists (issue 312). Its list
 names the group of its members for reading, and the participants of each session that lies in it: a
-session put into a project shares it with them in the kernel's name, since changing the session was
+session put into a project shares it with them in the system's name, since changing the session was
 asked (`UpdateSession`, and reading the project, `GetProject`), and the entry goes as the session
 leaves. Deleting a project deletes the sessions in it as deleting one does
 (`session::procedure::delete`), each in the deleter's name, as what lies in a scope is (issue 320);
-the group of its members goes and comes back with the project in the kernel's name, as the
+the group of its members goes and comes back with the project in the system's name, as the
 participants' groups do.
 
 The REST API names the participants of a session or channel by the session's or channel's id
@@ -814,7 +817,7 @@ question, in the viewer's name:
 *   Agents are reached on their own by reading them (`GetAgent`), wherever they take part. An
     agent's view reaches the channels it takes part in only as the viewer reaches them through their
     sessions: reading an agent grants nothing of where it takes part. What it is made of is named in
-    the kernel's name; the personalities listed to make an agent of are those the viewer may read.
+    the system's name; the personalities listed to make an agent of are those the viewer may read.
 *   `Views::channel_of` reaches the channel a recorded piece of knowledge names, or the one an
     artifact's version was published in, wherever it is, and answers whether it is there
     (`Reached::There`), gone - with who deleted it and when, if the viewer could read it were it
@@ -832,7 +835,7 @@ for a session and a node of a stored entity `ViewError::NotFound`, named by the 
 store's; for a channel, a participant, a message their own not-found.
 A node is reached through the running loop where there is one and from the stores otherwise, so the
 same navigation serves running and stopped sessions alike, and reaching a session does not start it.
-Names are read in the kernel's name. Among what makes a name known: whoever may read something of a
+Names are read in the system's name. Among what makes a name known: whoever may read something of a
 user's scope learns whose it is, by name (`Views::scope_snapshot`, issue 475); whoever may change
 a project, a workspace or an artifact sees by name whom its access list names, a user or an agent
 among them even where they cannot read them (`Views::access_snapshots`).

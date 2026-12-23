@@ -21,22 +21,22 @@ as anyone is taken into a running session. If that fails, the session is taken b
 
 Every channel is a document of its own; the session lists its channels by id, in order. Creating a
 session stores its channels with it, deleting it keeps them - hidden with it, since a channel is
-reached only through its session -, purging it removes them. A session is loaded in the kernel's
+reached only through its session -, purging it removes them. A session is loaded in the system's
 name, since starting a session the caller may read must not fail on a channel the caller is not in.
 
 What lies in a session's scope - its personalities, session templates and agents, those of its
 channels' scopes, its workspace if made for it - goes with it (`ScopedEntities`,
 `caelumora-entity/src/scoped.rs`): deleting the session deletes them, restoring it restores those
 deleted with it - not one deleted by hand before, nor one whose name was taken meanwhile -, purging
-it purges them. They are found in the kernel's name, but deleted and restored in the name of whoever
+it purges them. They are found in the system's name, but deleted and restored in the name of whoever
 deletes or restores the session (issue 320): if something is left they may not delete, the session
 is kept and the deletion fails with `ScopeNotEmpty` (the domain's `scope`, raised by the session as
 `SessionError::ScopeNotEmpty`), saying how much of which kind is left; what they may not restore
 stays deleted, and the session comes back all the same. The session is marked before its scope is
 deleted, so that nothing of it goes unless the session's deletion was granted; all of it carries the
 session's mark - one for all of it - and comes back with it (issue 469). If something is left, the
-mark is taken away again in the kernel's name, and what was deleted stays deleted - restored by
-hand, not with the session. Purging is done in the kernel's name.
+mark is taken away again in the system's name, and what was deleted stays deleted - restored by
+hand, not with the session. Purging is done in the system's name.
 
 A session or a channel runs on while it is deleted, and runs on if its deletion fails; nothing is
 put into its scope meanwhile (issue 458). The `Lifecycle` of every kind a manager makes in a scope
@@ -74,7 +74,7 @@ The groups of the participants of a session and of its channels lie in its scope
 not among what lies there: they belong to the session or channel itself, and its participants reach
 it by them (issue 348). They are its dependent parts (`ParticipantGroups`, issue 639), as a
 session's own project is the session's: made, deleted, restored and purged with it by its lifecycle,
-in the kernel's name, whoever deletes or restores it - all of them or none -, each announced as a
+in the system's name, whoever deletes or restores it - all of them or none -, each announced as a
 team is; every document of the session, the channel or the project its lifecycle makes keeps them
 following the participants (`Lifecycle::live`), and who joins and leaves is announced as they do,
 not as a change of the group. They are made and restored before what they go with, so that its
@@ -95,7 +95,7 @@ Every session has a **project** its results go to (`Session::project`, issue 467
 made with it in its scope, or a shared one it lies in, which it goes with. The session keeps its own
 project as it keeps the group of its participants, as a dependent part of its lifecycle
 (`OwnProject`, issue 639): made with it, deleted and restored with its mark and purged with it, in
-the kernel's name, all of them or none. What lies in the project's scope goes with the session as
+the system's name, all of them or none. What lies in the project's scope goes with the session as
 what lies in the session's does, and what is left of it keeps the session as well (`ScopeNotEmpty`).
 Its own project is the session's owner's, a user's (issue 641). How a session is put into a project,
 and how its own is kept, is in [PROJECTS.md](PROJECTS.md).
@@ -287,7 +287,7 @@ alone, one who takes part in the channel already takes part in it as well (issue
 through the session, as every way into a channel does (see [Taking someone into the
 session](#taking-someone-into-the-session)): a founder is mostly new to the session. Whoever reads
 the channel may open a thread (`OpenThreadChannel`), founded with whom they act for or agents of
-their own - taken into the session and the channel in the kernel's name, without the right to change
+their own - taken into the session and the channel in the system's name, without the right to change
 either, so that a participant who does not own a shared session can start a sub-agent (issue 558). A
 person and an agent alike open a thread at any open thread, the line or another (issue 649); where a
 person may branch is the frontends' choice - the REST API opens a thread at a message of the line
@@ -909,7 +909,7 @@ channel, by the controllers of the two, and has a running channel start their ac
 (`ChannelLoop::add_actor`); one that does not run has their join recorded at once in its history, as
 its `run` records it, and starts their actor as it is built - one that cannot run left out then,
 without an error now (issue 659). Whether it runs or not, one let go from it before whose leave its
-history did not record has that leave recorded first, in the kernel's name, as the channel's state
+history did not record has that leave recorded first, in the system's name, as the channel's state
 records the join (`ChannelStateController::join`). The procedure's compensation takes each step back
 if a later one fails. Whoever takes someone into a channel goes through the session's part, also for
 one in the session already. Letting go is one function as well,
@@ -922,7 +922,7 @@ their leave recorded at once (issue 659); creating a channel holds the channel a
 writer, the `ChannelController`, by the rules of the channel's document: who comes in is no longer a
 former participant and has their invitation used up (`Channel::take_in`), who is removed is kept as
 a former participant (`Channel::let_go`, issue 164). It stores the channel - asked as
-`UpdateChannel` of whoever changes it, by default its owner, and in the kernel's name for one who
+`UpdateChannel` of whoever changes it, by default its owner, and in the system's name for one who
 joined, founded or left it -, lets the group of its participants follow - taking one who leaves out
 of it first (issue 679) - and announces who joined or left. One whose actor then cannot start has
 the addition rolled back as the channel had them before (`Channel::undo_take_in`), announced as a
@@ -958,7 +958,7 @@ or by their own act where an entry of the session's access list grants them `Joi
 did. Neither starts a session that does not run (issue 659). Who joins takes in themselves or their
 own agent, never someone else. A third way in is founding a thread
 (`session::procedure::thread::Open`, see [Its threads](#its-threads)): its founders, the opener's
-own, are taken into the session and the channel in the kernel's name, opening the thread being
+own, are taken into the session and the channel in the system's name, opening the thread being
 permitted.
 
 *   **Everything is asked before anything is stored**: changing the session and the channel - or,
@@ -971,12 +971,12 @@ permitted.
     as such asks no clearance, since each of its channels is read by those cleared for it.
 *   **The session first, then the channel.** One the channel cannot take in after all - refused,
     or failed as their actor starts - is rolled back out of the session as it had them before, in
-    the kernel's name, their invitation to it given back, and announced as a leave where who is
+    the system's name, their invitation to it given back, and announced as a leave where who is
     listed changed; what the channel can refuse is asked before the session is stored, so only a
     failure or a race is left. Who is in
     the session already is added to a channel by whoever may change the channel alone, and joins it
     by the channel's entry alone.
-*   **Stored in the kernel's name** for one who joined: joining was the act that was permitted. A
+*   **Stored in the system's name** for one who joined: joining was the act that was permitted. A
     personal `Join` entry - an invitation - is used up as the person comes into the session or the
     channel, whoever takes them in (`Session::take_in`, `Channel::take_in`), so that one removed
     later cannot take themselves back in; an entry for a role, a group or everyone stays. Who joins
@@ -1009,7 +1009,7 @@ channel it takes part in until it is restored. The channels follow its mark inst
 *   the session follower, told of the deletion (`session::procedure::follower::SessionFollower`,
     issue 593) - which every program that runs sessions starts with its kernel, the server program
     and the terminal -, has the agent's actor leave each channel of a running session that lists it,
-    in the kernel's name, by a procedure that holds the agent there
+    in the system's name, by a procedure that holds the agent there
     (`participant::Follow`), and announces it as a leave (`channel::LEFT`);
 *   a channel that starts leaves it out, as any participant that no longer exists -
     `ActorDirectory::resolve` asks the store whether an agent exists, since of a deletion another
@@ -1049,7 +1049,7 @@ founding come in by one.
     is asked in their own context, an agent's by its owner. The ownership policy allows it always -
     leaving takes nothing from anyone, and who may not leave would be held in a conversation -;
     another policy may refuse it.
-*   **Stored in the kernel's name**, as a join is, kept as removed by whoever left or took their
+*   **Stored in the system's name**, as a join is, kept as removed by whoever left or took their
     agent out, and announced in their name. They stay in the session.
 *   **No rule for the owner or the last one**: the owner leaves as anyone does and keeps the
     channel, to add themselves back; the last one leaves, and the channel stays, empty and running.
@@ -1075,7 +1075,7 @@ they go out of every channel of it as well:
     group that cannot be written refuses it; it is announced (`ParticipantLeft`) to them as well.
     From then on no channel takes them in (`NotInSession`); one taking them in meanwhile finishes
     first, since taking in and letting go of one participant are made one at a time.
-*   **Then every channel of it, in the kernel's name**: letting them go from the session was what
+*   **Then every channel of it, in the system's name**: letting them go from the session was what
     was asked. Each keeps them as a former participant, removed by whoever let them go, and ends
     their actor as a removal does. A channel that does not run - its components or its history
     cannot be read (issues 463, 659), or its session does not run (issue 659), which letting
@@ -1089,7 +1089,7 @@ they go out of every channel of it as well:
     (`ChannelStateController::leave`), at the end of its history, nothing being said there
     meanwhile -, so that their attendance ends there, and whom one takes in again sees only what
     they are granted. Only one whose leave the history did not record has it recorded later, in
-    the kernel's name, as the channel's state is taken over
+    the system's name, as the channel's state is taken over
     (`ChannelStateController::reconcile_stored`, issue 659, see
     [ARCHITECTURE.md](ARCHITECTURE.md#principles)) - as the channel is built, and where it does not
     run as any procedure reaches it, which then works on what it took over: one whose actor had not
@@ -1098,7 +1098,7 @@ they go out of every channel of it as well:
     gone from the document. The leave stays recorded whether the procedure goes on or is
     refused. The
     other way round, one listed whose join the history did not record - a store having failed in
-    between - joins the line as the channel starts its actor, in the kernel's name
+    between - joins the line as the channel starts its actor, in the system's name
     (`ChannelLoop::start_listed`). Who takes part is held by the channel's state, loaded with it as
     its history's fold - folded anew from the history where it is short or cannot be read -, so
     that a channel whose history cannot be read does not start.
@@ -1393,7 +1393,7 @@ comes back to it any more (`Delegation::follow_leave`). Only a delegation into a
 its recipient is let go, since closing the thread ends the agent with it; no other is ever let go. A
 delegation let go takes no brief (`DelegationLetGo`); the channel announces it
 (`channel::DELEGATION_LET_GO`, with the thread) once stored, and again as it starts while the thread
-is not closed, and the session follower closes the thread with the agent it owns, in the kernel's
+is not closed, and the session follower closes the thread with the agent it owns, in the system's
 name (`session::procedure::follower::SessionFollower`, `thread::Close`) - as a consequence of what
 the giver did with its own sub-agent, which it might have ended itself; having lost events, it
 closes every thread of the running sessions whose delegation is let go, and so does a session as it

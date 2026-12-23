@@ -234,8 +234,9 @@ Views, flags, filters and command lists ask to show (`may`); the act asks again 
 ### In whose name
 
 Every act is asked in the name of who acts (`SecurityContext`): an agent acts with its principal's
-rights, and who answers for something is a person. The kernel acts in its own name for its own acts
-and for consequences of an act already permitted (an undo, a leave stored).
+rights, and who answers for something is a person. The kernel and the services act in the system's
+name (`SecurityContext::system`) for their own acts and for consequences of an act already permitted
+(an undo, a leave stored).
 **Not:** the system's context in place of the caller's.
 [SECURITY.md](SECURITY.md#who-acts-for-whom)
 
@@ -252,7 +253,7 @@ is trusted for its honesty and designed as if it ran in a process of its own.
 
 An agent is made of components wired by type; a capability is a facet (`…Provider`), and what uses
 the ready providers has the permissions checked (`ToolExecutor`, `CommandExecutor`).
-**Not:** a capability beside this pattern; a facet built in the kernel's name for a library (but a
+**Not:** a capability beside this pattern; a facet built in the system's name for a library (but a
 `FunctionProvider`, which reaches nothing but its arguments).
 [COMPONENTS.md](COMPONENTS.md)
 
@@ -289,13 +290,14 @@ tells what the move did. Where the agent stands is derived.
 
 ### Wired by the microkernel
 
-A service declares the interfaces it provides, each with its reach, those it uses, and the
-extension points it holds (`needs`), which any number of services provide; the microkernel makes it
-of what it declared, and refuses a use that was not declared, that its reach does not admit, or of
-an extension point by any but its holder. What a service opens is opened after every service is
+A service declares the interfaces it provides, each with its reach, those it uses, and the extension
+points it holds (`needs`), which any number of services provide, and what it binds (`binds`), handed
+to it once its provider is made, where the two use each other; the microkernel makes it of what it
+declared, and refuses a use that was not declared, that its reach does not admit, or of what a
+holder alone is handed by any but its holder. What a service opens is opened after every service is
 made. A frontend is built the same way.
 **Not:** a service fetched from another past the wiring; a reach checked by convention; a factory
-waiting on a network.
+waiting on a network; a late binding bound by hand.
 [ARCHITECTURE.md](ARCHITECTURE.md#the-microkernel)
 
 ### Optional capability

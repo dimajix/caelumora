@@ -502,7 +502,7 @@ impl ChannelLoop {
     /// of what is still delegated (`start_delegates`, issue 557); then each participant's actor in
     /// the threads of its open memberships (issues 557, 602), which go on, nothing recorded. A
     /// participant without one - listed while its join was not recorded, a store having failed in
-    /// between - joins the line as its actor starts, in the kernel's name, so that whom the channel
+    /// between - joins the line as its actor starts, in the system's name, so that whom the channel
     /// lists has a membership. One that no longer exists or may not run - a user or agent deleted,
     /// an agent whose personality, or what it includes, was withdrawn (issue 270) - is left out,
     /// nothing recorded, and given back later (`follow_agents`): the channel runs without it rather

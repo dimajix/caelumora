@@ -2,7 +2,7 @@
 //! writing it as stored, since nothing holds a team live (`StoredDocument`). The `GroupManager`
 //! makes, deletes, restores and purges teams, and hands out their controllers.
 
-use crate::group::{GroupError, GroupResult};
+use crate::{GroupError, GroupResult};
 use caelumora_domain::group::Group;
 use caelumora_domain::user::UserId;
 use caelumora_entity::document::{NamedUsers, StoredDocument};
@@ -15,7 +15,7 @@ use std::sync::Arc;
 /// before and after.
 pub struct TeamController {
     team: StoredDocument<Group>,
-    /// The users, whether each member named exists is asked of, in the kernel's name.
+    /// The users, whether each member named exists is asked of, in the system's name.
     users: Arc<dyn NamedUsers>,
 }
 
@@ -64,7 +64,7 @@ impl TeamController {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::group::GroupManager;
+    use crate::GroupManager;
     use caelumora_domain::actor::ActorId;
     use caelumora_domain::event::{EntityChange, GlobalEvent};
     use caelumora_domain::group::GroupUpdateEvent;

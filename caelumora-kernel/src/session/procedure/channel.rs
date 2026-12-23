@@ -94,14 +94,14 @@ impl InSession for Create {
 
     /// Asked before anything is stored (`asked_for`); then the channel stored by its lifecycle
     /// (`SessionManager::channel_lifecycle`) with the group of its participants, its dependent
-    /// part, made first in the kernel's name so that whoever it lets read the channel
+    /// part, made first in the system's name so that whoever it lets read the channel
     /// hears it created (`CreateChannel`, asked by the lifecycle and the store), and announced as
     /// created, listed in the session last - which asks whether
     /// `context` may change it (`UpdateSession`) - and, where the session runs, run, each step
     /// taken back by `log`, the last first, if a later one fails: stopped, taken off the session's
     /// list, marked deleted and announced so, and purged with its dependents (its state with what
     /// its actors kept in it, its attachments, the plugins' dependents) and its group, in
-    /// the kernel's name, its creation being permitted. Its founders
+    /// the system's name, its creation being permitted. Its founders
     /// join it by the one way in once it is listed (`participant::take_in`, issue 420) - where the
     /// session does not run, its state taken over as it is found (`ChannelAt::stopped`) -, so that
     /// its history records them as anyone who joins later.
@@ -291,10 +291,10 @@ impl InSession for Delete {
     /// session's list - which asks whether `context` may change it (`UpdateSession`), so that a
     /// refused deletion leaves the channel listed, and running where it ran -, then deleted with
     /// what lies in it (`holder::delete`): marked with the group of its participants, its
-    /// dependent part, in the kernel's name, then what lies in its scope deleted as
+    /// dependent part, in the system's name, then what lies in its scope deleted as
     /// far as `context` may (issue 320) - not put back if a later step fails -; all of it carries
     /// the channel's mark and comes back with it (issues 178, 469).
-    /// If any of it fails, the channel is marked no more and listed again, in the kernel's name -
+    /// If any of it fails, the channel is marked no more and listed again, in the system's name -
     /// without what was deleted of its scope, but with its group -, and runs on where it ran. Its
     /// deletion is announced as it is marked, and as it is taken back its restoring. Then it is
     /// stopped, where it runs. `false` if there is no channel the caller reaches, as every deletion
@@ -321,7 +321,7 @@ impl InSession for Delete {
         kernel.access_policy().require(&context, deleting, StoreError::PermissionDenied).await?;
         session.controller().remove_channel(&context, id).await?;
         {
-            // Its deletion was permitted: put back in the kernel's name.
+            // Its deletion was permitted: put back in the system's name.
             let session = Arc::clone(session.controller());
             log.record("taking a channel off its session's list", async move {
                 Ok(session.add_channel(&SecurityContext::system(), id).await?)
@@ -371,7 +371,7 @@ impl InSession for Restore {
         Reach { context: &self.context, session: self.session, by: Reaching::Reading }
     }
 
-    /// Its participants as the deleted channel lists them, read in the kernel's name, in a session
+    /// Its participants as the deleted channel lists them, read in the system's name, in a session
     /// that runs - none for one that is no deleted channel of the session; one that does not run
     /// it holds exclusively, the session and the participants with it.
     async fn enumerate(
@@ -397,18 +397,18 @@ impl InSession for Restore {
     }
 
     /// Asked first (`to_restore`); then its mark taken away (`holder::restore`) with the group of
-    /// its participants, its dependent part, restored first in the kernel's name - so
-    /// that whoever it lets read the channel hears it restored, and once it runs, its participants
-    /// reach it, whatever of its scope comes back -, asked again by the lifecycle and by the store
+    /// its participants, its dependent part, restored first in the system's name - so that whoever
+    /// it lets read the channel hears it restored, and once it runs, its participants reach it,
+    /// whatever of its scope comes back -, asked again by the lifecycle and by the store
     /// (`Restore`), and announced (`SessionManager::channel_lifecycle`), who was let go from the
-    /// session while it was deleted (issue 590) let go from it, in the kernel's name and removed by
-    /// it, before it is built - where the session does not run, as from a channel of it
+    /// session while it was deleted let go from it, in the system's name and removed by it, before
+    /// it is built - where the session does not run, as from a channel of it
     /// (`let_go_out_of_stopped`): out of the document alone of one whose history cannot be read,
     /// its leave recorded once it can be, so that such a channel is restored as it is deleted
     /// (issue 659); where it runs, one whose history cannot be read is refused before anything of
     /// it is stored -, listed in the session again - which asks whether `context` may change it -
     /// and, where the session runs, run from its stored state, else as the session starts. If any
-    /// of that fails, it is deleted again with its group, marked as it was, in the kernel's name,
+    /// of that fails, it is deleted again with its group, marked as it was, in the system's name,
     /// so that it is neither half back nor lost, and a restoring tried again finds what went with
     /// it. What was deleted with it comes back last (issue 178, `holder::restore_lying_in`) - what
     /// cannot is logged, and the channel stays restored.
@@ -432,9 +432,9 @@ impl InSession for Restore {
         let (deleted, gone) = to_restore(kernel, &of, &context, id).await?;
         let removal = deleted.removal.clone();
         // With its group, restored first, so that whoever it lets read the channel hears it
-        // restored; its restoring was permitted: deleted again in the kernel's name.
+        // restored; its restoring was permitted: deleted again in the system's name.
         let document = holder::restore(log, kernel, &context, deleted).await?;
-        // Letting them go was permitted as they left the session: stored in the kernel's name.
+        // Letting them go was permitted as they left the session: stored in the system's name.
         let system = SecurityContext::system();
         let controller = kernel.session_manager().channel_controller(document).await;
         match &session {

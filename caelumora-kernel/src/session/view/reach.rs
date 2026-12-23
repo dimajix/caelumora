@@ -110,11 +110,11 @@ impl Views {
         self.policies.confidentiality().may_copy_information(self.viewer.context(), from, into)
     }
 
-    /// The session `id` as privacy sees it now, or `None` if there is no such session any more
-    /// (issue 134). Not an edge: looked up in the kernel's name, for what an agent may recall of
-    /// its memory from another session - the kernel is asked to enforce what that session's people
-    /// agreed to, and nothing else of it reaches the viewer. Changes to a session are stored before
-    /// they take effect, so the stored one is the current one, running or not.
+    /// The session `id` as privacy sees it now, or `None` if there is no such session any more Not
+    /// an edge: looked up in the system's name, for what an agent may recall of its memory from
+    /// another session - the kernel is asked to enforce what that session's people agreed to, and
+    /// nothing else of it reaches the viewer. Changes to a session are stored before they take
+    /// effect, so the stored one is the current one, running or not.
     ///
     /// # Errors
     /// `Failed` if it cannot be looked up.

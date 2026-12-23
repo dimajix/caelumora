@@ -236,7 +236,7 @@ impl ChannelRuntime {
     /// one are (issue 658). Nobody else writes a channel outside a session; started again, it
     /// keeps its controller (`restarted`).
     pub fn outside_a_session(kernel: Arc<Kernel>, session: Session, channel: Channel) -> Self {
-        use crate::group::{GroupManager, ParticipantGroups};
+        use caelumora_groups::{GroupManager, ParticipantGroups};
         let command_executor = Arc::new(CommandExecutor::empty(Arc::clone(kernel.access_policy())));
         let sessions = kernel.session_manager();
         let named = || Arc::<GroupManager>::clone(kernel.group_manager());

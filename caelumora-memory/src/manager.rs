@@ -67,7 +67,7 @@ impl MemoryManager {
     }
 }
 
-/// An agent's memory goes with it: removed, in the kernel's name, when the agent is purged.
+/// An agent's memory goes with it: removed, in the system's name, when the agent is purged.
 #[async_trait]
 impl Dependent<Agent> for MemoryManager {
     async fn purge(&self, agent: &Agent) -> StoreResult<()> {
