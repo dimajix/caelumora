@@ -208,7 +208,7 @@ impl ChannelController {
     /// were not listed before, as a leave is announced only where they were (issue 564). Answers
     /// the channel as it was before, for [`Self::roll_back_participant_addition`]. Whether they may
     /// be taken in - their admission, a join by their own act (`JOIN`) - is the caller's to have
-    /// asked (`session::procedure::participant`), which stores one who joins in the kernel's name.
+    /// asked (`session::procedure::participant`), which stores one who joins in the system's name.
     ///
     /// # Errors
     /// Whatever the store reports, `StoreError::PermissionDenied` included;
@@ -233,7 +233,7 @@ impl ChannelController {
         Ok(before)
     }
 
-    /// Rolls back adding `participant` (`add_participant`), in the kernel's name - adding it was
+    /// Rolls back adding `participant` (`add_participant`), in the system's name - adding it was
     /// permitted -, as `before`, the channel as it was before, had them (`Channel::undo_take_in`):
     /// out of it again, a former participant again if they were one, their invitation given back;
     /// nothing if they were let go meanwhile. Taken out of the group of its participants first
@@ -273,7 +273,7 @@ impl ChannelController {
     /// participant any more when it is delivered. Whether they may be removed (`UpdateChannel`) or
     /// leave by their own act (`LeaveChannel`) is the caller's to have asked
     /// (`session::procedure::participant`) - before, as the group lets them go before the store
-    /// asks -, which stores one who leaves in the kernel's name.
+    /// asks -, which stores one who leaves in the system's name.
     ///
     /// # Errors
     /// `StoreError::NotFound` if `participant` takes no part in the channel; what writing the group

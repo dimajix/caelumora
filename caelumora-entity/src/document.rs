@@ -88,7 +88,7 @@ impl<T: Stored + SecuredMut> StoredDocument<T> {
     }
 
     /// Begins a change of the document on behalf of `ctx`, from the document as stored, read in the
-    /// kernel's name.
+    /// system's name.
     ///
     /// A `LiveDocument` begins one from its live copy. Whether `ctx` reaches the document was asked
     /// as its controller was handed out, and is asked again where a change needs it
@@ -231,7 +231,7 @@ impl<T: Stored + SecuredMut> LiveDocument<T> {
         }
     }
 
-    /// Takes the document over as it is stored, read in the kernel's name, under the lock, or
+    /// Takes the document over as it is stored, read in the system's name, under the lock, or
     /// that it is gone.
     ///
     /// It is for a change not made through it: one made elsewhere, announced or lost, and a
@@ -345,7 +345,7 @@ impl<'a, T: Stored + SecuredMut> Writing<'a, T> {
 impl<T: Stored + SecuredMut> Writing<'_, T> {
     /// A copy of the document as it stands, to change.
     ///
-    /// A `StoredDocument`'s is read in the kernel's name, since whether whoever it is changed for
+    /// A `StoredDocument`'s is read in the system's name, since whether whoever it is changed for
     /// reaches it was asked as its controller was handed out; `reached` asks it again.
     pub fn current(&self) -> T {
         (*self.current).clone()
@@ -392,7 +392,7 @@ impl<T: Stored + SecuredMut> Writing<'_, T> {
     ///   (`DependentPart::follow`).
     ///
     /// It is not announced yet. If it was changed elsewhere meanwhile (`StoreError::Outdated`), the
-    /// document is read again as stored in the kernel's name, the change begins from it as
+    /// document is read again as stored in the system's name, the change begins from it as
     /// `reached` begins it, and `change` is applied once more, to that alone.
     ///
     /// # Errors
@@ -685,7 +685,7 @@ pub trait NamedGroups: Send + Sync + Debug {
     /// Whatever the store reports but that it is not found.
     async fn readable(&self, ctx: &SecurityContext, id: GroupId) -> StoreResult<bool>;
 
-    /// Whether group `id` is gone, neither there nor deleted, looked for in the kernel's name.
+    /// Whether group `id` is gone, neither there nor deleted, looked for in the system's name.
     ///
     /// # Errors
     /// Whatever the store reports but that it is not found.
@@ -697,7 +697,7 @@ pub trait NamedGroups: Send + Sync + Debug {
 /// The users' owner answers it.
 #[async_trait]
 pub trait NamedUsers: Send + Sync + Debug {
-    /// Whether user `id` exists, looked for in the kernel's name.
+    /// Whether user `id` exists, looked for in the system's name.
     ///
     /// # Errors
     /// Whatever the store reports but that it is not found.

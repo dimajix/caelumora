@@ -84,7 +84,7 @@ impl ProjectManager {
 
     /// Makes the shared project `spec` asks for, of the user `ctx` acts for - in the global scope
     /// or their own -, with nobody among its members yet (`CreateProject`, asked by its lifecycle
-    /// and by the store), the group of its members made before it in the kernel's name, both or
+    /// and by the store), the group of its members made before it in the system's name, both or
     /// neither (`Lifecycle::create`), announced as it is stored.
     ///
     /// # Errors
@@ -130,7 +130,7 @@ impl ProjectManager {
 /// which the procedures of a project delete, restore and purge them (`project::procedure`).
 ///
 /// It is no method of the manager, which plugins and frontends hold: by it a project can be purged
-/// in the kernel's name, without its locks and leaving behind what lies in it.
+/// in the system's name, without its locks and leaving behind what lies in it.
 pub(super) fn lifecycle(manager: &ProjectManager) -> &Arc<Lifecycle<Project>> {
     &manager.projects
 }

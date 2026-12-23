@@ -18,7 +18,7 @@ use tracing::warn;
 /// The users and agents the sessions name, resolved to what they are in this instance: the
 /// participant an actor is built from, and the name it is shown with.
 ///
-/// It asks in the kernel's name.
+/// It asks in the system's name.
 #[derive(Debug, Clone)]
 pub(crate) struct ActorDirectory {
     users: Arc<UserManager>,

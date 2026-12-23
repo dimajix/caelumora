@@ -86,7 +86,7 @@ pub(super) trait ParticipantState: Send + Sync + Debug {
 }
 
 /// The participant `participant` of channel `channel`, as `views` read it: its document now, and
-/// the rest - an agent's personality too - when it is asked for. Read in the kernel's name: taking
+/// the rest - an agent's personality too - when it is asked for. Read in the system's name: taking
 /// part in a session makes a name known to everybody in it (issue 120), introductions are public,
 /// and an agent's kind decides how its state is read, not what the viewer may see.
 pub(super) async fn participant_state(

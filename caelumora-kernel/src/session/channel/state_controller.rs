@@ -98,7 +98,7 @@ impl ChannelStateController {
     /// line with the channel's document (reconciling, issues 590, 659): the leaves it missed
     /// (`ChannelState::missed_leaves`) - of one whose actor was removed and had not ended as its
     /// session stopped, or one let go while the history could not be stored - recorded at once, in
-    /// the kernel's name (`in_systems_name`), each participant called as `named` names them, all
+    /// the system's name (`in_systems_name`), each participant called as `named` names them, all
     /// until the end of the history now and in one write, in every thread of their memberships.
     /// Who let them go and when, the document keeps (`FormerParticipant::left`). What a channel is
     /// built from (`build_channel`), and what a procedure reaching one that does not run finds
@@ -302,7 +302,7 @@ impl ChannelStateController {
     /// `announcing` speaks for (`HistoryShared`, issue 417) -, its join announced in each as
     /// `announcing` speaks (`ParticipantJoined`, issues 408, 602), that thread's first
     /// (`enter_announcements`). One whose membership is still open somewhere - let go while its
-    /// leave was not recorded - has that leave recorded first, in the kernel's name, so that a join
+    /// leave was not recorded - has that leave recorded first, in the system's name, so that a join
     /// begins a membership (issue 659). The announcements, each carrying its position, and the
     /// delegations they moved on.
     pub async fn join(
@@ -549,7 +549,7 @@ impl ChannelStateController {
         Announcements { announced, moved, stored }
     }
 
-    /// How the channel speaks in the kernel's name, in its line: what it records itself in it - a
+    /// How the channel speaks in the system's name, in its line: what it records itself in it - a
     /// leave its history missed (`join`, `reconcile_stored`), its history fitted into a
     /// classification (`fit`) -, and what a procedure records in it as it takes a change back.
     pub fn in_systems_name(&self) -> Answering {
@@ -825,7 +825,7 @@ mod tests {
 
     /// Issue 659: who comes into a thread and who leaves one is refused by the channel's state as
     /// their memberships say (`require_entering`, `require_leaving`); a join of one whose
-    /// membership is still open records that leave first, in the kernel's name, so that the join
+    /// membership is still open records that leave first, in the system's name, so that the join
     /// begins a membership.
     #[tokio::test]
     async fn who_takes_part_where_is_asked_of_the_channels_state() {
@@ -897,7 +897,7 @@ mod tests {
     }
 
     /// Issue 659: taking a state over records the leaves its history missed of those the channel's
-    /// document keeps as former participants, in the kernel's name, named as asked, until the end
+    /// document keeps as former participants, in the system's name, named as asked, until the end
     /// of the history as it was taken over - once: taken over again, nothing more is recorded.
     #[tokio::test]
     async fn taking_a_state_over_records_the_leaves_its_history_missed_once() {
@@ -953,7 +953,7 @@ mod tests {
         assert_eq!(
             left,
             [recorded(alice), recorded(bob)],
-            "named, in the kernel's name, until the end as taken over, stored"
+            "named, in the system's name, until the end as taken over, stored"
         );
 
         let end = state.read(|state| state.history().end()).await;

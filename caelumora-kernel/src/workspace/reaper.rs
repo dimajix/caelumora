@@ -160,7 +160,7 @@ impl ProcessReaper {
 
     /// Whether some current participant of the channel process `key` was started in, its scope,
     /// could start it there, as `shell_in` asks: a process is its channel's, not its starter's.
-    /// The session and the channel are read as they are stored now, in the kernel's name. The
+    /// The session and the channel are read as they are stored now, in the system's name. The
     /// participants are resolved as a starting channel resolves them (`ActorDirectory`), one that
     /// cannot be run left out (`cannot_run`), and asked in each one's context with the kernel as
     /// initiator: it asks on its own.

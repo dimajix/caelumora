@@ -175,7 +175,7 @@ impl SessionController {
 
     /// Stores the session as naming `workspace`, or with `None` none, on behalf of `ctx`
     /// (`UpdateSession`), as [`Self::update`] does, for a procedure that `locked` proves holds the
-    /// session. It is taken back by storing the workspace it named before, in the kernel's name,
+    /// session. It is taken back by storing the workspace it named before, in the system's name,
     /// since its change was permitted. Whether the workspace may be shared is the caller's to have
     /// asked. A session that runs does not follow it: a procedure has the session hold its
     /// workspace by `SessionAt::set_workspace`, which stores it by this step.
@@ -246,8 +246,8 @@ impl SessionController {
         Ok(before)
     }
 
-    /// Rolls back taking `participant` in (`add_participant`, issue 590), in the kernel's name -
-    /// taking them in was permitted -, as `before`, the session as it was before, had them
+    /// Rolls back taking `participant` in (`add_participant`), in the system's name - taking them
+    /// in was permitted -, as `before`, the session as it was before, had them
     /// (`Session::undo_take_in`): out of it again unless listed before, their invitation given
     /// back; nothing if they were let go meanwhile. Taken out of the group of its participants
     /// first where they were not listed before, as one let go is (`ParticipantGroups::removing`,

@@ -1350,7 +1350,7 @@ mod tests {
 
     /// Issue 598: a giver leaving lets go its delegation into a thread that owns its recipient -
     /// where nothing comes back to it any more -, announced as the channel records the leave; the
-    /// session follower closes the thread with the agent it owns, in the kernel's name.
+    /// session follower closes the thread with the agent it owns, in the system's name.
     #[tokio::test]
     async fn a_giver_leaving_lets_its_delegation_go_and_the_follower_closes_its_thread() {
         let answering = ScriptedAgents(Script::Answers("found it".to_string()));

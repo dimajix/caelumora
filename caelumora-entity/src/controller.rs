@@ -57,7 +57,7 @@ pub trait SharedController: Send + Sync + 'static {
     /// Whether its document was gone as it was last read again (`reload`).
     fn is_deleted(&self) -> bool;
 
-    /// Reads the document again as stored, in the kernel's name and under the lock of its changes.
+    /// Reads the document again as stored, in the system's name and under the lock of its changes.
     ///
     /// The lock keeps a change of this instance under way from being set back. An announcement need
     /// not carry what it changed, as a new access list does not, and one of this instance's own
@@ -73,7 +73,7 @@ pub trait SharedController: Send + Sync + 'static {
 /// `SharedControllers` as they are made.
 #[async_trait]
 pub trait ControllerLoader<C: SharedController>: Send + Sync {
-    /// The controller of `id`, made of its document as stored, read in the kernel's name.
+    /// The controller of `id`, made of its document as stored, read in the system's name.
     ///
     /// # Errors
     /// `StoreError::NotFound` if the document does not exist, or whatever else the store reports.

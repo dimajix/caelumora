@@ -9,7 +9,7 @@
 //! to where they read from. An agent's private notes are read by itself - of the session's other
 //! channels as far as each may be copied into where it reads from, reached through itself rather
 //! than through the channels - and by whoever may read what it saw (`ReadContextAgent`), through
-//! the channels they read. The documents are read in the kernel's name once the view decided; a
+//! the channels they read. The documents are read in the system's name once the view decided; a
 //! change is committed in the name of the work, checked: of the ledgers of the work's agent in the
 //! work's channel alone, a new note of a number reserved and never given, a note changed one that
 //! stands, each classified within the work, a reclassification as the policy lets the author.

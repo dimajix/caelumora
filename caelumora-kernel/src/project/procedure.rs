@@ -38,7 +38,7 @@ use tracing::{info, warn};
 ///
 /// In this order, all of it with the project's mark, by `context`'s caller:
 ///
-/// 1. it is marked, with the group of its members, its dependent part, in the kernel's name;
+/// 1. it is marked, with the group of its members, its dependent part, in the system's name;
 /// 2. the sessions that lie in it are deleted, each whole or not at all, in `context`'s name, with
 ///    what lies in its scope;
 /// 3. what lies in its scope is deleted (`ScopedEntities`), as far as `context` may delete it.
@@ -122,7 +122,7 @@ impl Procedure for Delete {
 /// In this order:
 ///
 /// 1. its mark is taken away with the group of its members, its dependent part, restored first in
-///    the kernel's name so that they hear it restored, and announced; both or neither, so that it
+///    the system's name so that they hear it restored, and announced; both or neither, so that it
 ///    can be tried again;
 /// 2. what carries its mark comes back, the sessions deleted with it and what lay in its scope, as
 ///    far as `context` may restore them.
@@ -197,7 +197,7 @@ impl Procedure for Restore {
 /// deleted that lie in it, in the order of every purge (`Lifecycle::purge_with`).
 ///
 /// 1. its purge begun (`Purge`, asked before anything is removed);
-/// 2. in the kernel's name, its dependents, the sessions deleted that lie in it and what lies in
+/// 2. in the system's name, its dependents, the sessions deleted that lie in it and what lies in
 ///    its scope (`holder::purge`);
 /// 3. the group of its members, its dependent part, and the project.
 ///
@@ -305,7 +305,7 @@ impl Procedure for Lift {
         locks: &mut Locks<'_>,
     ) -> Result<Self::Plan, Conflict> {
         locks.exclusive(Key::Project(self.id))?;
-        // Read in the kernel's name, once it is locked: whether the caller reaches it is asked as
+        // Read in the system's name, once it is locked: whether the caller reaches it is asked as
         // it is lifted (`controller::lift`).
         let store = lifecycle(kernel.project_manager()).store();
         let project = match store.get(&SecurityContext::system(), self.id).await {
@@ -436,7 +436,7 @@ impl Within<Project> for SessionsOf {
         }
     }
 
-    /// Each session deleted that lies in `project` purged, in the kernel's name. What a purge that
+    /// Each session deleted that lies in `project` purged, in the system's name. What a purge that
     /// failed before removed already, or another purged meanwhile, is passed over.
     ///
     /// # Errors
@@ -493,7 +493,7 @@ async fn refused(
     }
 }
 
-/// The sessions that `lying_in` finds - those of a project -, read in the kernel's name: all of
+/// The sessions that `lying_in` finds - those of a project -, read in the system's name: all of
 /// them are found, whatever the caller may read.
 async fn sessions_in(
     kernel: &Kernel,
@@ -503,7 +503,7 @@ async fn sessions_in(
     Ok(kernel.entity_stores().sessions.list(&system, &Query::filtered(lying_in)).await?.items)
 }
 
-/// The deleted sessions that `lying_in` finds - those of a project -, read in the kernel's name.
+/// The deleted sessions that `lying_in` finds - those of a project -, read in the system's name.
 async fn deleted_sessions_in(
     kernel: &Kernel,
     lying_in: Filter<SessionField>,

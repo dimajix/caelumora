@@ -4074,7 +4074,7 @@ async fn a_channel_is_refused_a_tool_before_anything_is_built() {
 /// and being cleared for it (issue 312) -, deleting it - its owner's alone -, then, as the store
 /// takes it out of its session and marks it, changing the session and deleting it again (rule 2:
 /// the act asks before it acts, the store as it stores). The group of its participants goes
-/// with it in the kernel's name (issue 348): nothing is asked of her for it.
+/// with it in the system's name: nothing is asked of her for it.
 #[tokio::test]
 async fn deleting_a_channel_needs_owning_its_session() {
     let world = World::new().await;
@@ -4258,7 +4258,7 @@ async fn the_procedures_of_a_channel_ask_the_same_in_a_session_that_does_not_run
 /// contributor's; for whoever may not read what was deleted, there is nothing to restore (issue
 /// 164). Restoring reads it first, as whoever restores it (issue 304), and the store asks again
 /// as it restores it (rule 2) - and returns it, so that it is not read back (issue 318). The groups
-/// of its participants and of its channel's come back with it in the kernel's name (issue 348):
+/// of its participants and of its channel's come back with it in the system's name:
 /// nothing is asked of her for them.
 #[tokio::test]
 async fn restoring_a_session_needs_owning_it() {
@@ -4456,7 +4456,7 @@ async fn deleted_channels_are_restored_only_by_who_may_change_their_session() {
 /// Restoring a deleted channel (issue 164), in the order of issue 304: reading it as deleted, as
 /// the session lists its deleted channels, restoring it - its owner's alone - before everyone's
 /// clearance is asked (issue 312), and the store restoring the channel again and listing it in its
-/// session. The group of its participants comes back with it in the kernel's name (issue 348):
+/// session. The group of its participants comes back with it in the system's name:
 /// nothing is asked of her for it.
 #[tokio::test]
 async fn restoring_a_channel_needs_owning_its_session() {
@@ -6218,8 +6218,8 @@ async fn hears<const N: usize>(events: &mut EventSubscription, wanted: [GlobalEv
     assert!(missing.is_empty(), "not heard: {missing:?}");
 }
 
-/// Issue 319: the groups of the participants of a session, deleted and restored with it - in the
-/// kernel's name, issue 348 -, are announced as a team is - to bob, who belongs to them.
+/// The groups of the participants of a session, deleted and restored with it in the system's
+/// name, are announced as a team is - to bob, who belongs to them.
 #[tokio::test]
 async fn the_groups_of_a_session_go_and_come_back_with_it_announced() {
     let world = World::new().await;
@@ -6256,7 +6256,7 @@ async fn the_groups_of_a_session_go_and_come_back_with_it_announced() {
     .await;
 }
 
-/// Issue 348: the groups of the participants of a session go and come back with it in the kernel's
+/// The groups of the participants of a session go and come back with it in the system's
 /// name, whatever whoever deletes and restores it may do with groups: one that is not alice's to
 /// delete or restore - bob's here, as another policy might have it - neither keeps her session nor
 /// stays deleted when it is back, and bob reaches the session by it again.
@@ -6834,7 +6834,7 @@ async fn removing_someone_from_a_channel_asks_update_channel_before_the_group_le
 }
 
 /// Letting someone go from a session (issue 590) asks `UpdateSession` of whoever lets them go,
-/// before anything else, and nothing of its channels: they are let go from each in the kernel's
+/// before anything else, and nothing of its channels: they are let go from each in the system's
 /// name, kept as removed by whoever let them go. Who may not change the session lets nobody go;
 /// one let go reads neither the session nor its channels any more.
 #[tokio::test]

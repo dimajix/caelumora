@@ -353,7 +353,7 @@ never.
 
 ### Rolling back
 
-An act that stored something and then fails is rolled back in the kernel's name and its caller gets
+An act that stored something and then fails is rolled back in the system's name and its caller gets
 the error. A procedure records each step's undo in its `CompensationLog`, undone last first by the
 executor; a part kept or undone as a whole uses `compensation::all_or_nothing`. Elsewhere a step
 that rolls back is named `roll_back_…`. It is no transaction: what cannot be set back is logged.

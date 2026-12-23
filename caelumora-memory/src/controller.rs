@@ -71,7 +71,7 @@ impl MemoryController {
     /// The memory as it is stored, read in `context`.
     ///
     /// While nothing is stored, it is an empty one of the agent's owner, as it is made by the first
-    /// write. The owner is read in the kernel's name; an agent that is gone has none, and the store
+    /// write. The owner is read in the system's name; an agent that is gone has none, and the store
     /// makes a memory of nobody for nobody.
     ///
     /// # Errors

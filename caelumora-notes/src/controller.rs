@@ -78,7 +78,7 @@ impl NotesController {
     /// The notes as they are stored, read in `context`.
     ///
     /// While nothing is stored, they are empty ones of the agent's owner, as they are made by the
-    /// first write. The owner is read in the kernel's name; an agent that is gone has none, and the
+    /// first write. The owner is read in the system's name; an agent that is gone has none, and the
     /// store makes notes of nobody for nobody.
     ///
     /// # Errors

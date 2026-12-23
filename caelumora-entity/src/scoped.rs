@@ -22,7 +22,7 @@
 //! Whatever is put into a scope by its name is found there or made (`found_or_made`). It is looked
 //! up once more if making it finds the name taken by one made meanwhile.
 //!
-//! What lies in the scope is listed in the kernel's name, so that all of it is found, whatever the
+//! What lies in the scope is listed in the system's name, so that all of it is found, whatever the
 //! caller may read; nothing of the list reaches the caller. It is deleted and restored in the
 //! caller's name: the store asks of each what it asks of anything deleted or restored alone, and
 //! marks it with the holder's mark, the one `Removal` of the deletion, by the caller. What lies in
@@ -31,7 +31,7 @@
 //! if anything is left (`ScopeNotEmpty`): it is kept, and what is left is plain to see until its
 //! owners delete it. Restoring restores what the caller may and leaves the rest deleted, for its
 //! owners to restore; the holder comes back all the same. Purging, the system's or an
-//! administrator's, is done in the kernel's name.
+//! administrator's, is done in the system's name.
 
 use crate::lifecycle::Lifecycle;
 use async_trait::async_trait;
@@ -51,7 +51,7 @@ use tracing::{info, warn};
 /// A kind whose documents a holder holds in its scopes: its `Lifecycle`, as `ScopedEntities` goes
 /// through it, whatever the kind.
 ///
-/// What of the kind lies in a scope is listed in the kernel's name, deleted and restored in the
+/// What of the kind lies in a scope is listed in the system's name, deleted and restored in the
 /// caller's, as far as the caller may, and purged in the kernel's. This is the same for every kind:
 /// each is announced as its lifecycle announces it and purged with its dependents.
 #[async_trait]
@@ -89,7 +89,7 @@ pub trait HeldKind: Send + Sync {
     ) -> StoreResult<()>;
 
     /// Purges what of its kind lies in `holder` or within it and is deleted, each after its
-    /// dependents (`Lifecycle::purge`), in the kernel's name.
+    /// dependents (`Lifecycle::purge`), in the system's name.
     ///
     /// # Errors
     /// Whatever a dependent and the store report; what was purged before stays purged.
@@ -283,7 +283,7 @@ impl dyn ScopeHolders + '_ {
     /// holds it, and it is not deleted.
     ///
     /// The holder of the scope around it, such as a channel's session, is asked after it in the
-    /// kernel's name, since a channel is not marked with its session. So whoever reads the channel
+    /// system's name, since a channel is not marked with its session. So whoever reads the channel
     /// puts into its scope what they may, whether they read the session or not. It is asked after
     /// the channel so that whoever may not read the channel learns nothing of the session. It is
     /// asked whatever the kind, also of a scope the kind cannot lie in, which the store then
@@ -299,7 +299,7 @@ impl dyn ScopeHolders + '_ {
         Ok(())
     }
 
-    /// Whether the holder of `scope` is still there, asked in the kernel's name once something was
+    /// Whether the holder of `scope` is still there, asked in the system's name once something was
     /// put there: `Err(NotFound)` if it went.
     ///
     /// Any failure of the store says nothing of the holder: it is logged, and what was put there
@@ -560,9 +560,9 @@ mod tests {
     }
 
     /// A holder `ctx` may not read holds nothing they put into its scope, but a channel's session
-    /// is asked in the kernel's name; a scope without a holder asks nothing.
+    /// is asked in the system's name; a scope without a holder asks nothing.
     #[tokio::test]
-    async fn a_holder_is_asked_by_its_kind_and_a_channels_session_in_the_kernels_name() {
+    async fn a_holder_is_asked_by_its_kind_and_a_channels_session_in_the_systems_name() {
         let policies = Policies::by_default_rules(Arc::new(OwnershipPolicy::new()));
         let stores = EntityStores::open(&Persistence::in_memory(policies.clone())).unwrap();
         let holders = holders_in(&stores);

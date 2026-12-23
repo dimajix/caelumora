@@ -58,7 +58,7 @@ impl AgentView {
     }
 
     /// The name of its personality, without its scope, and whether it runs here or elsewhere - as
-    /// a participant's (`ParticipantView::personality`) -, read in the kernel's name: what an agent
+    /// a participant's (`ParticipantView::personality`) -, read in the system's name: what an agent
     /// is made of is no secret to whoever may read the agent. `None` if the personality is gone.
     ///
     /// # Errors

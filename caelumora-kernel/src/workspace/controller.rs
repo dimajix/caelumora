@@ -122,7 +122,7 @@ impl WorkspaceController {
     /// the session and the channel is not asked here: whoever gives them reached them (`files_in`,
     /// the views).
     ///
-    /// The workspace is read in the kernel's name, and whether the caller may read it is asked here
+    /// The workspace is read in the system's name, and whether the caller may read it is asked here
     /// of the access policy, not by the store: the store would also ask their clearance for its
     /// classification, for which the flow both ways stands here.
     ///

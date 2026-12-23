@@ -70,7 +70,7 @@ pub(crate) fn record_creation(log: &mut CompensationLog, kernel: &Arc<Kernel>, i
     log.record("creating the session", async move { roll_back_creation(&kernel, id).await });
 }
 
-/// Rolls back creating session `id`, not to be kept - not complete -, in the kernel's name -
+/// Rolls back creating session `id`, not to be kept - not complete -, in the system's name -
 /// making it was permitted: deleted and purged, with what was made in its scope; and what holding
 /// it keeps against the other processes removed where nothing was stored to purge, as a refused
 /// creation leaves it (issue 659).
@@ -115,7 +115,7 @@ pub(crate) async fn establish(
 /// (`CreateSession`), all of it or nothing (`all_or_nothing`), the channels as documents of their
 /// own.
 ///
-/// Each is stored by its lifecycle with its dependent parts made before it, in the kernel's name,
+/// Each is stored by its lifecycle with its dependent parts made before it, in the system's name,
 /// so that whoever a group lets read it hears of it:
 ///
 /// - the session with the group of its participants, which it is read by, and its own project with
@@ -124,7 +124,7 @@ pub(crate) async fn establish(
 ///
 /// Each is announced as it is made. The classifications are validated first; the lifecycles ask to
 /// create the session and each channel again, and the store once more, as they store them. If a
-/// step fails, what was stored is taken back, the last first, in the kernel's name, since the
+/// step fails, what was stored is taken back, the last first, in the system's name, since the
 /// session's creation was permitted: marked deleted again with its parts, announced so, and
 /// purged.
 ///
@@ -214,7 +214,7 @@ impl InSession for Open {
 
 /// `session` running, started where it does not run (`SessionRegister::start`) - as `Open` opens
 /// it, the one procedure that starts a session that exists (issue 659) -, its channels loaded in
-/// the kernel's name: starting a session the caller reached follows from an action already
+/// the system's name: starting a session the caller reached follows from an action already
 /// permitted, and it must not fail because the caller is not in one of its channels. What the
 /// follower missed while its channels were built, as the session ran nowhere yet, it follows as it
 /// starts: an agent deleted or restored, its channels following their agents
@@ -515,14 +515,14 @@ impl Procedure for Restore {
 /// restored or purged. A channel is reached only through its session, so they are not announced
 /// deleted. In this order:
 ///
-/// 1. it is marked with its dependent parts, in the kernel's name: the groups of its participants
+/// 1. it is marked with its dependent parts, in the system's name: the groups of its participants
 ///    and its channels', and its own project with the group of its members; marked before what
 ///    lies in its scope, so that nothing of it goes unless its deletion was granted, and nothing
 ///    is put into its scope afterwards (`ScopeHolders`);
 /// 2. what lies in its scope and in its own project's is deleted, as far as `context` may, all of
 ///    it with the session's mark, by `context`'s caller.
 ///
-/// If something is left, `log` takes the marks away again with the dependent parts, in the kernel's
+/// If something is left, `log` takes the marks away again with the dependent parts, in the system's
 /// name since the deletion was permitted, and the session runs on if it ran, without what was
 /// deleted. Once all of it went, its actors leave, as those of a deleted channel do, and the
 /// processes of its channels end. Each mark is announced as it is set or taken away
@@ -584,7 +584,7 @@ async fn to_delete(
 ///
 /// In this order:
 ///
-/// 1. its mark is taken away by its lifecycle with its dependent parts first, in the kernel's name:
+/// 1. its mark is taken away by its lifecycle with its dependent parts first, in the system's name:
 ///    the groups of its participants and theirs, and its own project; so whoever they let read the
 ///    session hears it restored, and its results have their place, whatever fails later;
 /// 2. what lay in its scope and its own project's comes back, as far as `context` may restore it.
@@ -710,7 +710,7 @@ impl Procedure for Purge {
 /// in the order of every purge (`Lifecycle::purge_with`):
 ///
 /// 1. its purge begun;
-/// 2. in the kernel's name, since the purge was permitted, its dependents, its channels with
+/// 2. in the system's name, since the purge was permitted, its dependents, its channels with
 ///    theirs, and what lies in its scope and its own project's (`holder::purge`);
 /// 3. its dependent parts and its document.
 ///
@@ -757,7 +757,7 @@ async fn lock_with_its_project(
     Ok(true)
 }
 
-/// The project session `id` lies in - running, stored or deleted -, read in the kernel's name;
+/// The project session `id` lies in - running, stored or deleted -, read in the system's name;
 /// `None` if there is no such session. Read live, then deleted, then live again, so that a session
 /// whose mark is taken away between the first two reads is not missed.
 ///
@@ -901,7 +901,7 @@ pub async fn resume_interrupted(kernel: &Kernel) -> usize {
 
 /// The sessions in which an agent's work was under way when the process last ended (issue 388), as
 /// the state store's index of the work under way lists them (`StateStore::under_way`), read in the
-/// kernel's name; a channel that is gone is passed over.
+/// system's name; a channel that is gone is passed over.
 async fn interrupted(kernel: &Kernel) -> Vec<SessionId> {
     let channels = match kernel.state_store().under_way(AgentChannelState::KIND).await {
         Ok(channels) => channels,
@@ -2529,7 +2529,7 @@ mod tests {
     /// Issue 593: a session whose storing fails part of the way - its second channel refused by the
     /// store for a name the session has already, once the session, its own project and its first
     /// channel are stored - leaves nothing behind: what was stored is taken back, the last first,
-    /// in the kernel's name, and announced deleted as it was announced made.
+    /// in the system's name, and announced deleted as it was announced made.
     #[tokio::test]
     async fn a_session_whose_storing_fails_part_of_the_way_leaves_nothing_behind() {
         let kernel = owned_kernel(Default::default());

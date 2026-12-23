@@ -357,7 +357,7 @@ impl AttachmentManager {
     }
 
     /// Removes `kept` from `storage` again, the files of a result that could not all be kept: in
-    /// the kernel's name, since keeping them was permitted. What cannot be removed is logged and
+    /// the system's name, since keeping them was permitted. What cannot be removed is logged and
     /// stays, until its channel is purged.
     async fn roll_back_content(&self, storage: &dyn ContentStorage, kept: &[ContentRef]) {
         for content in kept {

@@ -524,7 +524,7 @@ async fn an_external_sub_agent_s_late_answer_is_given_back_to_the_agent_that_sta
 }
 
 /// Issue 558: the agent of a participant who does not own the session starts a sub-agent - made by
-/// its owner, founded into the thread and delegated to in the kernel's name -, without the right to
+/// its owner, founded into the thread and delegated to in the system's name -, without the right to
 /// change the session or the channel; and it alone asks or ends it, not another of the same owner.
 #[tokio::test]
 async fn an_agent_of_one_who_does_not_own_the_session_starts_a_sub_agent() {

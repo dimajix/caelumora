@@ -1167,7 +1167,7 @@ mod tests {
     }
 
     /// A session whose creation fails after its workspace was attached has the workspace set back
-    /// in the kernel's name before it goes, the attaching taken back as a step of its own.
+    /// in the system's name before it goes, the attaching taken back as a step of its own.
     #[tokio::test]
     async fn a_workspace_attached_to_a_session_not_made_is_set_back_before_it_goes() {
         let files = tempfile::tempdir().unwrap();

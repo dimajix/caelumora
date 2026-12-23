@@ -65,7 +65,7 @@ impl Acting {
 /// The context in which what `owner` owns is built: a channel's components, a session's
 /// commands. Such a context is what an `Acting` is given once (`ActingKind::Given`). A user's as
 /// their controller gives it, with their roles as they are now; a user who does not exist, or an
-/// owner that is no user, with none. Read in the kernel's name.
+/// owner that is no user, with none. Read in the system's name.
 ///
 /// # Errors
 /// Whatever the store reports, other than that the user is gone.

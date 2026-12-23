@@ -116,9 +116,9 @@ impl ComponentRegistry {
     /// provides one of the facets the kernel builds in its own name, from the containers that ask
     /// for `asked` - those facets and, of the kinds a library did not register that provide one,
     /// what they need, on and on -, a kind that provides one of the facets `needless` and needs
-    /// another component - which would be built in the kernel's name with it (issue 645) -, a
-    /// single of one of the former a library declared, and a kind that uses a service
-    /// `of_libraries` does not answer for.
+    /// another component - which would be built in the system's name with it -, a single of one of
+    /// the former a library declared, and a kind that uses a service `of_libraries` does not answer
+    /// for.
     ///
     /// # Errors
     /// Naming the first such kind or single and what it provides, needs, declares or uses.
@@ -138,13 +138,13 @@ impl ComponentRegistry {
                     facet.name()
                 );
             }
-            let in_kernels_name = registration
+            let in_systems_name = registration
                 .kind
                 .provided()
                 .iter()
                 .find(|provided| needless.iter().any(|facet| facet.id == provided.id));
             if let (Some(facet), Some(needed)) =
-                (in_kernels_name, registration.kind.needed().first())
+                (in_systems_name, registration.kind.needed().first())
             {
                 anyhow::bail!(
                     "The component kind '{kind}' of {origin} provides {}, which the kernel builds \

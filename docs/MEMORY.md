@@ -171,7 +171,7 @@ skills.
     where the entry's session permits it. In another session an entry is recalled only where both
     the privacy its session had when it was written and the privacy that session has now permit it,
     so that what was said under a private policy stays private and a session made private again
-    takes back what it let go. The current privacy is looked up in the kernel's name, not along an
+    takes back what it let go. The current privacy is looked up in the system's name, not along an
     edge the agent could follow; of a session that is gone, the one kept decides, and one that
     cannot be looked up recalls nothing.
 *   **Changed where recalled.** Only entries recalled in a channel, or remembered in the turn, can

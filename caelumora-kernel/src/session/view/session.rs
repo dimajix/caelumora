@@ -343,7 +343,7 @@ impl SessionView {
     /// The channels the viewer reaches, as `channels` lists them, of those whose document meets
     /// `wanted`.
     ///
-    /// `wanted` is asked before the viewer, of documents read in the kernel's name.
+    /// `wanted` is asked before the viewer, of documents read in the system's name.
     async fn reached_where(&self, wanted: impl Fn(&Channel) -> bool) -> Vec<ChannelView> {
         let mut reachable = Vec::new();
         for (channel, run) in self.channel_documents().await {
@@ -454,7 +454,7 @@ impl SessionView {
     }
 
     /// The document of channel `id`, if the session has it, with its loop if `running`. Read in
-    /// the kernel's name: reaching the session was permitted, and whether the channel may be read
+    /// the system's name: reaching the session was permitted, and whether the channel may be read
     /// is asked of it by who reaches it. A channel the store no longer has is none. Where the
     /// session does not run, read from the store, not of a controller a procedure may hold: every
     /// controller stores each change as it makes it, so the store holds what the controller holds
@@ -488,7 +488,7 @@ impl SessionView {
     }
 
     /// The documents of the session's channels `actor` takes or took part in, in the session's
-    /// order, read in the kernel's name: what an agent reaches through itself - its own knowledge
+    /// order, read in the system's name: what an agent reaches through itself - its own knowledge
     /// of them, its private notes there (issues 264, 607) -, not through the channels, so that no
     /// `GetChannel` is asked and it keeps them also of a channel it left and its owner may not
     /// read. A channel whose document cannot be read is left out.

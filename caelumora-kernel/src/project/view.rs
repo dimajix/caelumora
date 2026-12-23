@@ -60,7 +60,7 @@ impl ProjectView {
         self.views.sessions_where(&Query::filtered(Session::lying_in(&self.project))).await
     }
 
-    /// The project as the viewer sees it; its members called by their names, read in the kernel's
+    /// The project as the viewer sees it; its members called by their names, read in the system's
     /// name - who works on a project one reads is no secret -, its access list for whoever may
     /// change it.
     pub async fn snapshot(&self) -> ProjectSnapshot {

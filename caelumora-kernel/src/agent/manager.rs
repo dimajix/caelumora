@@ -126,7 +126,7 @@ impl AgentManager {
     ///
     /// Personalities are changed in the store, and no change of one is announced. The personality
     /// is read as stored every time it is asked for, and taken over into the copy that lives, for
-    /// every running agent of it. It is read in the kernel's name, whoever asks.
+    /// every running agent of it. It is read in the system's name, whoever asks.
     ///
     /// # Errors
     /// `StoreError::NotFound` if the personality does not exist, in which case the copy that lives,

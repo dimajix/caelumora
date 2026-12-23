@@ -25,7 +25,7 @@ use tokio_util::task::AbortOnDropHandle;
 use tracing::warn;
 
 /// Follows, for the whole kernel, what the running sessions are to follow: carries out a `Follow`
-/// for every agent deleted or restored, and a `thread::Close` in the kernel's name for every
+/// for every agent deleted or restored, and a `thread::Close` in the system's name for every
 /// delegation let go in a running session (issue 598) - a consequence of what its giver did with
 /// its own sub-agent; a session stopped meanwhile closes it as it starts
 /// (`close_delegations_let_go`). Each in a task of its own, so that it misses no event while one
@@ -86,7 +86,7 @@ async fn follow_again(sessions: Arc<SessionRegister>, procedures: Arc<KernelExec
 }
 
 /// Closes by `procedures`, each in a task of its own, every thread of the running channels of
-/// `session` whose delegation is let go, with the agent it owns, in the kernel's name: what the
+/// `session` whose delegation is let go, with the agent it owns, in the system's name: what the
 /// follower closes as each is announced, for a session it could not follow then - after it lost
 /// events, and as the session starts, whose channels announced it as they were built, before the
 /// session ran (`session::procedure::started`).
@@ -101,7 +101,7 @@ pub(crate) async fn close_delegations_let_go(
     }
 }
 
-/// Closes `thread` of `channel` in `session` with the agent it owns, in the kernel's name.
+/// Closes `thread` of `channel` in `session` with the agent it owns, in the system's name.
 fn close(
     procedures: &Arc<KernelExecutor>,
     session: SessionId,
