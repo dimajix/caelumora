@@ -30,12 +30,13 @@ steps and registers the libraries after (see [What a library is](#what-a-library
     is made: a plugin whose service is served by backends needs their factories, as
     `caelumora-model` needs those of the models (`BackendFactories`).
 2.  The policies (`PoliciesPlugin`), the locks, the secrets (`SecretsPlugin`), the stores
-    (`StorePlugin`), the users (`UsersPlugin`) and the groups (`GroupsPlugin`) are made, then the
-    kernel's services, managers and component kinds (`KernelBuilder::new`), with the backends the
-    configuration names; then each plugin registers the rest of what it brings (`register`). Once
-    the libraries registered too, `build` makes the kernel, and with it what goes with what the
-    plugins registered: the lifecycles of agents and of channels with the dependents the plugins
-    add to them (`Dependent`), and the lifecycles of the kinds that lie in scopes.
+    (`StorePlugin`), the users (`UsersPlugin`), the groups (`GroupsPlugin`) and the content
+    (`ContentPlugin`) are made, then the kernel's services, managers and component kinds
+    (`KernelBuilder::new`), with the backends the configuration names; then each plugin registers
+    the rest of what it brings (`register`). Once the libraries registered too, `build` makes the
+    kernel, and with it what goes with what the plugins registered: the lifecycles of agents and of
+    channels with the dependents the plugins add to them (`Dependent`), and the lifecycles of the
+    kinds that lie in scopes.
 
 What the kernel, a plugin or a library registers - a backend of a service, a component kind or a
 single, a service, an extension and what commits a kind of staged change, a section of the
@@ -92,8 +93,8 @@ take refused before it is called, and asks the services it is given - the polici
     `src/prompts.yaml` of their own -; its component kinds that write for a model use the catalogue
     as a service (see [AGENT-TURN.md](AGENT-TURN.md#the-prompt-catalogue)). A tool that names
     another plugin's tool writes its name as text: it does not know it as a value;
-*   is handed the kernel's storages of content (`content_storages`, issue 282) for what it keeps
-    beyond documents - the versions of artifacts -, under a key space of its own;
+*   is handed the storages of content (`content_storages`, issue 282) for what it keeps beyond
+    documents - the versions of artifacts -, under a key space of its own;
 *   makes the backends its own service is served by, which other plugins may bring, from its section
     (`make_named`, issue 520) - the models of `caelumora-model`, served by the backend `ollama` of
     `caelumora-model-ollama`, the backend `comfyui` of `caelumora-model-comfyui` (issue 525) and the

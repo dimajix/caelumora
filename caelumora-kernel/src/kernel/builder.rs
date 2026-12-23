@@ -1,6 +1,9 @@
-//! `KernelBuilder`: what makes the `Kernel` of a process - its own services and managers first,
-//! then what each plugin registers (issue 323), then what goes with both: the `AgentManager` with
-//! the plugins' dependents of agents, and the members of a scope.
+//! `KernelBuilder`: what makes the `Kernel` of a process, of its own services and managers and of
+//! what each plugin registers.
+//!
+//! The builder makes its own services and managers first, then what each plugin registers, then
+//! what goes with both: the `AgentManager` with the plugins' dependents of agents, and the members
+//! of a scope.
 
 use super::directories::WorkDirectories;
 use super::extension::Extensions;
@@ -8,7 +11,6 @@ use super::Kernel;
 use crate::agent::{AgentController, AgentManager};
 use crate::backend::{brought, gathered};
 use crate::component::{ComponentBuilder, ComponentRegistry};
-use crate::content::{self, ContentStorage};
 use crate::dependent::{KeepsBehind, SessionChannels, States};
 use crate::library::ForLibrary;
 use crate::lock;
@@ -38,6 +40,7 @@ use caelumora_api::library::Library;
 use caelumora_api::session_operations::{SessionOperationsReader, SessionOperationsWriter};
 use caelumora_api::staging::Committing;
 use caelumora_api::workspace::{WorkspaceReader, WorkspaceWriter};
+use caelumora_content::ContentStorage;
 use caelumora_domain::agent::{Agent, AgentId, PersonalityKind};
 use caelumora_domain::approval::ApprovalRule;
 use caelumora_domain::channel::Channel;
@@ -108,8 +111,7 @@ pub struct KernelBuilder<'w> {
     workspaces: Arc<WorkspaceManager>,
     /// The storages of workspaces, whose processes the `ProcessReaper` ends.
     storages: Arc<NamedBackends<dyn WorkspaceStorage>>,
-    /// The storages of content (issue 282), which their owners - a
-    /// plugin's manager - are made with.
+    /// The storages of content, which their owners are made with, such as a plugin's manager.
     content_storages: Arc<NamedBackends<dyn ContentStorage>>,
     /// The wiring of the service `kernel`, which hands it the backends of a plugin's service the
     /// plugins bring (`make_named`), as a plugin declared it needs them (`Plugin::wired`).
@@ -229,30 +231,29 @@ impl<'w> KernelBuilder<'w> {
     /// `kernel`.
     ///
     /// Of `wiring` it takes the stores (`Persistence`), the `SecretManager`, the `UserManager`, the
-    /// `GroupManager` with the `ParticipantGroups`, the `EventBus`, the `ProcedureExecutor` and the
-    /// `SessionLeases`. The kernel checks by the policies of its stores, and by no others. The
-    /// procedures and the sessions that run here share the leases.
+    /// `GroupManager` with the `ParticipantGroups`, the `EventBus`, the `ProcedureExecutor`, the
+    /// `SessionLeases` and the storages of content. The kernel checks by the policies of its
+    /// stores, and by no others. The procedures and the sessions that run here share the leases.
     ///
     /// Of `config`, the kernel takes what it runs by itself, so that a binary cannot drop a
     /// configured part for a default: the global user commands (`commands`), the components that
     /// replace built-in defaults of facets of which an agent has one (`component_defaults`), what
     /// the system restricts of tool calls (`approvals`), the storages workspaces are made in
-    /// (`workspaces`), the storages of content (`content`), what a message may carry
-    /// (`attachments`) and the sections of the plugins and the libraries. The component kinds
-    /// agents and sessions are built from are the built-in ones (`ComponentRegistry::built_in`);
-    /// a plugin adds its own, and a test stand-ins, such as a model of its own, through
-    /// `components`. Their configurations are built with the bundles in the builder's stores
-    /// (`ComponentBuilder`). Of the backends `wiring` hands the service `kernel`, beside its own,
-    /// it makes the storages `config` names, what tells the directories beside the entity store it
-    /// names, where its type has it, and what the services of the plugins are served by
-    /// (`make_named`).
+    /// (`workspaces`), what a message may carry (`attachments`) and the sections of the plugins and
+    /// the libraries. The component kinds agents and sessions are built from are the built-in ones
+    /// (`ComponentRegistry::built_in`); a plugin adds its own, and a test stand-ins, such as a
+    /// model of its own, through `components`. Their configurations are built with the bundles in
+    /// the builder's stores (`ComponentBuilder`). Of the backends `wiring` hands the service
+    /// `kernel`, beside its own, it makes the storages of workspaces `config` names, what tells the
+    /// directories beside the entity store it names, where its type has it, and what the services
+    /// of the plugins are served by (`make_named`).
     ///
     /// # Errors
     /// `Undeclared` or `Unneeded` if `wiring` is not of a service that declares it uses these
     /// services and needs the factories of the backends it makes, as the service `kernel` does; if
-    /// a store of the kernel's kinds cannot be opened, or a storage of workspaces or of content, or
-    /// what tells the directories cannot be made; if a plugin of the platform brings a type of
-    /// backend registered already.
+    /// a store of the kernel's kinds cannot be opened, or a storage of workspaces, or what tells
+    /// the directories cannot be made; if a plugin of the platform brings a type of backend
+    /// registered already.
     #[expect(clippy::too_many_lines, reason = "to be split, longer since rustfmt (issue 490)")]
     pub fn new(config: &AppConfig, wiring: &'w Wiring<'w>) -> Result<Self> {
         let persistence = wiring.get::<Persistence>()?.as_ref().clone();
@@ -315,12 +316,7 @@ impl<'w> KernelBuilder<'w> {
             Arc::clone(&event_bus),
             &policies,
         ));
-        let content_storages = gathered(wiring, content::register_backends)?;
-        let content_storages = Arc::new(content_storages.make_named(
-            "storage of content",
-            &config.content.storage,
-            &backend_services,
-        )?);
+        let content_storages = wiring.get::<NamedBackends<dyn ContentStorage>>()?;
         let attachments = Arc::new(AttachmentManager::new(
             Arc::clone(&confidentiality),
             Arc::clone(&content_storages),
@@ -510,8 +506,8 @@ impl<'w> KernelBuilder<'w> {
         &self.secret_manager
     }
 
-    /// The storages of content the configuration names (issue 282), to
-    /// make the owner of what is kept there with.
+    /// The storages of content the configuration names, to make the owner of what is kept there
+    /// with.
     pub fn content_storages(&self) -> &Arc<NamedBackends<dyn ContentStorage>> {
         &self.content_storages
     }
@@ -1049,14 +1045,6 @@ mod tests {
                 ["the storage of workspaces 'main' (nfs)", "known are: directory, local"],
             ),
             ("workspaces:\n  storage:\n    dev:\n      type: local\n      root: x\n      max_run_secs: 0\n", ["'dev'", "max_run_secs"]),
-            (
-                "content:\n  storage:\n    kept:\n      type: s3\n",
-                ["the storage of content 'kept' (s3)", "known are: local"],
-            ),
-            (
-                "content:\n  storage:\n    kept:\n      type: local\n",
-                ["the storage of content 'kept' (local)", "root"],
-            ),
         ] {
             let refused = kernel_of(AppConfig::from_yaml(yaml).unwrap(), Vec::new(), Vec::new())
                 .await

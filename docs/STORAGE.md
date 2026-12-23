@@ -243,11 +243,13 @@ and states as the JSON store does (`FileDocuments`, `JsonStates`), in places of 
 Binary content - the versions of artifacts, the attachments of messages - lies in the storages
 configured under `content`, each a `ContentStorage` (issue 282): bytes under keys, put, read and
 removed without asking anything - a backend made by the factory registered for its `type`, `local`
-the kernel's (see [CONFIGURATION.md](CONFIGURATION.md#backends)). What lies under a key is kept
-whole or not at all. Each owner of content keeps it in a key space of its own, the first segment of
-its keys, and is the only code that writes there; who may read what a key names is that owner's to
-decide, by what the key belongs to. What one owner keeps of one thing lies under one prefix, removed
-with it at once.
+the service's own (see [CONFIGURATION.md](CONFIGURATION.md#backends)). The service `content` of
+`caelumora-content` (`ContentPlugin`) makes them, once for the process, and provides them by name
+(`NamedBackends`) to the kernel, which hands them to the attachments and to the plugins. What lies
+under a key is kept whole or not at all. Each owner of content keeps it in a key space of its own,
+the first segment of its keys, and is the only code that writes there; who may read what a key names
+is that owner's to decide, by what the key belongs to. What one owner keeps of one thing lies under
+one prefix, removed with it at once.
 
 The `ArtifactManager` keeps a version under `artifacts/<project>/<artifact>/<content>` - a
 `ContentId` of the publication's own, which the version names (`ArtifactVersion::content`), so that

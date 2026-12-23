@@ -1,6 +1,6 @@
 # 719 — The content into a service of its own
 
-**Status:** open
+**Status:** done
 **Type:** refactoring
 **Priority:** medium
 **Area:** Code structure
@@ -57,3 +57,9 @@ question 15).
 
 - **2026-12-23** — Opened as the content's step of
   [696](696-the-subjects-into-crates-of-their-own.md), after the groups'.
+- **2026-12-23** — The maintainer accepted the plan: the service provides the storages by their
+  names (`NamedBackends<dyn ContentStorage>`), and its backends are given the policies and the
+  secrets, as the kernel gave them.
+- **2026-12-23** — Done: the storages of content are the service `content` of `caelumora-content`,
+  which provides them by their names to the kernel, and `caelumora-store-home` no longer links the
+  kernel.

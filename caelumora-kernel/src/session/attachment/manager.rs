@@ -4,13 +4,13 @@
 //! along.
 
 use super::cache::ContentCache;
-use crate::content::{keep_digested, ContentStorage};
 use async_trait::async_trait;
 use bytes::{Bytes, BytesMut};
 use caelumora_api::component::{ComponentError, ComponentResult};
 use caelumora_api::content::ByteStream;
 use caelumora_api::error::ContentError;
 use caelumora_api::error::{AttachmentError, AttachmentResult};
+use caelumora_content::{keep_digested, ContentStorage};
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::channel::{Channel, ChannelId};
 use caelumora_domain::confidentiality::Classification;
