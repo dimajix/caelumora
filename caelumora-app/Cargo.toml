@@ -29,6 +29,7 @@ caelumora-tool-openapi.workspace = true
 caelumora-a2a.workspace = true
 caelumora-open-terminal.workspace = true
 caelumora-secrets.workspace = true
+caelumora-users.workspace = true
 caelumora-store.workspace = true
 caelumora-store-json.workspace = true
 caelumora-store-postgres.workspace = true

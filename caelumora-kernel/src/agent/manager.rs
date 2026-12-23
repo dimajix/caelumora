@@ -20,7 +20,6 @@
 
 use super::controller::AgentLoader;
 use super::{AgentController, AgentError, AgentResult, AgentSpec, LivePersonality};
-use crate::user::UserManager;
 use caelumora_domain::agent::{Agent, AgentId, Personality, PersonalityId};
 use caelumora_domain::removal::Removal;
 use caelumora_domain::store::{StoreError, StoreResult, StoreResultExt, Stored};
@@ -33,6 +32,7 @@ use caelumora_entity::scoped::found_or_made;
 use caelumora_events::bus::EventBus;
 use caelumora_security::{AccessPolicy, ActionType, Enforcement, Policies, SecurityContext};
 use caelumora_store::EntityStore;
+use caelumora_users::UserManager;
 use std::fmt;
 use std::sync::Arc;
 use tracing::info;

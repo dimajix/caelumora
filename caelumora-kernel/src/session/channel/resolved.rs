@@ -3,7 +3,6 @@
 
 use crate::agent::{AgentController, LivePersonality};
 use crate::session::actor::AgentKinds;
-use crate::user::UserController;
 use caelumora_api::actor::Threads;
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::approval::Approver;
@@ -11,6 +10,7 @@ use caelumora_domain::channel::{Channel, ChannelId, InternalActor, ThreadId};
 use caelumora_domain::role::RoleId;
 use caelumora_domain::session::SessionId;
 use caelumora_security::SecurityContext;
+use caelumora_users::UserController;
 use std::iter;
 use std::sync::Arc;
 

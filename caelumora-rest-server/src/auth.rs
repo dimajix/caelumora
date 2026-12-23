@@ -31,10 +31,10 @@ use caelumora_domain::config::AuthConfig;
 use caelumora_domain::secret::SecretError;
 use caelumora_domain::store::StoreError;
 use caelumora_domain::user::UserId;
-use caelumora_kernel::user::{AuthError, Credential, UserManager};
 use caelumora_rest_api::auth::{LoginRequest, UserResponse};
 use caelumora_secrets::SecretManager;
 use caelumora_security::SecurityContext;
+use caelumora_users::{AuthError, Credential, UserManager};
 use chrono::Utc;
 use jsonwebtoken::{Algorithm, DecodingKey, EncodingKey, Header, Validation};
 use serde::{Deserialize, Serialize};
@@ -485,10 +485,10 @@ mod tests {
     use axum::body::Body;
     use caelumora_domain::value::secret_ref::SecretRef;
     use caelumora_events::bus::EventBus;
-    use caelumora_kernel::user::accept_any::AcceptAnyUserBackend;
-    use caelumora_kernel::user::UserBackend;
     use caelumora_security::Policies;
     use caelumora_store::{EntityStores, Persistence};
+    use caelumora_users::accept_any::AcceptAnyUserBackend;
+    use caelumora_users::UserBackend;
     use tower::ServiceExt;
 
     const KEY: &[u8] = b"0123456789abcdef0123456789abcdef";

@@ -9,6 +9,7 @@ caelumora-domain.workspace = true
 caelumora-store.workspace = true
 caelumora-security.workspace = true
 caelumora-secrets.workspace = true
+caelumora-users.workspace = true
 caelumora-entity.workspace = true
 caelumora-events.workspace = true
 caelumora-locks.workspace = true
@@ -34,20 +35,19 @@ rand.workspace = true
 arc-swap.workspace = true
 tracing.workspace = true
 tempfile = { workspace = true, optional = true }
-# The password hashes of the user file (issue 25), verified only: hashes
-# are made by hand, so no random salts are needed here.
-argon2.workspace = true
 
 [features]
 # The world of the security suite (`testing`), for the suite and for the
-# tests of a plugin (issue 323); with it, what the domain, the stores, the
-# policies, the secrets, the entity machinery and the event bus offer tests.
+# tests of a plugin; with it, what the domain, the stores, the policies, the
+# secrets, the users, the entity machinery, the event bus and the locks offer
+# tests.
 test-support = [
     "dep:tempfile",
     "caelumora-domain/test-support",
     "caelumora-store/test-support",
     "caelumora-security/test-support",
     "caelumora-secrets/test-support",
+    "caelumora-users/test-support",
     "caelumora-entity/test-support",
     "caelumora-events/test-support",
     "caelumora-locks/test-support",

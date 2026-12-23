@@ -48,7 +48,7 @@ use caelumora_kernel::session::command::help::HELP_COMMAND_NAME;
 use caelumora_kernel::session::command::{CommandReply, RUN_COMMAND_NAME};
 use caelumora_kernel::session::view::Views;
 use caelumora_kernel::session::SessionLoop;
-use caelumora_kernel::user::UserController;
+use caelumora_users::UserController;
 use std::future;
 use std::iter;
 use std::sync::Arc;

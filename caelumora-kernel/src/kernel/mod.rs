@@ -54,7 +54,6 @@ use crate::session::channel::{ActorDirectory, ChannelStates, Participation, User
 use crate::session::command::{command_providers, CommandExecutor};
 use crate::session::view::{Viewer, Views};
 use crate::session::{SessionManager, SessionRegister};
-use crate::user::UserManager;
 use crate::workspace::reaper::ProcessReaper;
 use crate::workspace::WorkspaceManager;
 use anyhow::Result;
@@ -71,6 +70,7 @@ use caelumora_security::{AccessPolicy, Policies};
 use caelumora_store::history::HistoryStore;
 use caelumora_store::transcript::TranscriptStore;
 use caelumora_store::{EntityStores, StateStore};
+use caelumora_users::UserManager;
 use extension::Extensions;
 use std::collections::BTreeMap;
 use std::path::PathBuf;

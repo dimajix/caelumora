@@ -1,0 +1,44 @@
+[package]
+name = "caelumora-users"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+caelumora-domain.workspace = true
+caelumora-security.workspace = true
+caelumora-secrets.workspace = true
+caelumora-store.workspace = true
+caelumora-entity.workspace = true
+caelumora-events.workspace = true
+caelumora-factory.workspace = true
+caelumora-microkernel.workspace = true
+async-trait.workspace = true
+thiserror.workspace = true
+chrono.workspace = true
+serde.workspace = true
+tokio = { workspace = true, features = ["sync", "fs", "rt"] }
+arc-swap.workspace = true
+tracing.workspace = true
+# The password hashes of the user file, verified only: hashes
+# are made by hand, so no random salts are needed here.
+argon2.workspace = true
+
+[features]
+# The managers the tests of other crates make on their own (`UserManager::permitting`,
+# `in_stores`).
+test-support = ["caelumora-security/test-support"]
+
+[dev-dependencies]
+caelumora-domain = { workspace = true, features = ["test-support"] }
+caelumora-security = { workspace = true, features = ["test-support"] }
+caelumora-secrets = { workspace = true, features = ["test-support"] }
+caelumora-store = { workspace = true, features = ["test-support"] }
+caelumora-entity = { workspace = true, features = ["test-support"] }
+tokio = { workspace = true, features = ["macros", "rt", "sync", "fs"] }
+anyhow.workspace = true
+serde_json.workspace = true
+tempfile.workspace = true
+
+[lints]
+workspace = true

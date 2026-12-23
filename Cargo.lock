@@ -501,6 +501,7 @@ dependencies = [
  "caelumora-tool-openapi",
  "caelumora-tool-web",
  "caelumora-tool-workspace",
+ "caelumora-users",
  "clap",
  "mime_guess",
  "rust-embed",
@@ -663,7 +664,6 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "arc-swap",
- "argon2",
  "async-trait",
  "axum",
  "bytes",
@@ -678,6 +678,7 @@ dependencies = [
  "caelumora-secrets",
  "caelumora-security",
  "caelumora-store",
+ "caelumora-users",
  "chrono",
  "dashmap",
  "futures",
@@ -923,6 +924,7 @@ dependencies = [
  "caelumora-secrets",
  "caelumora-security",
  "caelumora-store",
+ "caelumora-users",
  "chrono",
  "futures",
  "jsonwebtoken",
@@ -1267,6 +1269,7 @@ dependencies = [
  "caelumora-tool-openapi",
  "caelumora-tool-web",
  "caelumora-tool-workspace",
+ "caelumora-users",
  "chrono",
  "clap",
  "crossterm",
@@ -1282,6 +1285,31 @@ dependencies = [
  "tracing",
  "unicode-width",
  "uuid",
+]
+
+[[package]]
+name = "caelumora-users"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "arc-swap",
+ "argon2",
+ "async-trait",
+ "caelumora-domain",
+ "caelumora-entity",
+ "caelumora-events",
+ "caelumora-factory",
+ "caelumora-microkernel",
+ "caelumora-secrets",
+ "caelumora-security",
+ "caelumora-store",
+ "chrono",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror",
+ "tokio",
+ "tracing",
 ]
 
 [[package]]

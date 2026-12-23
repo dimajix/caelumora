@@ -2,10 +2,10 @@
 //! call from, never handed in by whoever acts.
 
 use crate::session::channel::{ChannelController, ResolvedParticipant};
-use crate::user::UserManager;
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::store::{StoreResult, StoreResultExt};
 use caelumora_security::SecurityContext;
+use caelumora_users::UserManager;
 use std::sync::Arc;
 
 /// In whose name something acts or is built: the context of each of its calls, built by the kernel

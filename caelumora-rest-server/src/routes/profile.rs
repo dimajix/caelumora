@@ -9,8 +9,8 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use caelumora_domain::approval::{ApprovalRule, ApprovalRuleId};
 use caelumora_domain::store::{StoreError, StoreResultExt};
-use caelumora_kernel::user::UserController;
 use caelumora_rest_api::profile::{ApprovalRuleRequest, ProfileRequest, ProfileResponse};
+use caelumora_users::UserController;
 use std::sync::Arc;
 
 /// The user's profile; one without an introduction if they never wrote one.

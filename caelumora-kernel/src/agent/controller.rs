@@ -1,6 +1,5 @@
 //! `AgentController`: the one writer of an agent's document in this instance (issue 121).
 
-use crate::user::{UserController, UserManager};
 use async_trait::async_trait;
 use caelumora_domain::agent::{Agent, AgentId, PersonalityId};
 use caelumora_domain::role::RoleId;
@@ -10,6 +9,7 @@ use caelumora_entity::controller::{ControllerLoader, SharedController};
 use caelumora_entity::document::{LiveDocument, NamedGroups};
 use caelumora_entity::lifecycle::Lifecycle;
 use caelumora_security::SecurityContext;
+use caelumora_users::{UserController, UserManager};
 use std::sync::Arc;
 
 /// The one writer of an agent's document in this instance, shared by all

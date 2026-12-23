@@ -14,7 +14,6 @@ use crate::session::channel::{
 use crate::session::command::CommandExecutor;
 use crate::session::SessionController;
 use crate::session::SessionLoop;
-use crate::user::UserManager;
 use arc_swap::ArcSwap;
 use caelumora_api::component::Services;
 use caelumora_domain::actor::ActorId;
@@ -28,6 +27,7 @@ use caelumora_security::Policies;
 use caelumora_store::history::HistoryStore;
 #[cfg(any(test, feature = "test-support"))]
 use caelumora_store::transcript::TranscriptStore;
+use caelumora_users::UserManager;
 use std::collections::BTreeSet;
 use std::sync::{Arc, OnceLock, Weak};
 

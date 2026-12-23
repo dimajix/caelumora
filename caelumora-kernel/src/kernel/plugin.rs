@@ -4,7 +4,6 @@ use super::{Kernel, KernelBuilder};
 use crate::backend::brought;
 use crate::content::ContentStorage;
 use crate::plugin::Plugin;
-use crate::user::UserBackend;
 use crate::workspace::storage::WorkspaceStorage;
 use anyhow::Result;
 use async_trait::async_trait;
@@ -22,6 +21,7 @@ use caelumora_security::Policies;
 use caelumora_store::directories::StoreDirectories;
 use caelumora_store::memberships::StoreMemberships;
 use caelumora_store::Persistence;
+use caelumora_users::UserManager;
 use std::error::Error;
 use std::fmt;
 use std::path::PathBuf;
@@ -44,9 +44,9 @@ const LOCKS: &str = "locks";
 /// | `locks` | `ProcedureExecutor`, `SessionLeases` | |
 /// | `kernel` | `Kernel` | the seed |
 ///
-/// The kernel uses the stores (`Persistence`), the secrets (`SecretManager`) and the `EventBus`
-/// beside them, which the plugins of the stores, of the secrets and of the bus provide; it checks
-/// by the policies its stores check by.
+/// The kernel uses the stores (`Persistence`), the secrets (`SecretManager`), the users
+/// (`UserManager`) and the `EventBus` beside them, which the plugins of the stores, of the secrets,
+/// of the users and of the bus provide; it checks by the policies its stores check by.
 pub struct KernelPlugin {
     composition: Arc<Composition>,
 }
@@ -184,12 +184,12 @@ pub(crate) fn kernel_service(
     let kernel = ServiceDecl::new(KERNEL, factory)
         .uses::<Persistence>()
         .uses::<SecretManager>()
+        .uses::<UserManager>()
         .uses::<EventBus>()
         .uses::<ProcedureExecutor>()
         .uses::<SessionLeases>()
         .needs::<dyn BackendFactories<dyn WorkspaceStorage>>()
         .needs::<dyn BackendFactories<dyn ContentStorage>>()
-        .needs::<dyn BackendFactories<dyn UserBackend>>()
         .needs::<dyn BackendFactories<dyn StoreDirectories>>();
     plugins.iter().fold(kernel, |kernel, plugin| plugin.wired(kernel))
 }
@@ -256,6 +256,7 @@ mod tests {
     use caelumora_store::memory::MemoryStore;
     use caelumora_store::plugin::{StorePlugin, STORES};
     use caelumora_store::{PersistenceBackend, StateStore};
+    use caelumora_users::plugin::UsersPlugin;
     use serde_json::json;
     use serde_json::Value;
     use std::fs;
@@ -338,6 +339,7 @@ mod tests {
         let notes: Arc<dyn Plugin> = Arc::new(Notes(Arc::clone(&log)));
         let config = AppConfig::from_yaml(&yaml).unwrap();
         let secrets = Arc::new(SecretsPlugin::new(config.secrets.clone()));
+        let users = Arc::new(UsersPlugin::new(config.users.clone()));
         let stores = Arc::new(StorePlugin::new(config.persistence.clone()));
         let plugin = Arc::new(KernelPlugin::new(config, vec![notes], vec![]));
         let noted = Arc::clone(&log);
@@ -353,7 +355,7 @@ mod tests {
         ));
 
         let platform: Vec<Arc<dyn caelumora_microkernel::Plugin>> =
-            vec![Arc::new(EventsPlugin), noting, secrets, stores, plugin];
+            vec![Arc::new(EventsPlugin), noting, secrets, users, stores, plugin];
         let wired = MicrokernelBuilder::new().with_platform(platform).build().unwrap();
         let made = log.noted();
         assert!(made.iter().all(|what| what.starts_with("kind ")), "nothing opened: {made:?}");
@@ -397,6 +399,7 @@ mod tests {
         let platform: Vec<Arc<dyn caelumora_microkernel::Plugin>> = vec![
             Arc::new(EventsPlugin),
             Arc::new(SecretsPlugin::new(config.secrets.clone())),
+            Arc::new(UsersPlugin::new(config.users.clone())),
             Arc::new(StorePlugin::over(stores)),
             Arc::<SharedStore>::clone(&shared),
             Arc::new(KernelPlugin::over(config, Vec::new(), Vec::new(), policies)),
