@@ -1,0 +1,7 @@
+FILE:1: followed by a rule or an underline
+FILE:5: followed by a rule or an underline
+FILE:10: in a code block
+FILE:13: a link reference
+FILE:16: ends in a hard break
+FILE:19: a fence
+FILE:20: in a code block

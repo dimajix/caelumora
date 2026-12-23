@@ -1,0 +1,2 @@
+# The cases of scripts/tests/rewrap.sh are compared byte for byte, carriage returns included.
+scripts/tests/rewrap/** -text

@@ -13,16 +13,17 @@
 #
 # In a Markdown document every line counts; in a Rust file only comments (`//`, `///`, `//!`), since
 # rustfmt lays out the code and `scripts/code-width.sh` checks what it leaves as written; and in
-# TypeScript only comments too (`//`, and `/**`, `/*` and `*` of a block). Characters are
-# counted, not bytes. A line is not too long where it may not be wrapped: a heading, a table row, a
-# line in a code block, a field line such as `**Summary:**`, and a line that has no space to break
+# TypeScript only comments too (`//`, and `/**`, `/*` and `*` of a block). Characters are counted,
+# not bytes. Lines are read as `scripts/prose.awk` reads them. A line is not too long where it may
+# not be wrapped: a heading, a table row, a line in a code block, a field line such as
+# `**Summary:**` outside a list item, the reference of a link, and a line that has no space to break
 # at within its first 100 characters outside a link - a link is not broken, not even in its text. A
 # line that begins with a dash - `- `, or `-,` and `--all` as much, but for a line of dashes alone -
 # goes on with the sentence of the line before where that line belongs to the same comment, its
 # prose begins where the dash stands - after the list marker, if it is a list item -, is no heading
 # or table row, and does not end in `.`, `:`, `?`, `!` or `**`; otherwise the dash begins a list
-# item. Every line found is printed as `file:line: 112 characters` or `file:line:
-# begins with a dash`, and the script fails if there is one.
+# item. Every line found is printed as `file:line: 112 characters` or `file:line: begins with a
+# dash`, and the script fails if there is one.
 set -eu
 
 max=100
@@ -73,92 +74,5 @@ fi
 [ -s "$checked" ] || exit 0
 set -- $(sed 's/:[^:]*$//' "$checked" | sort -u)
 
-# In the C locale every awk counts bytes; each UTF-8 sequence is replaced by one character before
-# anything is counted, so that lengths and positions are characters.
-LC_ALL=C awk -v max="$max" '
-# Whether `text`, the prose of a line after its indentation and list marker, ends in the middle of
-# a sentence: it is no heading or table row, and does not end a sentence, introduce a list or end a
-# title in bold.
-function goes_on(text) {
-    return text !~ /^($|#|\|)/ && text !~ /([.:?!]|\*\*)[ \t]*$/
-}
-
-FILENAME == ARGV[1] { checked[$0] = 1; next }
-FNR == 1 { fence = 0; prior = ""; prior_comment = ""; rust = FILENAME ~ /\.rs$/; typescript = FILENAME ~ /\.tsx?$/ }
-{
-    line = $0
-    sub(/\r$/, "", line)
-    gsub(/[\300-\367][\200-\277]*/, "x", line)
-
-    # The comment marker, and what follows it: the line itself in a Markdown document. The marker
-    # of a block in TypeScript is `*` on every line, so that its lines are one comment.
-    mark = 0
-    if (rust) {
-        if (!match(line, /^[ \t]*\/\/[\/!]?/)) { prior = prior_comment = ""; next }
-        mark = RLENGTH
-    } else if (typescript) {
-        if (!match(line, /^[ \t]*(\/\/|\/\*\*?|\*)/)) { prior = prior_comment = ""; next }
-        mark = RLENGTH
-    }
-    comment = substr(line, 1, mark)
-    gsub(/[ \t]/, "", comment)
-    sub(/^\/\*\*?$/, "*", comment)
-
-    # What a line begins with that is no place to break: its indentation, a comment marker, a list
-    # marker. Where its list marker and its prose begin is counted from the comment marker.
-    text = substr(line, mark + 1)
-    sub(/^[ \t]+/, "", text)
-    lead = length(line) - length(text)
-    indent = lead - mark
-    dash = text ~ /^-/ && text !~ /^-+$/
-    if (match(text, /^([*+-]|[0-9]+\.)[ \t]+/)) {
-        lead += RLENGTH
-        text = substr(text, RLENGTH + 1)
-    }
-
-    # Code blocks and the line before are followed through the whole file, also where only some
-    # lines are checked.
-    if (text ~ /^(```|~~~)/) { fence = !fence; prior = prior_comment = ""; next }
-    before = prior
-    before_comment = prior_comment
-    before_column = prior_column
-    prior = fence ? "" : text
-    prior_comment = comment
-    prior_column = lead - mark
-    if (!((FILENAME ":*") in checked) && !((FILENAME ":" FNR) in checked)) next
-    if (fence) next
-
-    # A dash where the prose of the line before begins goes on with its sentence: to rustdoc and to
-    # Markdown, it begins a list. A dash left of it is the next item of the list the line before is
-    # in.
-    if (dash && comment == before_comment && indent == before_column && goes_on(before)) {
-        printf "%s:%d: begins with a dash\n", FILENAME, FNR
-        found = 1
-    }
-
-    if (text ~ /^#/ || text ~ /^\|/ || text ~ /^\*\*[A-Za-z]+:\*\*/) next
-    if (length(line) <= max) next
-
-    # A link is not broken: the spaces in it are no place to break.
-    rest = line
-    line = ""
-    while (match(rest, /\[[^]]*\]\([^)]*\)/)) {
-        link = substr(rest, RSTART, RLENGTH)
-        gsub(/ /, "_", link)
-        line = line substr(rest, 1, RSTART - 1) link
-        rest = substr(rest, RSTART + RLENGTH)
-    }
-    line = line rest
-
-    # A line is too long only if it could be broken: at a space after its lead that leaves at most
-    # max characters before it.
-    for (i = lead + 1; i <= max + 1; i++) {
-        if (substr(line, i, 1) == " ") {
-            printf "%s:%d: %d characters\n", FILENAME, FNR, length(line)
-            found = 1
-            next
-        }
-    }
-}
-END { exit found }
-' "$checked" "$@"
+LC_ALL=C awk -v max="$max" -f "$top/scripts/prose.awk" -f "$top/scripts/wrapping.awk" \
+    "$checked" "$@"

@@ -1,0 +1,8 @@
+# A list
+
+*   A **joining actor** reads what it was given through its inbox (see
+    [Actors and envelopes](#actors-and-envelopes)): the inbox opens behind, at where the history it
+    may read begins, then what is delivered.
+    *   A nested item is a block of its own, rewrapped as the line it holds is given, with its text
+        indented.
+*   The next item.

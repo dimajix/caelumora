@@ -272,8 +272,9 @@ yours, since a fork has seen the work.
 
 *   Markdown stays within 100 characters
     ([rules](docs/CODING-GUIDELINES.md#comments-and-documentation)); the pre-commit hook runs
-    `scripts/wrapping.sh`. Rewrap by script one paragraph of prose at a time, never a list, table
-    or code block, never across files, then read the diff; edit a few words by hand.
+    `scripts/wrapping.sh`. A paragraph, list item or comment edited is rewrapped by
+    `scripts/rewrap.sh file line…`, which changes nothing but the breaks; read the diff only where
+    it reports.
 *   A rename across the repository leaves `issues/` alone.
 *   Long runs (the test suite, a commit through the hook) go to the background, so that the next
     steps can be discussed meanwhile; the working tree stays untouched until they end.

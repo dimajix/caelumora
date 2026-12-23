@@ -1,0 +1,12 @@
+---
+name: a front matter
+description: >-
+  is no prose.
+---
+
+6.  An item with a list in it:
+    *   a nested item.
+
+    And a paragraph after it.
+7.  The next item, a number other than 1 after a paragraph of the list, which still continues it as
+    its next item.

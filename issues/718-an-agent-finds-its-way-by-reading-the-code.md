@@ -98,6 +98,9 @@ they are no part of the rulebook. What the rulebook gains is the pointer to them
 6. Scripts for what the language server does not answer, their interfaces put before the
    maintainer first: the outline of a file, one item, one section of a document, the issues of a
    module.
+7. A script that rewraps a paragraph, a list item or a comment by the rules, and refuses what it
+   cannot rewrap safely, so that its result is read only where it reports. Done before steps 5 and
+   6: every change to a document needs it.
 
 ## Done when
 
@@ -109,6 +112,8 @@ they are no part of the rulebook. What the rulebook gains is the pointer to them
   type or anchor that does not exist.
 - AGENTS.md says which questions the language server answers, and the scripts of step 6 answer
   the others.
+- A block of prose is rewrapped by a script that changes nothing but its line breaks, tested by
+  cases of its own.
 
 ## History
 
@@ -148,3 +153,21 @@ they are no part of the rulebook. What the rulebook gains is the pointer to them
   in the code's comments and the documents: a view is a read-only view of state. It is not called
   a range either, which is a participant's attendance in a thread. Service, plugin, library and
   system service go to epic [692](692-epic-a-service-architecture.md) as its step 8.
+- **2026-12-23** — Step 7, brought forward: `scripts/rewrap.sh` rewraps the blocks of the lines it
+  is given, in Markdown and in the comments of Rust and TypeScript. How a line is read - its comment
+  marker, indentation, list marker and kind - is `scripts/prose.awk`, which the check of
+  `scripts/wrapping.sh`, now `scripts/wrapping.awk`, reads lines by as well. That changes the check
+  where the two read otherwise before: a list marker may be `1)`, and needs text after it; only a
+  heading proper, `#` and a space, is exempt from the length, not every line beginning with `#`; a
+  field line may hold spaces (`**Depends on:**`) but is none in a list item; the reference of a link
+  and the row under a table's header without a leading `|` are exempt. On the files the check covers
+  it finds what it found before. Before it writes, the rewrap checks that the words stay the same
+  and in order, that the file read again holds each block as lines going on with its first and every
+  other line as it held it, that nothing outside the blocks changes, and that the lines keep the
+  rules of the check. What it cannot rewrap safely it refuses and reports. Two reviews found inputs
+  that passed silently and read otherwise - a lone `=` or `_ _ _` on a line of its own, `//`
+  becoming `///`, setext headings, indented code, tables, link references, HTML blocks, JSDoc tags,
+  tabs, carriage returns, a new hard break, a missing final newline -; each is a case now, of 23 in
+  `scripts/tests/rewrap/`, run by `scripts/tests/rewrap.sh` and by the pre-commit hook when the
+  scripts change. Code in a string that begins with a comment marker, and code commented out, are
+  read as comments, as the maintainer decided: the lines given are those a change edited.

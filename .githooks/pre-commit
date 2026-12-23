@@ -1,5 +1,5 @@
 #!/bin/sh
-# Seventeen checks before a commit, enabled per clone with `git config core.hooksPath .githooks`:
+# Eighteen checks before a commit, enabled per clone with `git config core.hooksPath .githooks`:
 #
 # - issues/INDEX.md and issues/OPEN.md are kept in step with the issue files: whenever something in
 #   issues/ is part of a commit, both are generated from the issue files as they are staged and
@@ -59,10 +59,13 @@
 # - What docs/GLOSSARY.md names exists, its types in the code and its sections in the documents:
 #   whenever Rust code, a document of docs/ or scripts/glossary.sh is part of a commit,
 #   `scripts/glossary.sh --cached` must find nothing missing.
+# - The script that rewraps prose keeps to its cases: whenever scripts/rewrap.sh, its awk files
+#   (scripts/rewrap.awk, scripts/prose.awk, scripts/wrapping.awk) or its tests are part of a
+#   commit, `scripts/tests/rewrap.sh` must pass. It runs the scripts of the working tree.
 # - The rulebook stays within its budget (AGENTS.md, "The rulebook"): whenever one of its files is
 #   part of a commit, `scripts/rules-size.sh` must find the sum within it.
 #
-# `git commit --no-verify` skips all seventeen.
+# `git commit --no-verify` skips all eighteen.
 set -eu
 
 . scripts/crates.sh
@@ -149,6 +152,11 @@ fi
 
 if ! git diff --cached --quiet -- '*.rs' 'docs/*.md' scripts/glossary.sh; then
     scripts/glossary.sh --cached
+fi
+
+if ! git diff --cached --quiet -- scripts/rewrap.sh scripts/rewrap.awk scripts/prose.awk \
+    scripts/wrapping.awk scripts/tests/rewrap.sh scripts/tests/rewrap; then
+    scripts/tests/rewrap.sh
 fi
 
 if ! git diff --cached --quiet -- AGENTS.md docs/CODING-GUIDELINES.md docs/PATTERNS.md \

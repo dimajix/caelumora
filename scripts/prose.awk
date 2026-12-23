@@ -1,0 +1,76 @@
+# How a line of prose is read, in a Markdown document or in a comment of Rust or TypeScript, by the
+# rules of docs/CODING-GUIDELINES.md, "Comments and documentation" - loaded with `awk -f` beside a
+# program; it defines functions only. A comment's lines are read as Markdown.
+
+# Reads `l`, a line of a file of `kind` ("md", "rs" or "ts"), and returns whether it can hold
+# prose: any line of a document, the line of a comment in code. It sets `P_marker`, what the line
+# begins with before its prose - its indentation and comment marker, nothing in a document -,
+# `P_comment`, the marker alone (`*` for every line of a TypeScript block comment), `P_indent`, the
+# columns of space after the marker, `P_item`, the columns of a list marker and the space after it
+# (0 for none), `P_text`, what follows, and `P_kind`, what the line is if it is no line of a
+# paragraph (`kind_of`), else "".
+function read_line(l, kind,    rest) {
+    P_marker = P_comment = P_text = P_kind = ""
+    P_indent = P_item = 0
+    if (kind == "rs" && !match(l, /^[ \t]*\/\/[\/!]?/)) return 0
+    if (kind == "ts" && !match(l, /^[ \t]*(\/\/|\/\*\*?|\*)/)) return 0
+    if (kind != "md") {
+        P_marker = substr(l, 1, RLENGTH)
+        P_comment = P_marker
+        gsub(/[ \t]/, "", P_comment)
+        sub(/^\/\*\*?$/, "*", P_comment)
+    }
+    rest = substr(l, length(P_marker) + 1)
+    match(rest, /^[ \t]*/)
+    P_indent = RLENGTH
+    P_text = substr(rest, RLENGTH + 1)
+    if (match(P_text, /^([*+-]|[0-9]+[.)])[ \t]+[^ \t]/)) {
+        P_item = RLENGTH - 1
+        P_text = substr(P_text, P_item + 1)
+    }
+    P_kind = kind_of(P_text, kind)
+    if (P_item > 0 && P_kind == "a field line") P_kind = ""
+    if (substr(rest, 1, P_indent) ~ /\t/) P_kind = "indented by a tab"
+    if (P_marker != "" && rest != "" && P_indent == 0) P_kind = "a comment marker without a space"
+    if (kind == "ts" && P_marker ~ /\/\*/) P_kind = "the opening of a block comment"
+    if (kind == "ts" && P_comment == "*" && rest ~ /^\//) P_kind = "the end of a block comment"
+    return 1
+}
+
+# What a line whose prose begins with `text` is if it is no line of a paragraph: a code block's
+# fence, a heading, a table row, a field line of an issue, a quote, a tag, a rule or a heading's
+# underline, a link's reference, a tag of a TypeScript comment (`@param`); "" for a line of a
+# paragraph. A field line is one only outside a list item, and a line indented by a tab, whose
+# columns Markdown counts otherwise, is none of a paragraph either (`read_line`).
+function kind_of(text, kind) {
+    if (text ~ /^(```|~~~)/) return "a fence"
+    if (text ~ /^#+([ \t]|$)/) return "a heading"
+    if (text ~ /^\|/ || text ~ /\|/ && text ~ /^:?-+:?[ \t]*(\|[ \t]*:?-+:?[ \t]*)*\|?[ \t]*$/)
+        return "a table row"
+    if (text ~ /^\*\*[A-Za-z ]+:\*\*/) return "a field line"
+    if (text ~ /^>/) return "a quote"
+    if (text ~ /^</) return "a tag"
+    if (text ~ /^(=+|-+|(\*[ \t]*){3,}|(_[ \t]*){3,}|(-[ \t]*){3,})[ \t]*$/)
+        return "a rule or an underline"
+    if (text ~ /^\[[^]]+\]:([ \t]|$)/) return "a link reference"
+    if (kind == "ts" && text ~ /^@/) return "a tag of the comment"
+    return ""
+}
+
+# Whether `text`, the prose of a line, ends in the middle of a sentence: it is no heading or table
+# row, and does not end a sentence, introduce a list or end a title in bold.
+function goes_on(text) {
+    return text !~ /^($|#|\|)/ && text !~ /([.:?!]|\*\*)[ \t]*$/
+}
+
+# `s` with the spaces in its links replaced by `\001`: a link is not broken.
+function unlinked(s,    joined, link) {
+    joined = ""
+    while (match(s, /\[[^]]*\]\([^)]*\)/)) {
+        link = substr(s, RSTART, RLENGTH)
+        gsub(/ /, "\001", link)
+        joined = joined substr(s, 1, RSTART - 1) link
+        s = substr(s, RSTART + RLENGTH)
+    }
+    return joined s
+}
