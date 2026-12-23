@@ -1559,11 +1559,12 @@ An **actor** is anything that sends and receives events in a channel.
     reached through the personality's one `ExternalAgent` component. What builds the actor of each
     kind, which facets its components are asked for and on which defaults, is registered with the
     kernel (`AgentKinds`, `LibraryBuilder::register_agent_kind`, issue 370) - both by the agents'
-    library (`AgentsLibrary`), an essential one. The channel builds an agent's actor through them
-    and names no actor of an agent itself, reading the personality as the agent may read it; a kind
-    the program registered nothing for is refused (`ChannelError::UnknownAgentKind`). The agent is
-    `ActorId::Agent` either way, and nothing else - the participants, the REST API, the moderator -
-    tells the two apart.
+    library (`AgentsLibrary`), an essential one. The channel builds an agent's actor through the
+    `AgentBuilder`, which the kernel makes of them as it is built, once its `ComponentBuilder` and
+    services exist, and names no actor of an agent itself, reading the personality as the agent may
+    read it; a kind the program registered nothing for is refused
+    (`ChannelError::UnknownAgentKind`). The agent is `ActorId::Agent` either way, and nothing else -
+    the participants, the REST API, the moderator - tells the two apart.
 *   **What both kinds of agent are in a channel** is their `AgentBody` (issue 355): the agent, its
     runtime - which builds in whose name it acts there at every call (issue 516) -, its
     `AgentChannel` - its state there and the rules it is kept by -, its context provider, and its
@@ -1700,23 +1701,26 @@ an agent, all in the kernel (`pub(crate)`, see
 [CODING-GUIDELINES.md](CODING-GUIDELINES.md#running-objects-and-their-entities)).
 
 The actor of an agent is on the agent side, and is given less (issue 516): its kind's factory
-(`AgentKinds::register`) is handed an `Arc<dyn ActorRuntime>` alone, which the kernel's
-`AgentRuntime` serves. It holds the agent's participant runtime and the controllers of the agent and
-of its personality, and answers what only an agent asks itself: who the agent
-and its personality are as they are now (`agent`, `personality`), the ids of its session and its
-channel, the threads it takes part in and where each hangs (`threads`, `origin_of`, issues 557,
-602) and the channel's classification; its
-state in the channel and its transcript; the attachments of its messages; its components
-(`build_components`); and each piece of its work, bound once (`work`, issue 644), or work in its
-own name where it has none in hand (`own_work`). A piece of work is a `WorkRuntime`, which the
-kernel's `AgentWork` serves: its session and its channel to read, as readers at the classification
-of the work (`session`, `channel`), from which the session's other channels are read as the
-confidentiality rules allow (see [MEMORY.md](MEMORY.md#reading-other-channels)); what the kernel
-decides of the work; the extensions bound to it; and what a turn staged for a system service,
-handed to the writer that commits it (`commit_staged`, issue 518). No controller, no registry and no
-store leaves either. An operation of an agent that a line could not tell from a command of its
-session is left out wherever the agent's operations are offered to persons, and the kernel warns of
-it as it builds the actor (`told_apart`, issues 37, 645).
+(`AgentKinds::register`) is handed an `Arc<dyn ActorRuntime>`, which the kernel's `AgentRuntime`
+serves, and the agent's components, which the kernel built before the actor, in the agent's name,
+for its kind's facets and on its kind's defaults (`AgentBuilder::build`). Building is done and over
+before the actor runs: neither the actor nor its runtime holds what builds an agent's components;
+the `AgentBuilder` does, which the channel asks for each new actor. The runtime is what the actor
+runs with; it builds no component. It holds the agent's participant runtime and the controllers of
+the agent and of its personality, and answers what only an agent asks itself: who the agent and its
+personality are as they are now (`agent`, `personality`), the ids of its session and its channel,
+the threads it takes part in and where each hangs (`threads`, `origin_of`, issues 557, 602) and the
+channel's classification; its state in the channel and its transcript; the attachments of its
+messages; and each piece of its work, bound once (`work`, issue 644), or work in its own name where
+it has none in hand (`own_work`). A piece of work is a `WorkRuntime`, which the kernel's `AgentWork`
+serves: its session and its channel to read, as readers at the classification of the work
+(`session`, `channel`), from which the session's other channels are read as the confidentiality
+rules allow (see [MEMORY.md](MEMORY.md#reading-other-channels)); what the kernel decides of the
+work; the extensions bound to it; and what a turn staged for a system service, handed to the writer
+that commits it (`commit_staged`, issue 518). No controller, no registry and no store leaves either.
+An operation of an agent that a line could not tell from a command of its session is left out
+wherever the agent's operations are offered to persons, and the kernel warns of it as it builds the
+actor (`told_apart`, issues 37, 645).
 
 Components from other crates are handed neither the `ChannelLoop` nor the `SessionLoop`, nor their
 actor's runtime, only what their `ComponentContext` holds; see [COMPONENTS.md](COMPONENTS.md).

@@ -29,7 +29,6 @@ use caelumora_domain::channel::ThreadId;
 use caelumora_domain::component::ComponentConfig;
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::context::{KnowledgeRef, ModelProfile, PromptPart};
-use caelumora_domain::type_map::TypeKey;
 use caelumora_domain::value::name::Name;
 use caelumora_domain::work::Work;
 use std::sync::Arc;
@@ -61,25 +60,17 @@ pub(super) struct AgentBody {
 }
 
 impl AgentBody {
-    /// The body of the agent of `runtime` in its channel, as its personality makes it, and the
-    /// components it was built with - those `facets` asks for (issue 337), with the components of
-    /// `defaults` as the defaults of the singles they provide - for its actor to take its own from.
-    /// Its state in the channel is made fit to run from by `resume`, as its actor resumes. It hands
-    /// nothing over (`handing_over`).
+    /// The body of the agent of `runtime` in its channel, taking what every agent has of
+    /// `components`, its personality's as the kernel built them. Its state in the channel is made
+    /// fit to run from by `resume`, as its actor resumes. It hands nothing over (`handing_over`).
     ///
     /// # Errors
-    /// If its components cannot be built, or its state cannot be loaded.
+    /// If `components` lack what every agent has, or its state cannot be loaded.
     pub(super) async fn build(
-        facets: &[TypeKey],
-        defaults: &ComponentConfig,
+        components: &ComponentContainer,
         runtime: Arc<dyn ActorRuntime>,
         resume: impl FnOnce(&mut AgentChannel),
-    ) -> Result<(Self, ComponentContainer)> {
-        // Its components get nothing of its runtime (issue 128); what they read of the session they
-        // read through their work (issue 163). They are built in its name as the kernel holds it
-        // (issue 516).
-        let components =
-            runtime.build_components(&runtime.personality().components, defaults, facets).await?;
+    ) -> Result<Self> {
         let perceive_in_processors = components.get_all::<dyn PerceiveInProcessor>()?;
         let context_provider = components.one::<dyn ContextProvider>().await?;
         let profile = components.one::<dyn ModelProfileProvider>().await?.profile();
@@ -93,7 +84,7 @@ impl AgentBody {
             built_from: components.components(),
             agent_channel: Mutex::new(agent_channel),
         };
-        Ok((body, components))
+        Ok(body)
     }
 
     /// This body, handing a change its transcript did not take to

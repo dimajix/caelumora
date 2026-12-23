@@ -607,7 +607,7 @@ mod tests {
         }
 
         fn register(&self, library: &mut dyn LibraryBuilder) -> anyhow::Result<()> {
-            let factory = agent_factory(|runtime| async move {
+            let factory = agent_factory(|runtime, _| async move {
                 let answers = Script::Answers("ok".to_string());
                 Ok(Box::new(ScriptedAgent::new(runtime, answers)) as Box<dyn Actor>)
             });
@@ -1886,7 +1886,7 @@ mod tests {
         }
 
         fn register(&self, library: &mut dyn LibraryBuilder) -> anyhow::Result<()> {
-            let factory = agent_factory(|runtime| async move {
+            let factory = agent_factory(|runtime, _| async move {
                 anyhow::ensure!(runtime.agent().name.as_str() != "broken", "it cannot start");
                 let answers = Script::Answers("ok".to_string());
                 Ok(Box::new(ScriptedAgent::new(runtime, answers)) as Box<dyn Actor>)

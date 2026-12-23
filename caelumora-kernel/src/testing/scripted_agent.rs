@@ -51,7 +51,7 @@ impl Library for ScriptedAgents {
     fn register(&self, library: &mut dyn LibraryBuilder) -> Result<()> {
         for kind in [PersonalityKind::Internal, PersonalityKind::External] {
             let script = self.0.clone();
-            let factory = agent_factory(move |runtime| {
+            let factory = agent_factory(move |runtime, _| {
                 let script = script.clone();
                 async move { Ok(Box::new(ScriptedAgent::new(runtime, script)) as Box<dyn Actor>) }
             });

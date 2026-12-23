@@ -39,8 +39,8 @@ pub trait LibraryBuilder {
     fn components(&mut self) -> LibraryComponents<'_>;
 
     /// Registers the agents of personalities of `kind`: their actor is built by `factory` from the
-    /// agent's runtime, their components are asked for `facets`, built on `defaults` after the
-    /// configuration's for the singles none of them provides, and they take part in as many
+    /// agent's runtime and its components, which are asked for `facets`, built on `defaults` after
+    /// the configuration's for the singles none of them provides, and they take part in as many
     /// threads of a channel as `threads` says.
     ///
     /// # Errors

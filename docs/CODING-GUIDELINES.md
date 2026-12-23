@@ -196,6 +196,8 @@ A type is the unit of its interface, as a class is:
 *   **Configured, then used:** a value is configured by its maker, in its constructor or by a
     consuming `with_…`, before it is handed out, and is not changed in place once handed out. A new
     value made of it (`SecurityContext::with_roles`) is no change: the one handed out stays as made.
+    So with building: what builds is done before what it built is used, and a runtime holds no
+    builder; what is to be built while others run is built by a factory (`AgentBuilder`).
 *   **What the agent side is given** (`caelumora-api`, and `caelumora-factory`, whose items it
     re-exports) is kept in a snapshot of its public API: a change of it is a change of the grants,
     made with `scripts/check-public-api.sh --update` and reviewed as such. The script needs a

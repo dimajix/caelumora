@@ -3,8 +3,6 @@
 //! `WorkRuntime`, through which it reads and asks the kernel to decide (issue 644) -, which the
 //! kernel serves (`AgentRuntime`, `AgentWork`).
 
-use crate::component::ComponentContainer;
-use crate::component::ComponentResult;
 use crate::error::AttachmentResult;
 use crate::reader::{ChannelReader, SessionReader, ViewResult};
 use crate::staging::CommitResult;
@@ -15,7 +13,6 @@ use caelumora_domain::agent::{Agent, AgentChannelState, Personality};
 use caelumora_domain::approval::{ApprovalDecision, ApprovalRuleId};
 use caelumora_domain::chain::Position;
 use caelumora_domain::channel::{ChannelId, ThreadId, ThreadOrigin};
-use caelumora_domain::component::ComponentConfig;
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::content::{ContentId, ContentRef};
 use caelumora_domain::context::ModelProfile;
@@ -63,10 +60,11 @@ pub enum CallPermit {
 }
 
 /// What the actor of an agent runs with, on the agent side (issue 516): the one interface its kind
-/// is given by the kernel (`AgentKinds::register`). Who the agent is and its channel as they are
-/// now, its state, the attachments of its messages, and each piece of its work, bound once
-/// (`work`, issue 644) - through which the work reads its session and asks the kernel to decide.
-/// It hands out no controller, no store and no policy.
+/// is given by the kernel, beside the components the kernel built (`AgentKinds::register`). It
+/// builds no component. Who the agent is and its channel as they are now, its state, the
+/// attachments of its messages, and each piece of its work, bound once (`work`), through which the
+/// work reads its session and asks the kernel to decide. It hands out no controller, no store and
+/// no policy.
 #[async_trait]
 pub trait ActorRuntime: Send + Sync + Debug {
     /// The agent as an actor.
@@ -146,19 +144,6 @@ pub trait ActorRuntime: Send + Sync + Debug {
 
     /// The texts given to models (issue 57): what the agent's work words for its model itself.
     fn prompts(&self) -> &Arc<PromptCatalogue>;
-
-    /// The components of `config` that provide `facets` (issue 337), with those of `defaults` as
-    /// the defaults of the singles they provide: built by the component kinds of the process, in
-    /// the agent's name as the kernel holds it now (issue 321).
-    ///
-    /// # Errors
-    /// `ComponentError` if they cannot be planned or built.
-    async fn build_components(
-        &self,
-        config: &ComponentConfig,
-        defaults: &ComponentConfig,
-        facets: &[TypeKey],
-    ) -> ComponentResult<ComponentContainer>;
 
     /// The piece of work `work` of the agent, bound once (issue 644): what the agent asks of the
     /// kernel in that work's name - for its initiator, from its channel at its classification.

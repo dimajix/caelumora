@@ -232,7 +232,7 @@ for each of its threads (see [CHANNELS.md](CHANNELS.md#its-threads)). They are r
 `LanguageModelClient` and the `ModelProfileProvider` by the plugin `caelumora-model`, whose kind
 `language_model` is the default of both (issue 520); the `ExternalAgent` and the `ContextProvider`
 by the agents' library, without one. Each kind of agent gives its `ContextProvider`'s default as it
-is registered (`AgentKinds::defaults`); an `ExternalAgent` has none.
+is registered (`LibraryBuilder::register_agent_kind`); an `ExternalAgent` has none.
 
 The `ModelProfileProvider` says how the agent's model is given its context (issue 57): the
 `ModelProfile` - which reasoning it is given back, how senders are marked, how many images it is
@@ -254,10 +254,10 @@ its components are built, and keeps it with every turn.
     (`AppConfig::component_defaults`, see [CONFIGURATION.md](CONFIGURATION.md)); the defaults the
     container was built with, those of its owner's kind (an agent's `ContextProvider`, which is
     `turn_context` for an agent run here and `external_context` for an external one, registered with
-    its kind, `AgentKinds::defaults`); and finally the kind it was declared with. The configuration
-    comes before the code's defaults, since the operator writes it. A single is declared once: a
-    default for every container is replaced by the configuration, never by a plugin or a library
-    declaring the single again.
+    its kind, `LibraryBuilder::register_agent_kind`); and finally the kind it was declared with. The
+    configuration comes before the code's defaults, since the operator writes it. A single is
+    declared once: a default for every container is replaced by the configuration, never by a plugin
+    or a library declaring the single again.
 *   A default may provide several singles - a model, its client and its profile (issue 57) - as
     long as no other default provides one of them too. It is built once for all of them: a
     container keeps its defaults by the component, not by the facet asked for.
@@ -330,14 +330,15 @@ between them they hold:
 *   in whose name the graph is built, which the `BuildContext` holds as an `Acting` and the graph
     keeps - never a `ComponentContext`, so that no component is given it (issue 516) - for an
     agent's components the agent's own, with its owner's rights, as the controllers hold them when
-    the graph is planned (`ActorRuntime::build_components`); for a channel's components and a
-    session's commands the owner's, given once, with their roles as they are when it is built
-    (`acting::owner_context`). The graph resolves every `ref` in its context; a component
-    is not given it: what it asks it asks in the context of the act it serves - a tool in its
-    turn's, a moderator in the event's it routes -, one context per piece of work. One component of
-    a plugin is the exception: the agent's model (`language_model` of `caelumora-model`, issue 520)
-    is given the `Acting` as a service and keeps it, a handle that builds the context of each of its
-    calls when the call is made - one no library can name, since it does not link the kernel;
+    the graph is planned, before its actor is built (`AgentBuilder::build`); for a channel's
+    components and a session's commands the owner's, given once, with their roles as they are when
+    it is built (`acting::owner_context`). The graph resolves every `ref` in its context; a
+    component is not given it: what it asks it asks in the context of the act it serves - a tool in
+    its turn's, a moderator in the event's it routes -, one context per piece of work. One component
+    of a plugin is the exception: the agent's model (`language_model` of `caelumora-model`,
+    issue 520) is given the `Acting` as a service and keeps it, a handle that builds the context of
+    each of its calls when the call is made - one no library can name, since it does not link the
+    kernel;
 *   the services of the kernel its kind declares it uses - for a component of the kernel the
     policies, the `SecretManager`, the `AgentManager`; the prompt catalogue - by type, not as fields
     of the context, so that a new service needs no new field and no component is given one it does

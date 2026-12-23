@@ -19,7 +19,7 @@ use crate::project::{OwnProject, ProjectController, ProjectManager};
 use crate::registration::{Origin, Registrations};
 use crate::scoped::scope_holders;
 use crate::seed::SeedSection;
-use crate::session::actor::{AgentKinds, OutboxManager};
+use crate::session::actor::{AgentBuilder, AgentKinds, OutboxManager};
 use crate::session::attachment::AttachmentManager;
 use crate::session::channel::{
     ActorDirectory, ChannelLoop, ChannelStates, Participation, UserChannelStates,
@@ -882,6 +882,16 @@ impl<'w> KernelBuilder<'w> {
         Ok(prompts)
     }
 
+    /// The services registered, as they are offered to the component kinds that use them, to the
+    /// views and to the routes.
+    fn offered(services: Registrations<TypeKey, ErasedArc>) -> Services {
+        let mut offered = Services::empty();
+        for (_, service) in services {
+            offered.insert_erased(service);
+        }
+        offered
+    }
+
     /// The kernel, with everything registered.
     ///
     /// # Errors
@@ -934,10 +944,12 @@ impl<'w> KernelBuilder<'w> {
             Arc::clone(&self.entity_stores.component_bundles),
             Arc::clone(&self.secret_manager),
         ));
-        let mut services = Services::empty();
-        for (_, service) in self.services {
-            services.insert_erased(service);
-        }
+        let services = Self::offered(self.services);
+        let agent_builder = Arc::new(AgentBuilder::new(
+            Arc::new(self.agent_kinds),
+            Arc::clone(&component_builder),
+            services.clone(),
+        ));
         Ok(Arc::new_cyclic(|kernel| {
             let register = Arc::new(SessionRegister::new(
                 Weak::clone(kernel),
@@ -963,7 +975,7 @@ impl<'w> KernelBuilder<'w> {
                 secret_manager: self.secret_manager,
                 user_manager: self.user_manager,
                 component_builder,
-                agent_kinds: Arc::new(self.agent_kinds),
+                agent_builder,
                 event_bus: self.event_bus,
                 actor_directory,
                 channel_states: Arc::new(ChannelStates::new(self.persistence.state_store())),

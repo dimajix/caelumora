@@ -19,7 +19,7 @@ use crate::turn::{Turn, TurnSnapshot, TurnUnderWay};
 use anyhow::{anyhow, Context, Result};
 use async_trait::async_trait;
 use caelumora_api::actor::{Actor, Turns};
-use caelumora_api::component::ComponentImpl;
+use caelumora_api::component::{ComponentContainer, ComponentImpl};
 use caelumora_api::function::FunctionProvider;
 use caelumora_api::model::{LanguageModelClient, ModelProfileProvider};
 use caelumora_api::runtime::ActorRuntime;
@@ -84,9 +84,12 @@ impl AgentActor {
         ComponentConfig { component_nodes: vec![context] }
     }
 
-    /// The actor of the agent of `actor_runtime` (issue 516), built from its personality, in
-    /// its channel.
-    pub(crate) async fn new(actor_runtime: Arc<dyn ActorRuntime>) -> Result<Self> {
+    /// The actor of the agent of `actor_runtime` in its channel, built from `components`, its
+    /// personality's as the kernel built them.
+    pub async fn new(
+        actor_runtime: Arc<dyn ActorRuntime>,
+        components: ComponentContainer,
+    ) -> Result<Self> {
         let channel_id = actor_runtime.channel_id();
         let agent_id = actor_runtime.agent().id;
         // A turn stored under way is resumed (issue 75).
@@ -101,13 +104,7 @@ impl AgentActor {
                 );
             }
         };
-        let (body, components) = AgentBody::build(
-            Self::COMPONENT_FACETS,
-            &Self::component_defaults(),
-            actor_runtime,
-            resume,
-        )
-        .await?;
+        let body = AgentBody::build(&components, actor_runtime, resume).await?;
         let model_client = components.one::<dyn LanguageModelClient>().await?;
         let activities = components.get_all::<dyn ActivityProvider>()?;
         let emit_out_processors = components.get_all::<dyn EmitOutProcessor>()?;

@@ -641,14 +641,12 @@ mod tests {
         // The services a kernel gives them (issue 296).
         let context = BuildContext::new(SecurityContext::system(), kernel.services().clone());
         for personality in seed.personalities.iter().map(|seeded| &seeded.personality) {
-            // Asked for what its actor asks for, on its kind's defaults.
-            let kinds = kernel.agent_kinds();
-            let asked = kinds.facets(personality.kind).expect("a kind of agent the program runs");
-            let defaults = kinds.defaults(personality.kind).expect("registered with its facets");
+            // As the kernel builds them for its actor.
             kernel
-                .component_builder()
-                .build_with_defaults(&personality.components, defaults, asked, &context)
+                .agent_builder()
+                .build_components(personality.kind, &personality.components, &context)
                 .await
+                .expect("a kind of agent the program runs")
                 .unwrap_or_else(|e| {
                     panic!("personality {} cannot be built: {e}", personality.name)
                 });

@@ -1,7 +1,7 @@
-//! The kernel's actors, those of a channel it runs itself (see CHANNELS.md) - a user's, and the
-//! internal actors, an approver and a thread's delegate -, their outboxes, which outlive their runs
-//! (`OutboxManager`), and which actor an agent gets, its kind's (`AgentKinds`, issue 370). What an
-//! actor is, is the API's (`caelumora_api::actor`).
+//! The kernel's own actors of a channel, their outboxes (`OutboxManager`), and the building of an
+//! agent's actor by its kind (`AgentBuilder`). The kernel's own are a user's and the internal
+//! actors, an approver and a thread's delegate (see CHANNELS.md); their outboxes outlive their
+//! runs. What an actor is, is the API's (`caelumora_api::actor`).
 
 pub mod approval;
 pub(crate) mod delegate;
@@ -9,7 +9,7 @@ mod kinds;
 mod outbox;
 pub mod user;
 
-pub use kinds::AgentKinds;
+pub use kinds::{AgentBuilder, AgentKinds};
 pub use outbox::{OutboxManager, Shown};
 
 use caelumora_api::actor::Answering;

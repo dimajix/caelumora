@@ -209,7 +209,7 @@ impl ChannelLoop {
     ) -> Result<Answer> {
         let participant = resolved.actor_id();
         let name = self.participant_name(participant).await;
-        let several = resolved.takes_part_in_several_threads(&self.agent_kinds);
+        let several = resolved.takes_part_in_several_threads(self.agent_builder.kinds());
         self.state.require_entering(participant, thread, several).await?;
         let joins = ThreadChange::Joins { several };
         Ok(self.request(ChannelLoopChange::Thread(participant, name, thread, joins, by.clone())))
@@ -1410,7 +1410,7 @@ mod tests {
 
         fn register(&self, library: &mut dyn LibraryBuilder) -> anyhow::Result<()> {
             let broken = Arc::clone(&self.0);
-            let factory = agent_factory(move |runtime| {
+            let factory = agent_factory(move |runtime, _| {
                 let broken = broken.load(Ordering::SeqCst);
                 async move {
                     anyhow::ensure!(!broken, "it cannot start");

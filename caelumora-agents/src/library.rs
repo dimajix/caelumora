@@ -45,8 +45,8 @@ impl Library for AgentsLibrary {
             AgentActor::COMPONENT_FACETS,
             AgentActor::component_defaults(),
             Threads::Several,
-            agent_factory(|runtime| async move {
-                Ok(Box::new(AgentActor::new(runtime).await?) as Box<dyn Actor>)
+            agent_factory(|runtime, components| async move {
+                Ok(Box::new(AgentActor::new(runtime, components).await?) as Box<dyn Actor>)
             }),
         )?;
         library.register_agent_kind(
@@ -55,8 +55,8 @@ impl Library for AgentsLibrary {
             ExternalAgentActor::component_defaults(),
             // It keeps one remote state in its channel (issue 602).
             Threads::One,
-            agent_factory(|runtime| async move {
-                Ok(Box::new(ExternalAgentActor::new(runtime).await?) as Box<dyn Actor>)
+            agent_factory(|runtime, components| async move {
+                Ok(Box::new(ExternalAgentActor::new(runtime, components).await?) as Box<dyn Actor>)
             }),
         )
     }
@@ -94,8 +94,7 @@ mod tests {
     }
 
     /// The library brings both kinds of agent, their components asked for
-    /// what their actors ask for and built on their actors' defaults: the
-    /// context of an agent run here is a turn's, an external agent's not.
+    /// what their actors ask for.
     #[test]
     fn the_library_brings_both_kinds_of_agent() {
         let kernel =
@@ -109,12 +108,6 @@ mod tests {
             names(kinds.facets(PersonalityKind::External)),
             names(Some(ExternalAgentActor::COMPONENT_FACETS))
         );
-        let context_kind = |kind| {
-            let registry = kernel.component_builder().registry();
-            registry.kind_of::<dyn ContextProvider>(kinds.defaults(kind).expect("registered"))
-        };
-        assert_eq!(context_kind(PersonalityKind::Internal).as_deref(), Some(TURN_CONTEXT_KIND));
-        assert_eq!(context_kind(PersonalityKind::External).as_deref(), Some(EXTERNAL_CONTEXT_KIND));
     }
 
     /// The owners' own declarations: a channel takes no tool, an agent no
@@ -165,6 +158,33 @@ mod tests {
             error.to_string().contains("'moderator'") && error.to_string().contains("Moderator"),
             "{error}"
         );
+    }
+
+    /// An agent's `ContextProvider` is its kind's default unless the configuration names one,
+    /// which comes first for either kind: the operator writes it.
+    #[tokio::test]
+    async fn the_configuration_s_context_provider_comes_before_the_kind_s() {
+        let context_of = |configured: ComponentConfig, kind| async move {
+            let kernel = TestKernel {
+                config: AppConfig { component_defaults: configured, ..Default::default() },
+                libraries: vec![Arc::new(AgentsLibrary)],
+                ..Default::default()
+            }
+            .build();
+            let context = BuildContext::new(SecurityContext::system(), kernel.services().clone());
+            let none = make_components(&[]);
+            let built = kernel.agent_builder().build_components(kind, &none, &context);
+            let components = built.await.expect("registered").expect("built");
+            components.one::<dyn ContextProvider>().await.expect("its context").id
+        };
+        let configured = || make_components(&[("context", TURN_CONTEXT_KIND)]);
+        for (kind, own) in [
+            (PersonalityKind::Internal, TURN_CONTEXT_KIND),
+            (PersonalityKind::External, EXTERNAL_CONTEXT_KIND),
+        ] {
+            assert_eq!(context_of(ComponentConfig::default(), kind).await, own, "{kind:?}");
+            assert_eq!(context_of(configured(), kind).await, "context", "{kind:?}");
+        }
     }
 
     #[test]

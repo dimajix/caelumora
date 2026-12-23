@@ -94,3 +94,11 @@ the state, and a rename followed by a cut changes every import twice.
   comes before a container's own defaults, since the operator writes it: a `ContextProvider` in
   `component_defaults` is every agent's, an external one's too, and the exception for external
   personalities is gone. A default per kind in the configuration was weighed and left for later.
+- **2026-12-23** — Decided with the maintainer: building is done before what is built is used, and
+  while it is used only a factory builds anew. The runtime is what an actor runs with, so building
+  its components is no step of it: `ActorRuntime::build_components` is gone. The kinds of agent
+  stay a registry, filled as the kernel is built (`AgentKinds`); the `AgentBuilder`, made once the
+  kernel is built, holds the `ComponentBuilder` and the services and builds an agent's components
+  in its name before its actor, handing both to the kind's factory (`AgentFactory`). The tests
+  that build a personality as its actor does build through it; `AgentKinds::defaults` is gone
+  again. The kinds' stand-ins in the kernel's tests register no facets, and stay so.

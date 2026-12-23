@@ -99,7 +99,7 @@ impl ComponentBuilder {
     /// Builds the components of `config` as `build` does, with the components of `defaults` as
     /// the defaults of the singles they provide, for this container alone: after the
     /// configuration's, in place of the kinds the singles were declared with. A kind of agent gives
-    /// its own (`AgentKinds::defaults`).
+    /// its own (`LibraryBuilder::register_agent_kind`).
     ///
     /// # Errors
     /// As `build`; and as `ComponentRegistry::set_defaults` for

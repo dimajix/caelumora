@@ -5,7 +5,7 @@ use super::{Acting, ActingKind};
 use super::{Kernel, ParticipantRuntime};
 use crate::agent::AgentManager;
 use crate::component::ComponentBuilder;
-use crate::session::actor::AgentKinds;
+use crate::session::actor::AgentBuilder;
 use crate::session::attachment::AttachmentManager;
 use crate::session::channel::{
     ActorDirectory, ChannelController, ChannelLoop, ChannelStates, Participation,
@@ -181,8 +181,8 @@ impl ChannelRuntime {
         &self.command_executor
     }
 
-    pub fn agent_kinds(&self) -> &Arc<AgentKinds> {
-        self.kernel.agent_kinds()
+    pub fn agent_builder(&self) -> &Arc<AgentBuilder> {
+        self.kernel.agent_builder()
     }
 
     pub fn history_store(&self) -> &Arc<dyn HistoryStore> {

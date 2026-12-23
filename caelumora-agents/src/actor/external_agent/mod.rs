@@ -41,7 +41,7 @@ use crate::prompt::ContextProvider;
 use anyhow::{anyhow, Result};
 use async_trait::async_trait;
 use caelumora_api::actor::{Actor, Turns};
-use caelumora_api::component::ComponentImpl;
+use caelumora_api::component::{ComponentContainer, ComponentImpl};
 use caelumora_api::model::ModelProfileProvider;
 use caelumora_api::runtime::{ActorRuntime, WorkRuntime};
 use caelumora_api::transport::{EventReceiver, EventSender};
@@ -101,27 +101,24 @@ impl ExternalAgentActor {
         one_thread(&*self.body.runtime)
     }
 
-    /// The actor of the external agent of `actor_runtime` (issue 516), built from its
-    /// personality, in its channel.
+    /// The actor of the external agent of `actor_runtime` in its channel, built from `components`,
+    /// its personality's as the kernel built them.
     ///
     /// # Errors
     /// If its personality provides no `ExternalAgent` - or more than one -
     /// or its answers, as the component classifies them, may not be
     /// published in the channel; whatever its state store reports.
-    pub(crate) async fn new(actor_runtime: Arc<dyn ActorRuntime>) -> Result<Self> {
+    pub async fn new(
+        actor_runtime: Arc<dyn ActorRuntime>,
+        components: ComponentContainer,
+    ) -> Result<Self> {
         let channel = actor_runtime.channel_id();
         let channel_classification = actor_runtime.channel_classification();
         // It resumes no answer: the remote agent's tasks are followed again
         // (`follow_open_tasks`), and it starts idle - it keeps no turn of its own in its state, and
         // never sleeps (issue 602).
         let resume = |_: &mut AgentChannel| {};
-        let (body, components) = AgentBody::build(
-            Self::COMPONENT_FACETS,
-            &Self::component_defaults(),
-            actor_runtime,
-            resume,
-        )
-        .await?;
+        let body = AgentBody::build(&components, actor_runtime, resume).await?;
         let remote = components.one::<dyn ExternalAgent>().await?;
 
         // Answers that may never enter the channel would each be dropped

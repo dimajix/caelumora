@@ -4,24 +4,19 @@
 use super::work::AgentWork;
 use super::{Kernel, ParticipantRuntime};
 use crate::agent::{AgentController, LivePersonality};
-use crate::component::BuildContext;
 use async_trait::async_trait;
-use caelumora_api::component::ComponentContainer;
-use caelumora_api::component::ComponentResult;
 use caelumora_api::error::AttachmentResult;
 use caelumora_api::runtime::{ActorRuntime, WorkRuntime};
 use caelumora_domain::actor::{ActorId, EventId};
 use caelumora_domain::agent::{Agent, AgentChannelState, Personality};
 use caelumora_domain::chain::Position;
 use caelumora_domain::channel::{ChannelId, ChannelState, ThreadId, ThreadOrigin};
-use caelumora_domain::component::ComponentConfig;
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::context::ModelProfile;
 use caelumora_domain::message::{Message, MessageId};
 use caelumora_domain::prompt_catalogue::PromptCatalogue;
 use caelumora_domain::session::SessionId;
 use caelumora_domain::store::StoreResult;
-use caelumora_domain::type_map::TypeKey;
 use caelumora_domain::value::time_zone::TimeZone;
 use caelumora_domain::work::Work;
 use std::collections::{BTreeMap, BTreeSet};
@@ -184,19 +179,6 @@ impl ActorRuntime for AgentRuntime {
 
     fn prompts(&self) -> &Arc<PromptCatalogue> {
         self.kernel.prompts()
-    }
-
-    async fn build_components(
-        &self,
-        config: &ComponentConfig,
-        defaults: &ComponentConfig,
-        facets: &[TypeKey],
-    ) -> ComponentResult<ComponentContainer> {
-        let builder = self.kernel.component_builder();
-        // In the agent's own name, as the kernel holds it at each call (issues 321, 520).
-        let acting = self.participant.acting.clone();
-        let context = BuildContext::acting_as(acting, self.kernel.services().clone());
-        builder.build_with_defaults(config, defaults, facets, &context).await
     }
 
     fn work(&self, work: &Work) -> Arc<dyn WorkRuntime> {

@@ -47,7 +47,7 @@ use crate::component::ComponentBuilder;
 use crate::lock::KernelExecutor;
 use crate::project::ProjectManager;
 use crate::seed::{self, SeedSection};
-use crate::session::actor::{AgentKinds, OutboxManager};
+use crate::session::actor::{AgentBuilder, AgentKinds, OutboxManager};
 use crate::session::attachment::AttachmentManager;
 use crate::session::channel::{ActorDirectory, ChannelStates, Participation, UserChannelStates};
 use crate::session::command::{command_providers, CommandExecutor};
@@ -93,9 +93,8 @@ pub struct Kernel {
     /// The one writer of user records, asked at a login (issue 306).
     user_manager: Arc<UserManager>,
     component_builder: Arc<ComponentBuilder>,
-    /// The kinds of agent it runs, by which a channel builds an agent's
-    /// actor (issue 370).
-    agent_kinds: Arc<AgentKinds>,
+    /// What builds an agent's actor, by the kinds of agent it runs.
+    agent_builder: Arc<AgentBuilder>,
     event_bus: Arc<EventBus>,
     /// The users and agents the sessions name, as they are in this instance.
     actor_directory: ActorDirectory,
@@ -244,10 +243,15 @@ impl Kernel {
         &self.prompts
     }
 
-    /// The kinds of agent it runs (issue 370): how an agent's actor is
-    /// built, and which facets its components are asked for.
+    /// The kinds of agent it runs: in how many threads their agents take part, and which facets
+    /// their components are asked for.
     pub fn agent_kinds(&self) -> &Arc<AgentKinds> {
-        &self.agent_kinds
+        self.agent_builder.kinds()
+    }
+
+    /// What builds an agent's actor and its components, as its kind was registered.
+    pub fn agent_builder(&self) -> &Arc<AgentBuilder> {
+        &self.agent_builder
     }
 
     /// What the components of a configuration are built by, with the registry of

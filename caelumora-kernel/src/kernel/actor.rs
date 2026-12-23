@@ -65,6 +65,11 @@ impl ParticipantRuntime {
         self.channel_loop()?.origin_of(thread)
     }
 
+    /// In whose name the actor acts, as the kernel holds it.
+    pub fn acting(&self) -> &Acting {
+        &self.acting
+    }
+
     /// The kernel of the process the participant runs in, which the runtime of its agent answers by
     /// (`AgentRuntime`).
     pub(super) fn kernel(&self) -> &Arc<Kernel> {
