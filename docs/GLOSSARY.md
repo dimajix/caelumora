@@ -6,7 +6,7 @@ second word for the same concept, one word for two, and two entries whose meanin
 findings: the concepts may be one ([AGENTS.md](../AGENTS.md#design-principles)). A new concept gets
 its entry in the change that makes it. The words for what an agent remembers are in
 [MEMORY.md](MEMORY.md#terms); where each module lies, in [MODULES.md](MODULES.md).
-`scripts/glossary.sh` finds a type or a section named here that does not exist.
+`scripts/check-glossary.sh` finds a type or a section named here that does not exist.
 
 ## Sessions and channels
 

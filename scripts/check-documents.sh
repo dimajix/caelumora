@@ -3,7 +3,7 @@
 # links there to a document of docs/ that does not exist (AGENTS.md, "Documentation"): that section
 # is the one list of the documents, which says what each is read for.
 #
-#   documents.sh [--cached]
+#   check-documents.sh [--cached]
 #
 # Checks AGENTS.md and the documents of the working tree, or with `--cached` as they are staged.
 # The documents are the Markdown files at the top of docs/: with `--cached` those of the index,

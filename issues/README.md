@@ -41,7 +41,7 @@ lines, each on a line of its own:
 - **Area:** the subject the issue belongs to, one of the sections of INDEX.md: Observability and
   operations · Persistence · Sessions and channels · Identity and access management · Audit ·
   Tools and approvals · User interaction · Context and knowledge · Maintenance · Code structure
-  · Integrations. The list and its order are kept in `issues/generate.sh`; a new area is added
+  · Integrations. The list and its order are kept in `issues/gen-index.sh`; a new area is added
   there.
 - **Epic:** optional, a link to the epic the issue is part of; it has to be an issue of type
   `epic`. OPEN.md names it after the summary.
@@ -52,11 +52,11 @@ lines, each on a line of its own:
 ## How this is maintained
 
 - **The issue file is the one place** an issue's status, type, priority and area are kept.
-  INDEX.md and OPEN.md are written from the files by `issues/generate.sh` and never edited by
+  INDEX.md and OPEN.md are written from the files by `issues/gen-index.sh` and never edited by
   hand. The pre-commit hook (`.githooks/pre-commit`) runs it whenever an issue is part of a commit,
   on the issue files as they are staged, and adds the result to the commit; it is enabled once per
   clone with `git config core.hooksPath .githooks`. Without the hook, run the script after changing
-  an issue; `issues/generate.sh --check` fails if the overviews are not up to date. The script
+  an issue; `issues/gen-index.sh --check` fails if the overviews are not up to date. The script
   refuses an issue whose fields are missing or unknown, naming the file and the field.
 - **No issue ever disappears**, and **numbers are never reused** and never reassigned. A new issue
   gets the next free number, even if issues before it are closed. Numbers are referred to — from
@@ -87,7 +87,7 @@ can take it.
    the considerations (options and their trade-offs), a "done when", and a first `## History`
    entry. Cross-reference related issues by number, e.g. `[19](19-memory-tiers.md)`, where one
    genuinely blocks or overlaps another.
-4. Run `issues/generate.sh`, or let the pre-commit hook run it.
+4. Run `issues/gen-index.sh`, or let the pre-commit hook run it.
 5. Commit the issue alone - its file and the regenerated `INDEX.md` and `OPEN.md`, no change of
    code or of anything else - and push the commit at once, without waiting to be asked: an issue
    that is committed but not pushed holds a number nobody else can see.

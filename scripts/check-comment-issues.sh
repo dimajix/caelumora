@@ -6,7 +6,7 @@
 # a number that begins the comment of the line after one whose comment ends in "issue" counts too.
 # Prints `file:line: text` for each and fails if there is one.
 #
-#   comment-issues.sh [--cached]
+#   check-comment-issues.sh [--cached]
 set -eu
 
 cd "$(git rev-parse --show-toplevel)"

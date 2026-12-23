@@ -5,21 +5,21 @@
 #
 #   rewrap.sh file line...
 #
-# A block is the paragraph or the list item that holds the line, read as `scripts/prose.awk`
-# reads a line: in a Markdown document, or in a comment of Rust or TypeScript, whose lines share
-# their marker and are read as Markdown. A list item is its marker's line and the lines indented to
-# its text that follow it; a list nested in it is a block of its own. A dash that goes on with the
-# sentence of the line before, as `scripts/wrapping.sh` finds it, and a number other than 1 that
-# continues no list (CommonMark) begin no item. The words of a block are filled into lines of at
-# most 100 characters, a link or a code span never broken, a word that would begin something else
-# at the beginning of a line kept from it by the word before.
+# A block is the paragraph or the list item that holds the line, read as `scripts/prose.awk` reads
+# a line: in a Markdown document, or in a comment of Rust or TypeScript, whose lines share their
+# marker and are read as Markdown. A list item is its marker's line and the lines indented to its
+# text that follow it; a list nested in it is a block of its own. A dash that goes on with the
+# sentence of the line before, as `scripts/check-wrapping.sh` finds it, and a number other than 1
+# that continues no list (CommonMark) begin no item. The words of a block are filled into lines of
+# at most 100 characters, a link or a code span never broken, a word that would begin something
+# else at the beginning of a line kept from it by the word before.
 #
 # Before it writes, the script checks that the words of every block are the ones it read, in their
-# order; that the file, read again, holds each block as lines that go on with its first, and
-# every other line as it held it; that no line outside the blocks changed; and that the lines of
-# the blocks keep the rules, by the check of `scripts/wrapping.sh`. Where a check fails, the block,
-# or for the last three the file, is not written. A block it refuses is left as it is: one at a
-# line that is no line of a paragraph (blank, code, a heading, a table row, a quote, ... -
+# order; that the file, read again, holds each block as lines that go on with its first, and every
+# other line as it held it; that no line outside the blocks changed; and that the lines of the
+# blocks keep the rules, by the check of `scripts/check-wrapping.sh`. Where a check fails, the
+# block, or for the last three the file, is not written. A block it refuses is left as it is: one
+# at a line that is no line of a paragraph (blank, code, a heading, a table row, a quote, ... -
 # `kind_of`), in a code block, fenced or indented, or under a heading's underline; one with a line
 # that ends in a hard break or is indented otherwise than the block's text; one whose words cannot
 # be kept from beginning something else. A file with a carriage return is refused whole. Reported,

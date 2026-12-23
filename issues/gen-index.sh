@@ -3,7 +3,7 @@
 # (`**Status:**`, `**Type:**`, `**Priority:**`, `**Area:**`, `**Epic:**`, `**Summary:**`, see
 # issues/README.md). Both are generated and never edited by hand.
 #
-#   generate.sh [--check] [directory]
+#   gen-index.sh [--check] [directory]
 #
 # The issue files are read from the directory, by default the one of this script; the pre-commit
 # hook in .githooks passes a copy of the issue files as they are staged. INDEX.md and OPEN.md are
@@ -167,7 +167,7 @@ END {
     print "# Issues — Index" > index_out
     print "" > index_out
     print "Every issue, one line each, under its area and by number. Generated from the field lines of the" > index_out
-    print "issue files by `issues/generate.sh` - never edit it by hand: change the issue file, and the" > index_out
+    print "issue files by `issues/gen-index.sh` - never edit it by hand: change the issue file, and the" > index_out
     print "pre-commit hook (`.githooks/pre-commit`) or a run of the script brings this file up to date. How" > index_out
     print "issues are kept is described in [README.md](README.md); those open or in progress are listed in" > index_out
     print "[OPEN.md](OPEN.md)." > index_out
@@ -185,7 +185,7 @@ END {
     print "" > open_out
     print "The issues that are `open` or `in progress`: the bugs first, then by area, those of priority" > open_out
     print "`low` last; within a section by priority, then by number. Generated from the field lines of the" > open_out
-    print "issue files by `issues/generate.sh`, like [INDEX.md](INDEX.md) - never edit it by hand." > open_out
+    print "issue files by `issues/gen-index.sh`, like [INDEX.md](INDEX.md) - never edit it by hand." > open_out
     open_table("Bugs")
     for (i = 1; i <= areas; i++) open_table(area[i])
     open_table("Low priority")
@@ -199,7 +199,7 @@ if [ -n "$check" ]; then
     stale=
     for f in "$index" "$open"; do
         if ! cmp -s "$f.tmp" "$f"; then
-            echo "$f is not up to date; run issues/generate.sh" >&2
+            echo "$f is not up to date; run issues/gen-index.sh" >&2
             stale=1
         fi
         rm -f "$f.tmp"

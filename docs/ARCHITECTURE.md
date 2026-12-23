@@ -303,14 +303,14 @@ of [PATTERNS.md](PATTERNS.md); these need the overall picture.
     each other is not kept. Details: [CHANNELS.md](CHANNELS.md#building-a-channel),
     [AGENT-TURN.md](AGENT-TURN.md#storing-and-resuming).
 *   **The kernel decides, the agent side asks.** The kernel is to the agent side what an operating
-    system's kernel is to user space. Its own services are sessions, channels with their history
-    and attachments, the approver, actors and their state, persistence, security, the event bus and
-    projects. A plugin that brings what is the kernel's (a backend, a kind
-    with its manager, a component of a channel) is trusted as the kernel. A library of the agent
-    side sees the kernel through its API alone: an actor its `ActorRuntime`, a component its
-    `ComponentContext` and `Turn`. It builds no `SecurityContext`, asks no policy and holds no
-    manager, store or controller. `scripts/library-deps.sh` holds what it may link, so the compiler
-    refuses it what decides.
+    system's kernel is to user space. Its own services are sessions, channels with their history and
+    attachments, the approver, actors and their state, persistence, security, the event bus and
+    projects. A plugin that brings what is the kernel's (a backend, a kind with its manager, a
+    component of a channel) is trusted as the kernel. A library of the agent side sees the kernel
+    through its API alone: an actor its `ActorRuntime`, a component its `ComponentContext` and
+    `Turn`. It builds no `SecurityContext`, asks no policy and holds no manager, store or
+    controller. `scripts/check-library-deps.sh` holds what it may link, so the compiler refuses it
+    what decides.
 *   **The kernel enforces, a library is trusted for its honesty.** The kernel enforces access to
     its resources where they are touched, in the name of the actor it gave its API to. Within those
     bounds, what a library states and does on its side is its word, and it is reviewed as kernel

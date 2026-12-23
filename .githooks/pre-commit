@@ -5,8 +5,8 @@
 #   issues/ is part of a commit, both are generated from the issue files as they are staged and
 #   added to the commit. An issue file whose fields are missing or unknown refuses the commit.
 # - docs/MODULES.md, the module map, is kept in step with the module docs: whenever Rust code, the
-#   map, scripts/module-map.sh or scripts/prose.awk is part of a commit, the map is generated from
-#   the Rust files of the crates as they are staged and added to the commit.
+#   map, scripts/gen-module-map.sh or scripts/prose.awk is part of a commit, the map is generated
+#   from the Rust files of the crates as they are staged and added to the commit.
 # - Rust code is laid out by rustfmt (docs/CODING-GUIDELINES.md): whenever Rust code is part of a
 #   commit, or rustfmt.toml, `cargo fmt --all --check` must pass, or the commit is refused. It
 #   checks the working tree, as clippy does.
@@ -14,24 +14,24 @@
 #   clippy.toml is part of a commit, `cargo clippy --workspace --all-targets -- -D warnings` must
 #   pass, or the commit is refused. It checks the working tree, so changes that are not staged
 #   count too.
-# - Prose is wrapped by the rules of docs/CODING-GUIDELINES.md: `scripts/wrapping.sh` must find no
-#   line too long, and none beginning with a dash, in the Markdown, Rust and TypeScript files a
-#   commit adds or changes, read whole from the working tree; files the commit leaves out are not
-#   checked.
+# - Prose is wrapped by the rules of docs/CODING-GUIDELINES.md: `scripts/check-wrapping.sh` must
+#   find no line too long, and none beginning with a dash, in the Markdown, Rust and TypeScript
+#   files a commit adds or changes, read whole from the working tree; files the commit leaves out
+#   are not checked.
 # - Code that rustfmt leaves as written is broken within 100 characters (docs/CODING-GUIDELINES.md,
-#   "Code is laid out by rustfmt"): `scripts/code-width.sh` must find no line of it longer in the
-#   Rust files a commit adds or changes, read whole from the working tree.
+#   "Code is laid out by rustfmt"): `scripts/check-code-width.sh` must find no line of it longer in
+#   the Rust files a commit adds or changes, read whole from the working tree.
 # - Tuple bindings stay on one line (docs/CODING-GUIDELINES.md, "Small return values"):
-#   `scripts/tuple-bindings.sh` must find none longer than 100 characters or across lines in the
-#   Rust files a commit adds or changes, read whole from the working tree.
+#   `scripts/check-tuple-bindings.sh` must find none longer than 100 characters or across lines in
+#   the Rust files a commit adds or changes, read whole from the working tree.
 # - A module's `mod` declarations, re-exports and imports stand in this order, the imports in one
 #   block, and a function's or a block's imports in one block at its start
-#   (docs/CODING-GUIDELINES.md, "Imports"): `scripts/import-blocks.sh` must find none out of order,
-#   no split block and no import after code in the Rust files a commit adds or changes, read whole
-#   from the working tree.
+#   (docs/CODING-GUIDELINES.md, "Imports"): `scripts/check-import-blocks.sh` must find none out of
+#   order, no split block and no import after code in the Rust files a commit adds or changes, read
+#   whole from the working tree.
 # - A library links nothing that decides (issues 516, 517): whenever a Cargo manifest or
-#   `scripts/crates.sh` is part of a commit, `scripts/library-deps.sh` must find neither a library
-#   nor the library side of a crate that stands on both levels with `caelumora-kernel`,
+#   `scripts/crates.sh` is part of a commit, `scripts/check-library-deps.sh` must find neither a
+#   library nor the library side of a crate that stands on both levels with `caelumora-kernel`,
 #   `caelumora-security` or `caelumora-store` among its normal dependencies, nor `caelumora-api`
 #   with a crate of Caelumora but the domain, nor `caelumora-microkernel` with any.
 # - The crates that stand on both levels stay cut (issue 516): whenever Rust code, a Cargo manifest
@@ -41,29 +41,30 @@
 #   agents.
 # - The graph of the crates is kept in step with the manifests (docs/CRATES.md): whenever a Cargo
 #   manifest, the binary of a crate, docs/CRATES.md or a script it is written by is part of a
-#   commit, `scripts/crate-graph.sh --check` must find the document as it is staged as it would
+#   commit, `scripts/gen-crate-graph.sh --check` must find the document as it is staged as it would
 #   write it, or the commit is refused. It reads the manifests of the working tree, as clippy
 #   does.
 # - No issue number in a comment a commit adds (docs/CODING-GUIDELINES.md, "Comments and
-#   documentation"): `scripts/comment-issues.sh --cached` must find none in the Rust and
+#   documentation"): `scripts/check-comment-issues.sh --cached` must find none in the Rust and
 #   TypeScript lines staged.
 # - No method or field a commit adds with a reach of its own (docs/CODING-GUIDELINES.md,
-#   "Visibility"): `scripts/member-visibility.sh --cached` must find none in the Rust lines staged.
+#   "Visibility"): `scripts/check-member-visibility.sh --cached` must find none in the Rust lines
+#   staged.
 # - The public API of the crates at the trust boundary is the snapshot committed with it
 #   (docs/CODING-GUIDELINES.md, "Visibility"): whenever caelumora-api, the domain, a Cargo manifest
-#   or the snapshot is part of a commit, `scripts/public-api.sh` must find the API of the working
-#   tree as the snapshot is staged.
+#   or the snapshot is part of a commit, `scripts/check-public-api.sh` must find the API of the
+#   working tree as the snapshot is staged.
 # - Every document of docs/ is linked from AGENTS.md, "Documentation", and every document linked
-#   there exists: whenever AGENTS.md, a document of docs/ or scripts/documents.sh is part of a
-#   commit, `scripts/documents.sh` must find none missing.
+#   there exists: whenever AGENTS.md, a document of docs/ or scripts/check-documents.sh is part of a
+#   commit, `scripts/check-documents.sh` must find none missing.
 # - What docs/GLOSSARY.md names exists, its types in the code and its sections in the documents:
-#   whenever Rust code, a document of docs/, scripts/glossary.sh or scripts/prose.awk is part of a
-#   commit, `scripts/glossary.sh --cached` must find nothing missing.
+#   whenever Rust code, a document of docs/, scripts/check-glossary.sh or scripts/prose.awk is part
+#   of a commit, `scripts/check-glossary.sh --cached` must find nothing missing.
 # - The scripts keep to their cases: whenever a file of scripts/ is part of a commit, every test of
 #   scripts/tests/ (`scripts/tests/*.sh`) must pass. It runs the scripts of the working tree, and
 #   needs `rust-analyzer` on the `PATH`.
 # - The rulebook stays within its budget (AGENTS.md, "The rulebook"): whenever one of its files is
-#   part of a commit, `scripts/rules-size.sh` must find the sum within it.
+#   part of a commit, `scripts/check-rules-size.sh` must find the sum within it.
 #
 # `git commit --no-verify` skips all eighteen.
 set -eu
@@ -74,15 +75,15 @@ if ! git diff --cached --quiet -- issues/; then
     staged=$(mktemp -d)
     trap 'rm -rf "$staged"' EXIT
     git ls-files -- 'issues/[0-9]*.md' | git checkout-index --prefix="$staged/" --stdin
-    issues/generate.sh "$staged/issues"
+    issues/gen-index.sh "$staged/issues"
     git add issues/INDEX.md issues/OPEN.md
 fi
 
-if ! git diff --cached --quiet -- '*.rs' docs/MODULES.md scripts/module-map.sh \
+if ! git diff --cached --quiet -- '*.rs' docs/MODULES.md scripts/gen-module-map.sh \
     scripts/prose.awk; then
     modules=$(mktemp -d)
     git ls-files -- 'caelumora-*/*.rs' | git checkout-index --prefix="$modules/" --stdin
-    if ! scripts/module-map.sh "$modules"; then
+    if ! scripts/gen-module-map.sh "$modules"; then
         rm -rf "$modules"
         exit 1
     fi
@@ -99,14 +100,14 @@ if ! git diff --cached --quiet -- '*.rs' '*Cargo.toml' Cargo.lock clippy.toml; t
 fi
 
 if ! git diff --cached --quiet -- '*Cargo.toml' Cargo.lock scripts/crates.sh; then
-    scripts/library-deps.sh
+    scripts/check-library-deps.sh
 fi
 
 if ! git diff --cached --quiet -- '*Cargo.toml' '*/src/main.rs' '*/src/bin/*' docs/CRATES.md \
-    scripts/crates.sh scripts/crate-graph.sh; then
+    scripts/crates.sh scripts/gen-crate-graph.sh; then
     document=$(mktemp)
     git show :docs/CRATES.md > "$document"
-    if ! scripts/crate-graph.sh --check "$document"; then
+    if ! scripts/gen-crate-graph.sh --check "$document"; then
         rm -f "$document"
         exit 1
     fi
@@ -124,35 +125,36 @@ fi
 
 committed=$(git diff --cached --name-only --diff-filter=ACMR -- '*.md' '*.rs' '*.ts' '*.tsx')
 if [ -n "$committed" ]; then
-    scripts/wrapping.sh $committed
+    scripts/check-wrapping.sh $committed
 fi
 
 rust=$(git diff --cached --name-only --diff-filter=ACMR -- '*.rs')
 if [ -n "$rust" ]; then
-    scripts/code-width.sh $rust
-    scripts/tuple-bindings.sh $rust
-    scripts/import-blocks.sh $rust
+    scripts/check-code-width.sh $rust
+    scripts/check-tuple-bindings.sh $rust
+    scripts/check-import-blocks.sh $rust
 fi
 
 if ! git diff --cached --quiet -- '*.rs' '*.ts' '*.tsx'; then
-    scripts/comment-issues.sh --cached
+    scripts/check-comment-issues.sh --cached
 fi
 
 if ! git diff --cached --quiet -- '*.rs'; then
-    scripts/member-visibility.sh --cached
+    scripts/check-member-visibility.sh --cached
 fi
 
 if ! git diff --cached --quiet -- caelumora-api caelumora-domain '*Cargo.toml' Cargo.lock \
-    scripts/public-api.sh; then
-    scripts/public-api.sh
+    scripts/check-public-api.sh; then
+    scripts/check-public-api.sh
 fi
 
-if ! git diff --cached --quiet -- AGENTS.md 'docs/*.md' scripts/documents.sh; then
-    scripts/documents.sh --cached
+if ! git diff --cached --quiet -- AGENTS.md 'docs/*.md' scripts/check-documents.sh; then
+    scripts/check-documents.sh --cached
 fi
 
-if ! git diff --cached --quiet -- '*.rs' 'docs/*.md' scripts/glossary.sh scripts/prose.awk; then
-    scripts/glossary.sh --cached
+if ! git diff --cached --quiet -- '*.rs' 'docs/*.md' scripts/check-glossary.sh \
+    scripts/prose.awk; then
+    scripts/check-glossary.sh --cached
 fi
 
 if ! git diff --cached --quiet -- scripts; then
@@ -163,5 +165,5 @@ fi
 
 if ! git diff --cached --quiet -- AGENTS.md docs/CODING-GUIDELINES.md docs/PATTERNS.md \
     docs/ARCHITECTURE.md .claude/agents/reviewer.md; then
-    scripts/rules-size.sh > /dev/null
+    scripts/check-rules-size.sh > /dev/null
 fi

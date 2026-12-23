@@ -4,7 +4,7 @@
 # of docs/ or to a section of one that is not there. The glossary names the project's words with
 # the types that carry them, and a name that no longer holds sends its reader nowhere.
 #
-#   glossary.sh [--cached]
+#   check-glossary.sh [--cached]
 #
 # Checks the glossary, the documents and the code of the working tree, or with `--cached` as they
 # are staged. The names are what stands in backticks in the column "Types" of its tables; each part
@@ -61,7 +61,7 @@ git grep ${cached:---untracked} -ohE '[A-Za-z_][A-Za-z0-9_]*' -- 'caelumora-*/*.
     > "$parts/code" || true
 sort -u "$parts/code" > "$parts/words"
 if [ ! -s "$parts/words" ]; then
-    echo "glossary.sh: no Rust code found" >&2
+    echo "check-glossary.sh: no Rust code found" >&2
     exit 1
 fi
 failed=0

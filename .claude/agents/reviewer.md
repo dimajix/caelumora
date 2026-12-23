@@ -17,8 +17,9 @@ is there, as a reader who meets it for the first time.
 Without a base: `git diff HEAD` and the untracked files of `git status --short`. With a base:
 `git diff <base>` and the untracked files. Read the code around every change as far as you need. You
 change nothing. Bash only reads (`git diff`, `log`, `show`, `status`, and the scripts AGENTS.md
-names for what the language server does not answer) and runs `scripts/wrapping.sh`,
-`scripts/comment-issues.sh` and `scripts/type-size.sh`. Building and testing are the author's.
+names for what the language server does not answer) and runs `scripts/check-wrapping.sh`,
+`scripts/check-comment-issues.sh` and `scripts/list-large-types.sh`. Building and testing are the
+author's.
 
 ## What you read first
 

@@ -5,7 +5,7 @@
 # staged; members written before are left alone. A member is a line one level inside an `impl` or
 # a `struct`, as rustfmt indents it. Prints `file:line: text` for each and fails if there is one.
 #
-#   member-visibility.sh [--cached]
+#   check-member-visibility.sh [--cached]
 set -eu
 
 cd "$(git rev-parse --show-toplevel)"

@@ -2,10 +2,10 @@
 
 The module map: every Rust file of the crates, under its crate, with the first sentence of its
 module docs, which names the module's one responsibility. It is generated from the module docs
-by `scripts/module-map.sh` and never edited by hand: change the module docs, and the pre-commit
+by `scripts/gen-module-map.sh` and never edited by hand: change the module docs, and the pre-commit
 hook (`.githooks/pre-commit`) or a run of the script brings it up to date. What each crate holds
 is in [ARCHITECTURE.md](ARCHITECTURE.md#crates). A file whose line is empty has no module docs.
-`scripts/module-map.sh --check` fails if this file is not up to date.
+`scripts/gen-module-map.sh --check` fails if this file is not up to date.
 
 ## caelumora-a2a
 

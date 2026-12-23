@@ -7,14 +7,14 @@
 # compared with the snapshot as it is staged, and a difference is printed and fails; with `--update`
 # the snapshot is written.
 #
-#   public-api.sh [--update]
+#   check-public-api.sh [--update]
 set -eu
 
 crates='caelumora-api caelumora-factory'
 cd "$(git rev-parse --show-toplevel)"
 if ! cargo public-api --version > /dev/null 2>&1 || ! rustup run nightly rustc --version \
     > /dev/null 2>&1; then
-    echo "public-api.sh: needs cargo-public-api and a nightly toolchain:" >&2
+    echo "check-public-api.sh: needs cargo-public-api and a nightly toolchain:" >&2
     echo "    rustup toolchain install nightly --profile minimal" >&2
     echo "    cargo install --locked cargo-public-api" >&2
     exit 1
@@ -27,7 +27,7 @@ trap 'rm -f "$current" "$staged"' EXIT
 for crate in $crates; do
     snapshot=$crate/public-api.txt
     if ! cargo public-api -p "$crate" -sss --color never > "$current" 2> /dev/null; then
-        echo "public-api.sh: cargo public-api failed for $crate; run it to see why" >&2
+        echo "check-public-api.sh: cargo public-api failed for $crate; run it to see why" >&2
         exit 1
     fi
     if [ "${1:-}" = --update ]; then
@@ -37,8 +37,8 @@ for crate in $crates; do
     git show ":$snapshot" > "$staged" 2> /dev/null || : > "$staged"
     if ! diff -u --label "$snapshot (staged)" --label "$crate (working tree)" "$staged" \
         "$current" >&2; then
-        echo "public-api.sh: the public API of $crate changed; if that is meant, run" \
-            "scripts/public-api.sh --update and stage $snapshot" >&2
+        echo "check-public-api.sh: the public API of $crate changed; if that is meant, run" \
+            "scripts/check-public-api.sh --update and stage $snapshot" >&2
         failed=1
     fi
 done

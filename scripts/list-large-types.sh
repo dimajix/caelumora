@@ -5,7 +5,7 @@
 # items guarded for tests are left out. Without arguments it lists the types an `impl` of which
 # lies in a file changed against `HEAD`; with `--all`, every type over the threshold.
 #
-#   type-size.sh [--all]
+#   list-large-types.sh [--all]
 set -eu
 
 threshold=25

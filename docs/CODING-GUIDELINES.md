@@ -61,22 +61,22 @@ by hand or with another tool.
 | Rule | Tool |
 |---|---|
 | Code is laid out by rustfmt (`rustfmt.toml`) | `cargo fmt --all --check` |
-| Code within 100 characters, also what rustfmt leaves as written | `scripts/code-width.sh` |
-| Prose in comments and Markdown within 100 characters, no line of it starting with a dash | `scripts/wrapping.sh` |
-| Imports: one block after `mod` and `pub use`, none after code | `scripts/import-blocks.sh` |
-| A tuple binding on one line of at most 100 characters | `scripts/tuple-bindings.sh` |
-| What a library of the agent side may link | `scripts/library-deps.sh` |
-| No issue number in a comment a change adds | `scripts/comment-issues.sh` |
-| No method or field a change adds with a reach of its own | `scripts/member-visibility.sh` |
-| The public API of `caelumora-api` and `caelumora-factory` as their snapshots say | `scripts/public-api.sh` |
-| The rulebook within its budget | `scripts/rules-size.sh` |
-| The graph of the crates in CRATES.md as the manifests say | `scripts/crate-graph.sh --check` |
-| Every document of `docs/` linked from AGENTS.md, *Documentation* | `scripts/documents.sh` |
-| The types and sections GLOSSARY.md names exist | `scripts/glossary.sh` |
+| Code within 100 characters, also what rustfmt leaves as written | `scripts/check-code-width.sh` |
+| Prose in comments and Markdown within 100 characters, no line of it starting with a dash | `scripts/check-wrapping.sh` |
+| Imports: one block after `mod` and `pub use`, none after code | `scripts/check-import-blocks.sh` |
+| A tuple binding on one line of at most 100 characters | `scripts/check-tuple-bindings.sh` |
+| What a library of the agent side may link | `scripts/check-library-deps.sh` |
+| No issue number in a comment a change adds | `scripts/check-comment-issues.sh` |
+| No method or field a change adds with a reach of its own | `scripts/check-member-visibility.sh` |
+| The public API of `caelumora-api` and `caelumora-factory` as their snapshots say | `scripts/check-public-api.sh` |
+| The rulebook within its budget | `scripts/check-rules-size.sh` |
+| The graph of the crates in CRATES.md as the manifests say | `scripts/gen-crate-graph.sh --check` |
+| Every document of `docs/` linked from AGENTS.md, *Documentation* | `scripts/check-documents.sh` |
+| The types and sections GLOSSARY.md names exist | `scripts/check-glossary.sh` |
 | Clippy silent, with the lints of `[workspace.lints]` and `clippy.toml` | `cargo clippy --workspace --all-targets` |
 
-`scripts/type-size.sh` lists the types over about 25 methods that a change touches; it informs
-the review and refuses nothing.
+`scripts/list-large-types.sh` lists the types over about 25 methods that a change touches; it
+informs the review and refuses nothing.
 
 The lints check: paths of at most two segments (`absolute_paths`), no `unwrap`/`expect` outside
 tests, no `println!`/`eprintln!`, no `dbg!`, no `todo!`, `Arc::clone` (`clone_on_ref_ptr`),
@@ -198,8 +198,8 @@ A type is the unit of its interface, as a class is:
     value made of it (`SecurityContext::with_roles`) is no change: the one handed out stays as made.
 *   **What the agent side is given** (`caelumora-api`, and `caelumora-factory`, whose items it
     re-exports) is kept in a snapshot of its public API: a change of it is a change of the grants,
-    made with `scripts/public-api.sh --update` and reviewed as such. The script needs a nightly
-    toolchain and `cargo-public-api`.
+    made with `scripts/check-public-api.sh --update` and reviewed as such. The script needs a
+    nightly toolchain and `cargo-public-api`.
 
 ### A module's manager
 

@@ -4,7 +4,7 @@
 # (docs/CODING-GUIDELINES.md, "Comments and documentation"). The map is generated and never edited
 # by hand.
 #
-#   module-map.sh [--check] [directory]
+#   gen-module-map.sh [--check] [directory]
 #
 # The Rust files are those of the directories `caelumora-*` that git tracks, read from the
 # directory, by default the root of the repository; the pre-commit hook in .githooks passes a copy
@@ -63,13 +63,13 @@ awk -F '\t' '
             " sentence of its"
         print "module docs, which names the module'"'"'s one responsibility. It is generated" \
             " from the module docs"
-        print "by `scripts/module-map.sh` and never edited by hand: change the module docs, and" \
-            " the pre-commit"
+        print "by `scripts/gen-module-map.sh` and never edited by hand: change the" \
+            " module docs, and the pre-commit"
         print "hook (`.githooks/pre-commit`) or a run of the script brings it up to date. What" \
             " each crate holds"
         print "is in [ARCHITECTURE.md](ARCHITECTURE.md#crates). A file whose line is empty has" \
             " no module docs."
-        print "`scripts/module-map.sh --check` fails if this file is not up to date."
+        print "`scripts/gen-module-map.sh --check` fails if this file is not up to date."
     }
     {
         crate = $1
@@ -88,7 +88,7 @@ awk -F '\t' '
 
 if [ -n "$check" ]; then
     if ! cmp -s "$parts/map" "$map"; then
-        echo "module-map.sh: $map is not up to date; run scripts/module-map.sh" >&2
+        echo "gen-module-map.sh: $map is not up to date; run scripts/gen-module-map.sh" >&2
         exit 1
     fi
 else

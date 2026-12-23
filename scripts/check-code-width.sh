@@ -4,25 +4,24 @@
 # written - the inside of a macro call it cannot parse, a statement around a string literal it
 # cannot fit - is broken by hand within 100 characters, as rustfmt would break it.
 #
-#   code-width.sh [file...]
+#   check-code-width.sh [file...]
 #
-# Without files, it checks every Rust file of the repository, as `scripts/tuple-bindings.sh` does;
-# with files, those of them that are Rust files, and names any other on stderr. A file is taken to
-# be laid out by rustfmt already, as the pre-commit hook makes sure before. A line is looked at if
-# it is longer than 100 characters and has a space in its code past its indent - outside a comment
-# and a literal, and not before a comment that ends the line, which a break would move to a line of
-# its own, where rustfmt keeps it: a comment line is `scripts/wrapping.sh`'s, a line of a single
-# word cannot be broken. A line a string runs on is looked at only where breaking it at each such
-# space brings every part within 100 characters at its indent: a string longer than that is left
-# as it stands, and with it its line. Whose a
-# line is, rustfmt is asked: in a copy of the file, the line is broken at every such space, and
-# rustfmt lays out the copy. A line rustfmt puts back together is its own - a test's long name, a
-# return type -, and stays; a line it leaves broken is the author's. Rustfmt and its settings are
-# those of the repository the script lies in - the edition of its `Cargo.toml`, its
-# `rustfmt.toml` -, wherever it is called from. Characters are counted, not bytes. Every line found
-# is printed as `file:line: 112 characters`, and the script fails if there is one; a file rustfmt
-# cannot read, or whose layout cannot be compared, is named as `file: not read by rustfmt` or
-# `file: not compared`.
+# Without files, it checks every Rust file of the repository, as `scripts/check-tuple-bindings.sh`
+# does; with files, those of them that are Rust files, and names any other on stderr. A file is
+# taken to be laid out by rustfmt already, as the pre-commit hook makes sure before. A line is
+# looked at if it is longer than 100 characters and has a space in its code past its indent -
+# outside a comment and a literal, and not before a comment that ends the line, which a break would
+# move to a line of its own, where rustfmt keeps it: a comment line is
+# `scripts/check-wrapping.sh`'s, a line of a single word cannot be broken. A line a string runs on
+# is looked at only where breaking it at each such space brings every part within 100 characters at
+# its indent: a string longer than that is left as it stands, and with it its line. Whose a line
+# is, rustfmt is asked: in a copy of the file, the line is broken at every such space, and rustfmt
+# lays out the copy. A line rustfmt puts back together is its own - a test's long name, a return
+# type -, and stays; a line it leaves broken is the author's. Rustfmt and its settings are those of
+# the repository the script lies in - the edition of its `Cargo.toml`, its `rustfmt.toml` -,
+# wherever it is called from. Characters are counted, not bytes. Every line found is printed as
+# `file:line: 112 characters`, and the script fails if there is one; a file rustfmt cannot read, or
+# whose layout cannot be compared, is named as `file: not read by rustfmt` or `file: not compared`.
 set -eu
 
 max=100
@@ -40,7 +39,7 @@ else
         shift
         case "$file" in
             *.rs) set -- "$@" "$file" ;;
-            *) echo "code-width.sh: $file is no Rust file" >&2 ;;
+            *) echo "check-code-width.sh: $file is no Rust file" >&2 ;;
         esac
     done
 fi

@@ -3,7 +3,7 @@
 # every work, in tokens estimated as characters / 4. Prints each file and the sum, and fails if the
 # sum exceeds the budget.
 #
-#   rules-size.sh
+#   check-rules-size.sh
 set -eu
 
 budget=26000
@@ -18,6 +18,6 @@ for file in AGENTS.md docs/CODING-GUIDELINES.md docs/PATTERNS.md docs/ARCHITECTU
 done
 printf '%6d  total, budget %d\n' "$total" "$budget"
 if [ "$total" -gt "$budget" ]; then
-    echo "rules-size.sh: the rulebook exceeds its budget by $(( total - budget )) tokens" >&2
+    echo "check-rules-size.sh: the rulebook exceeds its budget by $(( total - budget )) tokens" >&2
     exit 1
 fi

@@ -3,17 +3,17 @@
 # "Small return values": a `let` that binds several values by a tuple made on the spot - `let (a,
 # b) = (x, y);` - stays on one line of at most 100 characters, the indentation counted.
 #
-#   tuple-bindings.sh [file...]
+#   check-tuple-bindings.sh [file...]
 #
-# Without files, it checks every Rust file of the repository - unlike `scripts/wrapping.sh`, which
-# checks what changed, since no binding of the repository breaks the rule and none is to begin to;
-# with files, those of them that are Rust files, and names any other on stderr. A binding is a
-# `let` at the beginning of its line whose pattern is a tuple, followed - after a type, if one is
-# given - by a tuple of two parts or more and a `;`, on as many lines as it takes, comments and
+# Without files, it checks every Rust file of the repository - unlike `scripts/check-wrapping.sh`,
+# which checks what changed, since no binding of the repository breaks the rule and none is to
+# begin to; with files, those of them that are Rust files, and names any other on stderr. A binding
+# is a `let` at the beginning of its line whose pattern is a tuple, followed - after a type, if one
+# is given - by a tuple of two parts or more and a `;`, on as many lines as it takes, comments and
 # string literals - raw ones too - stepped over; a `let … else` matches a pattern instead, and is
 # left alone. Whether the values belong together is no script's to judge: only the length is
-# checked. Characters are counted, not bytes. Every binding found is printed as `file:line: 112
-# characters` or `file:line: across 3 lines`, and the script fails if there is one.
+# checked. Characters are counted, not bytes. Every binding found is printed as
+# `file:line: 112 characters` or `file:line: across 3 lines`, and the script fails if there is one.
 set -eu
 
 max=100
@@ -27,7 +27,7 @@ else
         shift
         case "$file" in
             *.rs) set -- "$@" "$file" ;;
-            *) echo "tuple-bindings.sh: $file is no Rust file" >&2 ;;
+            *) echo "check-tuple-bindings.sh: $file is no Rust file" >&2 ;;
         esac
     done
 fi

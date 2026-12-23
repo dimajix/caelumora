@@ -4,20 +4,20 @@
 # first, then its re-exports (`pub use`), then its private imports in one block, which rustfmt
 # sorts; a function's or a block's imports stand in one block at its start.
 #
-#   import-blocks.sh [file...]
+#   check-import-blocks.sh [file...]
 #
-# Without files, it checks every Rust file of the repository, as `scripts/tuple-bindings.sh` does;
-# with files, those of them that are Rust files, and names any other on stderr. A module is told by
-# the indentation rustfmt gives its items: the imports of one level belong together until a line
-# less indented ends the module, the function or the block they stand in. A private import that
-# follows another of its level with a blank line or a comment between them begins a group of its
-# own; a re-export or a module declared without a body (`mod name;`) that follows a private import
-# of its level stands after the imports; an import or a re-export that follows anything of its
-# level but a module declared without a body, an import or an attribute follows code, and is told
-# so alone. A line of a string that begins with `use ` is taken for an import; none does. Every
-# line found is printed as `file:line: the imports are split`, `file:line: a re-export after the
-# imports`, `file:line: a module declared after the imports` or `file:line: an import after code`,
-# and the script fails if there is one.
+# Without files, it checks every Rust file of the repository, as `scripts/check-tuple-bindings.sh`
+# does; with files, those of them that are Rust files, and names any other on stderr. A module is
+# told by the indentation rustfmt gives its items: the imports of one level belong together until a
+# line less indented ends the module, the function or the block they stand in. A private import
+# that follows another of its level with a blank line or a comment between them begins a group of
+# its own; a re-export or a module declared without a body (`mod name;`) that follows a private
+# import of its level stands after the imports; an import or a re-export that follows anything of
+# its level but a module declared without a body, an import or an attribute follows code, and is
+# told so alone. A line of a string that begins with `use ` is taken for an import; none does.
+# Every line found is printed as `file:line: the imports are split`,
+# `file:line: a re-export after the imports`, `file:line: a module declared after the imports` or
+# `file:line: an import after code`, and the script fails if there is one.
 set -eu
 
 if [ $# -eq 0 ]; then
@@ -28,7 +28,7 @@ else
         shift
         case "$file" in
             *.rs) set -- "$@" "$file" ;;
-            *) echo "import-blocks.sh: $file is no Rust file" >&2 ;;
+            *) echo "check-import-blocks.sh: $file is no Rust file" >&2 ;;
         esac
     done
 fi

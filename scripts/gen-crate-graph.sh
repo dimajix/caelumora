@@ -2,10 +2,11 @@
 # Writes the generated parts of docs/CRATES.md from the manifests of the workspace, as
 # `cargo metadata` reports them: the graph - the normal dependencies between its crates, as a
 # Mermaid flowchart - and the table of the programs. Each lies between its mark and the mark
-# `<!-- crate-graph.sh: end -->`, the graph after `<!-- crate-graph.sh: graph -->`, the table after
-# `<!-- crate-graph.sh: programs -->`, and is never edited by hand; the prose around them is.
+# `<!-- gen-crate-graph.sh: end -->`, the graph after `<!-- gen-crate-graph.sh: graph -->`, the
+# table after `<!-- gen-crate-graph.sh: programs -->`, and is never edited by hand; the prose
+# around them is.
 #
-#   crate-graph.sh [--check] [document]
+#   gen-crate-graph.sh [--check] [document]
 #
 # The programs are the crates with a binary. They are left out of the graph, as their arrows would
 # reach every crate; the table names what each depends on directly, said against the graph, and
@@ -119,13 +120,13 @@ printf '%s\n' "$graph" > "$written/graph"
 printf '%s\n' "$programs" > "$written/programs"
 awk -v parts="$written" '
     function fail(message) {
-        print "crate-graph.sh: " FILENAME ": " message > "/dev/stderr"
+        print "gen-crate-graph.sh: " FILENAME ": " message > "/dev/stderr"
         failed = 1
         exit 1
     }
-    /^<!-- crate-graph\.sh: [a-z]+ -->$/ {
+    /^<!-- gen-crate-graph\.sh: [a-z]+ -->$/ {
         part = $0
-        sub(/^<!-- crate-graph\.sh: /, "", part)
+        sub(/^<!-- gen-crate-graph\.sh: /, "", part)
         sub(/ -->$/, "", part)
         if (part == "end") {
             if (inside == "") fail("line " NR ": an end without a mark before it")
@@ -153,7 +154,8 @@ awk -v parts="$written" '
 
 if [ -n "$check" ]; then
     if ! cmp -s "$written/document" "$document"; then
-        echo "crate-graph.sh: docs/CRATES.md is not up to date; run scripts/crate-graph.sh" >&2
+        echo "gen-crate-graph.sh: docs/CRATES.md is not up to date;" \
+            "run scripts/gen-crate-graph.sh" >&2
         exit 1
     fi
 else

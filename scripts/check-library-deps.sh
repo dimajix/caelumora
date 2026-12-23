@@ -10,7 +10,7 @@
 # named on stderr, with what it links, and the script fails if there is one, or if `cargo tree`
 # fails.
 #
-#   library-deps.sh
+#   check-library-deps.sh
 set -eu
 
 cd "$(git rev-parse --show-toplevel)"
@@ -29,7 +29,7 @@ refuse() {
     found=$2
     for crate in $forbidden; do
         if printf '%s\n' "$found" | grep -qx "$crate"; then
-            echo "library-deps.sh: $what depends on $crate" >&2
+            echo "check-library-deps.sh: $what depends on $crate" >&2
             failed=1
         fi
     done
@@ -45,18 +45,19 @@ for crate in $both_levels; do
 done
 if dependencies -p caelumora-domain | grep -vx 'caelumora-domain\|caelumora-factory' \
     | grep -q '^caelumora-'; then
-    echo "library-deps.sh: caelumora-domain depends on a crate of Caelumora but the factory" >&2
+    echo "check-library-deps.sh: caelumora-domain depends on a crate of Caelumora" \
+        "but the factory" >&2
     failed=1
 fi
 allowed='caelumora-api\|caelumora-domain\|caelumora-factory'
 if dependencies -p caelumora-api | grep -vx "$allowed" | grep -q '^caelumora-'; then
-    echo "library-deps.sh: caelumora-api depends on a crate of Caelumora but the domain" \
+    echo "check-library-deps.sh: caelumora-api depends on a crate of Caelumora but the domain" \
         "and the factory" >&2
     failed=1
 fi
 for crate in caelumora-microkernel caelumora-factory; do
     if dependencies -p "$crate" | grep -vx "$crate" | grep -q '^caelumora-'; then
-        echo "library-deps.sh: $crate depends on a crate of Caelumora" >&2
+        echo "check-library-deps.sh: $crate depends on a crate of Caelumora" >&2
         failed=1
     fi
 done

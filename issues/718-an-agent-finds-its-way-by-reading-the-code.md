@@ -1,6 +1,6 @@
 # 718 — An agent finds its way by reading the code
 
-**Status:** in progress
+**Status:** done
 **Type:** feature
 **Priority:** medium
 **Area:** Maintenance
@@ -101,6 +101,8 @@ they are no part of the rulebook. What the rulebook gains is the pointer to them
 7. A script that rewraps a paragraph, a list item or a comment by the rules, and refuses what it
    cannot rewrap safely, so that its result is read only where it reports. Done before steps 5 and
    6: every change to a document needs it.
+8. Every script named by what it does, verb first: `gen-` for what writes a generated file,
+   `check-` for what fails where a rule is broken, `list-` for what lists and never fails.
 
 ## Done when
 
@@ -114,6 +116,7 @@ they are no part of the rulebook. What the rulebook gains is the pointer to them
   the others.
 - A block of prose is rewrapped by a script that changes nothing but its line breaks, tested by
   cases of its own.
+- A script's name says what it does.
 
 ## History
 
@@ -213,3 +216,17 @@ they are no part of the rulebook. What the rulebook gains is the pointer to them
   are read by `read_heading`, which strips the closing `#`s once, for `glossary.sh` and
   `read-section.sh` alike. Code spans are not broken, which CODING-GUIDELINES.md now says beside
   links. STORAGE.md says that a transcript tells the head of every thread.
+- **2026-12-23** — Step 8, added by the maintainer after step 6: every script is named by what it
+  does, verb first. The generators are `scripts/gen-module-map.sh`, `scripts/gen-crate-graph.sh`,
+  `issues/gen-index.sh` (was `issues/generate.sh`) and `licenses/gen-licenses.py` (was
+  `licenses/generate.py`), which the review found among the generators. The checks are
+  `scripts/check-…` (wrapping, code-width, comment-issues, documents, glossary, import-blocks,
+  library-deps, member-visibility, rules-size, tuple-bindings, public-api). `scripts/type-size.sh`
+  and `scripts/outdated.sh`, which never fail, are `scripts/list-large-types.sh` and
+  `scripts/list-outdated.sh`. The scripts that read and `rewrap.sh` kept their names, and so did the
+  files that scripts only load, `scripts/crates.sh` and the awk files. AGENTS.md has one rule for it
+  in place of a verb for scripts that do something beside a check named by what it checks; tests and
+  the files scripts only load are named by their subject. The marks of the generated parts of
+  CRATES.md are renamed with their script. Issues and `work/` keep the old names; INDEX.md quotes
+  them from the issues.
+- **2026-12-23** — Done: every step is made, and each condition of *Done when* holds.

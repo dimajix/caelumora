@@ -2,7 +2,7 @@
 # Says which dependencies are behind their newest versions, for the update made once a month
 # (docs/CRATES.md, "Keeping the dependencies up to date", issue 620). It changes nothing.
 #
-#   outdated.sh
+#   list-outdated.sh
 #
 # Of the Rust crates, a dry run of `cargo update`: `Updating` names a crate the update raises
 # within the ranges of the manifests, `Unchanged` one whose newer version lies outside them - a new
