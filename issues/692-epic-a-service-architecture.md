@@ -52,8 +52,12 @@ The steps of the design's section 11, each reviewed and committed on its own:
     [696](696-the-subjects-into-crates-of-their-own.md), the first move bringing the microkernel
     with the policies, the event bus, the secrets, the stores and the kernel:
     [693](693-the-microkernel-beside-the-kernel.md).
-6.  **The sessions service's client API:**
-    [673](673-the-rest-routes-act-on-running-loops.md), with the person's actor.
+6.  **The sessions service's client API:** [673](673-the-rest-routes-act-on-running-loops.md), with
+    the person's actor. With it the checks of the reach (design, section 5) that no step has yet:
+    the circles of the agent side and the roles `Procedure` and `Component` in the microkernel, the
+    frontends' declarations (`FrontendDecl`), the table `[workspace.metadata.reach]` with its script
+    in place of `scripts/check-library-deps.sh`, and a check that an interface hands out nothing
+    past the reach of its client.
 7.  **One container:** [697](697-one-container-for-services-and-components.md).
 8.  **The words of the cut:** service, plugin, library and system service sharpened and told
     apart. They mix independent axes today: where a part is registered and made (the
@@ -78,6 +82,16 @@ it stays with epic 632.
 - The steps 3 to 7 are done, 684 with step 3: today's kernel is gone, its subjects are services
   in crates of their own, and everything is wired through the microkernel.
 - Step 8 is done: each axis of the cut has one word, in the code and the documents.
+- The reach of the design's section 5 is checked, not held by review:
+  - every row of its table is held by the wiring, each by a test that a client of a role it does
+    not admit is refused;
+  - a frontend is handed only the interfaces it declares, each a subject's API, and the
+    declarations measure what the APIs offer;
+  - the circle of every crate is given in `[workspace.metadata.reach]` and checked by a script
+    over `cargo metadata`, which replaced `scripts/check-library-deps.sh`;
+  - an interface hands out nothing its client's reach does not admit, checked by a tool: a
+    subject's API names in its signatures the types of APIs, of the domain and of the wire alone,
+    no manager, lifecycle or store.
 
 ## History
 
@@ -132,3 +146,11 @@ it stays with epic 632.
 - **2026-12-23** — Step 8 added by the maintainer, from the glossary of issue
   [718](718-an-agent-finds-its-way-by-reading-the-code.md): the words service, plugin, library and
   system service mix independent axes and are sharpened with the cut that moves them.
+
+- **2026-12-23** — The maintainer decided that the reach is part of *Done when*: the design states
+  it (section 5), but the epic could have been closed without it being checked. The checks no step
+  had are given to step 6. Found with the plan of
+  [722](722-the-projects-into-a-service-of-their-own.md): the kernel hands the frontends the
+  `AgentManager` and the `ProjectManager` whole (`Kernel::agent_manager`), which the wiring cannot
+  see, and with them `AgentManager::exists` and `live_personality`, which read in the system's name;
+  they wait for the APIs of step 6.
