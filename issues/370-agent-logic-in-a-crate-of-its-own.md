@@ -408,3 +408,8 @@ crate reaches the environment through the doors named above and nothing else.
   `AgentKinds`, by which the sessions service builds an agent's actor past it, becomes the kinds of
   actors, which the persons register with too; the agent side's runtime, `caelumora-agents` today,
   is renamed `caelumora-cognition`, and `caelumora-agents` names the platform's agents.
+- **2026-12-23** — The crate is cut by its kinds of agent
+  ([720](720-the-agents-logic-cut-by-its-kinds-of-agent.md)): `caelumora-agent-body`, what every
+  agent is, and `caelumora-agent-internal` and `caelumora-agent-external`. What the kinds use of
+  the body is public, since a crate builds a kind of agent by it; reach is limited by who holds an
+  instance, the actor alone.

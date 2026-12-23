@@ -148,9 +148,9 @@ The graph is not only what has grown, but holds rules of the design:
     or `caelumora-store` (issues 516, 517): it reaches the kernel through the API alone, and nothing
     that decides is there for it to name. `scripts/check-library-deps.sh` checks it, from the
     pre-commit hook, for the libraries and for the library side of the crates that are a plugin and
-    a library at once - without their features, and with `library` alone. `caelumora-agents` links
-    the kernel and the stores only with `test-support`, the feature its tests and those of other
-    libraries build the kernel's world with.
+    a library at once - without their features, and with `library` alone. The agents' crates
+    (`caelumora-agent-body`, `-internal`, `-external`) link the kernel only with `test-support`, the
+    feature their tests and those of other libraries build the kernel's world with.
 *   `caelumora-microkernel` and `caelumora-factory` link no crate of the workspace: the one wires
     services by type, the other makes a backend or a component of its configuration, and neither
     knows a subject. `scripts/check-library-deps.sh` checks it.

@@ -1,8 +1,8 @@
 # Permission Checks
 
-This document is the map of every place where the kernel asks a permission question: which act
-asks, in whose name, what, which concept decides it, by which of the five reasons it is asked, and
-where the same question is asked again on the way. It records what the code does at the end of issue
+This document is the map of every place where the kernel asks a permission question: which act asks,
+in whose name, what, which concept decides it, by which of the five reasons it is asked, and where
+the same question is asked again on the way. It records what the code does at the end of issue
 [304](../issues/304-review-of-the-permission-concept.md) (2026-10-11), redone from the code, and
 brought up to date by issues [312](../issues/312-order-and-reach-not-everywhere.md),
 [322](../issues/322-clearance-decided-outside-the-store.md) and
@@ -10,11 +10,11 @@ brought up to date by issues [312](../issues/312-order-and-reach-not-everywhere.
 across objects is a procedure's. The rules it is measured against - the three decisions, the order,
 the five reasons to ask - are in [SECURITY.md](SECURITY.md#where-permission-checks-go) and
 [CONFIDENTIALITY.md](CONFIDENTIALITY.md); which permissions each action needs is asserted by the
-security suite (`caelumora-kernel/tests/security_suite.rs`, issue 198; an agent's actions in
-`caelumora-agents/tests/security_suite.rs`, issue 370), the questions in order only where their
-order or number is a test's point (issue 633): how often a question is asked, and where it is asked
-again, this map records, the suite only there. A new action, or a change to what one asks, changes
-this map as it changes the suite.
+security suite (`caelumora-kernel/tests/security_suite.rs`, issue 198; an agent's actions in the
+`tests/security_suite.rs` of `caelumora-agent-internal` and `caelumora-agent-external`, issue 370),
+the questions in order only where their order or number is a test's point (issue 633): how often a
+question is asked, and where it is asked again, this map records, the suite only there. A new
+action, or a change to what one asks, changes this map as it changes the suite.
 
 ## The concepts
 

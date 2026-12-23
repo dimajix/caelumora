@@ -38,8 +38,8 @@ reported.
     registers through its `LibraryBuilder`, asks through `ActorRuntime`, `WorkRuntime`,
     `Situation` and `Turn`, and reads through the readers.
 *   A new act in someone's name, or a change of what an act asks, comes with its test in the
-    security suite (`caelumora-kernel/tests/security_suite.rs`, an agent's in
-    `caelumora-agents/tests/security_suite.rs`; a plugin's in its own tests in the suite's world,
+    security suite (`caelumora-kernel/tests/security_suite.rs`, an agent's in the
+    `tests/security_suite.rs` of its kind's crate; a plugin's in its own tests in the suite's world,
     [SECURITY.md](SECURITY.md#the-security-suite)).
 *   A test uses what the code offers its callers; what only tests use stands in a `testing`
     module or a guarded `impl` block ([Testing](#testing)).
@@ -423,7 +423,7 @@ is a [finding](../AGENTS.md#findings), and no visibility is widened for it.
 
 *   **Placement:** unit tests in `#[cfg(test)] mod tests` at the end of the file; integration tests
     in the crate's `tests/`, or `examples/` where they document. Actor tests of a running channel in
-    the kernel's `session/channel/tests/`, agents' in `caelumora-agents`' `channel_tests/`.
+    the kernel's `session/channel/tests/`, agents' in the `channel_tests` of their kind's crate.
 *   **Shared fixtures** live in a `testing` module of the module they build, never loose in
     `lib.rs`: `#[cfg(test)] mod testing` with `pub(super)` items for its own subtree,
     `#[cfg(test)] pub(crate)` for the crate, `#[cfg(any(test, feature = "test-support"))] pub`

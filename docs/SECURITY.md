@@ -709,7 +709,7 @@ request a work answers is the library's word, as the work is (`ActorRuntime::wor
 it says carries a person's call is given that person whole, live and from the history
 (`Envelope::apart`, `Recorded::as_seen_by`), is its word as well, as the visibility it withholds the
 call by from everybody else is: a library that would hand a call to someone could as well publish it
-to all. That what it writes is classified at least as what it has seen is kept by `caelumora-agents`
+to all. That what it writes is classified at least as what it has seen is kept by the agents' crates
 (`Work::see`). The kernel would have to track every turn and read a library's configuration to check
 these, taking the agents' logic over. What the kernel answers when asked - the policy, the rules of
 the places - holds whatever a library's flags say, and the bounds above whatever it states. A
@@ -737,8 +737,8 @@ it to them alone otherwise (`EventRefused`, issue 567).
 ## The security suite
 
 `caelumora-kernel/tests/security_suite.rs` runs the whole kernel with the ownership policy, as a
-frontend does - and `caelumora-agents/tests/security_suite.rs` the actions of agents, in the same
-world with the agents' library -, with users of different permissions. Its policy records every
+frontend does - and the `tests/security_suite.rs` of the agents' kinds their actions, in the same
+world with the agents' libraries -, with users of different permissions. Its policy records every
 question it is asked, with the context it was asked in and the answer it gave
 (`caelumora_kernel::testing::Checks`): a decision as `yes` or `no`, a question that answers data -
 how far someone is cleared, what of a channel may be copied (`Reading`) - with how far, `whole` or

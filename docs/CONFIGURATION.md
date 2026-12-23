@@ -135,10 +135,12 @@ What the kernel tells a model in prose - its prompt parts, the descriptions of i
 told of a tool call - are the texts of the prompt catalogue (issue 57, see
 [AGENT-TURN.md](AGENT-TURN.md#the-prompt-catalogue)), compiled in, one file per namespace: the
 kernel's (`caelumora-domain/src/prompts.yaml`), the agents': `agent_body` for the prompt parts any
-agent may be given (`caelumora-agents/src/prompt/prompts.yaml`) and `agent_internal` for an agent
-whose model runs here (`caelumora-agents/src/prompts.yaml`), and those of the plugins and libraries
-(`skills`, `compaction`, `tool_workspace`, `tool_image`, `tool_attachment`, `tool_web`, `functions`,
-`artifacts`, `decision`, each in its `src/prompts.yaml`). `prompts` names variants of them:
+agent may be given (`caelumora-agent-body/src/prompts.yaml`) and `agent_internal` for an agent whose
+model runs here (`caelumora-agent-internal/src/prompts.yaml`), and those of the plugins and
+libraries (`skills`, `compaction`, `tool_workspace`, `tool_image`, `tool_attachment`, `tool_web`,
+`functions`, `artifacts`, `memory`, `notes`, `subagents`, `decision`, each in its
+`src/prompts.yaml`, and `program` in `caelumora-agent-body/src/program_prompts.yaml`). `prompts`
+names variants of them:
 
 ```yaml
 prompts:

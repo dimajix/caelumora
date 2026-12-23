@@ -1,6 +1,6 @@
 # 720 — The agents' logic cut by its kinds of agent
 
-**Status:** open
+**Status:** done
 **Type:** refactoring
 **Priority:** medium
 **Area:** Code structure
@@ -117,3 +117,6 @@ the state, and a rename followed by a cut changes every import twice.
   some 130 items the compiler named at the crates' borders. A detached body takes the runtime of
   its kind's tests (`AgentBody::detached`), so that they have their kind's texts. The tests are
   split by crate, the security suite with them; none is lost.
+- **2026-12-23** — Done. The documents name the three crates; `caelumora-agents` names nothing
+  now and is free for the platform's agents (issue
+  [696](696-the-subjects-into-crates-of-their-own.md)).

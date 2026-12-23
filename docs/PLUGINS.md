@@ -67,9 +67,10 @@ the kernel from being built, as no plugin binds what its component reaches.
 
 A test builds the kernel with `testing::TestKernel`, naming the plugins, those of the microkernel
 (`platform`) and the libraries it needs (issue 375). A test of the agents' logic names the agents'
-library; the kernel's own tests name scripted agents (`testing::ScriptedAgents`, a library, issue
-370) where an agent takes part, so that they test what the kernel does with an agent, not what an
-agent does. A backend's factory is registered in the backends of the service it serves
+libraries (`caelumora_agent_internal::testing::InternalAgents`, or `AgentBodyLibrary` with
+`ExternalAgentLibrary`); the kernel's own tests name scripted agents (`testing::ScriptedAgents`, a
+library, issue 370) where an agent takes part, so that they test what the kernel does with an agent,
+not what an agent does. A backend's factory is registered in the backends of the service it serves
 (`Backends<dyn WorkspaceStorage>`, say) with the struct of its parameters, which implements
 `Params` - `NoParams` for a type that takes none -, is given them read and checked, one it does not
 take refused before it is called, and asks the services it is given - the policies, the
@@ -88,12 +89,13 @@ take refused before it is called, and asks the services it is given - the polici
 *   adds the texts it gives models to the prompt catalogue (`prompts()`, issue 57), under a
     namespace of its own, from a file it compiles in - `decision` from its `src/prompts.yaml`, as a
     library adds its own (`LibraryBuilder::add_prompts`): the agents' `agent_body` from
-    `caelumora-agents/src/prompt/prompts.yaml` and `agent_internal` from
-    `caelumora-agents/src/prompts.yaml`; `skills`, `compaction`, `tool_workspace`, `artifacts`,
-    `memory`, `notes`, `tool_image`, `tool_attachment`, `tool_web` and `functions` from a
-    `src/prompts.yaml` of their own -; its component kinds that write for a model use the catalogue
-    as a service (see [AGENT-TURN.md](AGENT-TURN.md#the-prompt-catalogue)). A tool that names
-    another plugin's tool writes its name as text: it does not know it as a value;
+    `caelumora-agent-body/src/prompts.yaml` and `agent_internal` from
+    `caelumora-agent-internal/src/prompts.yaml`; `skills`, `compaction`, `tool_workspace`,
+    `artifacts`, `memory`, `notes`, `subagents`, `tool_image`, `tool_attachment`, `tool_web` and
+    `functions` from a `src/prompts.yaml` of their own, `program` from
+    `caelumora-agent-body/src/program_prompts.yaml` -; its component kinds that write for a model
+    use the catalogue as a service (see [AGENT-TURN.md](AGENT-TURN.md#the-prompt-catalogue)). A tool
+    that names another plugin's tool writes its name as text: it does not know it as a value;
 *   is handed the storages of content (`content_storages`, issue 282) for what it keeps beyond
     documents - the versions of artifacts -, under a key space of its own;
 *   makes the backends its own service is served by, which other plugins may bring, from its section
@@ -173,29 +175,31 @@ agent unless a library brings them (`World::with(plugins, libraries, …)`).
 ## What a library is
 
 A library (issue [516](../issues/516-the-runtime-trusts-the-agents-linked-into-it.md)) is a crate of
-the agent side: what runs an agent - `caelumora-agents`, the essential one, which brings the kinds
-of agent and the built-in components (issue 370) - or brings components for an agent's facets -
-`caelumora-tool-mcp` (issue 325), `caelumora-tool-openapi` (issue 252), `caelumora-a2a` (issue 326),
-`caelumora-tool-workspace` (issue 428), `caelumora-compaction` (issue 464), `caelumora-tool-image`
-(issue 525), `caelumora-tool-attachment` (issue 533), `caelumora-tool-web` (issue 544), or functions
-for an agent's tools and a person's commands alike - `caelumora-functions` (issue 645) -, and the
-library sides of `caelumora-skills`, `caelumora-artifacts`, `caelumora-memory` and `caelumora-notes`
-(`SkillsLibrary`, `ArtifactsLibrary`, `MemoryLibrary`, `NotesLibrary`). It is linked into the
-program as a plugin is, but trusted for its honesty alone: the kernel enforces access to its
-resources in the name of the library's actors, and what the library states - the labels and content
-of what it writes, the bounds it checks on its side, an agent's transcript - is its word, and it is
-reviewed as kernel code is (see [SECURITY.md](SECURITY.md#where-permission-checks-go)). It is
-designed as if it ran in a process of its own and reached the kernel through the API alone; what the
-API offers a library has to pass the test "would this work across a process boundary?" (see
+the agent side: what runs an agent - `caelumora-agent-body` and the crates of the kinds of agent,
+`caelumora-agent-internal` with the built-in components only it is given, and
+`caelumora-agent-external`, the essential ones (issues 370, 720) - or brings components for an
+agent's facets - `caelumora-tool-mcp` (issue 325), `caelumora-tool-openapi` (issue 252),
+`caelumora-a2a` (issue 326), `caelumora-tool-workspace` (issue 428), `caelumora-compaction` (issue
+464), `caelumora-tool-image` (issue 525), `caelumora-tool-attachment` (issue 533),
+`caelumora-tool-web` (issue 544), or functions for an agent's tools and a person's commands alike -
+`caelumora-functions` (issue 645) -, and the library sides of `caelumora-skills`,
+`caelumora-artifacts`, `caelumora-memory` and `caelumora-notes` (`SkillsLibrary`,
+`ArtifactsLibrary`, `MemoryLibrary`, `NotesLibrary`). It is linked into the program as a plugin is,
+but trusted for its honesty alone: the kernel enforces access to its resources in the name of the
+library's actors, and what the library states - the labels and content of what it writes, the bounds
+it checks on its side, an agent's transcript - is its word, and it is reviewed as kernel code is
+(see [SECURITY.md](SECURITY.md#where-permission-checks-go)). It is designed as if it ran in a
+process of its own and reached the kernel through the API alone; what the API offers a library has
+to pass the test "would this work across a process boundary?" (see
 [ARCHITECTURE.md](ARCHITECTURE.md#principles)). A library links the kernel's API (`caelumora-api`),
 the domain and other libraries, never the kernel, `caelumora-security` or `caelumora-store`: they
-are dev-dependencies of its tests alone, which build the kernel's world - for `caelumora-agents` its
-`testing` too, under `test-support` -, which `scripts/check-library-deps.sh` checks, run by the
-pre-commit hook. It implements `caelumora_api::library::Library` - a name for messages and
-`register` -, and the programs list it in `libraries()`, the agents' library first, and register
+are dev-dependencies of its tests alone, which build the kernel's world - for the agents' crates
+their `testing` too, under `test-support` -, which `scripts/check-library-deps.sh` checks, run by
+the pre-commit hook. It implements `caelumora_api::library::Library` - a name for messages and
+`register` -, and the programs list it in `libraries()`, the agents' libraries first, and register
 each with `KernelBuilder::library` once their plugins registered. A library may be built with what
-only the program knows: `ProgramLibrary` of `caelumora-agents` with the file the program logs to,
-which a program lists only where it logs to a file (see
+only the program knows: `ProgramLibrary` of `caelumora-agent-body` with the file the program logs
+to, which a program lists only where it logs to a file (see
 [AGENT-TURN.md](AGENT-TURN.md#the-programs-log)). A library registers with a `LibraryBuilder`, a
 trait of the API the kernel implements, which offers what a library registers and nothing of the
 kernel - no store, no policy, no secret, no controller:
@@ -205,8 +209,9 @@ kernel - no store, no policy, no secret, no controller:
     actors - an `AgentFactory`, from the agent's `ActorRuntime` and its components, which the kernel
     built (`agent_factory`) -, which facets their components are asked for and on which defaults
     they are built, and in how many threads of a channel they take part (`Threads`). Kinds of agent
-    are the agent side's: a plugin registers none. The agents' library registers both kinds there
-    are; a program without it runs no agent. A kind registered again is refused, not replaced;
+    are the agent side's: a plugin registers none. Each kind's library registers its kind
+    (`InternalAgentLibrary`, `ExternalAgentLibrary`); a program without them runs no agent. A kind
+    registered again is refused, not replaced;
 *   its texts (`add_prompts`), under a namespace of its own, as a plugin adds its - and nothing else
     of the catalogue: its variants are the configuration's;
 *   its section of the configuration (`config::<C>(name)`, over `section`), under `libraries`;
@@ -358,17 +363,18 @@ The kernel decides what a person is told of an error by the types it knows -
 `caelumora_kernel::error::user_message` for the user of a command and the TUI, and
 `From<anyhow::Error> for ApiError` for the REST API -, and a plugin's types are not among them:
 inside an `anyhow`, whatever a plugin's error says is shown as a failure that points to the log. The
-agents' library, which defines the facets most plugins serve, is a judge of its own in this: what an
-agent's owner is told when an answer fails is judged first by the kind of agent that answered, which
-knows the error types of its own facets, then by `caelumora_agent_body::error`, which knows those of
-the facets every agent has, and by the API's judgement for the rest (`failure_message_with`,
-`caelumora_api::error::user_message_with`, issues 370, 516). A registry of judgements the plugins
-add is not needed, and would be the registry of downcasts rejected below. A library may define a
-facet in turn that other libraries serve - `caelumora-compaction` the `KnowledgeRestorer`, which the
-`skills` and `workspace` components serve (issues 464, 538) -: they depend on it and answer in its
-error type, `CompactionError`, as they answer the agents in theirs; what is shown of it, the
-defining library decides where it answers the agents - the `compaction` component carries its text
-into the `ToolError` of its operation `compact`, whether the agent or a person invokes it.
+agents' libraries, which define the facets most plugins serve, are judges of their own in this: what
+an agent's owner is told when an answer fails is judged first by the kind of agent that answered,
+which knows the error types of its own facets, then by `caelumora_agent_body::error`, which knows
+those of the facets every agent has, and by the API's judgement for the rest
+(`failure_message_with`, `caelumora_api::error::user_message_with`, issues 370, 516). A registry of
+judgements the plugins add is not needed, and would be the registry of downcasts rejected below. A
+library may define a facet in turn that other libraries serve - `caelumora-compaction` the
+`KnowledgeRestorer`, which the `skills` and `workspace` components serve (issues 464, 538) -: they
+depend on it and answer in its error type, `CompactionError`, as they answer the agents in theirs;
+what is shown of it, the defining library decides where it answers the agents - the `compaction`
+component carries its text into the `ToolError` of its operation `compact`, whether the agent or a
+person invokes it.
 
 So the trait names its error type, and the plugin translates its own error into it where it
 answers - deciding there what may be shown, what is a refusal and what is a failure:

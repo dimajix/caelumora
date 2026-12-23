@@ -135,3 +135,7 @@ microkernel checks hold for the kernel's own subjects.
 - **2026-12-23** — The content's step is done ([719](719-the-content-into-a-service-of-its-own.md)):
   the storages of content are the service `content` of `caelumora-content`, and the kernel is handed
   them by the wiring.
+- **2026-12-23** — The agent side's runtime is cut by its kinds of agent
+  ([720](720-the-agents-logic-cut-by-its-kinds-of-agent.md)), in place of its renaming to
+  `caelumora-cognition`: `caelumora-agent-body` and the kinds `caelumora-agent-internal` and
+  `caelumora-agent-external`. `caelumora-agents` is free for the platform's agents.

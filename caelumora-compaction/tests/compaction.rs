@@ -1,7 +1,8 @@
 //! Compaction through the whole kernel (issues 16, 284, 464): the library joined to the world of
 //! the security suite - the ownership policy, recording what it is asked, and alice, bob and carol
-//! (`caelumora_kernel::testing`) - with the agents' library. An agent compacts on its own as an
-//! activity before a model call, and when its owner asks with `/compact`.
+//! (`caelumora_kernel::testing`) - with the agents whose model runs here (`InternalAgents`). An
+//! agent compacts on its own as an activity before a model call, and when its owner asks with
+//! `/compact`.
 #![expect(
     clippy::unwrap_used,
     clippy::expect_used,

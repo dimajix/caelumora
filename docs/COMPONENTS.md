@@ -378,7 +378,7 @@ consumes it among them, such as the `ToolExecutor` (`tool/executor.rs`):
 |---|---|
 | `tool/` | components that give tools (`ask_user`, `sleep`, ...), and what tools share - the bridge by which functions are tools among it (`functions.rs`) |
 | `command/` | command providers (`help`, and the command groups `participant`, `agent` and `channel`) |
-| `prompt/` | prompt providers (`system_prompt`, `channel_participants`, ...) and the context providers (`turn_context`, `external_context`), with what their parts share (`Prompt`) and the agents' texts in the prompt catalogue (`PROMPTS`) |
+| `prompt/` | prompt providers (`system_prompt`, `channel_participants`, ...) and the context providers (`turn_context`, `external_context`), with what their parts share (`Prompt`) |
 | `moderator/` | the moderator and its responder policies |
 | `external/` | the facet through which an external agent is reached, and no kind: each protocol is a library (`a2a_agent` in `caelumora-a2a`) |
 | `components/` | everything else, and every component that offers several facets |
@@ -563,7 +563,7 @@ text.
 | `artifacts` | `ToolProvider` | `requires_approval` (`true`; `false` - `"unless_read_only"` asks too, since publishing changes what is kept), `description` (built in) | Of the library of `caelumora-artifacts` (`ArtifactsLibrary`), registered where it is joined. `publish_artifact`: a file of the session's workspace published as a version of an artifact, kept beyond the workspace ([TOOLS.md](TOOLS.md#artifacts)). Offered where the turn may use a workspace in its channel and a storage of content is configured. |
 | `system_prompt` | `PromptProvider` | `prompt` (required), `title` (none; required at `given`), `position` (`start`), `classification` (public) | A fixed prompt part, under `[title]` if one is named. |
 | `channel_briefing` | `PromptProvider` | `position` (`start`) | Tells the agent the names and ids of its session and channel and what they are for, as their owners wrote it ([AGENT-TURN.md](AGENT-TURN.md#the-session-and-channel)). |
-| `program_log` | `PromptProvider` | `position` (`start`) | Of `ProgramLibrary` in `caelumora-agents`, which a program lists with the file it logs to - the terminal does: tells the agent that file, what it holds, and the ids of its session and channel to look for there ([AGENT-TURN.md](AGENT-TURN.md#the-programs-log)). |
+| `program_log` | `PromptProvider` | `position` (`start`) | Of `ProgramLibrary` in `caelumora-agent-body`, which a program lists with the file it logs to - the terminal does: tells the agent that file, what it holds, and the ids of its session and channel to look for there ([AGENT-TURN.md](AGENT-TURN.md#the-programs-log)). |
 | `store_directories` | `PromptProvider` | `position` (`start`) | Tells the agent the directory the program keeps its data below and those of its session and channel, where a backend beside the stores tells where they keep what lies in a scope - `home` has one -, else nothing ([AGENT-TURN.md](AGENT-TURN.md#where-the-program-keeps-its-data)). Reads the kernel's `StoreDirectoriesReader`. |
 | `channel_language` | `PromptProvider` | `position` (`start`) | Tells the agent the language its channel's conversation is held in ([AGENT-TURN.md](AGENT-TURN.md#the-channels-language)). |
 | `current_time` | `PromptProvider` | `position` (`before_turn_input`) | Tells the agent the current date and time in its session's time zone ([AGENT-TURN.md](AGENT-TURN.md#the-current-time)). |

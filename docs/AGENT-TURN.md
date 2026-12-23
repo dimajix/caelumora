@@ -313,13 +313,13 @@ The agent's state in its channel is its `AgentChannelState` - its record (`Agent
 transcript, the texts of its prompt parts, the tools offered, the frames of its contexts, the
 numbers of its attachments) and its part of each thread -, as the domain stores it and the kernel
 reads it; its notes and its memory across channels plugins keep, system services the turn reaches
-through their readers and writers (see [MEMORY.md](MEMORY.md)). Its one owner is its
-`AgentChannel` (`caelumora-agents`, issue 653), which holds it and the rules by which it is kept,
-for both kinds of agent: the threads it takes part in, its turns, and how what it hears, says and
-is given is recorded - with what it recorded to tell the channel. A `TurnUnderWay` is what the
-actor works on its `AgentChannel` through while a turn is under way, and only then: between turns
-the actor works on it itself, and taking a turn over or giving it up uses it up. No component is
-handed it: a step of the turn reads the turn's view (`Turn`, issue 667).
+through their readers and writers (see [MEMORY.md](MEMORY.md)). Its one owner is its `AgentChannel`
+(`caelumora-agent-body`, issue 653), which holds it and the rules by which it is kept, for both
+kinds of agent: the threads it takes part in, its turns, and how what it hears, says and is given is
+recorded - with what it recorded to tell the channel. A `TurnUnderWay` is what the actor works on
+its `AgentChannel` through while a turn is under way, and only then: between turns the actor works
+on it itself, and taking a turn over or giving it up uses it up. No component is handed it: a step
+of the turn reads the turn's view (`Turn`, issue 667).
 
 What a turn does to the state - beginning, saying something, being given something, finishing,
 giving up - is a rule of the `AgentChannel` (`AgentChannel::begin_turn`, `offer_tools`, `said`,
@@ -1022,7 +1022,7 @@ that says nothing is no part. The personality's own system prompt stays as writt
 What the prompt parts say is kept apart from the code that fills them in, in the prompt catalogue
 (`PromptCatalogue` in `caelumora-domain`, issue 57), so that a text can be tuned without a change of
 code. Every crate brings its texts in a YAML file it compiles in - the prompt parts'
-`caelumora-agents/src/prompt/prompts.yaml` - and adds them under its namespace when its plugin or
+`caelumora-agent-body/src/prompts.yaml` - and adds them under its namespace when its plugin or
 library registers (`KernelBuilder::prompts`, `LibraryBuilder::add_prompts`):
 `agent_body.channel_participants` is the roster. The catalogue is a service of the kernel. The
 kernel's texts are the namespace `kernel` (`caelumora-domain/src/prompts.yaml`): what the
@@ -1177,11 +1177,11 @@ The channel's name is part of the channel, so the part is classified as the chan
 ### The program's log
 
 `program_log` tells the agent the file the program writes its log to, and that what it writes about
-its session and its channel carries their ids, so that an agent asked what went wrong can search
-for them there with a shell that reaches the file. Where the log lies only the program knows -
-its `logging.file`, or its own default ([CONFIGURATION.md](CONFIGURATION.md)) -, so the kind is not
-the agents' library's but `ProgramLibrary`'s, which the program builds with the file it logs to:
-the terminal lists it, the REST server none. The log holds every session, user and channel of the
+its session and its channel carries their ids, so that an agent asked what went wrong can search for
+them there with a shell that reaches the file. Where the log lies only the program knows - its
+`logging.file`, or its own default ([CONFIGURATION.md](CONFIGURATION.md)) -, so the kind is not
+`AgentBodyLibrary`'s but `ProgramLibrary`'s, which the program builds with the file it logs to: the
+terminal lists it, the REST server none. The log holds every session, user and channel of the
 program, so the part comes only where a personality wires it, and says so.
 
 ### Where the program keeps its data
