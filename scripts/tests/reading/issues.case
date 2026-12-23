@@ -1,0 +1,4 @@
+find-issues.sh c.rs
+    7    2  open         Seven
+    5    2  done         Five
+exit 0

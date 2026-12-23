@@ -401,7 +401,7 @@ the kernel's with the reason, never the failure's message; of a failed tool call
 *   Every crate logs through `tracing`, never `log`; records of dependencies that use `log` are
     forwarded into it. Only the programs install a subscriber, through `caelumora_logging::init`;
     `caelumora-logging` alone depends on `tracing-subscriber`. `RUST_LOG` selects; the `logging`
-    section sets format and file ([CONFIGURATION.md](CONFIGURATION.md#logging)).
+    section sets format and file ([CONFIGURATION.md](CONFIGURATION.md)).
 *   Levels: `error!` aborts an act; `warn!` degraded but continuing; `info!` lifecycle transitions;
     `debug!` per event. What happens once per message or store access is `debug!` at most, once
     per streamed chunk `trace!`.

@@ -1,0 +1,8 @@
+read-item.sh items.rs Thing::run
+items.rs:11-15
+    11	    /// Runs the thing, e.g. now: not before.
+    12	    pub fn run(&self) -> u32 {
+    13	        let doubled = self.count * 2;
+    14	        doubled
+    15	    }
+exit 0

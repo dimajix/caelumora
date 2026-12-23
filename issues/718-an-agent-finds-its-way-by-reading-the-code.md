@@ -183,3 +183,33 @@ they are no part of the rulebook. What the rulebook gains is the pointer to them
   tool. The rule names the plugin that provides the server,
   `rust-analyzer-lsp@claude-plugins-official` with `rust-analyzer` on the `PATH`, and the reviewer
   is given the tool.
+- **2026-12-23** — Step 6: four scripts answer what the language server does not, each named by its
+  verb, as AGENTS.md now has it for a script that does something, beside a check named by what it
+  checks. `scripts/list-items.sh file.rs` lists the items of a Rust file with the line of their name
+  and the first sentence of their doc comment, and `scripts/read-item.sh file.rs item` prints one
+  item whole, found by its name, its path or an `impl` block's label; both read
+  `rust-analyzer symbols`, which needs no index, through `scripts/rust-items.awk`.
+  `scripts/read-section.sh file.md heading` prints a section of a document, found by its heading's
+  text, its anchor or a part of its text if only one heading holds it.
+  `scripts/find-issues.sh path…` lists the issues the commits that changed the files name, with
+  their status and title. The first sentence of a doc comment is found as the module map finds it:
+  the rule moved from `scripts/module-map.sh` to `scripts/prose.awk` (`first_sentence`), and the map
+  is the same. Their cases are in `scripts/tests/reading/`, run by `scripts/tests/reading.sh`; the
+  pre-commit hook now runs every test of `scripts/tests/` whenever a file of `scripts/` is part of a
+  commit. After the review: the test of the scripts leaves the index of a commit made by
+  `git commit -a` alone, which its repository of cases wrote before; a file without items lists
+  none; an `impl` for a reference or for `dyn Trait + '_` gives its items the path of the type it
+  refers to, or of the trait. The anchor of a heading is derived in one place, `anchor` of
+  `scripts/prose.awk`, and `scripts/glossary.sh` reads headings and code blocks as `read-section.sh`
+  does; until then it kept a closing `#` and read a fence only of backticks at the start of a line.
+  The rule of the language server no longer names `documentSymbol`, which `list-items.sh` replaces,
+  and the reviewer may run the scripts that read the code. Two links of the documents, found by
+  running `read-section.sh` over every link, led to no section: CODING-GUIDELINES.md to `#logging`
+  of CONFIGURATION.md, which has none, and STORAGE.md to the transcript as a chain of AGENT-TURN.md,
+  a tree since issue 602. A second review found code spans read in two ways and paired by line: one
+  reading of a code span, `span_at` of `scripts/prose.awk` (CommonMark: a run of backticks up to the
+  next run of as many), serves `first_sentence` and `unbroken`, and a line whose spans do not all
+  close in it keeps its spaces, so that a span broken across lines hides no place to break; headings
+  are read by `read_heading`, which strips the closing `#`s once, for `glossary.sh` and
+  `read-section.sh` alike. Code spans are not broken, which CODING-GUIDELINES.md now says beside
+  links. STORAGE.md says that a transcript tells the head of every thread.

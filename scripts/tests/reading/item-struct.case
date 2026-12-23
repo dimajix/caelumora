@@ -1,0 +1,9 @@
+read-item.sh items.rs Thing
+items.rs:3-8
+     3	/// A thing, with its doc comment of two sentences. Only the first is listed.
+     4	#[derive(Debug)]
+     5	pub struct Thing {
+     6	    /// How many there are.
+     7	    count: u32,
+     8	}
+exit 0

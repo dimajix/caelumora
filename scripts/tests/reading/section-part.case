@@ -1,0 +1,10 @@
+read-section.sh sections.md rules
+     7	### Its rules
+     8	
+     9	More words.
+    10	
+    11	```
+    12	## Not a heading
+    13	```
+    14	
+exit 0

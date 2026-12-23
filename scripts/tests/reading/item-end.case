@@ -1,0 +1,11 @@
+read-item.sh items.rs WorkRuntime::reader
+items.rs:34-36
+    34	    /// Reads, on one platform.
+    35	    #[cfg(unix)]
+    36	    pub fn reader(&self) {}
+
+items.rs:38-40
+    38	    /// Reads, on the other.
+    39	    #[cfg(not(unix))]
+    40	    pub fn reader(&self) {}
+exit 0

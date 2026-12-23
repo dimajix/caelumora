@@ -1,0 +1,3 @@
+read-item.sh items.rs doubled
+read-item.sh: no item doubled in items.rs
+exit 1

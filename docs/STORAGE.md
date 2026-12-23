@@ -592,9 +592,9 @@ named "state change" on purpose: a change of the state - what was said, noted, r
 against an update of the entity.
 
 *   A growing part records what was added: a chain tells the nodes added since it was last stored
-    and its head, the same form the whole chain is stored in (see
-    [AGENT-TURN.md](AGENT-TURN.md#the-transcript-as-a-chain)). Each node carries its position, and
-    a node is merged only at the position it has, or at the one after the last if it is new. A
+    and its head, a transcript the head of every thread, the same form the whole chain is stored in
+    (see [AGENT-TURN.md](AGENT-TURN.md#the-transcript-as-a-tree)). Each node carries its position,
+    and a node is merged only at the position it has, or at the one after the last if it is new. A
     position is a type of its own, `chain::Position` - its place in the order entries were added,
     across every branch of a transcript, written as its number -, and so is everything that
     addresses entries by one: a page and its cursor, a delivery, a mark of what was read, a

@@ -16,14 +16,21 @@ when the code around it reads as if it had been designed with the change in mind
 Start with [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), the map, and
 [docs/PATTERNS.md](docs/PATTERNS.md). Every module with its one responsibility is in
 [docs/MODULES.md](docs/MODULES.md), generated: search it by the terms of the work, or read a crate's
-section, before reading the code. In the Rust code a symbol, its definition, uses, implementations
-and callers, and what a file holds are found by the language server (Claude Code: the `LSP` tool of
-the plugin `rust-analyzer-lsp@claude-plugins-official`, with `rust-analyzer` on the `PATH`, by
-`workspaceSymbol`, `goToDefinition`, `findReferences`, `goToImplementation`, `incomingCalls`,
-`documentSymbol`); right after a session starts it may still be indexing, and an empty answer is
-asked again. `grep` finds text: documents, comments, strings and the TypeScript code, which has no
-server. The project's words, each with its types and section, are in
-[docs/GLOSSARY.md](docs/GLOSSARY.md). Before changing something, read the document on its subject:
+section, before reading the code. The project's words, each with its types and section, are in
+[docs/GLOSSARY.md](docs/GLOSSARY.md).
+
+In the Rust code a symbol, its definition, uses, implementations and callers are found by the
+language server (Claude Code: the `LSP` tool of the plugin
+`rust-analyzer-lsp@claude-plugins-official`, with `rust-analyzer` on the `PATH`, by
+`workspaceSymbol`, `goToDefinition`, `findReferences`, `goToImplementation`, `incomingCalls`); right
+after a session starts it may still be indexing, and an empty answer is asked again. What the server
+does not answer, scripts do: `scripts/list-items.sh file.rs` the items of a file with their first
+sentences, `scripts/read-item.sh file.rs item` one item whole, `scripts/read-section.sh file.md
+heading` one section of a document, `scripts/find-issues.sh path…` the issues that made the files
+what they are. `grep` finds the rest of the text: documents, comments, strings and the TypeScript
+code, which has no server.
+
+Before changing something, read the document on its subject:
 
 | When you work on ... | read |
 |---|---|
@@ -97,7 +104,8 @@ rewritten; what happened goes under `## History`. Numbers are never reused.
     name is a noun of a thing or a role (`ChannelView`, `Lifecycle`), not a participle or
     preposition; enum variants may name states (`Deleted`). Finding no name for a new concept means
     it is probably none. Fixed conventions: `…_id` for what identifies, `load_…` for loading,
-    `…Provider` for a facet, `_named` and `_for` for finding (see CODING-GUIDELINES).
+    `…Provider` for a facet, `_named` and `_for` for finding (see CODING-GUIDELINES); a script that
+    does something is named by its verb (`read-item.sh`), a check by what it checks (`wrapping.sh`).
 *   **Methods are generic, callers specialise.** A method says what it does to its concept, not
     what a caller needs it for. The owner offers what holds of its concept: rules, checks and
     derivations that must agree everywhere. The caller composes what only its case needs: a fixed

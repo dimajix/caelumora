@@ -1,0 +1,16 @@
+list-items.sh items.rs
+    5  struct Thing  A thing, with its doc comment of two sentences.
+    7    field count  How many there are.
+   10  impl Thing
+   12    fn run  Runs the thing, e.g. now: not before.
+   18  impl std::fmt::Display for Thing
+   19    fn fmt
+   25  mod tests
+   27    fn thing_runs
+   31  trait WorkRuntime  A runtime of work.
+   33  impl dyn WorkRuntime + '_
+   36    fn reader  Reads, on one platform.
+   40    fn reader  Reads, on the other.
+   44  impl Shown for &'a1 mut Thing  A borrowed thing is shown as the thing.
+   46    fn show  Shows it.
+exit 0

@@ -1,0 +1,27 @@
+# A document
+
+## Comments and documentation
+
+Words.
+
+### Its rules
+
+More words.
+
+```
+## Not a heading
+```
+
+## Checked by tools ##
+
+The end.
+
+~~~
+# Not one either
+~~~
+
+## Repeated
+
+## Repeated
+
+Twice.
