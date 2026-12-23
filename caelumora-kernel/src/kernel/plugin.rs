@@ -42,13 +42,14 @@ const LOCKS: &str = "locks";
 /// | Service | Provides | Opens |
 /// |---|---|---|
 /// | `locks` | `ProcedureExecutor`, `SessionLeases` | |
-/// | `kernel` | `Kernel` | the seed |
+/// | `kernel` | `Kernel`; `dyn Dependent<Agent>`, `dyn ScopeHolders` to the services | the seed |
 ///
 /// The kernel uses the stores (`Persistence`), the secrets (`SecretManager`), the users
-/// (`UserManager`), the groups (`GroupManager`, `ParticipantGroups`), the storages of content
+/// (`UserManager`), the groups (`GroupManager`, `ParticipantGroups`), the agents (`AgentManager`
+/// and the lifecycles of agents and personalities), the storages of content
 /// (`NamedBackends<dyn ContentStorage>`) and the `EventBus` beside them, which the plugins of the
-/// stores, of the secrets, of the users, of the groups, of the content and of the bus provide; it
-/// checks by the policies its stores check by.
+/// stores, of the secrets, of the users, of the groups, of the agents, of the content and of the
+/// bus provide; it checks by the policies its stores check by.
 pub struct KernelPlugin {
     composition: Arc<Composition>,
 }
