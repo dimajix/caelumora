@@ -80,6 +80,7 @@ issue files by `issues/generate.sh`, like [INDEX.md](INDEX.md) - never edit it b
 | No. | Status | Priority | Type | Issue |
 |---|---|---|---|---|
 | [378](378-resource-management-epic.md) | open | medium | epic | Epic for resource management: the bracket around 376, 379–383 and 218, which reduce what the server holds in memory, and their recommended order. |
+| [718](718-an-agent-finds-its-way-by-reading-the-code.md) | open | medium | feature | An agent starting a session reads about 70,000 tokens before it works, most of them a list of issue titles, and then finds where a concept lives, what a word means and why it is so by reading the code, because no document maps modules, terms and decisions to the code. |
 
 ## Code structure
 

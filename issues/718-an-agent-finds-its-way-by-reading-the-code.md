@@ -1,0 +1,99 @@
+# 718 — An agent finds its way by reading the code
+
+**Status:** open
+**Type:** feature
+**Priority:** medium
+**Area:** Maintenance
+**Summary:** An agent starting a session reads about 70,000 tokens before it works, most of them a list of issue titles, and then finds where a concept lives, what a word means and why it is so by reading the code, because no document maps modules, terms and decisions to the code.
+
+## The problem
+
+The maintainer knows where to look, what the project's words mean and how the whole fits; an
+agent works this out again in every session. The documents explain what holds and why, but not
+where something lies or what it is called:
+
+- **The code is read more than the documents.** In the 25 sessions recorded until 2026-12-23
+  about 2,900 of the shell calls read code (`sed -n`, `cat`, `head`) and about 930 read documents;
+  about 1,000 searched the code and 270 the documents.
+- **The reading that is required is mostly a list.** Step 1 of the workflow (AGENTS.md) asks for
+  CODING-GUIDELINES.md, PATTERNS.md and `issues/INDEX.md`, besides AGENTS.md and ARCHITECTURE.md:
+  together about 94 KB of rulebook and 190 KB (about 47,000 tokens) of issue titles, of which a
+  work needs a few lines.
+- **The documents of a subject cannot be read whole.** `docs/` holds about 1.13 MB; CHANNELS.md
+  has 158 KB, AGENT-TURN.md and PERMISSION-CHECKS.md about 100 KB each. Issue
+  [313](313-docs-too-detailed.md) brought `docs/` down to 359 KB on 2026-10-11; it has grown
+  back to three times that.
+- **Indexes kept by hand drift.** AGENT-STATES.md (31 KB) is linked from AGENT-TURN.md alone: the
+  table of documents in AGENTS.md and the list in ARCHITECTURE.md both miss it. The two say the
+  same and are kept apart.
+
+What an agent lacks at the start is the map from the code's parts to a sentence each, the words
+of the project with their types, and the way from a module to the decisions about it.
+
+## Why it matters
+
+Orientation is spent again in every session, and the same thoughts are thought again: an agent
+that does not find a decision repeats an approach already rejected. The cost grows with the code
+(770 Rust files, 274,000 lines).
+
+## Considerations
+
+**A module map, generated.** The rule exists already: a module is described by the first
+sentence of its module docs (AGENTS.md, *One owner per concern*), and 763 of the 770 Rust files
+have them. A script writes one line per module, path and first sentence, by crate; the
+pre-commit hook keeps it in step, as `scripts/crate-graph.sh` keeps the graph in CRATES.md. A
+prototype gives 696 lines and 155 KB: too much to read whole, readable by crate and searchable.
+It also shows where the rule is kept loosely: some first sentences run over several lines, and
+are sharpened with it. CODING-GUIDELINES.md (*What goes where*) already says that inventories of
+code are generated, not written.
+
+**The decisions of a module.** Comments name no issue (issue
+[699](699-comments-say-what-holds.md)); the history does, by the commit subjects (`Issue 264:
+…`). The map may take, for each module, the issues of the commits that changed it, from `git
+log`: derived, never out of date. Whether it does, and how many it names for a module changed by
+hundreds of commits, is decided with the map.
+
+**No index of symbols.** A list of where each type lies says what a search (`grep`, the IDE's
+`search_symbol`) finds at once, goes out of date with every move and adds no meaning.
+
+**A glossary.** The words of the project (a delegate, a door, a reach, a follower, an outbox, a
+situation) with one line each, their types and the section that describes them. The vocabulary
+is a decision and is written by hand; a script checks that every type and anchor it names
+exists. It also shows a second word for one concept (*Names follow concepts*).
+
+**One table of documents.** The table in AGENTS.md and the list in ARCHITECTURE.md are merged
+into one, and a check finds every document of `docs/` in it.
+
+**`issues/INDEX.md` searched, not read.** The issue covering a work is mostly named by the
+request or the branch; otherwise a search of INDEX.md by the terms and the area of the work
+finds it, and the module map names the issues of the modules touched. Reading 717 titles finds
+an issue worded differently no more reliably than the search does. The same holds when an issue
+is opened (`issues/README.md`, *Creating a new issue*).
+
+**The large documents.** That CHANNELS.md, AGENT-TURN.md and PERMISSION-CHECKS.md grew back is
+a subject of its own: why the rule of 313 did not hold, and whether they are split or reworked.
+It is not decided here.
+
+**The rulebook's budget.** The map and the glossary are looked up, not read before every work:
+they are no part of the rulebook. What the rulebook gains is the pointer to them in AGENTS.md.
+
+## Steps
+
+1. Step 1 of the workflow and `issues/README.md` search `issues/INDEX.md` instead of reading it.
+2. The module map, generated and checked by the pre-commit hook; first sentences that are no
+   sentence of their own sharpened.
+3. One table of documents, checked.
+4. The glossary, checked.
+
+## Done when
+
+- No document asks an agent to read `issues/INDEX.md` whole.
+- The module map is generated from the module docs and kept in step by the pre-commit hook;
+  AGENTS.md points to it.
+- One table lists the documents, and a check refuses a document missing from it.
+- The glossary names the project's words with their types and sections, and a check refuses a
+  type or anchor that does not exist.
+
+## History
+
+- **2026-12-23** — Opened from a discussion with the maintainer on how agents find their way.
