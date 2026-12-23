@@ -1,6 +1,7 @@
-# How a line of prose is read, in a Markdown document or in a comment of Rust or TypeScript, by the
-# rules of docs/CODING-GUIDELINES.md, "Comments and documentation" - loaded with `awk -f` beside a
-# program; it defines functions only. A comment's lines are read as Markdown.
+# How prose is read, in a Markdown document or in a comment of Rust or TypeScript, by the rules of
+# docs/CODING-GUIDELINES.md, "Comments and documentation": a line and the first sentence of a text
+# - loaded with `awk -f` beside a program; it defines functions only. A comment's lines are read as
+# Markdown.
 
 # Reads `l`, a line of a file of `kind` ("md", "rs" or "ts"), and returns whether it can hold
 # prose: any line of a document, the line of a comment in code. It sets `P_marker`, what the line
@@ -73,4 +74,21 @@ function unlinked(s,    joined, link) {
         s = substr(s, RSTART + RLENGTH)
     }
     return joined s
+}
+
+# The first sentence of `text`: up to the first full stop outside backticks that ends it or is
+# followed by a space, but for `e.g.` and `i.e.`; all of `text` if there is none.
+function first_sentence(text,    i, c, quoted, n) {
+    n = length(text)
+    quoted = 0
+    for (i = 1; i <= n; i++) {
+        c = substr(text, i, 1)
+        if (c == "`") {
+            quoted = !quoted
+        } else if (!quoted && c == "." && (i == n || substr(text, i + 1, 1) == " ") \
+            && substr(text, i - 3, 4) != "e.g." && substr(text, i - 3, 4) != "i.e.") {
+            return substr(text, 1, i)
+        }
+    }
+    return text
 }

@@ -5,8 +5,8 @@
 #   issues/ is part of a commit, both are generated from the issue files as they are staged and
 #   added to the commit. An issue file whose fields are missing or unknown refuses the commit.
 # - docs/MODULES.md, the module map, is kept in step with the module docs: whenever Rust code, the
-#   map or scripts/module-map.sh is part of a commit, the map is generated from the Rust files of
-#   the crates as they are staged and added to the commit.
+#   map, scripts/module-map.sh or scripts/prose.awk is part of a commit, the map is generated from
+#   the Rust files of the crates as they are staged and added to the commit.
 # - Rust code is laid out by rustfmt (docs/CODING-GUIDELINES.md): whenever Rust code is part of a
 #   commit, or rustfmt.toml, `cargo fmt --all --check` must pass, or the commit is refused. It
 #   checks the working tree, as clippy does.
@@ -78,7 +78,8 @@ if ! git diff --cached --quiet -- issues/; then
     git add issues/INDEX.md issues/OPEN.md
 fi
 
-if ! git diff --cached --quiet -- '*.rs' docs/MODULES.md scripts/module-map.sh; then
+if ! git diff --cached --quiet -- '*.rs' docs/MODULES.md scripts/module-map.sh \
+    scripts/prose.awk; then
     modules=$(mktemp -d)
     git ls-files -- 'caelumora-*/*.rs' | git checkout-index --prefix="$modules/" --stdin
     if ! scripts/module-map.sh "$modules"; then
