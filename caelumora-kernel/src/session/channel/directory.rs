@@ -4,7 +4,6 @@
 use super::resolved::{ResolvedKind, ResolvedParticipant};
 use crate::agent::AgentManager;
 use crate::session::actor::ChannelAnswering;
-use crate::user::UserManager;
 use anyhow::Result;
 use caelumora_api::actor::Answering;
 use caelumora_domain::actor::ActorId;
@@ -12,6 +11,7 @@ use caelumora_domain::channel::{Channel, ChannelId, Participant, ThreadId};
 use caelumora_domain::session::SessionId;
 use caelumora_domain::store::{StoreResult, StoreResultExt};
 use caelumora_security::SecurityContext;
+use caelumora_users::UserManager;
 use std::sync::Arc;
 use tracing::warn;
 

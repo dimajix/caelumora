@@ -17,5 +17,4 @@ pub mod seed;
 pub mod session;
 #[cfg(any(test, feature = "test-support"))]
 pub mod testing;
-pub mod user;
 pub mod workspace;

@@ -1,16 +1,16 @@
 //! `AcceptAnyUserBackend`: a development stand-in that accepts every username with any
 //! credential (issue 25), giving the users it names their roles.
 
-use crate::user::{AuthError, AuthResult, Credential, UserBackend};
+use crate::{AuthError, AuthResult, Credential, UserBackend};
 use async_trait::async_trait;
-use caelumora_api::component::{service_of, FactoryError, Params};
-use caelumora_api::error::RegisteredTwice;
 use caelumora_domain::role::{RoleError, RoleId, Roles};
 use caelumora_domain::scope::Scope;
 use caelumora_domain::store::{StoreError, StoreResultExt};
 use caelumora_domain::user::{User, UserId};
 use caelumora_domain::value::name::{Name, ScopedName};
 use caelumora_factory::Backends;
+use caelumora_factory::RegisteredTwice;
+use caelumora_factory::{service_of, FactoryError, Params};
 use caelumora_security::confidentiality::ConfidentialityPolicy;
 use caelumora_security::SecurityContext;
 use caelumora_store::EntityStore;
@@ -22,7 +22,7 @@ use std::sync::Arc;
 ///
 /// A stand-in until a real backend exists (issue 25), so that login and sessions (issue 10) can be
 /// built against the `UserBackend` trait. It must be enabled explicitly in the configuration and
-/// is never part of a default chain; the kernel warns loudly when it is made.
+/// is never part of a default chain; it warns loudly when it is made.
 ///
 /// Its source is the `EntityStore` itself and the configured roles: a name it finds there is that
 /// user, any other a new one with a random id, which the `UserManager` stores (issue 306) - later
@@ -192,7 +192,7 @@ impl UserBackend for AcceptAnyUserBackend {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::user::UserManager;
+    use crate::UserManager;
     use caelumora_domain::user::testing::make_user;
     use caelumora_security::Policies;
     use caelumora_store::{EntityStores, Persistence};

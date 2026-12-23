@@ -79,7 +79,8 @@ impl UserController {
     }
 
     /// The user's profile as it stands - an empty one of theirs while they never wrote one. Handed
-    /// out as the kernel holds it: whoever acts with it in someone's name checks that themselves.
+    /// out as the controller holds it: whoever acts with it in someone's name checks that
+    /// themselves.
     pub fn profile(&self) -> Arc<UserProfile> {
         self.profile.load_full()
     }
@@ -220,7 +221,7 @@ impl UserController {
         self.profiles.create(ctx, profile).await.created()
     }
 
-    /// The user `id` and their profile as stored, read in the kernel's name - an empty one of
+    /// The user `id` and their profile as stored, read in the system's name - an empty one of
     /// theirs while they never wrote one: what a controller of them is made from and read again
     /// from.
     ///

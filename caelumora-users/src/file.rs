@@ -1,18 +1,18 @@
 //! `FileUserBackend`: the users of a YAML file written by hand (issue 25) - the smallest source
 //! of identities that verifies a credential.
 
-use crate::user::{AuthError, AuthResult, Credential, UserBackend};
+use crate::{AuthError, AuthResult, Credential, UserBackend};
 use argon2::password_hash::Error as HashError;
 use argon2::{Algorithm, Argon2, PasswordHash, PasswordVerifier};
 use async_trait::async_trait;
-use caelumora_api::component::{service_of, FactoryError, Params};
-use caelumora_api::error::RegisteredTwice;
 use caelumora_domain::config::parse_yaml;
 use caelumora_domain::role::Roles;
 use caelumora_domain::store::StoreRecord;
 use caelumora_domain::user::{User, UserId};
 use caelumora_domain::value::name::Name;
 use caelumora_factory::Backends;
+use caelumora_factory::RegisteredTwice;
+use caelumora_factory::{service_of, FactoryError, Params};
 use caelumora_security::confidentiality::ConfidentialityPolicy;
 use serde::Deserialize;
 use std::collections::HashSet;

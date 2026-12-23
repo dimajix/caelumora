@@ -63,8 +63,8 @@ impl UserManager {
     /// The controller of user `id`, handed to `ctx` only if it may read their profile, which is the
     /// user themselves.
     ///
-    /// It is the one this instance shares, loaded from the stores if none lives. The kernel reads
-    /// of a user itself, as their name or their roles, in its own name.
+    /// It is the one this instance shares, loaded from the stores if none lives. What is read of a
+    /// user itself, as their name or their roles, is read in the system's name.
     ///
     /// # Errors
     /// `StoreError::NotFound` if the user does not exist, and equally if `ctx` may not read their
@@ -204,7 +204,7 @@ impl UserManager {
 }
 
 /// The users a membership names, as their owner tells of them: one exists while its record is
-/// there, neither deleted nor purged, looked for in the kernel's name.
+/// there, neither deleted nor purged, looked for in the system's name.
 #[async_trait]
 impl NamedUsers for UserManager {
     async fn exists(&self, id: UserId) -> StoreResult<bool> {
@@ -212,7 +212,7 @@ impl NamedUsers for UserManager {
     }
 }
 
-/// What tests do with the users past the kernel's making of them: make a manager on its own.
+/// What tests do with the users past the service's making of them: make a manager on its own.
 #[cfg(any(test, feature = "test-support"))]
 impl UserManager {
     /// The manager of the users `backends` answer, kept in `stores` and announced through `events`,
@@ -231,11 +231,7 @@ impl UserManager {
         let controllers = SharedControllers::new(Arc::default(), loader, &permitting, nothing);
         Self { backends, store: users, events, controllers }
     }
-}
 
-/// The manager the tests of this crate make on its own.
-#[cfg(test)]
-impl UserManager {
     /// The manager of the users in `stores`, without a backend, following `events` and asking
     /// `policies`.
     pub fn in_stores(

@@ -26,7 +26,6 @@ use crate::session::channel::{
 use crate::session::command::{CommandExecutor, SessionOperations};
 use crate::session::view::SessionView;
 use crate::session::{SessionManager, SessionRegister};
-use crate::user::{self, UserManager};
 use crate::workspace::reaper::ProcessReaper;
 use crate::workspace::storage::{self, WorkspacePlaces, WorkspaceStorage};
 use crate::workspace::{UsableWorkspace, WorkspaceController, WorkspaceManager, WorkspaceUse};
@@ -69,6 +68,7 @@ use caelumora_security::confidentiality::ConfidentialityPolicy;
 use caelumora_security::{AccessPolicy, Policies};
 use caelumora_store::directories::StoreDirectories;
 use caelumora_store::{EntityStore, EntityStores, Persistence};
+use caelumora_users::UserManager;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 use std::any::TypeId;
@@ -228,34 +228,36 @@ impl<'w> KernelBuilder<'w> {
     /// The builder of the kernel `config` describes, of the services `wiring` hands the service
     /// `kernel`.
     ///
-    /// Of `wiring` it takes the stores (`Persistence`), the `SecretManager`, the `EventBus`, the
-    /// `ProcedureExecutor` and the `SessionLeases`. The kernel checks by the policies of its
-    /// stores, and by no others. The procedures and the sessions that run here share the leases.
+    /// Of `wiring` it takes the stores (`Persistence`), the `SecretManager`, the `UserManager`, the
+    /// `EventBus`, the `ProcedureExecutor` and the `SessionLeases`. The kernel checks by the
+    /// policies of its stores, and by no others. The procedures and the sessions that run here
+    /// share the leases.
     ///
     /// Of `config`, the kernel takes what it runs by itself, so that a binary cannot drop a
     /// configured part for a default: the global user commands (`commands`), the components that
     /// replace built-in defaults of facets of which an agent has one (`component_defaults`), what
     /// the system restricts of tool calls (`approvals`), the storages workspaces are made in
     /// (`workspaces`), the storages of content (`content`), what a message may carry
-    /// (`attachments`), the user backends (`users`) and the sections of the plugins and the
-    /// libraries. The component kinds agents and sessions are built from are the built-in ones
-    /// (`ComponentRegistry::built_in`); a plugin adds its own, and a test stand-ins, such as a
-    /// model of its own, through `components`. Their configurations are built with the bundles in
-    /// the builder's stores (`ComponentBuilder`). Of the backends `wiring` hands the service
-    /// `kernel`, beside its own, it makes the storages and the user backends `config` names, what
-    /// tells the directories beside the entity store it names, where its type has it, and what the
-    /// services of the plugins are served by (`make_named`).
+    /// (`attachments`) and the sections of the plugins and the libraries. The component kinds
+    /// agents and sessions are built from are the built-in ones (`ComponentRegistry::built_in`);
+    /// a plugin adds its own, and a test stand-ins, such as a model of its own, through
+    /// `components`. Their configurations are built with the bundles in the builder's stores
+    /// (`ComponentBuilder`). Of the backends `wiring` hands the service `kernel`, beside its own,
+    /// it makes the storages `config` names, what tells the directories beside the entity store it
+    /// names, where its type has it, and what the services of the plugins are served by
+    /// (`make_named`).
     ///
     /// # Errors
     /// `Undeclared` or `Unneeded` if `wiring` is not of a service that declares it uses these
     /// services and needs the factories of the backends it makes, as the service `kernel` does; if
-    /// a store of the kernel's kinds cannot be opened, or a storage of workspaces or of content, a
-    /// user backend, or what tells the directories cannot be made; if a plugin of the platform
-    /// brings a type of backend registered already.
+    /// a store of the kernel's kinds cannot be opened, or a storage of workspaces or of content, or
+    /// what tells the directories cannot be made; if a plugin of the platform brings a type of
+    /// backend registered already.
     #[expect(clippy::too_many_lines, reason = "to be split, longer since rustfmt (issue 490)")]
     pub fn new(config: &AppConfig, wiring: &'w Wiring<'w>) -> Result<Self> {
         let persistence = wiring.get::<Persistence>()?.as_ref().clone();
         let secret_manager = wiring.get::<SecretManager>()?;
+        let user_manager = wiring.get::<UserManager>()?;
         let event_bus = wiring.get::<EventBus>()?;
         let procedures = wiring.get::<ProcedureExecutor>()?;
         let leases = wiring.get::<SessionLeases>()?;
@@ -264,13 +266,11 @@ impl<'w> KernelBuilder<'w> {
         let confidentiality = Arc::clone(policies.confidentiality());
         let entity_stores = EntityStores::open(&persistence)?;
         let scope_holders = scope_holders(&entity_stores);
-        // What a backend may ask for: the policies, the secrets and, for a user backend, the
-        // records of the users.
+        // What a backend may ask for: the policies and the secrets.
         let backend_services = Services::empty()
             .with(Arc::clone(&access_policy))
             .with(Arc::clone(&confidentiality))
-            .with(Arc::clone(&secret_manager))
-            .with(Arc::clone(&entity_stores.users));
+            .with(Arc::clone(&secret_manager));
         // What goes with the entity store, of its configuration, where its type has it.
         let entity_store = &config.persistence.entity_store;
         let beside = brought::<dyn StoreDirectories>(wiring)?;
@@ -291,18 +291,6 @@ impl<'w> KernelBuilder<'w> {
             &config.workspaces.storage,
             &backend_services,
         )?);
-        // Users are recorded and their changes announced on the event bus. They are made before the
-        // controllers, which ask of them whether a member named exists.
-        let user_backends = gathered(wiring, user::register_backends)?;
-        let user_backends =
-            user_backends.make_chain("user backend", &config.users.backends, &backend_services)?;
-        let user_manager = Arc::new(UserManager::new(
-            user_backends,
-            Arc::clone(&entity_stores.users),
-            Arc::clone(&entity_stores.user_profiles),
-            Arc::clone(&event_bus),
-            &policies,
-        ));
         // The one lifecycle of groups, the teams' and by which the groups of participants follow
         // what they belong to.
         let group_lifecycle = Arc::new(Lifecycle::new(
@@ -1020,7 +1008,6 @@ mod tests {
     use crate::session::command::CommandProvider;
     use crate::session::moderator::{Moderator, ResponderPolicy};
     use crate::testing::{kernel_of, Script, ScriptedAgents, TestKernel};
-    use crate::user::Credential;
     use caelumora_api::component::{ComponentFacets, ComponentKind, LibraryComponents};
     use caelumora_api::function::FunctionProvider;
     use caelumora_api::library::LibraryBuilder;
@@ -1055,7 +1042,7 @@ mod tests {
     #[tokio::test]
     async fn the_backends_the_configuration_names_are_made_when_the_kernel_is_built() {
         let dir = tempfile::tempdir().unwrap();
-        let yaml = format!("secrets:\n  vaults: {{}}\nworkspaces:\n  storage:\n    main:\n      type: local\n      root: \"{0}\"\ncontent:\n  storage:\n    kept:\n      type: local\n      root: \"{0}\"\nusers:\n  backends:\n    - type: accept_any\n", dir.path().display());
+        let yaml = format!("secrets:\n  vaults: {{}}\nworkspaces:\n  storage:\n    main:\n      type: local\n      root: \"{0}\"\ncontent:\n  storage:\n    kept:\n      type: local\n      root: \"{0}\"\n", dir.path().display());
         let config = AppConfig::from_yaml(&yaml).unwrap();
         let keeps = Arc::new(KeepsContent::default());
         let kernel = kernel_of(config, vec![Arc::clone(&keeps) as Arc<dyn Plugin>], Vec::new())
@@ -1063,12 +1050,6 @@ mod tests {
             .unwrap();
         assert!(keeps.0.load(Ordering::Relaxed), "the storage of content asked as it registered");
         assert_eq!(kernel.workspace_manager().storages().collect::<Vec<_>>(), [("main", false)]);
-        let alice = kernel
-            .user_manager()
-            .authenticate("alice", &Credential::Password("x"))
-            .await
-            .expect("accepted by accept_any");
-        assert_eq!(alice.username, "alice");
 
         for (yaml, names) in [
             (
@@ -1083,10 +1064,6 @@ mod tests {
             (
                 "content:\n  storage:\n    kept:\n      type: local\n",
                 ["the storage of content 'kept' (local)", "root"],
-            ),
-            (
-                "users:\n  backends:\n    - type: accept_any\n      default_roles: [staff]\n",
-                ["the user backend 1 (accept_any)", "staff"],
             ),
         ] {
             let refused = kernel_of(AppConfig::from_yaml(yaml).unwrap(), Vec::new(), Vec::new())

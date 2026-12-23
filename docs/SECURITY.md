@@ -869,10 +869,12 @@ as the work reads it, and so acting in the work's context - a reader the situati
 Where users come from and how their credentials are verified is pluggable, in the same way as
 secrets. A `UserBackend` is one source of users; the `UserManager` holds an ordered chain of them,
 configured in the `users` section, each of a type that a plugin may add (see
-[CONFIGURATION.md](CONFIGURATION.md#backends)). The kernel makes the manager when it is built and
-offers it (`Kernel::user_manager`), since it records users on the kernel's event bus. It hands out
-the controller of a user (`UserManager::controller`) only to whom may read the user's profile,
-which the controller shows.
+[CONFIGURATION.md](CONFIGURATION.md#backends)). The service `users` of `caelumora-users` makes the
+manager (`UsersPlugin`) and hands it to the kernel, which offers it to the frontends
+(`Kernel::user_manager`). The manager records the users in the stores and announces them on the
+event bus. It hands out
+the controller of a user (`UserManager::controller`) only to whom may read the user's profile, which
+the controller shows.
 
 Looking a user up and verifying a credential are separate acts. Verification never hands out
 the stored credential, so backends that verify by binding (LDAP) fit the same trait as backends that

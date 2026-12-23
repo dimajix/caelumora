@@ -54,7 +54,6 @@ use crate::session::testing::SharedStore;
 use crate::session::view::{ChannelView, SessionView, Viewer};
 use crate::session::{SessionError, SessionLoop, SessionSpec};
 use crate::testing::checks::{Asking, Check};
-use crate::user::UserManager;
 use crate::workspace::WorkspaceController;
 use anyhow::{Error, Result};
 use async_trait::async_trait;
@@ -124,6 +123,8 @@ use caelumora_store::memory::MemoryStore;
 use caelumora_store::plugin::StorePlugin;
 use caelumora_store::testing::record_users;
 use caelumora_store::{EntityStore, EntityStores, Persistence};
+use caelumora_users::plugin::UsersPlugin;
+use caelumora_users::UserManager;
 use futures::stream;
 use futures::StreamExt;
 use serde_json::json;
@@ -440,6 +441,7 @@ impl TestKernel {
         let policies = store.policies().clone();
         let secrets = SecretManager::of_test_vaults(Arc::clone(policies.access_policy()));
         platform.push(Arc::new(SecretsPlugin::over(secrets)));
+        platform.push(Arc::new(UsersPlugin::new(config.users.clone())));
         platform.push(Arc::new(StorePlugin::over(store)));
         platform.push(Arc::new(Parts {
             policies,
@@ -519,6 +521,7 @@ pub async fn kernel_of(
     mut platform: Vec<Arc<dyn caelumora_microkernel::Plugin>>,
 ) -> Result<Arc<Kernel>> {
     platform.push(Arc::new(SecretsPlugin::new(config.secrets.clone())));
+    platform.push(Arc::new(UsersPlugin::new(config.users.clone())));
     platform.push(Arc::new(StorePlugin::new(config.persistence.clone())));
     platform.push(Arc::new(KernelPlugin::new(config, plugins, Vec::new())));
     let wired = microkernel_with(platform).build()?;

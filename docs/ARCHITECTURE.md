@@ -21,7 +21,8 @@ the rules the graph keeps, is in [CRATES.md](CRATES.md).
 | `caelumora-microkernel` | Makes the services of a program of each other, by type and by reach, and opens them. It knows no subject and links no crate of the workspace. See [The microkernel](#the-microkernel). |
 | `caelumora-events` | The event bus: changes of entities, announced to whoever follows them and may read them. See [EVENTS.md](EVENTS.md). |
 | `caelumora-locks` | What keeps procedures apart: the trait `Procedure`, the `ProcedureExecutor`, which carries one out while it holds the objects it locks, the proof of a key held that a step takes (`Locked`), and the leases of sessions against the other processes (`SessionLeases`, `SessionLocks`). It holds no subject: the objects it locks and the sessions it leases are named by the domain (`Key`, `SessionId`). See [Managers and controllers](#managers-and-controllers). |
-| `caelumora-kernel` | Where everything runs, [by subject](#the-kernels-modules): sessions with their channels, agents, users, groups, workspaces, projects, and beneath them components, content storages, and the binding of the procedures to the kernel. Its centre is the `Kernel`, built once by the `KernelBuilder`. |
+| `caelumora-users` | The users: the sources of their identities (`UserBackend`), the verification of their credentials (`Credential`), their controllers (`UserController`) and the `UserManager`, which asks the backends in their order and keeps the records of the users; the service `users`, which makes the manager over the chain the configuration names (`UsersPlugin`), of files, the acceptance of anyone and the backends the plugins bring. See [SECURITY.md](SECURITY.md#users). |
+| `caelumora-kernel` | Where everything runs, [by subject](#the-kernels-modules): sessions with their channels, agents, groups, workspaces, projects, and beneath them components, content storages, and the binding of the procedures to the kernel. Its centre is the `Kernel`, built once by the `KernelBuilder`. |
 | `caelumora-api` | What a library is given and declares: `ActorRuntime`, `WorkRuntime`, the readers, the components, `LibraryBuilder`, the facets of the models, and the errors they answer in. It depends on the domain and the factory alone. |
 | `caelumora-agents` | What an agent does in a channel: both kinds of agent, the one owner of an agent's state in a channel, the turn, and the facets components serve. The essential library (`AgentsLibrary`); without it the program is a chat between users. |
 | `caelumora-rest-api` | The wire of the REST API, so that a client reads it without the server. |
@@ -38,7 +39,7 @@ the rules the graph keeps, is in [CRATES.md](CRATES.md).
 
 ### The kernel's modules
 
-The kernel is cut by subject: `user`, `group`, `agent`, `workspace`, `project` and `session` each
+The kernel is cut by subject: `group`, `agent`, `workspace`, `project` and `session` each
 hold what their kinds have of a manager, controllers, views and procedures. What belongs to a
 session lies in `session`: its channels, the actors, the moderators, the commands, the attachments
 and the views from which everything else is reached.
@@ -66,11 +67,11 @@ and only the running `Microkernel` builds a **frontend**, which declares what it
 does.
 
 The services of today are the policies, the event bus (`EventsPlugin`), the locks, the secrets
-(`SecretsPlugin`), the stores, which open their backends (`StorePlugin`), the kernel, which loads
-its seed as it opens (`KernelPlugin`), and those of the plugins that bring backends of them, which
-provide their factories to the service they serve (`BackendFactories`). The kernel reaches the
-frontends alone. Its plugins and libraries register with the `KernelBuilder`. Which crate leaves the
-kernel as a service of its own, and when, is epic
+(`SecretsPlugin`), the stores, which open their backends (`StorePlugin`), the users (`UsersPlugin`),
+the kernel, which loads its seed as it opens (`KernelPlugin`), and those of the plugins that bring
+backends of them, which provide their factories to the service they serve (`BackendFactories`). The
+kernel reaches the frontends alone. Its plugins and libraries register with the `KernelBuilder`.
+Which crate leaves the kernel as a service of its own, and when, is epic
 [692](../issues/692-epic-a-service-architecture.md).
 
 ## Plugins

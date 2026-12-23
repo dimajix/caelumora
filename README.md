@@ -22,6 +22,8 @@ The project is organized as a Rust workspace with the following crates:
   `SecretManager`, which asks the access policy before it reads one, and the service `secrets`
   that makes them.
 - **`caelumora-store`**: The stores of the entities, the states, the histories and the transcripts.
+- **`caelumora-users`**: The users: the sources of their identities, the verification of their
+  credentials, their controllers and the service `users` that makes their manager.
 - **`caelumora-entity`**: The machinery every kind of entity is built on: its lifecycle, the
   writing of its document and the controllers an instance shares.
 - **`caelumora-microkernel`**: Makes the services of a program of each other, by type and by

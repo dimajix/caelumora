@@ -42,7 +42,6 @@ use caelumora_kernel::plugin::Plugin;
 use caelumora_kernel::session::procedure::follower::SessionFollower;
 use caelumora_kernel::session::view::{Viewer, Views};
 use caelumora_kernel::session::{procedure, SessionLoop};
-use caelumora_kernel::user::{Credential, UserController};
 use caelumora_logging::{init, LogTarget};
 use caelumora_memory::library::MemoryLibrary;
 use caelumora_memory::plugin::MemoryPlugin;
@@ -71,6 +70,8 @@ use caelumora_tool_mcp::library::McpToolLibrary;
 use caelumora_tool_openapi::library::OpenApiToolLibrary;
 use caelumora_tool_web::library::WebToolLibrary;
 use caelumora_tool_workspace::library::WorkspaceToolLibrary;
+use caelumora_users::plugin::UsersPlugin;
+use caelumora_users::{Credential, UserController};
 use clap::{Parser, Subcommand, ValueEnum};
 use futures::future::select_all;
 use here::{place_of, HERE};
@@ -248,11 +249,12 @@ fn libraries(log: LogTarget) -> Vec<Arc<dyn Library>> {
 /// As `MicrokernelBuilder::build` and `WiredMicrokernel::open`.
 async fn kernel_of(config: &AppConfig, log: LogTarget) -> Result<Arc<Kernel>> {
     let secrets = SecretsPlugin::new(config.secrets.clone());
+    let users = UsersPlugin::new(config.users.clone());
     let stores = StorePlugin::new(config.persistence.clone());
     let plugin = KernelPlugin::new(config.clone(), plugins(), libraries(log));
     let events: Arc<dyn microkernel::Plugin> = Arc::new(EventsPlugin);
     let kernel: Vec<Arc<dyn microkernel::Plugin>> =
-        vec![Arc::new(secrets), Arc::new(stores), Arc::new(plugin)];
+        vec![Arc::new(secrets), Arc::new(users), Arc::new(stores), Arc::new(plugin)];
     let microkernel = MicrokernelBuilder::new().with_platform([events]).with_platform(platform());
     let wired = microkernel.with_platform(kernel).build()?;
     let terminal = FrontendDecl::new("terminal", |wiring| wiring.get::<Kernel>());
