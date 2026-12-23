@@ -132,3 +132,6 @@ microkernel checks hold for the kernel's own subjects.
   ([717](717-the-groups-into-a-service-of-their-own.md)): the groups are the service `groups` of
   `caelumora-groups`, the policies the service `policies` of `caelumora-security`, which binds the
   memberships the groups provide.
+- **2026-12-23** — The content's step is done ([719](719-the-content-into-a-service-of-its-own.md)):
+  the storages of content are the service `content` of `caelumora-content`, and the kernel is handed
+  them by the wiring.
