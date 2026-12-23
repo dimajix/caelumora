@@ -1,6 +1,6 @@
 # 717 — The groups into a service of their own
 
-**Status:** open
+**Status:** done
 **Type:** refactoring
 **Priority:** medium
 **Area:** Code structure
@@ -59,3 +59,9 @@ binds their memberships, the policies depend on the kernel being built.
 - **2026-12-23** — The maintainer decided the cut: the policies become a service of
   `caelumora-security`, and the groups answer the memberships, by a binding of the microkernel
   (`Binding`, a step of its own before), which holds what it is bound to strongly.
+- **2026-12-23** — Done in three steps: the microkernel binds (`ServiceDecl::binds`, `Binding`);
+  the policies are the service `policies` of `caelumora-security` (`PoliciesPlugin`), which binds
+  the memberships; the groups are the service `groups` of `caelumora-groups` (`GroupsPlugin`),
+  which provides the `GroupManager`, the `ParticipantGroups` and the memberships of its store. The
+  `GroupView` stays with the kernel's views. With the maintainer's decision, what is done as the
+  system is done "in the system's name" throughout the code and the documents.
