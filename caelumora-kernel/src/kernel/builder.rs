@@ -15,7 +15,7 @@ use crate::dependent::{KeepsBehind, SessionChannels, States};
 use crate::library::ForLibrary;
 use crate::lock;
 use crate::plugin::Plugin;
-use crate::project::{OwnProject, ProjectController, ProjectManager};
+use crate::project::{lifecycle_of_projects, OwnProject, ProjectController, ProjectManager};
 use crate::registration::{Origin, Registrations};
 use crate::scoped::scope_holders;
 use crate::seed::SeedSection;
@@ -715,10 +715,11 @@ impl<'w> KernelBuilder<'w> {
         &self,
         controllers: &Arc<LiveRegistry<ProjectId, ProjectController>>,
     ) -> Arc<Lifecycle<Project>> {
-        let live: Arc<dyn Dependent<Project>> =
-            Arc::<LiveRegistry<ProjectId, ProjectController>>::clone(controllers);
-        let lifecycle = self.lifecycle(&self.entity_stores.projects, vec![live]);
-        Arc::new(lifecycle.with_part(Arc::<ParticipantGroups>::clone(&self.participant_groups)))
+        let store = &self.entity_stores.projects;
+        let policy = Arc::clone(self.policies.access_policy());
+        let members = &self.participant_groups;
+        let lifecycle = lifecycle_of_projects(store, &self.event_bus, policy, controllers, members);
+        Arc::new(lifecycle)
     }
 
     /// The manager of the projects `projects` keeps, whose controllers live in `controllers`,
@@ -928,7 +929,8 @@ impl<'w> KernelBuilder<'w> {
         let scoped = Arc::new(ScopedEntities::new(self.held_kinds()));
         let participation = Arc::new(Participation::new(&self.policies));
         let user_channel_states = Arc::new(self.user_channel_states());
-        let projects = Arc::new(self.project_manager(project_lifecycle, project_controllers));
+        let projects = Arc::clone(&project_lifecycle);
+        let projects = Arc::new(self.project_manager(projects, project_controllers));
         let component_builder = Arc::new(ComponentBuilder::new(
             Arc::new(self.component_registry),
             Arc::clone(&self.entity_stores.component_bundles),
@@ -978,6 +980,7 @@ impl<'w> KernelBuilder<'w> {
                 attachments: self.attachments,
                 groups: self.groups,
                 projects,
+                project_lifecycle,
                 agents,
                 outboxes: Arc::new(OutboxManager::new()),
                 scoped,

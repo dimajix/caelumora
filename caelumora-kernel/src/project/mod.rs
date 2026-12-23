@@ -18,12 +18,12 @@ mod spec;
 mod view;
 
 pub use controller::ProjectController;
+pub(crate) use manager::lifecycle_of_projects;
 pub use manager::ProjectManager;
 pub(crate) use own::OwnProject;
 pub use spec::ProjectSpec;
 pub use view::ProjectView;
 
-use crate::session::SessionError;
 use anyhow::Error;
 use caelumora_domain::project::{Project, ProjectId};
 use caelumora_domain::scope::ScopeNotEmpty;
@@ -88,14 +88,17 @@ impl From<Uncovered> for ProjectError {
     }
 }
 
-/// What the executor of procedures answered instead of carrying one out, as a session's error
-/// tells it (`From<ProcedureError> for SessionError`), in the project's terms.
+/// What the executor of procedures answered instead of carrying one out, in the project's terms:
+/// a session that runs in another process named, an ending process as `ShuttingDown`, and any
+/// other answer as a fault of the procedure.
 impl From<ProcedureError> for ProjectError {
     fn from(error: ProcedureError) -> Self {
-        match SessionError::from(error) {
-            SessionError::RunsElsewhere(id) => Self::RunsElsewhere(Some(id)),
-            SessionError::ShuttingDown => Self::ShuttingDown,
-            fault => Self::Failed(fault.untyped()),
+        match error {
+            ProcedureError::RunsElsewhere(id) => Self::RunsElsewhere(Some(id)),
+            ProcedureError::ShuttingDown | ProcedureError::Gone => Self::ShuttingDown,
+            fault @ (ProcedureError::Nested
+            | ProcedureError::Ended
+            | ProcedureError::Unleased(..)) => Self::Failed(fault.into()),
         }
     }
 }
@@ -129,7 +132,7 @@ mod tests {
     }
 
     /// What the executor answers instead of carrying a procedure of a project out is the project's
-    /// error in its own terms, as a session's error tells it.
+    /// error in its own terms.
     #[test]
     fn what_the_executor_answers_is_told_in_the_projects_terms() {
         let id = SessionId::new();

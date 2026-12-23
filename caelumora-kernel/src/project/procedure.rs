@@ -9,10 +9,9 @@
 //! instead, wherever that session lies, since moving it locks no project it leaves.
 
 use super::controller::lift;
-use super::manager::lifecycle;
 use super::{ProjectError, ProjectResult};
 use crate::error::is_forbidden;
-use crate::kernel::Kernel;
+use crate::kernel::{project_lifecycle, Kernel};
 use crate::session::procedure::holder::{self, Cascaded, Within};
 use crate::session::procedure::{
     self, delete as delete_session, purge as purge_session, restore as restore_session,
@@ -91,7 +90,7 @@ impl Procedure for Delete {
     ) -> ProjectResult<bool> {
         read?;
         let Self { context, id } = self;
-        let projects = lifecycle(kernel.project_manager());
+        let projects = project_lifecycle(kernel);
         let Some(project) = projects.store().get(&context, id).await.optional()? else {
             return Ok(false);
         };
@@ -170,7 +169,7 @@ impl Procedure for Restore {
     ) -> ProjectResult<Project> {
         read?;
         let Self { context, id } = self;
-        let projects = lifecycle(kernel.project_manager());
+        let projects = project_lifecycle(kernel);
         // What went with it carries its mark (issue 469); one whose purge is begun refused before
         // anything else is asked or restored.
         let deleted = projects.deleted(&context, id).await?;
@@ -244,7 +243,7 @@ impl Procedure for Purge {
     ) -> ProjectResult<bool> {
         read?;
         let Self { context, id } = self;
-        let projects = lifecycle(kernel.project_manager());
+        let projects = project_lifecycle(kernel);
         let Some(Deleted { entity: deleted, .. }) =
             projects.store().get_deleted(&context, id).await.optional()?
         else {
@@ -307,7 +306,7 @@ impl Procedure for Lift {
         locks.exclusive(Key::Project(self.id))?;
         // Read in the system's name, once it is locked: whether the caller reaches it is asked as
         // it is lifted (`controller::lift`).
-        let store = lifecycle(kernel.project_manager()).store();
+        let store = project_lifecycle(kernel).store();
         let project = match store.get(&SecurityContext::system(), self.id).await {
             Ok(project) => project,
             Err(error) => return Ok(Err(ProjectError::from(error))),
@@ -348,7 +347,7 @@ impl Cascaded for Project {
     type Error = ProjectError;
 
     fn lifecycle(kernel: &Kernel) -> &Arc<Lifecycle<Project>> {
-        lifecycle(kernel.project_manager())
+        project_lifecycle(kernel)
     }
 
     fn within() -> Vec<&'static dyn Within<Project>> {
@@ -482,7 +481,7 @@ async fn refused(
     if procedure::sees(kernel, context, session).await {
         return refusal.into();
     }
-    let store = lifecycle(kernel.project_manager()).store();
+    let store = project_lifecycle(kernel).store();
     let project_seen = match seen {
         Seen::Live => store.get(context, id).await.is_ok(),
         Seen::Deleted => store.get_deleted(context, id).await.is_ok(),
