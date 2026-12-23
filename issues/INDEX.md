@@ -752,6 +752,7 @@ issues are kept is described in [README.md](README.md); those open or in progres
 | [715](715-the-texts-into-a-service-of-their-own.md) | open | The catalogue of the texts given to models lies in the domain and is built by the kernel's builder, which the plugins and libraries add their texts to as they register, so that the texts are no service the other services are wired with, and the kernel's builder carries a subject that is not the kernel's. |
 | [716](716-the-users-into-a-service-of-their-own.md) | done | The users - their manager, their controllers and the backends that know them - lie in the kernel and are made by its builder, so that the users are no service the other services are wired with, and whoever authenticates a user links the kernel. |
 | [717](717-the-groups-into-a-service-of-their-own.md) | done | The groups - the teams, their manager and controllers, and the groups of the participants of sessions, channels and projects - lie in the kernel and are made by its builder, which also binds the memberships the policies read to its store of groups, so that the groups are no service and the policies stay registered by the kernel's plugin. |
+| [719](719-the-content-into-a-service-of-its-own.md) | open | Where binary content lies - the storages of content, their backend `local` and what writes a file whole - is a module of the kernel, whose builder gathers the backends of content and makes the storages the configuration names, so that the plugin that brings the backend `home` links the kernel for it. |
 
 ## Integrations
 
