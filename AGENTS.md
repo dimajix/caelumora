@@ -30,6 +30,7 @@ subject:
 | approvals, questions a tool asks a person | [APPROVALS.md](docs/APPROVALS.md) |
 | user commands, commands of an agent | [COMMANDS.md](docs/COMMANDS.md) |
 | the agent's cognitive cycle, `Turn`, transcript, prompt parts | [AGENT-TURN.md](docs/AGENT-TURN.md) |
+| an agent's states and their transitions, `AgentMachine` | [AGENT-STATES.md](docs/AGENT-STATES.md) |
 | notes, private notes, agent memory, reading other channels | [MEMORY.md](docs/MEMORY.md) |
 | skills: the catalogue, loading and writing them | [SKILLS.md](docs/SKILLS.md) |
 | sessions, channels, actors, participants, moderators | [CHANNELS.md](docs/CHANNELS.md) |
@@ -45,6 +46,8 @@ subject:
 | `AppConfig` and its sections | [CONFIGURATION.md](docs/CONFIGURATION.md) |
 | which settings suit which language model | [LLM-MODELS.md](docs/LLM-MODELS.md) |
 | issues: their fields, keeping them, opening one | [issues/README.md](issues/README.md) |
+
+Every document of `docs/` is linked in this section (`scripts/documents.sh`).
 
 ### Issues
 

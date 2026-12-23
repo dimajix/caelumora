@@ -1,5 +1,5 @@
 #!/bin/sh
-# Fifteen checks before a commit, enabled per clone with `git config core.hooksPath .githooks`:
+# Sixteen checks before a commit, enabled per clone with `git config core.hooksPath .githooks`:
 #
 # - issues/INDEX.md and issues/OPEN.md are kept in step with the issue files: whenever something in
 #   issues/ is part of a commit, both are generated from the issue files as they are staged and
@@ -53,10 +53,13 @@
 #   (docs/CODING-GUIDELINES.md, "Visibility"): whenever caelumora-api, the domain, a Cargo manifest
 #   or the snapshot is part of a commit, `scripts/public-api.sh` must find the API of the working
 #   tree as the snapshot is staged.
+# - Every document of docs/ is linked from AGENTS.md, "Documentation", and every document linked
+#   there exists: whenever AGENTS.md, a document of docs/ or scripts/documents.sh is part of a
+#   commit, `scripts/documents.sh` must find none missing.
 # - The rulebook stays within its budget (AGENTS.md, "The rulebook"): whenever one of its files is
 #   part of a commit, `scripts/rules-size.sh` must find the sum within it.
 #
-# `git commit --no-verify` skips all fifteen.
+# `git commit --no-verify` skips all sixteen.
 set -eu
 
 . scripts/crates.sh
@@ -135,6 +138,10 @@ fi
 if ! git diff --cached --quiet -- caelumora-api caelumora-domain '*Cargo.toml' Cargo.lock \
     scripts/public-api.sh; then
     scripts/public-api.sh
+fi
+
+if ! git diff --cached --quiet -- AGENTS.md 'docs/*.md' scripts/documents.sh; then
+    scripts/documents.sh --cached
 fi
 
 if ! git diff --cached --quiet -- AGENTS.md docs/CODING-GUIDELINES.md docs/PATTERNS.md \

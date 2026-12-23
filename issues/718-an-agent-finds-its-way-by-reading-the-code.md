@@ -43,9 +43,8 @@ sentence of its module docs (AGENTS.md, *One owner per concern*), and 763 of the
 have them. A script writes one line per module, path and first sentence, by crate; the
 pre-commit hook keeps it in step, as `scripts/crate-graph.sh` keeps the graph in CRATES.md. A
 prototype gives 696 lines and 155 KB: too much to read whole, readable by crate and searchable.
-It also shows where the rule is kept loosely: some first sentences run over several lines, and
-are sharpened with it. Issue 313 left inventories of code to the issue that made them, or to a
-generator.
+It also shows where the rule is kept loosely: some first sentences run over several lines. Issue
+313 left inventories of code to the issue that made them, or to a generator.
 
 **The decisions of a module.** Comments name no issue (issue
 [699](699-comments-say-what-holds.md)); the history does, by the commit subjects (`Issue 264:
@@ -61,7 +60,7 @@ situation) with one line each, their types and the section that describes them. 
 is a decision and is written by hand; a script checks that every type and anchor it names
 exists. It also shows a second word for one concept (*Names follow concepts*).
 
-**One table of documents.** The table in AGENTS.md and the list in ARCHITECTURE.md are merged
+**One list of documents.** The table in AGENTS.md and the list in ARCHITECTURE.md are merged
 into one, and a check finds every document of `docs/` in it.
 
 **`issues/INDEX.md` searched, not read.** The issue covering a work is mostly named by the
@@ -74,25 +73,42 @@ is opened (`issues/README.md`, *Creating a new issue*).
 a subject of its own: why the rule of 313 did not hold, and whether they are split or reworked.
 It is not decided here.
 
+**Searching the code.** In the sessions recorded until 2026-12-23 the shell read a range of a
+file (`sed -n`) about 14,600 times, mostly after a `grep -n` for the line; it searched for a
+definition about 5,900 times, for uses about 2,200 and for `impl` blocks about 500. The language
+server (rust-analyzer, through the agent's LSP tool) answers definitions, uses, implementations
+and callers exactly; it was used 8 times. What it does not answer is the project's own: the items
+of a file with their first sentences, one item with its doc comment, one section of a document,
+the issues of a module from the history. `rust-analyzer symbols` cuts a file into its items
+exactly and needs no index, so small scripts can answer these. Wrappers around `grep` for single
+patterns are a second way to what `grep` does.
+
 **The rulebook's budget.** The map and the glossary are looked up, not read before every work:
 they are no part of the rulebook. What the rulebook gains is the pointer to them in AGENTS.md.
 
 ## Steps
 
 1. Step 1 of the workflow and `issues/README.md` search `issues/INDEX.md` instead of reading it.
-2. The module map, generated and checked by the pre-commit hook; first sentences that are no
-   sentence of their own sharpened.
-3. One table of documents, checked.
+2. The module map, generated and checked by the pre-commit hook. Its first sentences are
+   sharpened by [699](699-comments-say-what-holds.md).
+3. One list of documents, checked.
 4. The glossary, checked.
+5. A rule that definitions, uses, implementations and callers are found through the language
+   server, and text by `grep`.
+6. Scripts for what the language server does not answer, their interfaces put before the
+   maintainer first: the outline of a file, one item, one section of a document, the issues of a
+   module.
 
 ## Done when
 
 - No document asks an agent to read `issues/INDEX.md` whole.
 - The module map is generated from the module docs and kept in step by the pre-commit hook;
   AGENTS.md points to it.
-- One table lists the documents, and a check refuses a document missing from it.
+- One section of AGENTS.md lists the documents, and a check refuses a document missing from it.
 - The glossary names the project's words with their types and sections, and a check refuses a
   type or anchor that does not exist.
+- AGENTS.md says which questions the language server answers, and the scripts of step 6 answer
+  the others.
 
 ## History
 
@@ -108,3 +124,12 @@ they are no part of the rulebook. What the rulebook gains is the pointer to them
   the maintainer decided that [699](699-comments-say-what-holds.md) sharpens them with the
   comments. And a module's issues are not taken from the history into the map, since the hook
   cannot know the subject of the commit it runs for.
+- **2026-12-23** — Steps 5 and 6 added, decided with the maintainer: the language server for
+  what it answers, scripts for the rest (*Searching the code*). Step 2's sharpening of the first
+  sentences moved to 699.
+- **2026-12-23** — Step 3: the section *Documentation* of AGENTS.md is the one list of the
+  documents; it gains AGENT-STATES.md, which it missed, and ARCHITECTURE.md drops its list
+  *Documents*, which missed AGENT-STATES.md and PLUGINS.md, for a pointer to it.
+  `scripts/documents.sh`, run by the pre-commit hook, finds a document of `docs/` the section
+  does not link and a link there to a document that does not exist. ARCHITECTURE.md names the
+  module map under *Crates*.

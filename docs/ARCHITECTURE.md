@@ -3,12 +3,14 @@
 Caelumora is a multi-agent system: people and AI agents talk to each other in channels, and agents
 act through tools. This document is the map. It names the parts, how a message travels through
 them, and the principles the design follows; every section links the document with the details.
-The patterns the parts are built by are in [PATTERNS.md](PATTERNS.md).
+The patterns the parts are built by are in [PATTERNS.md](PATTERNS.md); which document to read
+for which work is in [AGENTS.md](../AGENTS.md#documentation).
 
 ## Crates
 
 The project is a Rust workspace with a web UI beside it. How the crates depend on each other, and
-the rules the graph keeps, is in [CRATES.md](CRATES.md).
+the rules the graph keeps, is in [CRATES.md](CRATES.md); the modules of each crate, with one
+sentence each, are in [MODULES.md](MODULES.md).
 
 | Crate | What it holds |
 |---|---|
@@ -317,30 +319,3 @@ of [PATTERNS.md](PATTERNS.md); these need the overall picture.
     read the kernel's memory, files and environment), which is why the second level is trust. Which
     check belongs to which level is in
     [SECURITY.md](SECURITY.md#where-permission-checks-go).
-
-## Documents
-
-*   [PATTERNS.md](PATTERNS.md): the patterns, each with what it rules out.
-*   [CRATES.md](CRATES.md): how the crates depend on each other.
-*   [MODULES.md](MODULES.md): every module with its one responsibility, generated.
-*   [COMPONENTS.md](COMPONENTS.md): components, facets, wiring, the built-in components.
-*   [TOOLS.md](TOOLS.md): tools and how their calls run.
-*   [APPROVALS.md](APPROVALS.md): approvals of tool calls, questions to a person.
-*   [COMMANDS.md](COMMANDS.md): user commands and an agent's operations a person invokes.
-*   [AGENT-TURN.md](AGENT-TURN.md): the cognitive cycle, the turn, prompt parts.
-*   [MEMORY.md](MEMORY.md): notes, private notes, agent memory, reading other channels.
-*   [SKILLS.md](SKILLS.md): skills.
-*   [CHANNELS.md](CHANNELS.md): sessions, channels, actors, participants, moderators.
-*   [PROJECTS.md](PROJECTS.md): projects.
-*   [EVENTS.md](EVENTS.md): the event bus.
-*   [REST-SERVER.md](REST-SERVER.md): the REST API, authentication, errors, event streams.
-*   [WEB-UI.md](WEB-UI.md): the browser frontend.
-*   [STORAGE.md](STORAGE.md): entity and state store, controllers, several instances.
-*   [WORKSPACE.md](WORKSPACE.md): workspaces, their storages, processes run in them.
-*   [SECURITY.md](SECURITY.md): access policy, ownership, views, users, authentication, secrets.
-*   [CONFIDENTIALITY.md](CONFIDENTIALITY.md): classifications, compartments, the flow rule.
-*   [PERMISSION-CHECKS.md](PERMISSION-CHECKS.md): every permission check, in whose name, by which
-    concept.
-*   [CONFIGURATION.md](CONFIGURATION.md): the sections of the configuration file.
-*   [LLM-MODELS.md](LLM-MODELS.md): which settings suit which language model.
-*   [CODING-GUIDELINES.md](CODING-GUIDELINES.md): style, errors, logging, tests.

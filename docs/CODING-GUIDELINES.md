@@ -69,6 +69,8 @@ by hand or with another tool.
 | No method or field a change adds with a reach of its own | `scripts/member-visibility.sh` |
 | The public API of `caelumora-api` and `caelumora-factory` as their snapshots say | `scripts/public-api.sh` |
 | The rulebook within its budget | `scripts/rules-size.sh` |
+| The graph of the crates in CRATES.md as the manifests say | `scripts/crate-graph.sh --check` |
+| Every document of `docs/` linked from AGENTS.md, *Documentation* | `scripts/documents.sh` |
 | Clippy silent, with the lints of `[workspace.lints]` and `clippy.toml` | `cargo clippy --workspace --all-targets` |
 
 `scripts/type-size.sh` lists the types over about 25 methods that a change touches; it informs
