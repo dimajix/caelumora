@@ -21,8 +21,13 @@ tracing.workspace = true
 # The suite every backend of the stores runs (`suite`, issue 446), the stores that refuse a write as
 # outdated and what the tests of other crates store their world by (`testing`, issue 492), which
 # write the domain's values as its tests do, and the stores a test gives a program
-# (`StorePlugin::over`).
-test-support = ["caelumora-domain/test-support", "caelumora-security/test-support", "uuid/v4"]
+# (`StorePlugin::over`); with it, the bindings the suite binds by hand.
+test-support = [
+    "caelumora-domain/test-support",
+    "caelumora-security/test-support",
+    "caelumora-microkernel/test-support",
+    "uuid/v4",
+]
 
 [dev-dependencies]
 caelumora-security = { workspace = true, features = ["test-support"] }

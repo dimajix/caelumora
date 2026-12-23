@@ -296,7 +296,7 @@ declared, and refuses a use that was not declared, that its reach does not admit
 holder alone is handed by any but its holder. What a service opens is opened after every service is
 made. A frontend is built the same way.
 **Not:** a service fetched from another past the wiring; a reach checked by convention; a factory
-waiting on a network.
+waiting on a network; a late binding bound by hand.
 [ARCHITECTURE.md](ARCHITECTURE.md#the-microkernel)
 
 ### Optional capability

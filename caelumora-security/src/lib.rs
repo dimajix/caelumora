@@ -16,7 +16,8 @@
 //!   for what, beside it; `ConfidentialityRules` are the rules Caelumora applies. Across sessions,
 //!   the session read from has to permit it as well (`PrivacyPolicy`, `privacy`).
 //! - `Policies` (`policies`) are the `AccessPolicy` and the `ConfidentialityPolicy` of a process as
-//!   one pair, which whatever asks both holds (issue 449), as the configuration chooses them.
+//!   one pair, which whatever asks both holds, as the configuration chooses them; the service
+//!   `policies` makes them (`plugin`).
 //!
 //! What an entity carries of who may reach it (`SecurityAttributes`) and what a refusal says
 //! (`Refused`) are the domain's (`caelumora_domain::security`).
@@ -28,6 +29,7 @@ pub mod confidentiality;
 mod context;
 mod memberships;
 mod ownership;
+pub mod plugin;
 mod policies;
 mod privacy;
 #[cfg(any(test, feature = "test-support"))]

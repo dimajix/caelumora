@@ -17,7 +17,7 @@ use caelumora_microkernel::{
     Circle, Opens, PluginBuilder, Provided, Reach, Role, ServiceDecl, Wiring, WiringError,
 };
 use caelumora_secrets::SecretManager;
-use caelumora_security::Policies;
+use caelumora_security::Memberships;
 use caelumora_store::directories::StoreDirectories;
 use caelumora_store::memberships::StoreMemberships;
 use caelumora_store::Persistence;
@@ -30,9 +30,6 @@ use std::sync::Arc;
 /// The name of the service that makes the kernel.
 const KERNEL: &str = "kernel";
 
-/// The name of the service of the policies.
-pub(crate) const POLICIES: &str = "policies";
-
 /// The name of the service of the locks.
 const LOCKS: &str = "locks";
 
@@ -40,13 +37,13 @@ const LOCKS: &str = "locks";
 ///
 /// | Service | Provides | Opens |
 /// |---|---|---|
-/// | `policies` | `Policies` | |
 /// | `locks` | `ProcedureExecutor`, `SessionLeases` | |
-/// | `kernel` | `Kernel` | the seed |
+/// | `kernel` | `Kernel`, `dyn Memberships` | the seed |
 ///
 /// The kernel uses the stores (`Persistence`), the secrets (`SecretManager`), the users
 /// (`UserManager`) and the `EventBus` beside them, which the plugins of the stores, of the secrets,
-/// of the users and of the bus provide; it checks by the policies its stores check by.
+/// of the users and of the bus provide; it checks by the policies its stores check by, and tells
+/// them who belongs to a group (`dyn Memberships`), which the service of the policies binds.
 pub struct KernelPlugin {
     composition: Arc<Composition>,
 }
@@ -56,8 +53,6 @@ struct Composition {
     config: AppConfig,
     plugins: Vec<Arc<dyn Plugin>>,
     libraries: Vec<Arc<dyn Library>>,
-    /// The policies, where they are not made as `config` describes them.
-    given: Option<Policies>,
 }
 
 impl KernelPlugin {
@@ -67,23 +62,7 @@ impl KernelPlugin {
         plugins: Vec<Arc<dyn Plugin>>,
         libraries: Vec<Arc<dyn Library>>,
     ) -> Self {
-        Self { composition: Arc::new(Composition { config, plugins, libraries, given: None }) }
-    }
-}
-
-/// What tests give a kernel past its configuration: the policies.
-#[cfg(any(test, feature = "test-support"))]
-impl KernelPlugin {
-    /// The plugin of a kernel whose service `policies` hands `policies` to the event bus and the
-    /// secrets, the rest as `new`; the kernel checks by the policies of its stores.
-    pub fn over(
-        config: AppConfig,
-        plugins: Vec<Arc<dyn Plugin>>,
-        libraries: Vec<Arc<dyn Library>>,
-        policies: Policies,
-    ) -> Self {
-        let given = Some(policies);
-        Self { composition: Arc::new(Composition { config, plugins, libraries, given }) }
+        Self { composition: Arc::new(Composition { config, plugins, libraries }) }
     }
 }
 
@@ -100,25 +79,10 @@ impl caelumora_microkernel::Plugin for KernelPlugin {
     }
 
     /// Registers the services, each gathering the backends of what it serves.
-    ///
-    /// The configured policies learn who belongs to a group from the store they guard, which the
-    /// kernel binds once it has opened it; it binds it over given policies too, where nobody reads
-    /// it.
     fn register(&self, builder: &mut PluginBuilder<'_>) -> Result<(), WiringError> {
-        let memberships = Arc::new(StoreMemberships::new());
-        builder.service(policies(&self.composition, &memberships))?;
         builder.service(locks(&self.composition.config))?;
-        builder.service(kernel(&self.composition, &memberships))
+        builder.service(kernel(&self.composition))
     }
-}
-
-/// The service `policies`, which learn who belongs to a group from `memberships`.
-fn policies(composition: &Arc<Composition>, memberships: &Arc<StoreMemberships>) -> ServiceDecl {
-    let (composition, memberships) = (Arc::clone(composition), Arc::clone(memberships));
-    ServiceDecl::new(POLICIES, move |_| {
-        Ok(Provided::new().with(Arc::new(composition.policies(&memberships))))
-    })
-    .provides::<Policies>(Reach::SERVICES)
 }
 
 /// The service `locks` of the kernel `config` describes: the executor of the procedures, leasing
@@ -157,26 +121,25 @@ fn session_leases(
     Ok(SessionLeases::new(locks))
 }
 
-/// The service `kernel`, which binds `memberships` to its store of groups and loads its seed as it
-/// opens.
-fn kernel(composition: &Arc<Composition>, memberships: &Arc<StoreMemberships>) -> ServiceDecl {
+/// The service `kernel`, which loads its seed as it opens.
+fn kernel(composition: &Arc<Composition>) -> ServiceDecl {
     let plugins = composition.plugins.clone();
-    let (composition, memberships) = (Arc::clone(composition), Arc::clone(memberships));
+    let composition = Arc::clone(composition);
     kernel_service(&plugins, move |wiring| {
-        let kernel = KernelBuilder::new(&composition.config, wiring).and_then(|builder| {
-            memberships.bind(&builder.entity_stores().groups);
-            composition.kernel(builder)
-        });
-        let kernel = kernel.map_err(|e| wiring.failed(e))?;
+        let builder = KernelBuilder::new(&composition.config, wiring);
+        let builder = builder.map_err(|e| wiring.failed(e))?;
+        let memberships = memberships(&builder);
+        let kernel = composition.kernel(builder).map_err(|e| wiring.failed(e))?;
         let files = composition.config.seed.clone();
         let seed = Arc::new(Seeding { kernel: Arc::clone(&kernel), files });
-        Ok(Provided::new().with(kernel).opens(seed))
+        Ok(Provided::new().with(kernel).with(memberships).opens(seed))
     })
     .provides::<Kernel>(Reach::of(Circle::Platform, &[Role::Frontend]))
 }
 
 /// The service `kernel`, made by `factory`, with what it uses and needs: the services the kernel
-/// is made of, the backends of what it serves, and what `plugins` declare beside them.
+/// is made of, the backends of what it serves, and what `plugins` declare beside them. It provides
+/// the memberships of its store of groups (`memberships`) beside the kernel.
 pub(crate) fn kernel_service(
     plugins: &[Arc<dyn Plugin>],
     factory: impl Fn(&Wiring<'_>) -> Result<Provided, WiringError> + Send + Sync + 'static,
@@ -190,20 +153,18 @@ pub(crate) fn kernel_service(
         .uses::<SessionLeases>()
         .needs::<dyn BackendFactories<dyn WorkspaceStorage>>()
         .needs::<dyn BackendFactories<dyn ContentStorage>>()
-        .needs::<dyn BackendFactories<dyn StoreDirectories>>();
+        .needs::<dyn BackendFactories<dyn StoreDirectories>>()
+        .provides::<dyn Memberships>(Reach::SERVICES);
     plugins.iter().fold(kernel, |kernel, plugin| plugin.wired(kernel))
 }
 
-impl Composition {
-    /// The policies given, or those configured, learning who belongs to a group from
-    /// `memberships`.
-    fn policies(&self, memberships: &Arc<StoreMemberships>) -> Policies {
-        match &self.given {
-            Some(policies) => policies.clone(),
-            None => Policies::configured(&self.config, Arc::<StoreMemberships>::clone(memberships)),
-        }
-    }
+/// Who belongs to a group, read from the store of groups of the kernel `builder` builds, which the
+/// kernel holds: what the policies are told.
+pub(crate) fn memberships(builder: &KernelBuilder) -> Arc<dyn Memberships> {
+    Arc::new(StoreMemberships::over(&builder.entity_stores().groups))
+}
 
+impl Composition {
     /// The kernel `builder` builds once the plugins, then the libraries, have registered.
     ///
     /// # Errors
@@ -249,9 +210,10 @@ mod tests {
     use caelumora_domain::store::StoreError;
     use caelumora_domain::store::{EntityKind, StoreResult};
     use caelumora_events::plugin::EventsPlugin;
-    use caelumora_microkernel::{FrontendDecl, MicrokernelBuilder};
+    use caelumora_microkernel::{Binding, FrontendDecl, MicrokernelBuilder};
     use caelumora_secrets::plugin::SecretsPlugin;
-    use caelumora_security::SecurityContext;
+    use caelumora_security::plugin::PoliciesPlugin;
+    use caelumora_security::{Policies, SecurityContext};
     use caelumora_store::documents::{DocumentOf, DocumentStorage};
     use caelumora_store::memory::MemoryStore;
     use caelumora_store::plugin::{StorePlugin, STORES};
@@ -338,6 +300,7 @@ mod tests {
         let log = Arc::new(Log::default());
         let notes: Arc<dyn Plugin> = Arc::new(Notes(Arc::clone(&log)));
         let config = AppConfig::from_yaml(&yaml).unwrap();
+        let policies = Arc::new(PoliciesPlugin::new(&config));
         let secrets = Arc::new(SecretsPlugin::new(config.secrets.clone()));
         let users = Arc::new(UsersPlugin::new(config.users.clone()));
         let stores = Arc::new(StorePlugin::new(config.persistence.clone()));
@@ -355,7 +318,7 @@ mod tests {
         ));
 
         let platform: Vec<Arc<dyn caelumora_microkernel::Plugin>> =
-            vec![Arc::new(EventsPlugin), noting, secrets, users, stores, plugin];
+            vec![Arc::new(EventsPlugin), noting, policies, secrets, users, stores, plugin];
         let wired = MicrokernelBuilder::new().with_platform(platform).build().unwrap();
         let made = log.noted();
         assert!(made.iter().all(|what| what.starts_with("kind ")), "nothing opened: {made:?}");
@@ -398,11 +361,12 @@ mod tests {
         let policies = stores.policies().clone();
         let platform: Vec<Arc<dyn caelumora_microkernel::Plugin>> = vec![
             Arc::new(EventsPlugin),
+            Arc::new(PoliciesPlugin::over(policies, Binding::default())),
             Arc::new(SecretsPlugin::new(config.secrets.clone())),
             Arc::new(UsersPlugin::new(config.users.clone())),
             Arc::new(StorePlugin::over(stores)),
             Arc::<SharedStore>::clone(&shared),
-            Arc::new(KernelPlugin::over(config, Vec::new(), Vec::new(), policies)),
+            Arc::new(KernelPlugin::new(config, Vec::new(), Vec::new())),
         ];
         let wired = MicrokernelBuilder::new().with_platform(platform).build().unwrap();
         let frontend = FrontendDecl::new("test", |wiring| wiring.get::<Kernel>());

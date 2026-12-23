@@ -182,7 +182,7 @@ impl<I: ?Sized + Send + Sync + 'static> Binding<I> {
 }
 
 /// One bound to nothing yet, which a test binds by hand.
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 impl<I: ?Sized> Default for Binding<I> {
     fn default() -> Self {
         Self { slot: Arc::default(), interface: PhantomData }
@@ -190,7 +190,7 @@ impl<I: ?Sized> Default for Binding<I> {
 }
 
 /// What tests bind by hand, past a microkernel.
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 impl<I: ?Sized + Send + Sync + 'static> Binding<I> {
     /// Binds it to `value`, once: a second binding is ignored.
     pub fn bind(&self, value: Arc<I>) {

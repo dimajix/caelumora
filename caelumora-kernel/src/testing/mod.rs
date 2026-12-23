@@ -32,7 +32,7 @@ use crate::component::ComponentRegistry;
 use crate::error::refusal;
 use crate::group::GroupManager;
 use crate::kernel::{
-    kernel_service, locks, Kernel, KernelBuilder, KernelPlugin, ParticipantRuntime, POLICIES,
+    kernel_service, locks, memberships, Kernel, KernelBuilder, KernelPlugin, ParticipantRuntime,
 };
 use crate::plugin::Plugin;
 use crate::procedure::project::Move;
@@ -109,16 +109,16 @@ use caelumora_events::plugin::EventsPlugin;
 use caelumora_locks::testing::SharedLocks;
 use caelumora_locks::{Conflict, Locks, Procedure};
 use caelumora_microkernel::{
-    FrontendDecl, MicrokernelBuilder, PluginBuilder, Provided, Reach, ServiceDecl, WiringError,
+    Binding, FrontendDecl, MicrokernelBuilder, PluginBuilder, Provided, WiringError,
 };
 use caelumora_secrets::plugin::SecretsPlugin;
 use caelumora_secrets::SecretManager;
 use caelumora_security::confidentiality::{ConfidentialityPolicy, ConfidentialityRules};
+use caelumora_security::plugin::PoliciesPlugin;
 use caelumora_security::{
-    AccessPolicy, ActionType, Admission, Enforcement, OwnershipPolicy, Policies, SecurityContext,
-    Verb,
+    AccessPolicy, ActionType, Admission, Enforcement, Memberships, NoMemberships, OwnershipPolicy,
+    Policies, SecurityContext, Verb,
 };
-use caelumora_store::memberships::StoreMemberships;
 use caelumora_store::memory::MemoryStore;
 use caelumora_store::plugin::StorePlugin;
 use caelumora_store::testing::record_users;
@@ -392,9 +392,9 @@ pub struct TestKernel {
     /// What the entities and the states are kept in, and the policies the kernel checks by: new,
     /// empty stores in memory, permitting everything by the default rules.
     pub store: Persistence,
-    /// What the policies learn who belongs to a group from, which the kernel binds to its store of
-    /// groups as a program's does; new.
-    pub memberships: Arc<StoreMemberships>,
+    /// What the policies of `store` learn who belongs to a group from, bound to the memberships the
+    /// kernel tells of its store of groups, as a program's are; bound to nothing yet.
+    pub memberships: Binding<dyn Memberships>,
     /// The default configuration.
     pub config: AppConfig,
     /// Registers the component kinds of the test beside the built-in ones, before the plugins
@@ -414,7 +414,7 @@ impl Default for TestKernel {
     fn default() -> Self {
         Self {
             store: Persistence::in_memory(Policies::permitting_all()),
-            memberships: Arc::new(StoreMemberships::new()),
+            memberships: Binding::default(),
             config: AppConfig::default(),
             components: Box::new(|_| Ok(())),
             plugins: Vec::new(),
@@ -440,12 +440,11 @@ impl TestKernel {
         let built = Arc::new(Mutex::new(None));
         let policies = store.policies().clone();
         let secrets = SecretManager::of_test_vaults(Arc::clone(policies.access_policy()));
+        platform.push(Arc::new(PoliciesPlugin::over(policies, memberships)));
         platform.push(Arc::new(SecretsPlugin::over(secrets)));
         platform.push(Arc::new(UsersPlugin::new(config.users.clone())));
         platform.push(Arc::new(StorePlugin::over(store)));
         platform.push(Arc::new(Parts {
-            policies,
-            memberships,
             config,
             components: Arc::new(Mutex::new(Some(components))),
             plugins,
@@ -458,14 +457,11 @@ impl TestKernel {
     }
 }
 
-/// The plugin of the microkernel a `TestKernel` is built by: the services it gives, and the service
+/// The plugin of the microkernel a `TestKernel` is built by: the service `locks`, and the service
 /// `kernel`, which puts the kernel it builds, or why it could not, into `built`. It holds the parts
-/// of the `TestKernel` but its secrets, its stores and its platform, which are plugins of their
-/// own.
+/// of the `TestKernel` but its policies, its secrets, its stores and its platform, which are
+/// plugins of their own.
 struct Parts {
-    /// The policies of the stores, which the service `policies` gives.
-    policies: Policies,
-    memberships: Arc<StoreMemberships>,
     config: AppConfig,
     /// Taken as the service `kernel` is made.
     components: Arc<Mutex<Option<Registering>>>,
@@ -480,18 +476,18 @@ impl caelumora_microkernel::Plugin for Parts {
     }
 
     fn register(&self, builder: &mut PluginBuilder<'_>) -> Result<(), WiringError> {
-        let policies = Arc::new(self.policies.clone());
-        builder.service(ServiceDecl::given(POLICIES).offers(policies, Reach::SERVICES))?;
         builder.service(locks(&self.config))?;
         let config = self.config.clone();
         let (plugins, libraries) = (self.plugins.clone(), self.libraries.clone());
-        let (memberships, built) = (Arc::clone(&self.memberships), Arc::clone(&self.built));
+        let built = Arc::clone(&self.built);
         let components = Arc::clone(&self.components);
         builder.service(kernel_service(&self.plugins, move |wiring| {
             let components = components.lock().unwrap().take();
             let components = components.expect("the service kernel is made once");
+            // Who belongs to a group, as the kernel tells it; nobody, where it cannot be built.
+            let mut told: Arc<dyn Memberships> = Arc::new(NoMemberships);
             let kernel = KernelBuilder::new(&config, wiring).and_then(|mut builder| {
-                memberships.bind(&builder.entity_stores().groups);
+                told = memberships(&builder);
                 builder.registering_as(Origin::Test, |builder| components(builder.components()))?;
                 for plugin in &plugins {
                     builder.plugin(plugin.as_ref())?;
@@ -505,7 +501,7 @@ impl caelumora_microkernel::Plugin for Parts {
                 builder.build()
             });
             *built.lock().unwrap() = Some(kernel);
-            Ok(Provided::new())
+            Ok(Provided::new().with(told))
         }))
     }
 }
@@ -520,6 +516,7 @@ pub async fn kernel_of(
     plugins: Vec<Arc<dyn Plugin>>,
     mut platform: Vec<Arc<dyn caelumora_microkernel::Plugin>>,
 ) -> Result<Arc<Kernel>> {
+    platform.push(Arc::new(PoliciesPlugin::new(&config)));
     platform.push(Arc::new(SecretsPlugin::new(config.secrets.clone())));
     platform.push(Arc::new(UsersPlugin::new(config.users.clone())));
     platform.push(Arc::new(StorePlugin::new(config.persistence.clone())));
@@ -611,12 +608,10 @@ impl World {
         configure: impl FnOnce(&mut AppConfig),
     ) -> Self {
         let rules = staff_rules();
-        // The policy learns who takes part where from the store it guards, bound by the kernel.
-        let memberships = Arc::new(StoreMemberships::new());
+        // The policy learns who takes part where from the store it guards, as the kernel tells it.
+        let memberships = Binding::default();
         let recorder = Arc::new(Recorder {
-            access_policy: OwnershipPolicy::with_memberships(Arc::<StoreMemberships>::clone(
-                &memberships,
-            )),
+            access_policy: OwnershipPolicy::with_memberships(Arc::new(memberships.clone())),
             rules,
             asked: Mutex::new(Vec::new()),
             names: Mutex::new(HashMap::new()),

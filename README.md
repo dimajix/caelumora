@@ -16,8 +16,8 @@ Caelumora is a flexible and extensible multi-agent system framework designed for
 The project is organized as a Rust workspace with the following crates:
 
 - **`caelumora-domain`**: Core domain entities and data structures.
-- **`caelumora-security`**: Who may do what and what may flow where: the security context and the
-  policies.
+- **`caelumora-security`**: Who may do what and what may flow where: the security context, the
+  policies and the service `policies` that makes them.
 - **`caelumora-secrets`**: The secrets of a process: its vaults, each over a backend, the
   `SecretManager`, which asks the access policy before it reads one, and the service `secrets`
   that makes them.
