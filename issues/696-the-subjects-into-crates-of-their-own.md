@@ -125,3 +125,6 @@ microkernel checks hold for the kernel's own subjects.
   no `caelumora-prompts-domain` comes: *Considerations* says so.
 - **2026-12-22** — The maintainer decided that the subjects that are cut clearly go first, the
   seed waiting as the texts do: *Considerations* says why.
+- **2026-12-23** — The users' step is done
+  ([716](716-the-users-into-a-service-of-their-own.md)): the users are the service `users` of
+  `caelumora-users`, and the kernel is handed their manager by the wiring.
