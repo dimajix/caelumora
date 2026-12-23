@@ -473,6 +473,7 @@ dependencies = [
  "caelumora-domain",
  "caelumora-functions",
  "caelumora-kernel",
+ "caelumora-projects",
  "caelumora-security",
  "caelumora-store",
  "chrono",
@@ -557,6 +558,7 @@ dependencies = [
  "caelumora-model-systemone",
  "caelumora-notes",
  "caelumora-open-terminal",
+ "caelumora-projects",
  "caelumora-rest-server",
  "caelumora-secrets",
  "caelumora-security",
@@ -600,6 +602,7 @@ dependencies = [
  "caelumora-events",
  "caelumora-groups",
  "caelumora-kernel",
+ "caelumora-projects",
  "caelumora-rest-api",
  "caelumora-rest-server",
  "caelumora-security",
@@ -794,6 +797,7 @@ dependencies = [
  "caelumora-kernel",
  "caelumora-locks",
  "caelumora-microkernel",
+ "caelumora-projects",
  "caelumora-secrets",
  "caelumora-security",
  "caelumora-store",
@@ -1020,6 +1024,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "caelumora-projects"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "caelumora-domain",
+ "caelumora-entity",
+ "caelumora-events",
+ "caelumora-groups",
+ "caelumora-locks",
+ "caelumora-microkernel",
+ "caelumora-secrets",
+ "caelumora-security",
+ "caelumora-store",
+ "caelumora-users",
+ "thiserror",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "caelumora-rest-api"
 version = "0.1.0"
 dependencies = [
@@ -1043,6 +1068,7 @@ dependencies = [
  "caelumora-events",
  "caelumora-groups",
  "caelumora-kernel",
+ "caelumora-projects",
  "caelumora-rest-api",
  "caelumora-secrets",
  "caelumora-security",
@@ -1394,6 +1420,7 @@ dependencies = [
  "caelumora-model-systemone",
  "caelumora-notes",
  "caelumora-open-terminal",
+ "caelumora-projects",
  "caelumora-secrets",
  "caelumora-security",
  "caelumora-skills",

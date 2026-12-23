@@ -11,6 +11,7 @@ caelumora-secrets.workspace = true
 caelumora-users.workspace = true
 caelumora-groups.workspace = true
 caelumora-agents.workspace = true
+caelumora-projects.workspace = true
 caelumora-store.workspace = true
 caelumora-api.workspace = true
 caelumora-kernel.workspace = true

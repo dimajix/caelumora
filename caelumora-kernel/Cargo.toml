@@ -13,6 +13,7 @@ caelumora-users.workspace = true
 caelumora-content.workspace = true
 caelumora-groups.workspace = true
 caelumora-agents.workspace = true
+caelumora-projects.workspace = true
 caelumora-entity.workspace = true
 caelumora-events.workspace = true
 caelumora-locks.workspace = true

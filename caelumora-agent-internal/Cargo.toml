@@ -32,6 +32,7 @@ test-support = [
 ]
 
 [dev-dependencies]
+caelumora-projects.workspace = true
 caelumora-security = { workspace = true, features = ["test-support"] }
 caelumora-store = { workspace = true, features = ["test-support"] }
 tokio = { workspace = true, features = ["full"] }

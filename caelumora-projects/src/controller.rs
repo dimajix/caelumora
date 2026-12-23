@@ -1,6 +1,6 @@
 //! `ProjectController`: the one writer of a live project in this instance (issue 467).
 
-use super::{ProjectError, ProjectResult};
+use crate::{ProjectError, ProjectResult};
 use async_trait::async_trait;
 use caelumora_domain::lock::Key;
 use caelumora_domain::project::{Project, ProjectId, ProjectUpdateEvent};
@@ -18,8 +18,8 @@ use std::sync::Arc;
 /// The live project in this instance (issue 467), shared by everything that uses it - the
 /// sessions that lie in it, a description a running system reads: the one writer of what it is -
 /// its name, its description, its members, its access list and where it lies. Making it is the
-/// `ProjectManager`'s, deleting, restoring and purging it the procedures of a project
-/// (`project::procedure`); a session's own goes with its session.
+/// `ProjectManager`'s, deleting, restoring and purging it a procedure's that holds it; a session's
+/// own goes with its session.
 ///
 /// Every change reaches the project first as the views reach it - by the store, in the caller's
 /// name -, so that whoever does not reach it learns nothing else of it, and is applied to it as
@@ -137,41 +137,39 @@ impl ProjectController {
     pub async fn unshare(&self, ctx: &SecurityContext, subject: Subject) -> ProjectResult<()> {
         Ok(self.project.write(ctx).await.unshare(subject).await?)
     }
-}
 
-/// Lifts a session's own project, which `controller` holds, into `scope`, its owner's or the
-/// global one, under `name`, on behalf of `ctx`: it becomes a shared project with all that lies in
-/// it, the session included, which no longer takes it along.
-///
-/// It is a step of the procedure that holds the project and its session
-/// (`project::procedure::Lift`), as `locked` proves, and no method of the controller, which is
-/// handed out to whoever may read the project. The project is reached first, so that who does not
-/// reach it learns nothing of it, and refused as stored under the lock of its writing, so that it
-/// is lifted once.
-///
-/// # Errors
-/// `Failed`, its cause `Uncovered`, if `locked` does not cover the project, which stays as it is
-/// then; `NotFound` if the caller does not reach it; `InvalidScope` for a project that is shared
-/// already or a scope a shared project does not lie in; `StoreError::Invalid` for a name that is
-/// none; otherwise whatever the store reports - `StoreError::Validation` for the name `own` or
-/// another user's scope, `NameTaken` where the name is taken.
-pub(super) async fn lift(
-    controller: &ProjectController,
-    locked: &Locked<'_>,
-    ctx: &SecurityContext,
-    name: &str,
-    scope: Scope,
-) -> ProjectResult<()> {
-    locked.require_covering(Key::Project(controller.id()))?;
-    let mut writing = controller.project.write(ctx).await;
-    let project = writing.reached().await?;
-    if !project.is_own() || !matches!(scope, Scope::GlobalScope | Scope::UserScope { .. }) {
-        return Err(ProjectError::InvalidScope);
+    /// Lifts the project, a session's own, into `scope`, its owner's or the global one, under
+    /// `name`, on behalf of `ctx`, for a procedure that `locked` proves holds the project and its
+    /// session: it becomes a shared project with all that lies in it, the session included, which
+    /// no longer takes it along.
+    ///
+    /// The project is reached first, so that who does not reach it learns nothing of it, and
+    /// refused as stored under the lock of its writing, so that it is lifted once.
+    ///
+    /// # Errors
+    /// `Failed`, its cause `Uncovered`, if `locked` does not cover the project, which stays as it
+    /// is then; `NotFound` if the caller does not reach it; `InvalidScope` for a project that is
+    /// shared already or a scope a shared project does not lie in; `StoreError::Invalid` for a name
+    /// that is none; otherwise whatever the store reports - `StoreError::Validation` for the name
+    /// `own` or another user's scope, `NameTaken` where the name is taken.
+    pub async fn lift(
+        &self,
+        locked: &Locked<'_>,
+        ctx: &SecurityContext,
+        name: &str,
+        scope: Scope,
+    ) -> ProjectResult<()> {
+        locked.require_covering(Key::Project(self.id()))?;
+        let mut writing = self.project.write(ctx).await;
+        let project = writing.reached().await?;
+        if !project.is_own() || !matches!(scope, Scope::GlobalScope | Scope::UserScope { .. }) {
+            return Err(ProjectError::InvalidScope);
+        }
+        let event = ProjectUpdateEvent::Lifted { name: name.to_string(), scope };
+        let project = writing.apply(&event).await?;
+        writing.announce_update(&event, &project);
+        Ok(())
     }
-    let event = ProjectUpdateEvent::Lifted { name: name.to_string(), scope };
-    let project = writing.apply(&event).await?;
-    writing.announce_update(&event, &project);
-    Ok(())
 }
 
 #[async_trait]
@@ -199,7 +197,7 @@ impl SharedController for ProjectController {
 /// What the projects' controllers are made of: their lifecycle, whose documents they are and
 /// whose part the groups of their participants are, the groups their access lists name, and the
 /// users their members are.
-pub(super) struct ProjectLoader {
+pub(crate) struct ProjectLoader {
     projects: Arc<Lifecycle<Project>>,
     groups: Arc<dyn NamedGroups>,
     users: Arc<dyn NamedUsers>,

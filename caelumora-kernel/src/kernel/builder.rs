@@ -15,7 +15,6 @@ use crate::dependent::{KeepsBehind, SessionChannels, States};
 use crate::library::ForLibrary;
 use crate::lock;
 use crate::plugin::Plugin;
-use crate::project::{lifecycle_of_projects, OwnProject, ProjectController, ProjectManager};
 use crate::registration::{Origin, Registrations};
 use crate::scoped::scope_holders;
 use crate::seed::SeedSection;
@@ -47,7 +46,7 @@ use caelumora_domain::approval::ApprovalRule;
 use caelumora_domain::channel::Channel;
 use caelumora_domain::component::ComponentConfig;
 use caelumora_domain::config::{AppConfig, BackendConfig};
-use caelumora_domain::project::{Project, ProjectId};
+use caelumora_domain::project::Project;
 use caelumora_domain::prompt_catalogue::{
     PromptCatalogue, DEFAULT_VARIANT, KERNEL, KERNEL_PROMPTS,
 };
@@ -67,6 +66,7 @@ use caelumora_factory::NamedBackends;
 use caelumora_groups::{GroupManager, ParticipantGroups};
 use caelumora_locks::{ProcedureExecutor, SessionLeases};
 use caelumora_microkernel::{Provided, Wiring};
+use caelumora_projects::{OwnProject, ProjectManager};
 use caelumora_secrets::SecretManager;
 use caelumora_security::confidentiality::ConfidentialityPolicy;
 use caelumora_security::{AccessPolicy, Policies};
@@ -130,6 +130,9 @@ pub struct KernelBuilder<'w> {
     /// lie in (`held_kinds`).
     agent_lifecycle: Arc<Lifecycle<Agent>>,
     personality_lifecycle: Arc<Lifecycle<Personality>>,
+    /// The manager of the projects, and the lifecycle of projects it holds.
+    projects: Arc<ProjectManager>,
+    project_lifecycle: Arc<Lifecycle<Project>>,
     /// The plugins' dependents of agents and channels.
     ///
     /// The lifecycle of channels is made with the kernel, once the plugins registered; the agents'
@@ -240,9 +243,10 @@ impl<'w> KernelBuilder<'w> {
     ///
     /// Of `wiring` it takes the stores (`Persistence`), the `SecretManager`, the `UserManager`, the
     /// `GroupManager` with the `ParticipantGroups`, the `EventBus`, the `ProcedureExecutor`, the
-    /// `AgentManager` with the lifecycles of agents and personalities, the `SessionLeases` and the
-    /// storages of content. The kernel checks by the policies of its stores, and by no others. The
-    /// procedures and the sessions that run here share the leases.
+    /// `AgentManager` with the lifecycles of agents and personalities, the `ProjectManager` with
+    /// the lifecycle of projects, the `SessionLeases` and the storages of content. The kernel
+    /// checks by the policies of its stores, and by no others. The procedures and the sessions that
+    /// run here share the leases.
     ///
     /// Of `config`, the kernel takes what it runs by itself, so that a binary cannot drop a
     /// configured part for a default: the global user commands (`commands`), the components that
@@ -273,6 +277,8 @@ impl<'w> KernelBuilder<'w> {
         let agents = wiring.get::<AgentManager>()?;
         let agent_lifecycle = wiring.get::<Lifecycle<Agent>>()?;
         let personality_lifecycle = wiring.get::<Lifecycle<Personality>>()?;
+        let projects = wiring.get::<ProjectManager>()?;
+        let project_lifecycle = wiring.get::<Lifecycle<Project>>()?;
         let event_bus = wiring.get::<EventBus>()?;
         let procedures = wiring.get::<ProcedureExecutor>()?;
         let leases = wiring.get::<SessionLeases>()?;
@@ -376,6 +382,8 @@ impl<'w> KernelBuilder<'w> {
             agents,
             agent_lifecycle,
             personality_lifecycle,
+            projects,
+            project_lifecycle,
             plugin_dependents: Vec::new(),
             workspace_lifecycle,
             scoped_lifecycles: Vec::new(),
@@ -709,36 +717,6 @@ impl<'w> KernelBuilder<'w> {
         Arc::new(lifecycle.with_part(Arc::<ParticipantGroups>::clone(&self.participant_groups)))
     }
 
-    /// The lifecycle of projects, with the group of their members as their dependent part, and
-    /// `controllers`, where their controllers live, as their dependent.
-    fn project_lifecycle(
-        &self,
-        controllers: &Arc<LiveRegistry<ProjectId, ProjectController>>,
-    ) -> Arc<Lifecycle<Project>> {
-        let store = &self.entity_stores.projects;
-        let policy = Arc::clone(self.policies.access_policy());
-        let members = &self.participant_groups;
-        let lifecycle = lifecycle_of_projects(store, &self.event_bus, policy, controllers, members);
-        Arc::new(lifecycle)
-    }
-
-    /// The manager of the projects `projects` keeps, whose controllers live in `controllers`,
-    /// asking the managers of users and groups.
-    fn project_manager(
-        &self,
-        projects: Arc<Lifecycle<Project>>,
-        controllers: Arc<LiveRegistry<ProjectId, ProjectController>>,
-    ) -> ProjectManager {
-        ProjectManager::new(
-            projects,
-            controllers,
-            Arc::<UserManager>::clone(&self.user_manager),
-            Arc::<GroupManager>::clone(&self.groups),
-            Arc::clone(&self.event_bus),
-            &self.policies,
-        )
-    }
-
     /// The states of the users in channels, as the stores of the kernel keep them.
     fn user_channel_states(&self) -> UserChannelStates {
         UserChannelStates::new(
@@ -922,15 +900,11 @@ impl<'w> KernelBuilder<'w> {
         let of_channels: [Arc<dyn Dependent<Channel>>; 2] =
             [states, Arc::<AttachmentManager>::clone(&self.attachments)];
         let channel_lifecycle = self.channel_lifecycle(self.dependents_of(of_channels));
-        let project_controllers = Arc::new(LiveRegistry::default());
-        let project_lifecycle = self.project_lifecycle(&project_controllers);
-        let own_projects = Arc::new(OwnProject::new(&project_lifecycle));
+        let own_projects = Arc::new(OwnProject::new(&self.project_lifecycle));
         let session_lifecycle = self.session_lifecycle(&channel_lifecycle, &own_projects);
         let scoped = Arc::new(ScopedEntities::new(self.held_kinds()));
         let participation = Arc::new(Participation::new(&self.policies));
         let user_channel_states = Arc::new(self.user_channel_states());
-        let projects = Arc::clone(&project_lifecycle);
-        let projects = Arc::new(self.project_manager(projects, project_controllers));
         let component_builder = Arc::new(ComponentBuilder::new(
             Arc::new(self.component_registry),
             Arc::clone(&self.entity_stores.component_bundles),
@@ -979,8 +953,8 @@ impl<'w> KernelBuilder<'w> {
                 process_reaper,
                 attachments: self.attachments,
                 groups: self.groups,
-                projects,
-                project_lifecycle,
+                projects: self.projects,
+                project_lifecycle: self.project_lifecycle,
                 agents,
                 outboxes: Arc::new(OutboxManager::new()),
                 scoped,

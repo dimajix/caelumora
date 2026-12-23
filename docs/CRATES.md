@@ -62,6 +62,7 @@ flowchart TD
     locks["caelumora-locks"]
     logging["caelumora-logging"]
     microkernel["caelumora-microkernel"]
+    projects["caelumora-projects"]
     rest_api["caelumora-rest-api"]
     rest_server["caelumora-rest-server"]
     secrets["caelumora-secrets"]
@@ -94,20 +95,21 @@ flowchart TD
     tool_workspace --> compaction
     libraries --> domain
     agent_body & agent_external & agent_internal -. "test-support" .-> kernel
-    agents & api & content & entity & groups & kernel & locks & logging & rest_api & rest_server & secrets & security & store & users --> domain
-    agents & groups & kernel & locks & subagents & users --> entity
-    agents & groups & kernel & rest_server & users --> events
-    agents & kernel & rest_server --> groups
-    agents & content & entity & events & groups & kernel & model_comfyui & model_ollama & model_systemone & open_terminal & secrets & security & store & store_home & store_json & store_postgres & users --> microkernel
-    agents & content & decision & entity & events & groups & kernel & model & model_systemone & open_terminal & rest_server & secrets & store & store_json & store_postgres & subagents & users --> security
-    agents & entity & groups & kernel & rest_server & store_home & store_json & store_postgres & users --> store
-    agents & groups & kernel & rest_server --> users
+    agents & api & content & entity & groups & kernel & locks & logging & projects & rest_api & rest_server & secrets & security & store & users --> domain
+    agents & groups & kernel & locks & projects & subagents & users --> entity
+    agents & groups & kernel & projects & rest_server & users --> events
+    agents & kernel & projects & rest_server --> groups
+    agents & content & entity & events & groups & kernel & model_comfyui & model_ollama & model_systemone & open_terminal & projects & secrets & security & store & store_home & store_json & store_postgres & users --> microkernel
+    agents & content & decision & entity & events & groups & kernel & model & model_systemone & open_terminal & projects & rest_server & secrets & store & store_json & store_postgres & subagents & users --> security
+    agents & entity & groups & kernel & projects & rest_server & store_home & store_json & store_postgres & users --> store
+    agents & groups & kernel & projects & rest_server --> users
     api & content & domain & kernel & model_comfyui & model_ollama & model_systemone & open_terminal & secrets & store & store_home & store_json & store_postgres & users --> factory
     content & decision & kernel & model & model_comfyui & model_ollama & model_systemone & open_terminal & rest_server & store_home & store_json & store_postgres & subagents --> api
     content & kernel & model_systemone & open_terminal & rest_server & store & store_postgres & users --> secrets
     kernel & rest_server & subagents --> agents
     kernel & store_home --> content
-    kernel & store_home & subagents --> locks
+    kernel & projects & store_home & subagents --> locks
+    kernel & rest_server --> projects
 ```
 <!-- gen-crate-graph.sh: end -->
 

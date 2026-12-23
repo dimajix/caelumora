@@ -41,6 +41,7 @@ use caelumora_model_systemone::plugin::SystemOneModelPlugin;
 use caelumora_notes::library::NotesLibrary;
 use caelumora_notes::plugin::NotesPlugin;
 use caelumora_open_terminal::plugin::OpenTerminalPlugin;
+use caelumora_projects::plugin::ProjectsPlugin;
 use caelumora_rest_server::auth::{Auth, TokenService};
 use caelumora_rest_server::error::{self, ApiError};
 use caelumora_rest_server::plugin::RestPlugin;
@@ -108,6 +109,7 @@ async fn kernel_of(
         Arc::new(users),
         Arc::new(GroupsPlugin),
         Arc::new(AgentsPlugin),
+        Arc::new(ProjectsPlugin),
         Arc::new(content),
         Arc::new(stores),
         Arc::new(plugin),

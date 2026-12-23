@@ -12,6 +12,7 @@ use caelumora_api::library::Library;
 use caelumora_content::ContentStorage;
 use caelumora_domain::agent::{Agent, Personality};
 use caelumora_domain::config::AppConfig;
+use caelumora_domain::project::Project;
 use caelumora_entity::dependent::Dependent;
 use caelumora_entity::lifecycle::Lifecycle;
 use caelumora_entity::scoped::ScopeHolders;
@@ -22,6 +23,7 @@ use caelumora_locks::{ProcedureExecutor, SessionLeases, SessionLocks};
 use caelumora_microkernel::{
     Opens, PluginBuilder, Provided, Reach, Role, ServiceDecl, Trust, Wiring, WiringError,
 };
+use caelumora_projects::ProjectManager;
 use caelumora_secrets::SecretManager;
 use caelumora_store::directories::StoreDirectories;
 use caelumora_store::Persistence;
@@ -46,10 +48,11 @@ const LOCKS: &str = "locks";
 ///
 /// The kernel uses the stores (`Persistence`), the secrets (`SecretManager`), the users
 /// (`UserManager`), the groups (`GroupManager`, `ParticipantGroups`), the agents (`AgentManager`
-/// and the lifecycles of agents and personalities), the storages of content
-/// (`NamedBackends<dyn ContentStorage>`) and the `EventBus` beside them, which the plugins of the
-/// stores, of the secrets, of the users, of the groups, of the agents, of the content and of the
-/// bus provide; it checks by the policies its stores check by.
+/// and the lifecycles of agents and personalities), the projects (`ProjectManager` and the
+/// lifecycle of projects), the storages of content (`NamedBackends<dyn ContentStorage>`) and the
+/// `EventBus` beside them, which the plugins of the stores, of the secrets, of the users, of the
+/// groups, of the agents, of the projects, of the content and of the bus provide; it checks by
+/// the policies its stores check by.
 pub struct KernelPlugin {
     composition: Arc<Composition>,
 }
@@ -160,6 +163,8 @@ pub(crate) fn kernel_service(
         .uses::<AgentManager>()
         .uses::<Lifecycle<Agent>>()
         .uses::<Lifecycle<Personality>>()
+        .uses::<ProjectManager>()
+        .uses::<Lifecycle<Project>>()
         .uses::<EventBus>()
         .uses::<ProcedureExecutor>()
         .uses::<SessionLeases>()
@@ -221,6 +226,7 @@ mod tests {
     use caelumora_events::plugin::EventsPlugin;
     use caelumora_groups::plugin::GroupsPlugin;
     use caelumora_microkernel::{Binding, FrontendDecl, MicrokernelBuilder};
+    use caelumora_projects::plugin::ProjectsPlugin;
     use caelumora_secrets::plugin::SecretsPlugin;
     use caelumora_security::plugin::PoliciesPlugin;
     use caelumora_security::{Policies, SecurityContext};
@@ -337,6 +343,7 @@ mod tests {
             users,
             groups,
             Arc::new(AgentsPlugin),
+            Arc::new(ProjectsPlugin),
             content,
             stores,
             plugin,
@@ -388,6 +395,7 @@ mod tests {
             Arc::new(UsersPlugin::new(config.users.clone())),
             Arc::new(GroupsPlugin),
             Arc::new(AgentsPlugin),
+            Arc::new(ProjectsPlugin),
             Arc::new(ContentPlugin::new(config.content.clone())),
             Arc::new(StorePlugin::over(stores)),
             Arc::<SharedStore>::clone(&shared),

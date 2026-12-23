@@ -2,11 +2,11 @@
 //! restored and purged, and handing out their controllers.
 //!
 //! The group of a project's members is its dependent part. A project is deleted, restored and
-//! purged by the procedures of a project (`project::procedure`). The own project of a session goes
-//! with the session, as its dependent part (`OwnProject`).
+//! purged by a procedure that holds it, by the lifecycle the service `projects` provides. The own
+//! project of a session goes with the session, as its dependent part (`OwnProject`).
 
-use super::controller::ProjectLoader;
-use super::{ProjectController, ProjectError, ProjectResult, ProjectSpec};
+use crate::controller::ProjectLoader;
+use crate::{ProjectController, ProjectError, ProjectResult, ProjectSpec};
 use caelumora_domain::project::{Project, ProjectId};
 use caelumora_domain::scope::Scope;
 use caelumora_domain::store::{StoreError, StoreResult, StoreResultExt};
@@ -26,14 +26,13 @@ use std::fmt;
 use std::sync::Arc;
 use tracing::info;
 
-/// The one owner of projects: it makes shared ones, holds the lifecycle of every one, by which the
-/// procedures of a project delete, restore and purge them, and hands out their controllers.
+/// The one owner of projects: it makes shared ones, holds the lifecycle of every one, which its
+/// service provides beside it, and hands out their controllers.
 pub struct ProjectManager {
     /// The lifecycle of projects: each made, deleted, restored and purged by it with the group of
     /// its members, announced as each is but a purge.
     ///
-    /// It is shared with the lifecycle of sessions, whose dependent part a session's own project
-    /// is.
+    /// It is shared with `OwnProject`, a session's own project.
     projects: Arc<Lifecycle<Project>>,
     /// The projects' controllers, which follow the changes made of them elsewhere.
     controllers: SharedControllers<ProjectController>,

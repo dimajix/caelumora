@@ -8,8 +8,6 @@
 //! so that none comes in meanwhile. Lifting a session's own locks the session whose own it is
 //! instead, wherever that session lies, since moving it locks no project it leaves.
 
-use super::controller::lift;
-use super::{ProjectError, ProjectResult};
 use crate::error::is_forbidden;
 use crate::kernel::{project_lifecycle, Kernel};
 use crate::session::procedure::holder::{self, Cascaded, Within};
@@ -28,6 +26,7 @@ use caelumora_domain::store::{EntityKind, StoreResultExt, Stored};
 use caelumora_entity::compensation::{all_or_nothing, CompensationLog};
 use caelumora_entity::lifecycle::Lifecycle;
 use caelumora_locks::{Conflict, Locks, Procedure, ProcedureError};
+use caelumora_projects::{ProjectError, ProjectResult};
 use caelumora_security::SecurityContext;
 use caelumora_store::Deleted;
 use std::sync::Arc;
@@ -269,7 +268,7 @@ impl Procedure for Purge {
 
 /// Lifts the own project `id` of a session into `scope`, its owner's or the global one, under
 /// `name`, on behalf of `context`: a shared project then, with all that lies in it, the session
-/// included, which no longer takes it along (`controller::lift`).
+/// included, which no longer takes it along (`ProjectController::lift`).
 ///
 /// It locks the project exclusively, against the procedures of its session, which lock the project
 /// the session lies in shared. It locks the session whose own it is exclusively too, as moving it
@@ -305,7 +304,7 @@ impl Procedure for Lift {
     ) -> Result<Self::Plan, Conflict> {
         locks.exclusive(Key::Project(self.id))?;
         // Read in the system's name, once it is locked: whether the caller reaches it is asked as
-        // it is lifted (`controller::lift`).
+        // it is lifted (`ProjectController::lift`).
         let store = project_lifecycle(kernel).store();
         let project = match store.get(&SecurityContext::system(), self.id).await {
             Ok(project) => project,
@@ -320,7 +319,7 @@ impl Procedure for Lift {
 
     /// # Errors
     /// `NotFound` if there is no such project or the caller does not reach it; `RunsElsewhere` if
-    /// another process holds its session; otherwise as `controller::lift` - `InvalidScope`,
+    /// another process holds its session; otherwise as `ProjectController::lift` - `InvalidScope`,
     /// `PermissionDenied`, `Validation`, `NameTaken`.
     async fn carry_out(
         self,
@@ -333,7 +332,7 @@ impl Procedure for Lift {
         read?;
         let locked = locks.locked(Key::Project(id))?;
         let project = kernel.project_manager().controller(&context, id).await?;
-        lift(&project, &locked, &context, &name, scope).await
+        project.lift(&locked, &context, &name, scope).await
     }
 
     async fn refused(self, kernel: &Kernel, refusal: ProcedureError) -> ProjectResult<()> {
@@ -545,9 +544,6 @@ fn lock_sessions(
 mod tests {
     use super::{refused, Delete, Lift, Purge, Restore, Seen};
     use crate::lock::testing::{waits_for, Held};
-    use crate::project::controller::lift;
-    use crate::project::ProjectError;
-    use crate::project::ProjectSpec;
     use crate::session::testing::{create, failing_kernel, shared_kernel};
     use crate::testing::World;
     use caelumora_domain::actor::ActorId;
@@ -562,6 +558,8 @@ mod tests {
     use caelumora_domain::user::UserId;
     use caelumora_locks::testing::TestLocks;
     use caelumora_locks::{ProcedureError, Uncovered};
+    use caelumora_projects::ProjectError;
+    use caelumora_projects::ProjectSpec;
     use caelumora_security::SecurityContext;
     use std::sync::atomic::Ordering;
     use std::sync::Arc;
@@ -836,7 +834,7 @@ mod tests {
         let mine = Scope::UserScope { user_id: world.alice };
 
         let locked = locks.locked(other).expect("held");
-        let refused = lift(&project, &locked, &alice, "results", mine).await;
+        let refused = project.lift(&locked, &alice, "results", mine).await;
         let uncovered = match &refused {
             Err(ProjectError::Failed(cause)) => cause.downcast_ref::<Uncovered>().is_some(),
             _ => false,

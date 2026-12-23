@@ -56,7 +56,6 @@ use caelumora_events::bus::{EventSubscription, SubscriptionTopic};
 use caelumora_groups::{GroupError, GroupSpec};
 use caelumora_kernel::component::BUNDLE_REF_KIND;
 use caelumora_kernel::procedure::workspace::{AttachWorkspace, DetachWorkspace};
-use caelumora_kernel::project::{ProjectError, ProjectSpec, ProjectView};
 use caelumora_kernel::session::actor::user::UserActor;
 use caelumora_kernel::session::channel::testing::{as_command_error, given_from};
 use caelumora_kernel::session::channel::{ChannelError, ChannelLoop, ThreadSpec};
@@ -65,6 +64,7 @@ use caelumora_kernel::session::procedure::participant::{LetGo, TakeIn, TakeIntoT
 use caelumora_kernel::session::procedure::{self, channel, thread};
 use caelumora_kernel::session::testing::{create, ended};
 use caelumora_kernel::session::view::GroupView;
+use caelumora_kernel::session::view::ProjectView;
 use caelumora_kernel::session::view::{Reached, Viewer};
 use caelumora_kernel::session::{ChannelSpec, SessionError, SessionLoop, SessionSpec};
 use caelumora_kernel::testing::{
@@ -73,6 +73,7 @@ use caelumora_kernel::testing::{
 };
 use caelumora_kernel::workspace::testing::{files_in, reader_in, shell_in};
 use caelumora_kernel::workspace::{WorkspaceSpec, WorkspaceView};
+use caelumora_projects::{ProjectError, ProjectSpec};
 use caelumora_security::SecurityContext;
 use caelumora_store::testing::record_users;
 use serde_json::json;

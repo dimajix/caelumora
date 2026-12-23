@@ -7,6 +7,7 @@ members = [
     "caelumora-users",
     "caelumora-groups",
     "caelumora-agents",
+    "caelumora-projects",
     "caelumora-content",
     "caelumora-store",
     "caelumora-entity",
@@ -132,6 +133,7 @@ caelumora-secrets = { path = "caelumora-secrets" }
 caelumora-users = { path = "caelumora-users" }
 caelumora-groups = { path = "caelumora-groups" }
 caelumora-agents = { path = "caelumora-agents" }
+caelumora-projects = { path = "caelumora-projects" }
 caelumora-content = { path = "caelumora-content" }
 caelumora-store = { path = "caelumora-store" }
 caelumora-entity = { path = "caelumora-entity" }

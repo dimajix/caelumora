@@ -1,8 +1,8 @@
 //! `OwnProject`: a session's own project, found, made and kept in step with the session.
 //!
 //! It is the one that lies in the session's scope (`Holding<Session> for Project`), under its fixed
-//! name (`Project::own_name`). Once lifted into a shared one, it is the session's no longer. The
-//! procedures find it here, and make a new one here for a session whose own was lifted.
+//! name (`Project::own_name`). Once lifted into a shared one, it is the session's no longer, and a
+//! new one may be made for the session.
 //!
 //! The lifecycle of sessions keeps it as a dependent part, in the system's name:
 //!
@@ -26,7 +26,7 @@ use std::sync::Arc;
 
 /// A session's own project, kept by the lifecycle of projects.
 #[derive(Debug)]
-pub(crate) struct OwnProject(Arc<Lifecycle<Project>>);
+pub struct OwnProject(Arc<Lifecycle<Project>>);
 
 impl OwnProject {
     /// The own projects of sessions, kept by `projects`.
@@ -34,8 +34,8 @@ impl OwnProject {
         Self(Arc::clone(projects))
     }
 
-    /// Makes a new own project for `session`, whose own was lifted (issue 467) - with the group of
-    /// its members, in the system's name -, for the procedure that moves the session into it.
+    /// Makes a new own project for `session`, whose own was lifted, with the group of its members,
+    /// in the system's name.
     ///
     /// # Errors
     /// Whatever the store reports; as `Lifecycle::create`.
@@ -43,8 +43,7 @@ impl OwnProject {
         self.made(session.new_own_project()).await
     }
 
-    /// Discards `own`, made a moment ago by `make_anew`, for a procedure that failed after it
-    /// (`Lifecycle::discard`).
+    /// Discards `own`, made a moment ago by `make_anew` (`Lifecycle::discard`).
     ///
     /// # Errors
     /// Whatever the store reports.
@@ -101,7 +100,7 @@ impl DependentPart<Session> for OwnProject {
     /// Makes the own project `session` is made with (`Session::own_project`), with the group of its
     /// members - of the id the session names, which is a new one as long as the session is new:
     /// whoever makes a session names a project of its own, never a shared one, which it is moved
-    /// into once it is made (`procedure::project::move_to`).
+    /// into once it is made.
     async fn make(&self, session: &Session) -> StoreResult<()> {
         self.made(session.own_project()).await.map(drop)
     }

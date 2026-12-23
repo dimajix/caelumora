@@ -17,7 +17,8 @@ use caelumora_domain::session::SessionId;
 use caelumora_domain::user::UserId;
 use caelumora_kernel::procedure::project::Move;
 use caelumora_kernel::project::procedure::{Delete, Lift, Purge, Restore};
-use caelumora_kernel::project::{ProjectController, ProjectSpec, ProjectView};
+use caelumora_kernel::session::view::ProjectView;
+use caelumora_projects::{ProjectController, ProjectSpec};
 use caelumora_rest_api::access::AccessEntry;
 use caelumora_rest_api::deleted::{DeletedResponse, ListOptions};
 use caelumora_rest_api::project::{

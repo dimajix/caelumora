@@ -423,13 +423,8 @@ is in [ARCHITECTURE.md](ARCHITECTURE.md#crates). A file whose line is empty has 
 | `caelumora-kernel/src/procedure/project.rs` | Putting a session into a project, or taking it out into one of its own: the procedure over the sessions, whose document names the project, and the projects, which are shared with the session's participants. |
 | `caelumora-kernel/src/procedure/template.rs` | Creating a session from a template: the procedure over the sessions, the agents, the workspaces and the projects. |
 | `caelumora-kernel/src/procedure/workspace.rs` | Attaching a workspace to a session and taking it away: the procedures over the sessions, whose document names the workspace, and the workspaces, which are shared with the session's participants. |
-| `caelumora-kernel/src/project/controller.rs` | `ProjectController`: the one writer of a live project in this instance (issue 467). |
-| `caelumora-kernel/src/project/manager.rs` | `ProjectManager`: making shared projects, the lifecycle by which every project is made, deleted, restored and purged, and handing out their controllers. |
-| `caelumora-kernel/src/project/mod.rs` | Projects: what holds the results of sessions. |
-| `caelumora-kernel/src/project/own.rs` | `OwnProject`: a session's own project, found, made and kept in step with the session. |
+| `caelumora-kernel/src/project/mod.rs` | The procedures of projects, which hold a shared one with the sessions in it (`procedure`). |
 | `caelumora-kernel/src/project/procedure.rs` | The procedures of a project's lifecycle (issue 593): deleting, restoring and purging a shared one, with the sessions that lie in it and what lies in its scope, by the lifecycle the `ProjectManager` holds, and lifting a session's own into a shared one. |
-| `caelumora-kernel/src/project/spec.rs` | `ProjectSpec`: what a new shared project should be, as it was asked. |
-| `caelumora-kernel/src/project/view.rs` | A project as a viewer reached it (issue 467): one they own, work on or are shared, or the one the results of a session they read go to. |
 | `caelumora-kernel/src/registration.rs` | What the kernel, its plugins and libraries register as it is built, each under its key once (issues 521, 635): `Registrations` keeps one sort of it - component kinds, services, sections of the configuration, backends of a service, ... |
 | `caelumora-kernel/src/scoped.rs` | The holders of the scopes of the kernel's kinds, named once (`scope_holders`). |
 | `caelumora-kernel/src/seed.rs` | Demo data a binary puts into its stores at startup (issue 105): the files `AppConfig::seed` names - a directory naming the files in it -, each holding component bundles, personalities and session templates as the stores keep them (`examples/seed`), and the sections of the plugins, the skills among them (issue 323). |
@@ -529,6 +524,7 @@ is in [ARCHITECTURE.md](ARCHITECTURE.md#crates). A file whose line is empty has 
 | `caelumora-kernel/src/session/view/mod.rs` | Views: the sessions, their channels and their participants, as one viewer navigates them (issue 163). |
 | `caelumora-kernel/src/session/view/names.rs` | What the views read of actors, groups and scopes in the system's name: what each is called, as a node shows it - an entry of an access list too -, an agent's document and who deleted it; since what a name makes known is decided by where it stands, not by whether its record may be read. |
 | `caelumora-kernel/src/session/view/participant.rs` | What a participant of a channel is, as its kind makes it: a user, an agent run here, an external agent (issue 179) - or one that no longer exists. |
+| `caelumora-kernel/src/session/view/project.rs` | A project as a viewer reached it (issue 467): one they own, work on or are shared, or the one the results of a session they read go to. |
 | `caelumora-kernel/src/session/view/reach.rs` | The rule of reaching (issues 133, 164, 264, 304): how a viewer reads a channel (`channel_reading`, by a `ReadingBasis`), what may be copied into an agent's place, and what an edge leads to wherever it points - there, gone, or never there (`Reached`); and, no edge, the privacy a session has now, by which an agent's memory of another session is recalled. |
 | `caelumora-kernel/src/session/view/reader.rs` | How the views serve the readers of the API (issue 516): each reader is the part of a view an agent's work reads through (`caelumora_api::reader`). |
 | `caelumora-kernel/src/session/view/session.rs` | A session as its viewer reached it: its document, and its loop if it runs. |
@@ -675,6 +671,17 @@ is in [ARCHITECTURE.md](ARCHITECTURE.md#crates). A file whose line is empty has 
 | `caelumora-open-terminal/src/stand_in.rs` | A stand-in for Open Terminal 0.14.0, for the tests: the routes the storages use, answered as the instance answers them - read from its sources - over a temporary directory that it has at `/workspaces`. |
 | `caelumora-open-terminal/src/terminal.rs` | Open Terminal (issue 251): an instance that has a storage's workspaces at a path of its own, reached over its REST API - the files through `/files/*`, the shell through `/execute`. |
 | `caelumora-open-terminal/src/wire.rs` | Open Terminal's requests and answers, as its version 0.14.0 has them (read from its sources; 0.13.0 answers alike). |
+
+## caelumora-projects
+
+| File | Responsibility |
+|---|---|
+| `caelumora-projects/src/controller.rs` | `ProjectController`: the one writer of a live project in this instance (issue 467). |
+| `caelumora-projects/src/lib.rs` | Projects, what holds the results of sessions, as entities; and the service `projects` that makes their manager (`plugin`). |
+| `caelumora-projects/src/manager.rs` | `ProjectManager`: making shared projects, the lifecycle by which every project is made, deleted, restored and purged, and handing out their controllers. |
+| `caelumora-projects/src/own.rs` | `OwnProject`: a session's own project, found, made and kept in step with the session. |
+| `caelumora-projects/src/plugin.rs` | How the projects are joined to a program: as the service `projects` of the microkernel, which makes their manager over the lifecycle of projects. |
+| `caelumora-projects/src/spec.rs` | `ProjectSpec`: what a new shared project should be, as it was asked. |
 
 ## caelumora-rest-api
 

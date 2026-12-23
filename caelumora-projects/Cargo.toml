@@ -1,0 +1,34 @@
+[package]
+name = "caelumora-projects"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+caelumora-domain.workspace = true
+caelumora-security.workspace = true
+caelumora-store.workspace = true
+caelumora-entity.workspace = true
+caelumora-events.workspace = true
+caelumora-users.workspace = true
+caelumora-groups.workspace = true
+caelumora-locks.workspace = true
+caelumora-microkernel.workspace = true
+anyhow.workspace = true
+async-trait.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+caelumora-domain = { workspace = true, features = ["test-support"] }
+caelumora-security = { workspace = true, features = ["test-support"] }
+caelumora-store = { workspace = true, features = ["test-support"] }
+caelumora-entity = { workspace = true, features = ["test-support"] }
+caelumora-users = { workspace = true, features = ["test-support"] }
+caelumora-groups = { workspace = true, features = ["test-support"] }
+caelumora-events = { workspace = true, features = ["test-support"] }
+caelumora-secrets.workspace = true
+tokio = { workspace = true, features = ["macros", "rt", "sync", "time"] }
+
+[lints]
+workspace = true
