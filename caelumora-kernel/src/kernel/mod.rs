@@ -35,13 +35,13 @@ pub use acting::Acting;
 pub(crate) use acting::{owner_context, ActingKind};
 pub use actor::ParticipantRuntime;
 pub use agent::AgentRuntime;
+pub(crate) use builder::provided;
 pub use builder::KernelBuilder;
 pub(crate) use channel::ChannelRuntime;
 pub use plugin::KernelPlugin;
 #[cfg(any(test, feature = "test-support"))]
 pub(crate) use plugin::{kernel_service, locks};
 
-use crate::agent::AgentManager;
 use crate::component::BuildContext;
 use crate::component::ComponentBuilder;
 use crate::lock::KernelExecutor;
@@ -56,6 +56,7 @@ use crate::session::{SessionManager, SessionRegister};
 use crate::workspace::reaper::ProcessReaper;
 use crate::workspace::WorkspaceManager;
 use anyhow::Result;
+use caelumora_agents::AgentManager;
 use caelumora_api::component::Services;
 use caelumora_domain::approval::ApprovalRule;
 use caelumora_domain::component::ComponentConfig;

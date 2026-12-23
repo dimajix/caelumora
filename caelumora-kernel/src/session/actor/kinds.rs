@@ -9,12 +9,12 @@
 //! agent's actor through it and knows no actor of an agent by name; the users' and the approvers'
 //! actors are the kernel's own.
 
-use crate::agent::{AgentController, LivePersonality};
 use crate::component::{BuildContext, ComponentBuilder};
 use crate::kernel::{AgentRuntime, ParticipantRuntime};
 use crate::registration::{Origin, Registrations};
 use crate::session::channel::ChannelError;
 use anyhow::Result;
+use caelumora_agents::{AgentController, LivePersonality};
 use caelumora_api::actor::{Actor, AgentFactory, Threads};
 use caelumora_api::component::{ComponentContainer, ComponentResult, Services};
 use caelumora_api::error::RegisteredTwice;

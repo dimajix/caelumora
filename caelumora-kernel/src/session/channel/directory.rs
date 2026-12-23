@@ -2,9 +2,9 @@
 //! instance.
 
 use super::resolved::{ResolvedKind, ResolvedParticipant};
-use crate::agent::AgentManager;
 use crate::session::actor::ChannelAnswering;
 use anyhow::Result;
+use caelumora_agents::AgentManager;
 use caelumora_api::actor::Answering;
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::channel::{Channel, ChannelId, Participant, ThreadId};

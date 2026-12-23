@@ -80,12 +80,12 @@ use caelumora_domain::work::TurnId;
 use caelumora_domain::workspace::WorkspaceChoice;
 use caelumora_functions::echo::ECHO_KIND;
 use caelumora_functions::library::FunctionsLibrary;
-use caelumora_kernel::agent::AgentView;
 use caelumora_kernel::component::BUNDLE_REF_KIND;
 use caelumora_kernel::project::ProjectSpec;
 use caelumora_kernel::session::actor::user::ChannelWatch;
 use caelumora_kernel::session::channel::testing::as_command_error;
 use caelumora_kernel::session::channel::{ChannelError, ChannelLoop};
+use caelumora_kernel::session::view::AgentView;
 use caelumora_kernel::session::view::{ChannelView, Viewer};
 use caelumora_kernel::session::{ChannelSpec, SessionError, SessionLoop, SessionSpec};
 use caelumora_kernel::testing::{

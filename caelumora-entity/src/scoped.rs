@@ -41,6 +41,7 @@ use caelumora_domain::scope::{Holder, Scope, Scoped, ScopedField};
 use caelumora_domain::store::{
     EntityKind, NoEntity, StoreError, StoreResult, StoreResultExt, Stored,
 };
+use caelumora_microkernel::Binding;
 use caelumora_security::SecurityContext;
 use caelumora_store::{Deleted, EntityStore};
 use std::fmt;
@@ -319,6 +320,19 @@ impl dyn ScopeHolders + '_ {
     }
 }
 
+/// The holders it is bound to, as a service binds another's (`Binding`). While it is bound to
+/// nothing, it refuses to put anything into a scope, whose holder it cannot ask.
+#[async_trait]
+impl ScopeHolders for Binding<dyn ScopeHolders> {
+    async fn require_held(&self, ctx: &SecurityContext, scope: &Scope) -> StoreResult<()> {
+        let Some(holders) = self.get() else {
+            let refused = "the holders of scopes are bound to nothing yet";
+            return Err(StoreError::Backend(refused.to_string()));
+        };
+        holders.require_held(ctx, scope).await
+    }
+}
+
 /// The holders of one kind, as its store keeps them: what a composition's `ScopeHolders` asks of
 /// each kind that holds scopes.
 ///
@@ -438,6 +452,7 @@ mod tests {
     use caelumora_domain::session::{Session, SessionId};
     use caelumora_domain::store::{StoreError, StoreResult};
     use caelumora_domain::user::UserId;
+    use caelumora_microkernel::Binding;
     use caelumora_security::{OwnershipPolicy, Policies, SecurityContext};
     use caelumora_store::{EntityStores, Persistence};
     use std::sync::atomic::{AtomicUsize, Ordering};
@@ -477,6 +492,17 @@ mod tests {
             found_or_made_with(Some("theirs"), StoreError::Validation("no".into())).await;
         assert!(matches!(answer, Err(StoreError::Validation(_))), "{answer:?}");
         assert_eq!(looked, 1, "not looked again");
+    }
+
+    /// Bound to nothing, the holders refuse to put anything into a scope.
+    #[tokio::test]
+    async fn unbound_holders_refuse_a_scope() {
+        let holders = Binding::<dyn ScopeHolders>::default();
+        let scope = Scope::SessionScope { session_id: SessionId::new() };
+
+        let asked = holders.require_held(&SecurityContext::system(), &scope).await;
+
+        assert!(matches!(asked, Err(StoreError::Backend(_))), "refused: {asked:?}");
     }
 
     /// Whether `holders` refuse `scope` for want of its holder.

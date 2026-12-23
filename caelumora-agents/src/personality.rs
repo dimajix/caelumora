@@ -8,9 +8,8 @@ use caelumora_entity::registry::LiveRegistry;
 use std::future::Future;
 use std::sync::Arc;
 
-/// A personality as this instance holds it, shared by the actors of all its agents in all sessions
-/// (issue 406), so that every part of the kernel that asks about a running agent's personality -
-/// its actors, whether it may run, what it is limited to - is answered alike, without reading the
+/// A personality as this instance holds it, shared by the actors of all its agents in all sessions,
+/// so that whoever asks about a running agent's personality is answered alike, without reading the
 /// store at every use.
 ///
 /// It is held beside the agent's controller, not by it: an agent's

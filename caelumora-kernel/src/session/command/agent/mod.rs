@@ -12,10 +12,11 @@ mod wakeup;
 
 pub use cancel::ended_told;
 
-use crate::agent::{AgentManager, AgentView};
 use crate::component::ComponentRegistry;
 use crate::session::command::{command_error, ChannelCommand, CommandContext, CommandProvider};
+use crate::session::view::AgentView;
 use crate::session::view::SessionView;
+use caelumora_agents::AgentManager;
 use caelumora_api::command::CommandResult;
 use caelumora_api::component::{ComponentFacets, ComponentKind};
 use caelumora_api::error::RegisteredTwice;

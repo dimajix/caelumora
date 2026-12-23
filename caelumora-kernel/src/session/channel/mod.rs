@@ -44,7 +44,6 @@ pub(crate) use states::ChannelStates;
 pub(crate) use threads::{require_closing, require_opening, require_origin};
 pub use user_states::{UserChannelStateController, UserChannelStates};
 
-use crate::agent::AgentManager;
 use crate::component::BuildContext;
 use crate::kernel::{owner_context, ChannelRuntime};
 use crate::session::actor::approval::ApproverActor;
@@ -57,6 +56,7 @@ use crate::session::SessionLoop;
 use actors::{ChannelActor, ChannelActors};
 use anyhow::{Error, Result};
 use arc_swap::ArcSwap;
+use caelumora_agents::AgentManager;
 use caelumora_api::actor::Actor;
 use caelumora_api::component::{ComponentError, ComponentImpl};
 use caelumora_domain::actor::ActorId;

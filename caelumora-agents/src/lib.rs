@@ -1,22 +1,21 @@
-//! An agent as the kernel works with it, apart from the actor that runs it in a channel, which the
-//! `AgentBuilder` builds by its kind (`crate::session::actor::AgentBuilder`).
+//! The platform's agents as entities, with their personalities, apart from the actor that runs an
+//! agent in a channel; and the service `agents` that makes their manager (`plugin`).
 //!
-//! The `AgentManager` owns the agents' lifecycle, making one as its `AgentSpec` asks, and hands out
-//! what this instance holds of each: its `AgentController`, the one writer of its document, and the
-//! `LivePersonality` its actors answer by. The `AgentView` is an agent as a viewer reached it. How
-//! what is asked of the manager fails is an `AgentError`.
+//! The `AgentManager` makes, deletes, restores and purges agents by their lifecycle, making one as
+//! its `AgentSpec` asks, and hands out what this instance holds of each: its `AgentController`, the
+//! one writer of its document, and the `LivePersonality` its actors answer by. How what is asked of
+//! the manager fails is an `AgentError`.
 
 mod controller;
 mod manager;
 mod personality;
+pub mod plugin;
 mod spec;
-mod view;
 
 pub use controller::AgentController;
 pub use manager::AgentManager;
 pub use personality::LivePersonality;
 pub use spec::AgentSpec;
-pub use view::AgentView;
 
 use caelumora_domain::agent::{Agent, AgentId};
 use caelumora_domain::store::StoreError;

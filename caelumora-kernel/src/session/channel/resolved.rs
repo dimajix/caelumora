@@ -1,8 +1,8 @@
 //! `ResolvedParticipant`: a participant as a document names it, resolved to what it is in this
 //! instance - what its actor is built from, and what its context and clearances follow from.
 
-use crate::agent::{AgentController, LivePersonality};
 use crate::session::actor::AgentKinds;
+use caelumora_agents::{AgentController, LivePersonality};
 use caelumora_api::actor::Threads;
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::approval::Approver;

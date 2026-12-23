@@ -928,7 +928,6 @@ async fn interrupted(kernel: &Kernel) -> Vec<SessionId> {
 #[cfg(test)]
 mod tests {
     use super::{Delete, Open, Purge, Restore, Update, SHUTDOWN_BOUND};
-    use crate::agent::AgentError;
     use crate::error::is_forbidden;
     use crate::kernel::Kernel;
     use crate::lock::testing::{waits_for, Held};
@@ -945,6 +944,7 @@ mod tests {
     use crate::testing::World;
     use anyhow::Result;
     use async_trait::async_trait;
+    use caelumora_agents::AgentError;
     use caelumora_domain::actor::ActorId;
     use caelumora_domain::actor::{ActorEvent, Envelope};
     use caelumora_domain::agent::testing::make_personality;

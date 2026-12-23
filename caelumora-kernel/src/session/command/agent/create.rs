@@ -1,9 +1,9 @@
 //! The built-in `/agent create` command (issues 555, 560).
 
-use crate::agent::{AgentManager, AgentSpec};
 use crate::session::command::{command_error, ChannelCommand, CommandContext};
 use anyhow::Error;
 use async_trait::async_trait;
+use caelumora_agents::{AgentManager, AgentSpec};
 use caelumora_api::command::{CommandError, CommandResult};
 use caelumora_api::operation::{arguments, Operation};
 use caelumora_api::reader::ViewError;

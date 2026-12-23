@@ -9,6 +9,7 @@
 use crate::names;
 use anyhow::Error;
 use async_trait::async_trait;
+use caelumora_agents::{AgentError, AgentManager, AgentSpec};
 use caelumora_api::reader::ViewError;
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::agent::{AgentId, PersonalityId};
@@ -19,7 +20,6 @@ use caelumora_domain::store::StoreError;
 use caelumora_domain::value::name::{named, Name};
 use caelumora_domain::work::TurnId;
 use caelumora_entity::compensation::CompensationLog;
-use caelumora_kernel::agent::{AgentError, AgentManager, AgentSpec};
 use caelumora_kernel::error::{refusal, user_message};
 use caelumora_kernel::kernel::Kernel;
 use caelumora_kernel::session::channel::{ChannelError, ChannelLoop, ThreadSpec};

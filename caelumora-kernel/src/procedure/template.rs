@@ -7,7 +7,6 @@
 //! the `AgentManager`, a workspace by the `WorkspaceManager` (`find_or_create`). The agents are
 //! found or made once the session is, and taken into it as anyone is taken into a running session.
 
-use crate::agent::AgentSpec;
 use crate::kernel::Kernel;
 use crate::procedure::project::move_to;
 use crate::procedure::workspace::require_attachable;
@@ -18,6 +17,7 @@ use crate::session::{SessionError, SessionLoop, SessionSpec};
 use crate::workspace::{WorkspaceManager, WorkspaceSpec};
 use anyhow::{Error, Result};
 use async_trait::async_trait;
+use caelumora_agents::AgentSpec;
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::channel::{HistoryAccess, Participant, ThreadId};
 use caelumora_domain::group::GroupId;
@@ -377,11 +377,11 @@ async fn resolve_workspace(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::agent::AgentError;
-    use crate::agent::AgentManager;
     use crate::component::BUNDLE_REF_KIND;
     use crate::scoped::scope_holders;
     use crate::session::testing::*;
+    use caelumora_agents::AgentError;
+    use caelumora_agents::AgentManager;
     use caelumora_domain::agent::testing::make_personality;
     use caelumora_domain::agent::{Agent, Personality, PersonalityId};
     use caelumora_domain::approval::ApprovalStrategy;

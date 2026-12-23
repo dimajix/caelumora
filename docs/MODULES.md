@@ -118,6 +118,17 @@ is in [ARCHITECTURE.md](ARCHITECTURE.md#crates). A file whose line is empty has 
 | `caelumora-agent-internal/src/turn/view.rs` | What a step of a turn - a tool's call, an activity, a command - reads of its turn (issue 667): where the turn's work stands (`Situation`), what it staged, its plan, the calls of its step, what the agent knew and was given, what its model is given along, and what it acts by in the turn's name. |
 | `caelumora-agent-internal/tests/security_suite.rs` | The part of the security suite of an agent whose model runs here: what it does in someone's name, in the world of the kernel's suite. |
 
+## caelumora-agents
+
+| File | Responsibility |
+|---|---|
+| `caelumora-agents/src/controller.rs` | `AgentController`: the one writer of an agent's document in this instance (issue 121). |
+| `caelumora-agents/src/lib.rs` | The platform's agents as entities, with their personalities, apart from the actor that runs an agent in a channel; and the service `agents` that makes their manager (`plugin`). |
+| `caelumora-agents/src/manager.rs` | `AgentManager`: making, deleting, restoring and purging agents, their lifecycle, and handing out what this instance holds of each. |
+| `caelumora-agents/src/personality.rs` | `LivePersonality`: a personality as this instance holds it, shared by the running agents of it (issue 406). |
+| `caelumora-agents/src/plugin.rs` | How the agents are joined to a program: as the service `agents` of the microkernel, which makes their manager over the lifecycle of agents. |
+| `caelumora-agents/src/spec.rs` | `AgentSpec`: what a new agent should be, as it was asked. |
+
 ## caelumora-api
 
 | File | Responsibility |
@@ -383,12 +394,6 @@ is in [ARCHITECTURE.md](ARCHITECTURE.md#crates). A file whose line is empty has 
 
 | File | Responsibility |
 |---|---|
-| `caelumora-kernel/src/agent/controller.rs` | `AgentController`: the one writer of an agent's document in this instance (issue 121). |
-| `caelumora-kernel/src/agent/manager.rs` | `AgentManager`: making, deleting, restoring and purging agents, their lifecycle, and handing out what this instance holds of each. |
-| `caelumora-kernel/src/agent/mod.rs` | An agent as the kernel works with it, apart from the actor that runs it in a channel, which the `AgentBuilder` builds by its kind (`crate::session::actor::AgentBuilder`). |
-| `caelumora-kernel/src/agent/personality.rs` | `LivePersonality`: a personality as this instance holds it, shared by the running agents of it (issue 406). |
-| `caelumora-kernel/src/agent/spec.rs` | `AgentSpec`: what a new agent should be, as it was asked. |
-| `caelumora-kernel/src/agent/view.rs` | An agent as a viewer reached it on its own, not as a participant of a channel (issues 164, 227): one they may read (`GetAgent`), with what they may do with it and the channels it takes part in that they may read. |
 | `caelumora-kernel/src/backend.rs` | The backends of the kernel's services, gathered by the service each serves: those the kernel registers as its own, then those the plugins bring, which reach that service alone as an extension point (`BackendFactories`). |
 | `caelumora-kernel/src/component/builder.rs` | The builder of the components of a configuration (`ComponentBuilder`): it plans them against the registered kinds before anything is built - their `ref`s resolved to the component bundles they name (issue 455), their defaults those of the singles (issue 445), their params, what asks for them and their credentials checked -, then builds them as a graph (`container`). |
 | `caelumora-kernel/src/component/container.rs` | The graph of a configuration's components as the builder builds it (`Graph`): each component when it is asked for, the rest in the order of the configuration, and the defaults of the singles. |
@@ -516,6 +521,7 @@ is in [ARCHITECTURE.md](ARCHITECTURE.md#crates). A file whose line is empty has 
 | `caelumora-kernel/src/session/testing.rs` | What tests of the kernel need to build it as a binary does, and the fixtures the tests of sessions, channels and the views share: one of each, for building a kernel, recording users, storing and starting a session, and the views an actor of a running session navigates (issue 315). |
 | `caelumora-kernel/src/session/transport/memory.rs` |  |
 | `caelumora-kernel/src/session/transport/mod.rs` | How envelopes are carried within one process (issue 223): through queues in memory, which the channel and its actors send and receive by. |
+| `caelumora-kernel/src/session/view/agent.rs` | An agent as a viewer reached it on its own, not as a participant of a channel (issues 164, 227): one they may read (`GetAgent`), with what they may do with it and the channels it takes part in that they may read. |
 | `caelumora-kernel/src/session/view/channel.rs` | A channel as its viewer reached it, and its participants. |
 | `caelumora-kernel/src/session/view/context.rs` | What an agent saw in a channel (issue 41): its state there, as stored, for a viewer who may read its context (`ReadContextAgent`). |
 | `caelumora-kernel/src/session/view/entity.rs` | The node of one stored entity and the navigation to it, alike for every kind that is read as it is stored - agents, workspaces, projects, groups, a plugin's skills and artifacts (issue 640): reached by its id, listed, listed by a condition, and listed as deleted, each asked of the kind's store in the viewer's name. |
