@@ -109,7 +109,7 @@ impl PromptProvider for ProgramLogComponent {
 mod tests {
     use super::*;
     use crate::agent_channel::AgentChannel;
-    use crate::library::AgentsLibrary;
+    use crate::library::body::AgentBodyLibrary;
     use crate::testing::TurnWork;
     use caelumora_domain::actor::{ActorId, EventContext};
     use caelumora_domain::agent::AgentId;
@@ -130,7 +130,7 @@ mod tests {
     async fn the_log_the_program_writes_to_is_named_with_the_ids_to_look_for() {
         let program = ProgramLibrary::new(PathBuf::from("/var/log/caelumora/tui.log"));
         let kernel = TestKernel {
-            libraries: vec![Arc::new(AgentsLibrary), Arc::new(program)],
+            libraries: vec![Arc::new(AgentBodyLibrary), Arc::new(program)],
             ..Default::default()
         }
         .build();

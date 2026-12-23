@@ -9,9 +9,10 @@
 //! said is written as the model is given the times of its own channel's (issue 424): in the turn's
 //! time zone, in the same form.
 
-use crate::prompt::{texts_of, writing_for_the_model, NAMESPACE};
+use crate::prompt::{texts_of, writing_for_the_model};
 use crate::tool::{FixedTools, Invocation, Tool, ToolError, ToolOutput, ToolProvider, ToolResult};
 use crate::turn::Turn;
+use crate::NAMESPACE;
 use async_trait::async_trait;
 use caelumora_api::component::{ComponentFacets, ComponentKind, LibraryComponents};
 use caelumora_api::error::RegisteredTwice;
@@ -206,8 +207,8 @@ pub fn register(registry: &mut LibraryComponents<'_>) -> Result<(), RegisteredTw
 mod tests {
     use super::*;
     use crate::agent_channel::AgentChannel;
-    use crate::library::AgentsLibrary;
     use crate::testing;
+    use crate::testing::InternalAgents;
     use caelumora_domain::actor::testing::context_in;
     use caelumora_domain::actor::{ActorEvent, ActorId, Envelope};
     use caelumora_domain::channel::ChannelId;
@@ -301,7 +302,7 @@ mod tests {
             config.commands.component_nodes.push(ComponentDescriptor::new("shell", SHELL_KIND));
         };
         let world =
-            World::configured(Vec::new(), vec![Arc::new(AgentsLibrary)], |_| Ok(()), with_shell)
+            World::configured(Vec::new(), vec![Arc::new(InternalAgents)], |_| Ok(()), with_shell)
                 .await;
         let alice = World::as_user(world.alice);
         let personality = world.personality("plain", None, &[]).await;

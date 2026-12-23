@@ -16,7 +16,7 @@ use axum::response::IntoResponse;
 use axum::Router;
 use bytes::Bytes;
 use caelumora_agents::agent_channel::AgentChannel;
-use caelumora_agents::library::AgentsLibrary;
+use caelumora_agents::testing::InternalAgents;
 use caelumora_agents::testing::{
     self as agent_testing, asked_as_a_call_on_the_workspace, asked_for_a_call, calling,
     register_scripted, tool_named, ONCE_MODEL_KIND,
@@ -94,7 +94,7 @@ use tower::ServiceExt;
 async fn world() -> World {
     World::with(
         vec![Arc::new(ArtifactsPlugin)],
-        vec![Arc::new(AgentsLibrary), Arc::new(ArtifactsLibrary)],
+        vec![Arc::new(InternalAgents), Arc::new(ArtifactsLibrary)],
         |_| Ok(()),
     )
     .await
@@ -316,7 +316,7 @@ async fn the_tool_is_offered_where_the_channel_uses_a_workspace() {
 async fn the_tool_is_not_offered_without_a_storage_of_content() {
     let world = World::configured(
         vec![Arc::new(ArtifactsPlugin)],
-        vec![Arc::new(AgentsLibrary), Arc::new(ArtifactsLibrary)],
+        vec![Arc::new(InternalAgents), Arc::new(ArtifactsLibrary)],
         |_| Ok(()),
         |config| {
             config.content = Default::default();
@@ -396,7 +396,7 @@ async fn kept_in(store: Persistence) -> Kept {
         store,
         config,
         plugins: vec![Arc::new(ArtifactsPlugin)],
-        libraries: vec![Arc::new(AgentsLibrary), Arc::new(ArtifactsLibrary)],
+        libraries: vec![Arc::new(InternalAgents), Arc::new(ArtifactsLibrary)],
         ..Default::default()
     }
     .build();
@@ -472,7 +472,7 @@ async fn new_artifacts_go_to_the_storage_the_section_names_or_the_one_there_is()
         TestKernel {
             config,
             plugins: vec![Arc::new(ArtifactsPlugin)],
-            libraries: vec![Arc::new(AgentsLibrary), Arc::new(ArtifactsLibrary)],
+            libraries: vec![Arc::new(InternalAgents), Arc::new(ArtifactsLibrary)],
             ..Default::default()
         }
         .try_build()
@@ -629,7 +629,7 @@ async fn get(api: &Router, cookie: &str, uri: &str) -> (StatusCode, Vec<u8>) {
 #[tokio::test]
 async fn the_routes_serve_artifacts_as_the_web_ui_knows_them() {
     let libraries: Vec<Arc<dyn Library>> =
-        vec![Arc::new(AgentsLibrary), Arc::new(ArtifactsLibrary)];
+        vec![Arc::new(InternalAgents), Arc::new(ArtifactsLibrary)];
     let anybody_on_the_staff = |config: &mut AppConfig| {
         let params = json!({ "default_roles": ["staff"] });
         config.users.backends = vec![BackendConfig::new("accept_any", params)];
@@ -1664,7 +1664,7 @@ async fn an_agents_artifact_is_published_for_its_owner() {
     let call = calling(PUBLISH_ARTIFACT, json!({ "path": "notes/a.md" }));
     let world = World::with(
         vec![Arc::new(ArtifactsPlugin)],
-        vec![Arc::new(AgentsLibrary), Arc::new(ArtifactsLibrary)],
+        vec![Arc::new(InternalAgents), Arc::new(ArtifactsLibrary)],
         |registry| register_scripted(registry, ONCE_MODEL_KIND, vec![call]),
     )
     .await;
@@ -1768,7 +1768,7 @@ async fn a_purge_that_fails_between_is_restored_by_nobody_and_finished_by_the_ne
     let elsewhere = TestKernel {
         store: persistence.clone(),
         plugins: vec![Arc::new(ArtifactsPlugin)],
-        libraries: vec![Arc::new(AgentsLibrary), Arc::new(ArtifactsLibrary)],
+        libraries: vec![Arc::new(InternalAgents), Arc::new(ArtifactsLibrary)],
         ..Default::default()
     }
     .build();

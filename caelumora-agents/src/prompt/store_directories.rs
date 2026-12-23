@@ -25,7 +25,7 @@ use std::sync::Arc;
 pub const STORE_DIRECTORIES_KIND: &str = "store_directories";
 
 /// Its text in the prompt catalogue.
-const TEXT: &str = "agents.store_directories";
+const TEXT: &str = "agent_body.store_directories";
 
 #[derive(Debug)]
 pub struct StoreDirectoriesComponent {
@@ -93,7 +93,7 @@ pub fn register(registry: &mut LibraryComponents<'_>) -> Result<(), RegisteredTw
 mod tests {
     use super::*;
     use crate::agent_channel::AgentChannel;
-    use crate::library::AgentsLibrary;
+    use crate::library::body::AgentBodyLibrary;
     use crate::testing;
     use crate::testing::TurnWork;
     use caelumora_domain::actor::ActorId;
@@ -104,7 +104,7 @@ mod tests {
     use caelumora_domain::session::testing::make_session;
     use caelumora_domain::session::Session;
     use caelumora_domain::user::testing::make_user;
-    use caelumora_kernel::testing::TestKernel;
+    use caelumora_kernel::testing::{Script, ScriptedAgents, TestKernel};
     use caelumora_security::SecurityContext;
     use caelumora_store::testing::{record_users, stored_agent};
 
@@ -160,8 +160,11 @@ mod tests {
     /// part is empty, in a channel the work reads.
     #[tokio::test]
     async fn nothing_is_told_where_the_stores_tell_no_places() {
-        let kernel =
-            TestKernel { libraries: vec![Arc::new(AgentsLibrary)], ..Default::default() }.build();
+        let kernel = TestKernel {
+            libraries: vec![Arc::new(AgentBodyLibrary), Arc::new(ScriptedAgents(Script::Hangs))],
+            ..Default::default()
+        }
+        .build();
         let owner = make_user("owner");
         record_users(kernel.entity_stores(), &[&owner]).await;
         let owned_by = ActorId::User(owner.id);

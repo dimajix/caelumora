@@ -103,7 +103,7 @@ pub(crate) fn register(registry: &mut LibraryComponents<'_>) -> Result<(), Regis
 mod tests {
     use super::*;
     use crate::library::ImageToolLibrary;
-    use caelumora_agents::library::AgentsLibrary;
+    use caelumora_agents::testing::InternalAgents;
     use caelumora_kernel::component::testing::{built, descriptor};
     use caelumora_kernel::testing::TestKernel;
     use serde_json::json;
@@ -112,7 +112,7 @@ mod tests {
     #[tokio::test]
     async fn a_component_without_an_image_model_or_with_a_parameter_it_does_not_take_is_refused() {
         let kernel = TestKernel {
-            libraries: vec![Arc::new(AgentsLibrary), Arc::new(ImageToolLibrary)],
+            libraries: vec![Arc::new(InternalAgents), Arc::new(ImageToolLibrary)],
             ..Default::default()
         }
         .build();

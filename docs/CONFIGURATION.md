@@ -134,11 +134,11 @@ the host.**
 What the kernel tells a model in prose - its prompt parts, the descriptions of its tools, what it is
 told of a tool call - are the texts of the prompt catalogue (issue 57, see
 [AGENT-TURN.md](AGENT-TURN.md#the-prompt-catalogue)), compiled in, one file per namespace: the
-kernel's (`caelumora-domain/src/prompts.yaml`), the agents' (`caelumora-agents/src/prompts.yaml`),
-and those of the plugins and libraries (`skills`, `compaction`, `tool_workspace`, `tool_image`,
-`tool_attachment`, `tool_web`, `functions`, `artifacts`, `decision`, each in its
-`src/prompts.yaml`).
-`prompts` names variants of them:
+kernel's (`caelumora-domain/src/prompts.yaml`), the agents': `agent_body` for the prompt parts any
+agent may be given (`caelumora-agents/src/prompt/prompts.yaml`) and `agent_internal` for an agent
+whose model runs here (`caelumora-agents/src/prompts.yaml`), and those of the plugins and libraries
+(`skills`, `compaction`, `tool_workspace`, `tool_image`, `tool_attachment`, `tool_web`, `functions`,
+`artifacts`, `decision`, each in its `src/prompts.yaml`). `prompts` names variants of them:
 
 ```yaml
 prompts:
@@ -147,7 +147,7 @@ prompts:
 ```
 
 A variant is a directory with a file per namespace it changes, named after the namespace -
-`agents.yaml`, `kernel.yaml`, `skills.yaml` - and of the form of the namespace's own file, whose
+`agent_body.yaml`, `kernel.yaml`, `skills.yaml` - and of the form of the namespace's own file, whose
 entries it replaces one by one: a copy of that file, changed where it is to say something else,
 or only the entries that differ. What a file leaves out, and a namespace without a file, stay as
 they are; other files than `.yaml` ones are not read. A variant falls back to `default`, `default`
@@ -159,10 +159,7 @@ in `examples/prompts/gemma4`, which the model of Sassy in the example seed is gi
 
 The texts of functions (`functions`, issue 645) are given a person as well as a model, so they are
 not varied by model: the variant `default` changes them, a model's variant does not - its
-`functions.yaml` is read and checked, but never applied. Since issue 645 the descriptions of
-`calculator` and `echo` are no longer the agents' texts: a variant whose `agents.yaml` still
-overrides `tools.calculator` or `tools.echo` keeps the kernel from starting (a text the defaults do
-not have); they belong in its `functions.yaml`.
+`functions.yaml` is read and checked, but never applied.
 
 The variants are read when the kernel is built, after every plugin and library added its texts, and
 checked whole: a file of no namespace, a text the defaults do not have, a template that does not

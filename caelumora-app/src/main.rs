@@ -11,7 +11,9 @@ use axum::middleware;
 use axum::routing;
 use axum::Router;
 use caelumora_a2a::library::A2aLibrary;
-use caelumora_agents::library::AgentsLibrary;
+use caelumora_agents::library::body::AgentBodyLibrary;
+use caelumora_agents::library::external::ExternalAgentLibrary;
+use caelumora_agents::library::internal::InternalAgentLibrary;
 use caelumora_api::library::Library;
 use caelumora_artifacts::library::ArtifactsLibrary;
 use caelumora_artifacts::plugin::ArtifactsPlugin;
@@ -271,10 +273,12 @@ fn platform() -> Vec<Arc<dyn microkernel::Plugin>> {
 }
 
 /// The libraries of the program, of the agent side (issues 252, 325, 326, 329, 428, 464, 516, 518,
-/// 525, 533, 544, 607, 645) - first the essential one, the agents' (issue 370).
+/// 525, 533, 544, 607, 645) - first the essential ones, the agents'.
 fn libraries() -> Vec<Arc<dyn Library>> {
     vec![
-        Arc::new(AgentsLibrary),
+        Arc::new(AgentBodyLibrary),
+        Arc::new(InternalAgentLibrary),
+        Arc::new(ExternalAgentLibrary),
         Arc::new(FunctionsLibrary),
         Arc::new(CompactionLibrary),
         Arc::new(McpToolLibrary),

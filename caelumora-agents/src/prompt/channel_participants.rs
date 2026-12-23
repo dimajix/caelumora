@@ -31,7 +31,7 @@ use std::sync::Arc;
 pub const CHANNEL_PARTICIPANTS_KIND: &str = "channel_participants";
 
 /// Its text in the prompt catalogue.
-const TEXT: &str = "agents.channel_participants";
+const TEXT: &str = "agent_body.channel_participants";
 
 #[derive(Debug)]
 pub struct ChannelParticipantsComponent {
@@ -148,7 +148,7 @@ pub fn register(registry: &mut LibraryComponents<'_>) -> Result<(), RegisteredTw
 mod tests {
     use super::*;
     use crate::agent_channel::AgentChannel;
-    use crate::library::AgentsLibrary;
+    use crate::library::body::AgentBodyLibrary;
     use crate::testing::TurnWork;
     use crate::testing::{self, agent_runtime};
     use caelumora_api::reader::ViewError;
@@ -167,7 +167,7 @@ mod tests {
     use caelumora_domain::value::name::{Name, ScopedName};
     use caelumora_domain::work::Work;
     use caelumora_kernel::session::testing::participant_runtime_in;
-    use caelumora_kernel::testing::TestKernel;
+    use caelumora_kernel::testing::{Script, ScriptedAgents, TestKernel};
     use caelumora_security::{Policies, SecurityContext};
     use caelumora_store::testing::record_users;
     use caelumora_store::{EntityStores, Persistence};
@@ -268,7 +268,7 @@ mod tests {
         let store = Persistence::in_memory(Policies::permitting_all());
         let kernel = TestKernel {
             store: store.clone(),
-            libraries: vec![Arc::new(AgentsLibrary)],
+            libraries: vec![Arc::new(AgentBodyLibrary), Arc::new(ScriptedAgents(Script::Hangs))],
             ..Default::default()
         }
         .build();

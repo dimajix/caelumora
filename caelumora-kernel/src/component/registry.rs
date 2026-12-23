@@ -87,9 +87,9 @@ impl Default for ComponentRegistry {
 impl ComponentRegistry {
     /// A registry with the kernel's own component kinds - the user commands (`command`) and a
     /// channel's moderation (`moderator`) -. The kinds of an agent's components are the agents'
-    /// library's (`caelumora_agents::library::AgentsLibrary`, issue 370), those of other libraries
-    /// and plugins theirs. The `KernelBuilder` starts from it; a test may register kinds of its
-    /// own, such as a stand-in for the model.
+    /// libraries' (`caelumora_agents::library`), those of other libraries and plugins theirs. The
+    /// `KernelBuilder` starts from it; a test may register kinds of its own, such as a stand-in for
+    /// the model.
     ///
     /// # Errors
     /// `RegisteredTwice` if two of the kernel's kinds have one name.

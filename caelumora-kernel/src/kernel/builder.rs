@@ -535,8 +535,8 @@ impl<'w> KernelBuilder<'w> {
     }
 
     /// Registers the agents of personalities of `kind` (issue 370), a library's
-    /// (`LibraryBuilder::register_agent_kind`) - the agents'
-    /// (`caelumora_agents::library::AgentsLibrary`): kinds of agent are the agent side's.
+    /// (`LibraryBuilder::register_agent_kind`) - each kind's own (`caelumora_agents::library`):
+    /// kinds of agent are the agent side's.
     ///
     /// # Errors
     /// As `AgentKinds::register`.

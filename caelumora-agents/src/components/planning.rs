@@ -1,7 +1,6 @@
 //! The `planning` component: the `create_plan` tool, and the planning
 //! prompt that nudges the model towards it (extended planning).
 
-use crate::prompt::NAMESPACE;
 use crate::prompt::{
     texts_of, writing_for_the_model, ContextError, PositionParams, Prompt, PromptPosition,
     PromptProvider,
@@ -9,6 +8,7 @@ use crate::prompt::{
 use crate::situation::Situation;
 use crate::tool::{FixedTools, Invocation, Tool, ToolError, ToolOutput, ToolProvider, ToolResult};
 use crate::turn::Turn;
+use crate::NAMESPACE;
 use async_trait::async_trait;
 use caelumora_api::component::{ComponentFacets, ComponentKind, LibraryComponents};
 use caelumora_api::error::RegisteredTwice;
@@ -39,7 +39,7 @@ pub const CREATE_PLAN_TOOL_NAME: &str = "create_plan";
 /// unless its `position` says otherwise -, it stays for the whole turn (including once a plan is
 /// being executed), which is harmless: the far more specific instructions of the plan's steps
 /// dominate by then.
-const PLANNING: &str = "agents.planning";
+const PLANNING: &str = "agent_internal.planning";
 
 /// When to use the tool `create_plan` (`CreatePlanTool`): the `PromptProvider` contributing the
 /// text `PLANNING`, which the context provider collects with every other prompt part (issue 99).

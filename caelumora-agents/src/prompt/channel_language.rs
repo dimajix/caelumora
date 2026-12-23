@@ -34,8 +34,8 @@ pub const CHANNEL_LANGUAGE_KIND: &str = "channel_language";
 
 /// Its texts in the prompt catalogue: the language, and that the channel
 /// is no longer held in one.
-const TEXT: &str = "agents.channel_language";
-const WITHDRAWN: &str = "agents.channel_language_withdrawn";
+const TEXT: &str = "agent_body.channel_language";
+const WITHDRAWN: &str = "agent_body.channel_language_withdrawn";
 
 #[derive(Debug)]
 pub struct ChannelLanguageComponent {
@@ -104,7 +104,7 @@ pub fn register(registry: &mut LibraryComponents<'_>) -> Result<(), RegisteredTw
 mod tests {
     use super::*;
     use crate::agent_channel::AgentChannel;
-    use crate::library::AgentsLibrary;
+    use crate::library::body::AgentBodyLibrary;
     use crate::testing::TurnWork;
     use crate::testing::{self, agent_runtime};
     use caelumora_domain::actor::{ActorId, EventContext};
@@ -121,7 +121,7 @@ mod tests {
     use caelumora_domain::work::Work;
     use caelumora_kernel::session::testing::participant_runtime_in;
     use caelumora_kernel::session::SessionLoop;
-    use caelumora_kernel::testing::TestKernel;
+    use caelumora_kernel::testing::{Script, ScriptedAgents, TestKernel};
     use caelumora_security::SecurityContext;
     use caelumora_store::testing::record_users;
     use caelumora_store::testing::stored_agent;
@@ -174,8 +174,11 @@ mod tests {
 
     #[tokio::test]
     async fn the_language_is_read_from_the_channel_and_its_session_at_every_turn() {
-        let kernel =
-            TestKernel { libraries: vec![Arc::new(AgentsLibrary)], ..Default::default() }.build();
+        let kernel = TestKernel {
+            libraries: vec![Arc::new(AgentBodyLibrary), Arc::new(ScriptedAgents(Script::Hangs))],
+            ..Default::default()
+        }
+        .build();
         let system = SecurityContext::system();
 
         let agent = stored_agent(

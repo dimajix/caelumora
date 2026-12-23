@@ -589,8 +589,8 @@ impl World {
     }
 
     /// The world with `plugins` (issue 323) and `libraries` (issue 516), and the component kinds
-    /// `register` adds besides the built-in ones. It runs no agent unless a library brings them:
-    /// in the agents' tests, `caelumora_agents::library::AgentsLibrary` does (issues 370, 373).
+    /// `register` adds besides the built-in ones. It runs no agent unless a library brings them: in
+    /// the agents' tests, the kinds' own (`caelumora_agents::library`) do.
     pub async fn with(
         plugins: Vec<Arc<dyn Plugin>>,
         libraries: Vec<Arc<dyn Library>>,

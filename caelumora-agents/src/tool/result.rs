@@ -5,7 +5,7 @@
 //! turn ended. It may have been broken off (`interruption_result`), withheld or forbidden.
 
 use crate::actor::Interruption;
-use crate::prompt::NAMESPACE;
+use crate::NAMESPACE;
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::course::{TurnEnd, Unrun, UnrunResults};
 use caelumora_domain::operation::CallVisibility;

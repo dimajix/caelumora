@@ -2,7 +2,7 @@
 #![expect(clippy::unwrap_used, reason = "test code: what fails here fails the test that runs it")]
 
 use axum::Router;
-use caelumora_agents::library::AgentsLibrary;
+use caelumora_agents::testing::InternalAgents;
 use caelumora_agents::testing::{described_tools, executed_anywhere, offered_anywhere};
 use caelumora_agents::tool::{ToolError, ToolProvider};
 use caelumora_domain::agent::Personality;
@@ -120,7 +120,7 @@ fn names(tools: &[OperationDescription]) -> Vec<String> {
 fn kernel(store: &Persistence) -> Arc<Kernel> {
     TestKernel {
         store: store.clone(),
-        libraries: vec![Arc::new(AgentsLibrary), Arc::new(McpToolLibrary)],
+        libraries: vec![Arc::new(InternalAgents), Arc::new(McpToolLibrary)],
         ..Default::default()
     }
     .build()
@@ -424,12 +424,11 @@ async fn a_server_gone_leaves_the_tools_discovered_before() {
 /// for alice's agent, asked by bob, as its turn begins.
 #[tokio::test]
 async fn the_tools_are_discovered_in_the_name_of_whoever_acts() {
-    let world = World::with(
-        Vec::new(),
-        vec![Arc::new(AgentsLibrary), Arc::new(McpToolLibrary)],
-        |_| Ok(()),
-    )
-    .await;
+    let world =
+        World::with(Vec::new(), vec![Arc::new(InternalAgents), Arc::new(McpToolLibrary)], |_| {
+            Ok(())
+        })
+        .await;
     let mcp = ComponentDescriptor {
         params: json!({
             "endpoint": {

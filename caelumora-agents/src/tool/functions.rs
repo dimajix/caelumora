@@ -86,7 +86,7 @@ mod tests {
     use super::*;
     use crate::actor::agent::AgentActor;
     use crate::agent_channel::AgentChannel;
-    use crate::library::AgentsLibrary;
+    use crate::testing::InternalAgents;
     use crate::tool::sleep::SLEEP_KIND;
     use crate::tool::ToolError;
     use crate::turn::TurnUnderWay;
@@ -165,7 +165,7 @@ mod tests {
     #[tokio::test]
     async fn functions_and_tools_stand_as_they_are_configured() {
         let kernel = TestKernel {
-            libraries: vec![Arc::new(AgentsLibrary), Arc::new(FunctionsLibrary)],
+            libraries: vec![Arc::new(InternalAgents), Arc::new(FunctionsLibrary)],
             ..Default::default()
         }
         .build();

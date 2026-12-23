@@ -1,11 +1,9 @@
-//! The agents as a library (issues 370, 516): what makes the kernel more than a chat between
-//! users - its kinds of agent, whose actors run a model here (`AgentActor`) or reach an agent that
-//! runs elsewhere (`ExternalAgentActor`), and the kinds of their components. An essential library:
-//! a program without it runs no agent.
+//! The kind of agent whose model runs here, as a library (`InternalAgentLibrary`): its actor, the
+//! kinds of its components and its texts.
 
 use crate::actor::agent::AgentActor;
-use crate::actor::external_agent::ExternalAgentActor;
-use crate::{components, external, prompt, tool};
+use crate::prompt::{request_reason, tool_sets, turn_context};
+use crate::{components, tool, NAMESPACE, PROMPTS};
 use anyhow::Result;
 use caelumora_api::actor::{agent_factory, Actor, Threads};
 use caelumora_api::component::LibraryComponents;
@@ -13,33 +11,33 @@ use caelumora_api::error::RegisteredTwice;
 use caelumora_api::library::{Library, LibraryBuilder};
 use caelumora_domain::agent::PersonalityKind;
 
-/// Registers the kinds of an agent's components with `registry` (issue 370): its context
-/// (`prompt`), its tools (`tool`), what offers several facets (`components`) and the facet an agent
-/// that runs elsewhere is reached through (`external`) - its model is the kind `language_model` of
-/// the plugin `caelumora-model`, or one a library brings (issue 520). What `AgentsLibrary`
-/// registers, and a test that builds components without a kernel.
+/// Registers with `registry` the kinds of components of an agent whose model runs here: its context
+/// (`turn_context`) and the prompt parts only it is given, its tools (`tool`) and what offers
+/// several facets (`components`); its model is the kind `language_model` of the plugin
+/// `caelumora-model`, or one a library brings.
 ///
 /// # Errors
 /// `RegisteredTwice` if one of them is registered already.
 pub fn register_components(registry: &mut LibraryComponents<'_>) -> Result<(), RegisteredTwice> {
     components::register_all(registry)?;
-    prompt::register_all(registry)?;
     tool::register_all(registry)?;
-    external::register_all(registry)
+    request_reason::register(registry)?;
+    tool_sets::register(registry)?;
+    turn_context::register(registry)
 }
 
-/// The agents, as a library.
+/// The kind of agent whose model runs here, as a library.
 #[derive(Debug, Default)]
-pub struct AgentsLibrary;
+pub struct InternalAgentLibrary;
 
-impl Library for AgentsLibrary {
+impl Library for InternalAgentLibrary {
     fn name(&self) -> &'static str {
-        "agents"
+        "agent_internal"
     }
 
     fn register(&self, library: &mut dyn LibraryBuilder) -> Result<()> {
         register_components(&mut library.components())?;
-        library.add_prompts(prompt::NAMESPACE, prompt::PROMPTS)?;
+        library.add_prompts(NAMESPACE, PROMPTS)?;
         library.register_agent_kind(
             PersonalityKind::Internal,
             AgentActor::COMPONENT_FACETS,
@@ -48,29 +46,16 @@ impl Library for AgentsLibrary {
             agent_factory(|runtime, components| async move {
                 Ok(Box::new(AgentActor::new(runtime, components).await?) as Box<dyn Actor>)
             }),
-        )?;
-        library.register_agent_kind(
-            PersonalityKind::External,
-            ExternalAgentActor::COMPONENT_FACETS,
-            ExternalAgentActor::component_defaults(),
-            // It keeps one remote state in its channel (issue 602).
-            Threads::One,
-            agent_factory(|runtime, components| async move {
-                Ok(Box::new(ExternalAgentActor::new(runtime, components).await?) as Box<dyn Actor>)
-            }),
         )
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::AgentsLibrary;
     use crate::actor::agent::AgentActor;
-    use crate::actor::external_agent::ExternalAgentActor;
-    use crate::prompt::external_context::EXTERNAL_CONTEXT_KIND;
     use crate::prompt::turn_context::TURN_CONTEXT_KIND;
     use crate::prompt::ContextProvider;
-    use crate::testing::{self, test_registry};
+    use crate::testing::{self, test_registry, InternalAgents};
     use crate::tool::sleep::SLEEP_KIND;
     use caelumora_api::component::Services;
     use caelumora_domain::agent::PersonalityKind;
@@ -93,21 +78,19 @@ mod tests {
         facets.map(|facets| facets.iter().map(TypeKey::name).collect())
     }
 
-    /// The library brings both kinds of agent, their components asked for
-    /// what their actors ask for.
+    /// The library brings its kind of agent alone, its components asked for what its actor asks
+    /// for.
     #[test]
-    fn the_library_brings_both_kinds_of_agent() {
+    fn the_library_brings_its_kind_of_agent() {
         let kernel =
-            TestKernel { libraries: vec![Arc::new(AgentsLibrary)], ..Default::default() }.build();
+            TestKernel { libraries: vec![Arc::new(InternalAgents)], ..Default::default() }.build();
         let kinds = kernel.agent_kinds();
         assert_eq!(
             names(kinds.facets(PersonalityKind::Internal)),
-            names(Some(AgentActor::COMPONENT_FACETS))
+            names(Some(AgentActor::COMPONENT_FACETS)),
+            "what its actor asks for"
         );
-        assert_eq!(
-            names(kinds.facets(PersonalityKind::External)),
-            names(Some(ExternalAgentActor::COMPONENT_FACETS))
-        );
+        assert_eq!(kinds.facets(PersonalityKind::External), None, "not the other kind");
     }
 
     /// The owners' own declarations: a channel takes no tool, an agent no
@@ -161,30 +144,30 @@ mod tests {
     }
 
     /// An agent's `ContextProvider` is its kind's default unless the configuration names one,
-    /// which comes first for either kind: the operator writes it.
+    /// which comes first: the operator writes it.
     #[tokio::test]
     async fn the_configuration_s_context_provider_comes_before_the_kind_s() {
-        let context_of = |configured: ComponentConfig, kind| async move {
+        let context_of = |configured: ComponentConfig| async move {
             let kernel = TestKernel {
                 config: AppConfig { component_defaults: configured, ..Default::default() },
-                libraries: vec![Arc::new(AgentsLibrary)],
+                libraries: vec![Arc::new(InternalAgents)],
                 ..Default::default()
             }
             .build();
             let context = BuildContext::new(SecurityContext::system(), kernel.services().clone());
             let none = make_components(&[]);
-            let built = kernel.agent_builder().build_components(kind, &none, &context);
+            let built =
+                kernel.agent_builder().build_components(PersonalityKind::Internal, &none, &context);
             let components = built.await.expect("registered").expect("built");
             components.one::<dyn ContextProvider>().await.expect("its context").id
         };
-        let configured = || make_components(&[("context", TURN_CONTEXT_KIND)]);
-        for (kind, own) in [
-            (PersonalityKind::Internal, TURN_CONTEXT_KIND),
-            (PersonalityKind::External, EXTERNAL_CONTEXT_KIND),
-        ] {
-            assert_eq!(context_of(ComponentConfig::default(), kind).await, own, "{kind:?}");
-            assert_eq!(context_of(configured(), kind).await, "context", "{kind:?}");
-        }
+        assert_eq!(
+            context_of(ComponentConfig::default()).await,
+            TURN_CONTEXT_KIND,
+            "the kind's own"
+        );
+        let configured = make_components(&[("context", TURN_CONTEXT_KIND)]);
+        assert_eq!(context_of(configured).await, "context", "the configuration's");
     }
 
     #[test]
@@ -193,12 +176,11 @@ mod tests {
             let defaults: ComponentConfig = serde_json::from_value(defaults).unwrap();
             TestKernel {
                 config: AppConfig { component_defaults: defaults, ..Default::default() },
-                libraries: vec![Arc::new(AgentsLibrary)],
+                libraries: vec![Arc::new(InternalAgents)],
                 ..Default::default()
             }
             .try_build()
         };
-        // Every agent's, of either kind.
         assert!(manager(serde_json::json!([{"id": "context", "kind": "turn_context"}])).is_ok());
         let refused = manager(serde_json::json!([{"id": "context", "kind": "sleep"}]))
             .expect_err("provides no context");

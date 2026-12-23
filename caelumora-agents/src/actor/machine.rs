@@ -68,7 +68,7 @@ use tracing::{debug, error, info, warn, Span};
 
 /// The text of what the model is told after what was said while it worked (issue 431), in the
 /// prompt catalogue.
-const HEARD_WHILE_WORKING: &str = "agents.heard_while_working";
+const HEARD_WHILE_WORKING: &str = "agent_internal.heard_while_working";
 
 /// A step for the shell to run, of the turn under way, with what it reads, copied
 /// as it starts (issue 667): it borrows nothing of the agent's state.

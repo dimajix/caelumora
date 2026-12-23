@@ -1,7 +1,7 @@
 # The texts the functions give a model (issue 57), namespace `functions`: templates of
-# `minijinja`, rendered by `PromptCatalogue`; the conventions are those of the agents' file
-# (`caelumora-agents/src/prompts.yaml`). Functions are not written per model: their texts are the
-# default variant's, as a person gives them as commands as well.
+# `minijinja`, rendered by `PromptCatalogue`; the conventions are those of the prompt parts'
+# file (`caelumora-agents/src/prompt/prompts.yaml`). Functions are not written per model: their
+# texts are the default variant's, as a person gives them as commands as well.
 
 # The descriptions of the functions (`caelumora_api::operation::described`).
 tools:

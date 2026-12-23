@@ -1,6 +1,6 @@
 # The texts the tool that generates images gives a model (issue 57), namespace `tool_image`:
-# templates of `minijinja`, rendered by `PromptCatalogue`; the conventions are those of the agents'
-# file (`caelumora-agents/src/prompts.yaml`).
+# templates of `minijinja`, rendered by `PromptCatalogue`; the conventions are those of the prompt
+# parts' file (`caelumora-agents/src/prompt/prompts.yaml`).
 
 # The descriptions of the tools (`caelumora_api::operation::described`): `models` the image models
 # the component offers, each with its `name` and `description`, the first the default; `default`

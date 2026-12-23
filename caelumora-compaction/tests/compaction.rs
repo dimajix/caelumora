@@ -8,7 +8,7 @@
     reason = "test code: what fails here fails the test that runs it"
 )]
 
-use caelumora_agents::library::AgentsLibrary;
+use caelumora_agents::testing::InternalAgents;
 use caelumora_agents::testing::{activities_until_the_turn_ends, register_scripted, saying};
 use caelumora_agents::tool::sleep::SLEEP_KIND;
 use caelumora_compaction::component::COMPACTION_KIND;
@@ -51,7 +51,7 @@ fn measured(prompt: u64, message: Message) -> Message {
 async fn world(answers: Vec<Message>) -> World {
     World::with(
         Vec::new(),
-        vec![Arc::new(AgentsLibrary), Arc::new(CompactionLibrary)],
+        vec![Arc::new(InternalAgents), Arc::new(CompactionLibrary)],
         |registry| register_scripted(registry, "scripted", answers),
     )
     .await

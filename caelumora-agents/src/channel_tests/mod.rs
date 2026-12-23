@@ -10,11 +10,11 @@ mod questions;
 mod session_operations;
 
 use crate::activity::ActivityProvider;
-use crate::library::AgentsLibrary;
 use crate::message::testing::RenamingCalls;
 use crate::message::{EmitOutProcessor, MessageProcessor, PerceiveInProcessor, ProcessingError};
 use crate::prompt::{ContextError, PositionParams, Prompt, PromptPosition, PromptProvider};
 use crate::situation::Situation;
+use crate::testing::InternalAgents;
 use crate::testing::{saying, Scripted};
 use crate::tool::{FixedTools, Invocation, Tool, ToolError, ToolOutput, ToolProvider, ToolResult};
 use crate::turn::Turn;
@@ -259,7 +259,7 @@ pub(super) fn agent_kernel(store: Persistence, model: Arc<dyn TestModel>) -> Arc
         store,
         config,
         components: Box::new(components),
-        libraries: vec![Arc::new(AgentsLibrary), Arc::new(FunctionsLibrary)],
+        libraries: vec![Arc::new(InternalAgents), Arc::new(FunctionsLibrary)],
         ..Default::default()
     }
     .build()

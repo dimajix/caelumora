@@ -1,9 +1,10 @@
 //! The `turn_end` component: tools with which an agent ends its part in a
 //! conversation - `stop`, `bye` and `silence`.
 
-use crate::prompt::{texts_of, writing_for_the_model, NAMESPACE};
+use crate::prompt::{texts_of, writing_for_the_model};
 use crate::tool::{FixedTools, Invocation, Tool, ToolOutput, ToolProvider, ToolResult};
 use crate::turn::Turn;
+use crate::NAMESPACE;
 use async_trait::async_trait;
 use caelumora_api::component::{ComponentFacets, ComponentKind, LibraryComponents};
 use caelumora_api::error::RegisteredTwice;

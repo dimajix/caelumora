@@ -5,13 +5,14 @@
 //! (`DiscoveredTools`), and carries out each call (`SessionOperationsWriter`) in the agent's
 //! context, reading from its place.
 
-use crate::prompt::{texts_of, writing_for_the_model, NAMESPACE};
+use crate::prompt::{texts_of, writing_for_the_model};
 use crate::situation::Situation;
 use crate::tool::{
     DiscoveredTools, Invocation, Tool, ToolError, ToolOutput, ToolProvider, ToolResult, ToolSource,
     Undiscovered,
 };
 use crate::turn::Turn;
+use crate::NAMESPACE;
 use async_trait::async_trait;
 use caelumora_api::cache::ExpiringCache;
 use caelumora_api::command::CommandError;

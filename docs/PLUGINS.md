@@ -87,7 +87,8 @@ take refused before it is called, and asks the services it is given - the polici
 *   registers its component kinds (`components()`), as `register_all` does for the kernel's;
 *   adds the texts it gives models to the prompt catalogue (`prompts()`, issue 57), under a
     namespace of its own, from a file it compiles in - `decision` from its `src/prompts.yaml`, as a
-    library adds its own (`LibraryBuilder::add_prompts`): the agents' `agents`, from
+    library adds its own (`LibraryBuilder::add_prompts`): the agents' `agent_body` from
+    `caelumora-agents/src/prompt/prompts.yaml` and `agent_internal` from
     `caelumora-agents/src/prompts.yaml`; `skills`, `compaction`, `tool_workspace`, `artifacts`,
     `memory`, `notes`, `tool_image`, `tool_attachment`, `tool_web` and `functions` from a
     `src/prompts.yaml` of their own -; its component kinds that write for a model use the catalogue
@@ -221,18 +222,19 @@ them (`section`, `provide_erased`), as `WorkRuntime::reader` lies over `reader_o
 
 The kernel is not built where a kind of a library provides a facet the kernel builds in its own
 name, a moderator of a channel or a command of a session, or uses a service that is neither a
-library's nor the texts (`PromptCatalogue`): a library's components reach nothing of the kernel
-but through the interface they are given. A function is no such facet (`FunctionProvider`, issue
-645): it reaches nothing but the arguments of its calls, so a library's is among a session's
-commands too - as long as its kind needs no other component, which would be built in the session
-owner's name (`CommandExecutor::KERNEL_FACETS` names what the kernel keeps). A facet a library
-brings itself is its own: `caelumora-compaction` registers its `CompactionStrategy` as a single
-with its default kind. A library whose components serve an agent's facets tests them with the
-agents beside it - `World::with(Vec::new(), vec![Arc::new(AgentsLibrary), Arc::new(Library)],
-…)` -, whose kernel gives its agents a model that is not to be asked unless a test brings the
-models' plugin (`testing::with_unasked_language_model`, issues 370, 373, 520). A library may
-bring a model of its own (a `LanguageModelClient`): what it costs is then the agent's affair,
-and its credentials only the secrets the kernel lets it read.
+library's nor the texts (`PromptCatalogue`): a library's components reach nothing of the kernel but
+through the interface they are given. A function is no such facet (`FunctionProvider`, issue 645):
+it reaches nothing but the arguments of its calls, so a library's is among a session's commands
+too - as long as its kind needs no other component, which would be built in the session owner's name
+(`CommandExecutor::KERNEL_FACETS` names what the kernel keeps). A facet a library brings itself is
+its own: `caelumora-compaction` registers its `CompactionStrategy` as a single with its default
+kind. A library whose components serve an agent's facets tests them with the agents whose model runs
+here beside it - `World::with(Vec::new(), vec![Arc::new(InternalAgents), Arc::new(Library)], …)`
+(`caelumora_agents::testing::InternalAgents`, what every agent is given and the internal kind) -,
+whose kernel gives its agents a model that is not to be asked unless a test brings the models'
+plugin (`testing::with_unasked_language_model`, issues 370, 373, 520). A library may bring a model
+of its own (a `LanguageModelClient`): what it costs is then the agent's affair, and its credentials
+only the secrets the kernel lets it read.
 
 ## What a system service offers an agent's work
 

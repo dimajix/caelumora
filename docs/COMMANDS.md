@@ -385,8 +385,8 @@ is left out (`told_apart`).
 ### The session's operations for agents
 
 An agent's model is offered the session's operations its personality names (issue 645): the
-component `session_operations`, of the agents' library, with the parameter `operations`, the names
-a model calls them by (`channel_create`, `participant_add`) - none unless named, no "all". The
+component `session_operations`, of `InternalAgentLibrary`, with the parameter `operations`, the
+names a model calls them by (`channel_create`, `participant_add`) - none unless named, no "all". The
 component asks the kernel which of them the agent may invoke and see in its channel
 (`SessionOperationsReader`), as a remote side is asked for its tools, and each call is carried out
 by the kernel (`SessionOperationsWriter`), bound to the agent's work as the workspace's reader and

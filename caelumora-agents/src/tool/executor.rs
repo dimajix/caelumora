@@ -553,7 +553,7 @@ impl ToolExecutor {
 mod tests {
     use super::*;
     use crate::agent_channel::AgentChannel;
-    use crate::library::AgentsLibrary;
+    use crate::testing::InternalAgents;
     use crate::testing::{self, agent_runtime};
     use crate::tool::FixedTools;
     use crate::turn::TurnUnderWay;
@@ -880,7 +880,7 @@ mod tests {
         let kernel = TestKernel {
             store: Persistence::in_memory(Policies::new(access_policy, confidentiality)),
             config,
-            libraries: vec![Arc::new(AgentsLibrary)],
+            libraries: vec![Arc::new(InternalAgents)],
             ..Default::default()
         }
         .build();

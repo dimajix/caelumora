@@ -1,6 +1,6 @@
 # The texts the tools that reach the web give a model (issue 57), namespace `tool_web`: templates
-# of `minijinja`, rendered by `PromptCatalogue`; the conventions are those of the agents' file
-# (`caelumora-agents/src/prompts.yaml`).
+# of `minijinja`, rendered by `PromptCatalogue`; the conventions are those of the prompt parts' file
+# (`caelumora-agents/src/prompt/prompts.yaml`).
 
 # The descriptions of the tools (`caelumora_api::operation::described`).
 tools:

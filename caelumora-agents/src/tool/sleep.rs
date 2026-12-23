@@ -5,9 +5,10 @@
 //! parameter `seconds` (default 5) - at most `MAX_SECONDS`, and needs no
 //! approval unless the parameter `requires_approval` says so.
 
-use crate::prompt::{texts_of, writing_for_the_model, NAMESPACE};
+use crate::prompt::{texts_of, writing_for_the_model};
 use crate::tool::{FixedTools, Invocation, Tool, ToolError, ToolOutput, ToolProvider, ToolResult};
 use crate::turn::Turn;
+use crate::NAMESPACE;
 use async_trait::async_trait;
 use caelumora_api::component::{ComponentFacets, ComponentKind, LibraryComponents};
 use caelumora_api::component::{FactoryError, FactoryResult, Params};

@@ -3,7 +3,7 @@
 //! parameters of a tool that reclassifies (`reclassify_parameters`).
 
 use super::{ToolError, ToolResult};
-use crate::prompt::NAMESPACE;
+use crate::NAMESPACE;
 use caelumora_api::operation::{self, tool_text};
 use caelumora_domain::confidentiality::{Classification, Compartment, Confidentiality};
 use caelumora_domain::operation::{OperationDescription, Parameter, Parameters, ValueSchema};

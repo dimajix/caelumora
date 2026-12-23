@@ -7,9 +7,10 @@
 //! the tool's (see `Tool::questions`). Its questions are never
 //! sensitive: their answers go to the model.
 
-use crate::prompt::{texts_of, writing_for_the_model, NAMESPACE};
+use crate::prompt::{texts_of, writing_for_the_model};
 use crate::tool::{FixedTools, Invocation, Tool, ToolError, ToolOutput, ToolProvider, ToolResult};
 use crate::turn::Turn;
+use crate::NAMESPACE;
 use async_trait::async_trait;
 use caelumora_api::component::{ComponentFacets, ComponentKind, LibraryComponents};
 use caelumora_api::error::RegisteredTwice;

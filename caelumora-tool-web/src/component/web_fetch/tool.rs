@@ -188,7 +188,7 @@ mod tests {
     use axum::routing::get;
     use axum::Router;
     use caelumora_agents::agent_channel::AgentChannel;
-    use caelumora_agents::library::AgentsLibrary;
+    use caelumora_agents::testing::InternalAgents;
     use caelumora_agents::testing::{
         calling, detached_actor_runtime, register_scripted, saying, turn, world as agents_world,
         ONCE_MODEL_KIND,
@@ -406,7 +406,7 @@ mod tests {
         let port = server().await;
         let world = World::configured(
             Vec::new(),
-            vec![Arc::new(AgentsLibrary)],
+            vec![Arc::new(InternalAgents)],
             |_| Ok(()),
             |config| {
                 config.attachments.max_per_message = 1;
@@ -433,7 +433,7 @@ mod tests {
         ];
         let world = World::with(
             Vec::new(),
-            vec![Arc::new(AgentsLibrary), Arc::new(AttachmentToolLibrary)],
+            vec![Arc::new(InternalAgents), Arc::new(AttachmentToolLibrary)],
             |registry| {
                 register_scripted(registry, ONCE_MODEL_KIND, answers)?;
                 registry.register(

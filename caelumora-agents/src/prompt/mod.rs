@@ -38,12 +38,11 @@ use serde::Deserialize;
 use serde_json::Value;
 use std::fmt::Debug;
 
-/// The namespace of the agents' texts in the prompt catalogue.
-pub const NAMESPACE: &str = "agents";
+/// The namespace of the texts of the prompt parts any agent may be given in the prompt catalogue.
+pub const NAMESPACE: &str = "agent_body";
 
-/// The agents' texts (issue 57), added to the catalogue under `NAMESPACE`
-/// by `AgentsLibrary`.
-pub const PROMPTS: &str = include_str!("../prompts.yaml");
+/// The texts of the prompt parts any agent may be given, added to the catalogue under `NAMESPACE`.
+pub const PROMPTS: &str = include_str!("prompts.yaml");
 
 /// Where a prompt part goes in the context (issue 47).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
@@ -271,9 +270,9 @@ pub enum ContextError {
     },
 }
 
-/// Registers the component kinds of this directory with `registry`, and the
-/// `ContextProvider` as a facet of which an agent has exactly one, whose
-/// default each kind of agent gives.
+/// Registers with `registry` the `ContextProvider` as a facet of which an
+/// agent has exactly one, whose default each kind of agent gives, and the
+/// kinds of the prompt parts any agent may be given.
 ///
 /// # Errors
 /// `RegisteredTwice` if what it registers is registered already.
@@ -285,12 +284,8 @@ pub fn register_all(registry: &mut LibraryComponents<'_>) -> Result<(), Register
     channel_mentions::register(registry)?;
     channel_participants::register(registry)?;
     current_time::register(registry)?;
-    external_context::register(registry)?;
-    request_reason::register(registry)?;
     store_directories::register(registry)?;
     system_prompt::register(registry)?;
-    tool_sets::register(registry)?;
-    turn_context::register(registry)?;
     Ok(())
 }
 
@@ -298,7 +293,6 @@ pub fn register_all(registry: &mut LibraryComponents<'_>) -> Result<(), Register
 mod tests {
     use super::*;
     use crate::components::planning::PLANNING_KIND;
-    use crate::library::AgentsLibrary;
     use crate::prompt::channel_briefing::CHANNEL_BRIEFING_KIND;
     use crate::prompt::channel_language::CHANNEL_LANGUAGE_KIND;
     use crate::prompt::channel_mentions::CHANNEL_MENTIONS_KIND;
@@ -306,7 +300,7 @@ mod tests {
     use crate::prompt::current_time::CURRENT_TIME_KIND;
     use crate::prompt::request_reason::REQUEST_REASON_KIND;
     use crate::prompt::tool_sets::TOOL_SETS_KIND;
-    use crate::testing::agent_runtime;
+    use crate::testing::{agent_runtime, InternalAgents};
     use crate::tool::sleep::SLEEP_KIND;
     use crate::tool::{unrun_results, ToolProvider};
     use caelumora_api::component::{ComponentError, ComponentFacets};
@@ -410,8 +404,8 @@ mod tests {
         }
     }
 
-    /// A kernel with the agents' library and a model of the kind `gemma` (`Gemma`), configured by
-    /// `config`.
+    /// A kernel with the agents whose model runs here (`InternalAgents`) and a model of the kind
+    /// `gemma` (`Gemma`), configured by `config`.
     fn kernel_with_gemma(config: AppConfig) -> Arc<Kernel> {
         let components = |registry: &mut ComponentRegistry| -> Result<(), RegisteredTwice> {
             registry.register(
@@ -432,7 +426,7 @@ mod tests {
             store: Persistence::in_memory(Policies::permitting_all()),
             config,
             components: Box::new(components),
-            libraries: vec![Arc::new(AgentsLibrary)],
+            libraries: vec![Arc::new(InternalAgents)],
             ..Default::default()
         }
         .build()
@@ -445,7 +439,10 @@ mod tests {
     #[tokio::test]
     async fn the_texts_are_given_in_the_variant_of_the_model() {
         let dir = tempfile::tempdir().unwrap();
-        fs::write(dir.path().join("agents.yaml"), "current_time: |\n  [Now]\n  {{ time }}\ntools:\n  sleep:\n    sleep: Waits.\nresults:\n  denied: Declined.\n").unwrap();
+        let body = "current_time: |\n  [Now]\n  {{ time }}\n";
+        fs::write(dir.path().join("agent_body.yaml"), body).unwrap();
+        let internal = "tools:\n  sleep:\n    sleep: Waits.\nresults:\n  denied: Declined.\n";
+        fs::write(dir.path().join("agent_internal.yaml"), internal).unwrap();
         let config = AppConfig {
             prompts: [("gemma4".to_string(), dir.path().to_path_buf())].into(),
             ..AppConfig::default()
@@ -497,7 +494,7 @@ mod tests {
             "the prompt part, too"
         );
         let denied = |situation: &Situation<'_>| {
-            let key = format!("{NAMESPACE}.results.denied");
+            let key = format!("{}.results.denied", crate::NAMESPACE);
             situation.texts().render(&key, ()).expect("a text of the agents")
         };
         assert!(

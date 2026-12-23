@@ -29,7 +29,7 @@ use std::sync::Arc;
 pub const CURRENT_TIME_KIND: &str = "current_time";
 
 /// Its text in the prompt catalogue.
-const TEXT: &str = "agents.current_time";
+const TEXT: &str = "agent_body.current_time";
 
 #[derive(Debug)]
 pub struct CurrentTimeComponent {

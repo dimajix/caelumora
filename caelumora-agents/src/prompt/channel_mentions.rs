@@ -31,7 +31,7 @@ pub const CHANNEL_MENTIONS_KIND: &str = "channel_mentions";
 
 /// Its text in the prompt catalogue, as the experiments worded it
 /// (`MENTIONS.md`, `test_names_turn`).
-const TEXT: &str = "agents.channel_mentions";
+const TEXT: &str = "agent_body.channel_mentions";
 
 #[derive(Debug)]
 pub struct ChannelMentionsComponent {

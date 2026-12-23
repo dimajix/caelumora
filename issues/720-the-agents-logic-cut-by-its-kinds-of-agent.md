@@ -102,3 +102,12 @@ the state, and a rename followed by a cut changes every import twice.
   in its name before its actor, handing both to the kind's factory (`AgentFactory`). The tests
   that build a personality as its actor does build through it; `AgentKinds::defaults` is gone
   again. The kinds' stand-ins in the kernel's tests register no facets, and stay so.
+- **2026-12-23** — Step 2a: the agents are three libraries in the one crate, `AgentBodyLibrary`
+  (`agent_body`), `InternalAgentLibrary` (`agent_internal`) and `ExternalAgentLibrary`
+  (`agent_external`), each registering what it holds. The texts are two namespaces, `agent_body`
+  for the prompt parts any agent is given and `agent_internal` for the rest; a variant's
+  `agents.yaml` now keeps the kernel from starting. A prototype of the cut into three crates showed
+  that the internal kind need not link the external one, not even for tests: a test of both kinds
+  registers `ExternalAgentLibrary` itself. The tests of the internal kind and of the libraries of
+  tools register both of an agent run here as one (`testing::InternalAgents`); what becomes public
+  is left to the move, where the compiler names it.

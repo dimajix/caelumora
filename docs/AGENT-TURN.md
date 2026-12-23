@@ -1014,20 +1014,20 @@ what it was handed. A part is stored in the transcript only where its position g
 
 Every part the agents write has one form: a short title in brackets on a line of its own -
 `[Who is in this channel]`, `[Your private notes]` - then what needs explaining, then the content; a
-part configured with a title (`system_prompt`) is given the same form (`agents.titled`). A part that
-says nothing is no part. The personality's own system prompt stays as written.
+part configured with a title (`system_prompt`) is given the same form (`agent_body.titled`). A part
+that says nothing is no part. The personality's own system prompt stays as written.
 
 ### The prompt catalogue
 
 What the prompt parts say is kept apart from the code that fills them in, in the prompt catalogue
 (`PromptCatalogue` in `caelumora-domain`, issue 57), so that a text can be tuned without a change of
-code. Every crate brings its texts in a YAML file it compiles in - the agents'
-`caelumora-agents/src/prompts.yaml` - and adds them under its namespace when its plugin or library
-registers (`KernelBuilder::prompts`, `LibraryBuilder::add_prompts`): `agents.channel_participants`
-is the roster. The catalogue is a service of the kernel. The kernel's texts are the namespace
-`kernel` (`caelumora-domain/src/prompts.yaml`): what the `ContextResolver` tells the model as it
-resolves a context - a turn given up, who joined or left - and how the messages of others are marked
-(`ModelProfile::framing_explanation`).
+code. Every crate brings its texts in a YAML file it compiles in - the prompt parts'
+`caelumora-agents/src/prompt/prompts.yaml` - and adds them under its namespace when its plugin or
+library registers (`KernelBuilder::prompts`, `LibraryBuilder::add_prompts`):
+`agent_body.channel_participants` is the roster. The catalogue is a service of the kernel. The
+kernel's texts are the namespace `kernel` (`caelumora-domain/src/prompts.yaml`): what the
+`ContextResolver` tells the model as it resolves a context - a turn given up, who joined or left -
+and how the messages of others are marked (`ModelProfile::framing_explanation`).
 
 **Variants.** The configuration may name variants of the texts (`prompts`, see
 [CONFIGURATION.md](CONFIGURATION.md#the-texts-given-to-models)), and a model's component the one its

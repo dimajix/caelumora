@@ -1,6 +1,6 @@
 //! The agents' part of the security suite (issues 198, 370): what agents do in someone's name -
 //! their tool calls, commands, readings and the answers of agents that run elsewhere - tested in
-//! the world of the kernel's suite with the agents' library (`caelumora_agents::testing`). As the
+//! the world of the kernel's suite with the agents' libraries (`caelumora_agents::testing`). As the
 //! kernel's part: users with different permissions doing different things, through the whole
 //! kernel - the stores checking with the ownership policy, the `SessionRegister`, running channels
 //! and the views - as a frontend would. What the system starts from is put into the store as the
@@ -24,8 +24,10 @@ use caelumora_agents::components::channel_history::CHANNEL_HISTORY_KIND;
 use caelumora_agents::external::{
     ExternalAgent, ExternalAgentResult, ExternalEvent, ExternalStream, OutboundMessage,
 };
-use caelumora_agents::library::AgentsLibrary;
+use caelumora_agents::library::body::AgentBodyLibrary;
+use caelumora_agents::library::external::ExternalAgentLibrary;
 use caelumora_agents::testing as agent_testing;
+use caelumora_agents::testing::InternalAgents;
 use caelumora_agents::testing::{
     about_invoking_operations, calling, register_scripted, ONCE_MODEL_KIND,
 };
@@ -256,7 +258,7 @@ async fn who_sees_a_running_agents_reasoning_follows_its_personality_as_last_tak
         classification: Classification::PUBLIC,
         ..make_message(MessageId::new())
     };
-    let world = World::with(Vec::new(), vec![Arc::new(AgentsLibrary)], |registry| {
+    let world = World::with(Vec::new(), vec![Arc::new(InternalAgents)], |registry| {
         register_scripted(registry, "answering", vec![answer])
     })
     .await;
@@ -320,7 +322,7 @@ async fn what_only_an_agents_owner_sees_is_recorded_and_reaches_nobody_else() {
         classification: Classification::PUBLIC,
         ..make_message(MessageId::new())
     };
-    let world = World::with(Vec::new(), vec![Arc::new(AgentsLibrary)], |registry| {
+    let world = World::with(Vec::new(), vec![Arc::new(InternalAgents)], |registry| {
         register_scripted(registry, "answering", vec![answer])
     })
     .await;
@@ -473,7 +475,7 @@ async fn asked_to_keep(
         reasoning: Some("weighing".to_string()),
         ..calling("keep", serde_json::json!({ "what": "teal" }))
     };
-    let world = World::with(Vec::new(), vec![Arc::new(AgentsLibrary)], move |registry| {
+    let world = World::with(Vec::new(), vec![Arc::new(InternalAgents)], move |registry| {
         register_scripted(registry, ONCE_MODEL_KIND, vec![call])?;
         let tools = ComponentKind::new("keeping").provides::<dyn ToolProvider>();
         registry.register(tools, move |_, _| {
@@ -516,7 +518,7 @@ async fn the_owners_reasoning_streams_to_whoever_may_read_the_agents_context_alo
         classification: Classification::PUBLIC,
         ..make_message(MessageId::new())
     };
-    let world = World::with(Vec::new(), vec![Arc::new(AgentsLibrary)], |registry| {
+    let world = World::with(Vec::new(), vec![Arc::new(InternalAgents)], |registry| {
         register_scripted(registry, "answering", vec![answer])
     })
     .await;
@@ -561,7 +563,7 @@ async fn who_is_given_the_owners_reasoning_is_asked_anew_in_each_turn() {
         classification: Classification::PUBLIC,
         ..make_message(MessageId::new())
     };
-    let world = World::with(Vec::new(), vec![Arc::new(AgentsLibrary)], move |registry| {
+    let world = World::with(Vec::new(), vec![Arc::new(InternalAgents)], move |registry| {
         register_scripted(registry, "answering", vec![answer("first"), answer("second")])
     })
     .await;
@@ -1113,7 +1115,7 @@ async fn asking_an_agent_to_answer_again_is_for_whoever_takes_part() {
         classification: Classification::PUBLIC,
         ..make_message(MessageId::new())
     };
-    let world = World::with(Vec::new(), vec![Arc::new(AgentsLibrary)], |registry| {
+    let world = World::with(Vec::new(), vec![Arc::new(InternalAgents)], |registry| {
         register_scripted(registry, "answering", vec![answer])
     })
     .await;
@@ -1213,7 +1215,7 @@ async fn asking_an_agent_to_answer_again_is_for_whoever_takes_part() {
 /// (`an_agents_command_runs_for_its_owner_on_the_word_of_whoever_asked`).
 #[tokio::test]
 async fn nudging_an_agent_is_for_whoever_takes_part_and_it_responds_on_their_word() {
-    let world = World::with(Vec::new(), vec![Arc::new(AgentsLibrary)], |registry| {
+    let world = World::with(Vec::new(), vec![Arc::new(InternalAgents)], |registry| {
         register_scripted(registry, "silent", vec![Message::new(Classification::PUBLIC)])
     })
     .await;
@@ -1455,7 +1457,7 @@ async fn with_a_call_of(
     tool: ComponentDescriptor,
     strategy: Option<ApprovalStrategy>,
 ) -> (World, Arc<SessionLoop>, Arc<ChannelLoop>, AgentId) {
-    let world = World::with(Vec::new(), vec![Arc::new(AgentsLibrary)], |registry| {
+    let world = World::with(Vec::new(), vec![Arc::new(InternalAgents)], |registry| {
         register_scripted(registry, ONCE_MODEL_KIND, vec![call])?;
         registry.register(
             ComponentKind::new("commands").provides::<dyn ToolProvider>(),
@@ -1563,7 +1565,7 @@ async fn with_a_call_asking_whom(
         classification: Classification::general(Confidentiality::Internal),
         ..make_message(MessageId::new())
     };
-    let world = World::with(Vec::new(), vec![Arc::new(AgentsLibrary)], move |registry| {
+    let world = World::with(Vec::new(), vec![Arc::new(InternalAgents)], move |registry| {
         register_scripted(registry, ONCE_MODEL_KIND, vec![call])?;
         registry.register(
             ComponentKind::new("asking").provides::<dyn ToolProvider>(),
@@ -2635,7 +2637,7 @@ async fn a_tool_whose_remote_side_is_not_cleared_for_the_channel_is_not_offered_
         classification: Classification::general(Confidentiality::Internal),
         ..make_message(MessageId::new())
     };
-    let world = World::with(Vec::new(), vec![Arc::new(AgentsLibrary)], |registry| {
+    let world = World::with(Vec::new(), vec![Arc::new(InternalAgents)], |registry| {
         register_scripted(registry, ONCE_MODEL_KIND, vec![call])?;
         registry.register(
             ComponentKind::new("outward").provides::<dyn ToolProvider>(),
@@ -2753,7 +2755,7 @@ async fn an_agent_asked_by_an_agent_acts_for_its_own_owner() {
     };
     let world = World::with(
         Vec::new(),
-        vec![Arc::new(AgentsLibrary), Arc::new(FunctionsLibrary)],
+        vec![Arc::new(InternalAgents), Arc::new(FunctionsLibrary)],
         |registry| {
             register_scripted(registry, "relaying", vec![relayed])?;
             register_scripted(registry, "calling", vec![call])?;
@@ -2843,7 +2845,7 @@ async fn with_a_reader_of(
         classification: Classification::PUBLIC,
         ..make_message(MessageId::new())
     };
-    let world = World::with(Vec::new(), vec![Arc::new(AgentsLibrary)], |registry| {
+    let world = World::with(Vec::new(), vec![Arc::new(InternalAgents)], |registry| {
         register_scripted(registry, "reading", vec![call])
     })
     .await;
@@ -3284,7 +3286,7 @@ async fn bob_speaks_while_alices_turn_works(
         given: Default::default(),
     });
     let world =
-        World::with(Vec::new(), vec![Arc::new(AgentsLibrary), Arc::new(FunctionsLibrary)], {
+        World::with(Vec::new(), vec![Arc::new(InternalAgents), Arc::new(FunctionsLibrary)], {
             let model = Arc::clone(&model);
             move |registry| {
                 registry.register(
@@ -3606,29 +3608,33 @@ async fn with_remote(
         facets
     };
     let reaching = remote.clone();
-    World::with(Vec::new(), vec![Arc::new(AgentsLibrary)], |registry| {
-        registry.register(
-            ComponentKind::new("remote_at_work")
-                .params::<RemoteAtWorkParams>()
-                .provides::<dyn ExternalAgent>()
-                .provides::<dyn ModelProfileProvider>(),
-            move |descriptor, _| {
-                let secret = RemoteAtWorkParams::read(&descriptor.params)?.secret;
-                let auth = Some(RemoteAuthConfig::Bearer { secret });
-                Ok(remote(RemoteEndpoint { auth, ..RemoteEndpoint::new(REMOTE_AT_WORK) }))
-            },
-        )?;
-        registry.register(
-            ComponentKind::new("remote_reaching")
-                .reaches(|params: &RemoteReachingParams| vec![&params.endpoint])
-                .provides::<dyn ExternalAgent>()
-                .provides::<dyn ModelProfileProvider>(),
-            move |descriptor, _| {
-                Ok(reaching(RemoteReachingParams::read(&descriptor.params)?.endpoint))
-            },
-        )?;
-        Ok(())
-    })
+    World::with(
+        Vec::new(),
+        vec![Arc::new(AgentBodyLibrary), Arc::new(ExternalAgentLibrary)],
+        |registry| {
+            registry.register(
+                ComponentKind::new("remote_at_work")
+                    .params::<RemoteAtWorkParams>()
+                    .provides::<dyn ExternalAgent>()
+                    .provides::<dyn ModelProfileProvider>(),
+                move |descriptor, _| {
+                    let secret = RemoteAtWorkParams::read(&descriptor.params)?.secret;
+                    let auth = Some(RemoteAuthConfig::Bearer { secret });
+                    Ok(remote(RemoteEndpoint { auth, ..RemoteEndpoint::new(REMOTE_AT_WORK) }))
+                },
+            )?;
+            registry.register(
+                ComponentKind::new("remote_reaching")
+                    .reaches(|params: &RemoteReachingParams| vec![&params.endpoint])
+                    .provides::<dyn ExternalAgent>()
+                    .provides::<dyn ModelProfileProvider>(),
+                move |descriptor, _| {
+                    Ok(reaching(RemoteReachingParams::read(&descriptor.params)?.endpoint))
+                },
+            )?;
+            Ok(())
+        },
+    )
     .await
 }
 
@@ -4797,7 +4803,7 @@ async fn with_an_agent_marking() -> (World, Arc<SessionLoop>, Arc<ChannelLoop>, 
 async fn with_an_agent_marking_deciding_by(
     strategy: Option<ApprovalStrategy>,
 ) -> (World, Arc<SessionLoop>, Arc<ChannelLoop>, ChannelWatch) {
-    let world = World::with(Vec::new(), vec![Arc::new(AgentsLibrary)], |registry| {
+    let world = World::with(Vec::new(), vec![Arc::new(InternalAgents)], |registry| {
         register_scripted(registry, "silent", vec![Message::new(Classification::PUBLIC)])?;
         registry.register(
             ComponentKind::new("marking").provides::<dyn ToolProvider>(),

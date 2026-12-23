@@ -30,7 +30,7 @@ use std::sync::Arc;
 pub const REQUEST_REASON_KIND: &str = "request_reason";
 
 /// Its text in the prompt catalogue.
-const TEXT: &str = "agents.request_reason";
+const TEXT: &str = "agent_internal.request_reason";
 
 #[derive(Debug)]
 pub struct RequestReasonComponent {

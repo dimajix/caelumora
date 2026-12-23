@@ -148,7 +148,7 @@ pub(super) fn register(registry: &mut LibraryComponents<'_>) -> Result<(), Regis
 mod tests {
     use super::*;
     use crate::library::WebToolLibrary;
-    use caelumora_agents::library::AgentsLibrary;
+    use caelumora_agents::testing::InternalAgents;
     use caelumora_domain::confidentiality::Confidentiality;
     use caelumora_kernel::component::testing::{built, descriptor};
     use caelumora_kernel::testing::TestKernel;
@@ -172,7 +172,7 @@ mod tests {
     #[tokio::test]
     async fn a_component_is_built_with_its_tool_and_cleared_as_configured() {
         let kernel = TestKernel {
-            libraries: vec![Arc::new(AgentsLibrary), Arc::new(WebToolLibrary)],
+            libraries: vec![Arc::new(InternalAgents), Arc::new(WebToolLibrary)],
             ..Default::default()
         }
         .build();
@@ -198,7 +198,7 @@ mod tests {
     #[tokio::test]
     async fn a_search_without_a_known_provider_or_a_key_is_refused() {
         let kernel = TestKernel {
-            libraries: vec![Arc::new(AgentsLibrary), Arc::new(WebToolLibrary)],
+            libraries: vec![Arc::new(InternalAgents), Arc::new(WebToolLibrary)],
             ..Default::default()
         }
         .build();

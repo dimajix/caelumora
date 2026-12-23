@@ -186,9 +186,9 @@ mod tests {
     use crate::component::testing::component;
     use crate::library::WorkspaceToolLibrary;
     use caelumora_agents::agent_channel::AgentChannel;
-    use caelumora_agents::library::AgentsLibrary;
     use caelumora_agents::testing as agent_testing;
     use caelumora_agents::testing::workspace_turn;
+    use caelumora_agents::testing::InternalAgents;
     use caelumora_agents::tool::Invocation;
     use caelumora_api::workspace::shell::RUN_COMMAND;
     use caelumora_domain::scope::Scope;
@@ -207,7 +207,7 @@ mod tests {
     async fn a_read_of_a_file_asks_what_reading_asks_and_never_a_change() {
         let world = World::with(
             Vec::new(),
-            vec![Arc::new(AgentsLibrary), Arc::new(WorkspaceToolLibrary)],
+            vec![Arc::new(InternalAgents), Arc::new(WorkspaceToolLibrary)],
             |_| Ok(()),
         )
         .await;

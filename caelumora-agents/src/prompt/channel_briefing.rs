@@ -31,7 +31,7 @@ use uuid::Uuid;
 pub const CHANNEL_BRIEFING_KIND: &str = "channel_briefing";
 
 /// Its text in the prompt catalogue.
-const TEXT: &str = "agents.channel_briefing";
+const TEXT: &str = "agent_body.channel_briefing";
 
 #[derive(Debug)]
 pub struct ChannelBriefingComponent {
@@ -130,7 +130,7 @@ pub fn register(registry: &mut LibraryComponents<'_>) -> Result<(), RegisteredTw
 mod tests {
     use super::*;
     use crate::agent_channel::AgentChannel;
-    use crate::library::AgentsLibrary;
+    use crate::library::body::AgentBodyLibrary;
     use crate::testing::TurnWork;
     use crate::testing::{self, agent_runtime};
     use caelumora_domain::actor::{ActorId, EventContext};
@@ -147,7 +147,7 @@ mod tests {
     use caelumora_domain::work::Work;
     use caelumora_kernel::session::testing::participant_runtime_in;
     use caelumora_kernel::session::SessionLoop;
-    use caelumora_kernel::testing::TestKernel;
+    use caelumora_kernel::testing::{Script, ScriptedAgents, TestKernel};
     use caelumora_security::SecurityContext;
     use caelumora_store::testing::record_users;
     use caelumora_store::testing::stored_agent;
@@ -216,8 +216,11 @@ mod tests {
 
     #[tokio::test]
     async fn the_places_are_read_at_every_turn_and_classified_as_the_channel() {
-        let kernel =
-            TestKernel { libraries: vec![Arc::new(AgentsLibrary)], ..Default::default() }.build();
+        let kernel = TestKernel {
+            libraries: vec![Arc::new(AgentBodyLibrary), Arc::new(ScriptedAgents(Script::Hangs))],
+            ..Default::default()
+        }
+        .build();
         let system = SecurityContext::system();
 
         let agent = stored_agent(

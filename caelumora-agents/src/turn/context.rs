@@ -160,7 +160,7 @@ mod tests {
     /// are not what its message says fails the call.
     #[tokio::test]
     async fn the_model_is_given_along_what_its_profile_says_classified_as_it_is() {
-        use crate::library::AgentsLibrary;
+        use crate::testing::InternalAgents;
         use caelumora_domain::channel::testing::bare_channel;
         use caelumora_domain::confidentiality::Confidentiality;
         use caelumora_domain::config::{AppConfig, BackendConfig, ContentConfig};
@@ -183,7 +183,7 @@ mod tests {
         };
         let kernel = TestKernel {
             config: AppConfig { content, ..Default::default() },
-            libraries: vec![Arc::new(AgentsLibrary)],
+            libraries: vec![Arc::new(InternalAgents)],
             ..Default::default()
         }
         .build();

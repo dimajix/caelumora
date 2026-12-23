@@ -230,9 +230,10 @@ and one `ModelProfileProvider`; a channel exactly one `Moderator` and one `Respo
 for each of its threads (see [CHANNELS.md](CHANNELS.md#its-threads)). They are registered with
 `ComponentRegistry::single` by the module that holds the default kind, if there is one: the
 `LanguageModelClient` and the `ModelProfileProvider` by the plugin `caelumora-model`, whose kind
-`language_model` is the default of both (issue 520); the `ExternalAgent` and the `ContextProvider`
-by the agents' library, without one. Each kind of agent gives its `ContextProvider`'s default as it
-is registered (`LibraryBuilder::register_agent_kind`); an `ExternalAgent` has none.
+`language_model` is the default of both (issue 520); the `ExternalAgent` by `ExternalAgentLibrary`
+and the `ContextProvider` by `AgentBodyLibrary`, without one. Each kind of agent gives its
+`ContextProvider`'s default as it is registered (`LibraryBuilder::register_agent_kind`); an
+`ExternalAgent` has none.
 
 The `ModelProfileProvider` says how the agent's model is given its context (issue 57): the
 `ModelProfile` - which reasoning it is given back, how senders are marked, how many images it is
@@ -363,14 +364,14 @@ the call (issue 516).
 
 ## Writing a component
 
-The built-in components live **one file per component kind**, named after the kind
-(`ask_user.rs`, `planning.rs`, ...), in the module of the facet that is their purpose. Those of
-`command/` and `moderator/` are the kernel's own, in `caelumora-kernel/src/session/`
+The built-in components live **one file per component kind**, named after the kind (`ask_user.rs`,
+`planning.rs`, ...), in the module of the facet that is their purpose. Those of `command/` and
+`moderator/` are the kernel's own, in `caelumora-kernel/src/session/`
 (`ComponentRegistry::built_in`); the others are an agent's, in `caelumora-agents/src/`, registered
-by the agents' library (`caelumora_agents::library::register_components`, issue 370). That module's
-`mod.rs` holds the facet trait and `register_all`; beside the components' files stand the modules
-of what goes with the facet, what consumes it among them, such as the `ToolExecutor`
-(`tool/executor.rs`):
+by the agents' libraries (`caelumora_agents::library`, issue 370): the prompt parts any agent may
+have by `AgentBodyLibrary`, each kind's own by the library of its kind. That module's `mod.rs` holds
+the facet trait and `register_all`; beside the components' files stand the modules of what goes with
+the facet, what consumes it among them, such as the `ToolExecutor` (`tool/executor.rs`):
 
 | Module | Components |
 |---|---|

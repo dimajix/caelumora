@@ -165,7 +165,7 @@ mod tests {
     use crate::NAMESPACE;
     use crate::PROMPTS;
     use caelumora_agents::agent_channel::AgentChannel;
-    use caelumora_agents::library::AgentsLibrary;
+    use caelumora_agents::testing::InternalAgents;
     use caelumora_agents::testing::{prompts_with, tool_named, work_for};
     use caelumora_agents::tool::ToolError;
     use caelumora_agents::tool::{FixedTools, Tool};
@@ -308,7 +308,7 @@ mod tests {
                 store,
                 memberships,
                 plugins: vec![Arc::new(MemoryPlugin)],
-                libraries: vec![Arc::new(AgentsLibrary), Arc::new(MemoryLibrary)],
+                libraries: vec![Arc::new(InternalAgents), Arc::new(MemoryLibrary)],
                 ..Default::default()
             }
             .build();

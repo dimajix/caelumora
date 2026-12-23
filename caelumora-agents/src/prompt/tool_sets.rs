@@ -26,7 +26,7 @@ use std::sync::Arc;
 pub const TOOL_SETS_KIND: &str = "tool_sets";
 
 /// Its text in the prompt catalogue.
-const TEXT: &str = "agents.tool_sets";
+const TEXT: &str = "agent_internal.tool_sets";
 
 #[derive(Debug)]
 pub struct ToolSetsComponent {

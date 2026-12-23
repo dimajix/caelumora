@@ -146,8 +146,8 @@ mod tests {
     use crate::note::{AgentNotes, AgentNotesId};
     use crate::plugin::NotesPlugin;
     use caelumora_agents::agent_channel::AgentChannel;
-    use caelumora_agents::library::AgentsLibrary;
     use caelumora_agents::testing::agent_runtime;
+    use caelumora_agents::testing::InternalAgents;
     use caelumora_agents::turn::TurnUnderWay;
     use caelumora_domain::actor::{ActorId, EventContext};
     use caelumora_domain::agent::AgentId;
@@ -161,7 +161,7 @@ mod tests {
     /// shares with bob, and that channel.
     async fn with_a_helper() -> (World, Arc<ChannelLoop>, AgentId) {
         let world =
-            World::with(vec![Arc::new(NotesPlugin)], vec![Arc::new(AgentsLibrary)], |_| Ok(()))
+            World::with(vec![Arc::new(NotesPlugin)], vec![Arc::new(InternalAgents)], |_| Ok(()))
                 .await;
         let global = world.personality("global", None, &[]).await;
         let helper = world.agent("helper", world.alice, &global).await;

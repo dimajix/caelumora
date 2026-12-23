@@ -1,7 +1,7 @@
 //! The `system_prompt` component: a fixed prompt part, the
 //! system prompt by default (parameters `prompt`, `position` and
 //! `classification`), under the title `title` if it names one (issue 249),
-//! in the form of every part the agents write (`agents.titled` of the
+//! in the form of every part the agents write (`agent_body.titled` of the
 //! prompt catalogue, issue 57). It has none unless it names one: the text
 //! may carry its own - but given into the transcript (`position: given`)
 //! it names one, since a title in brackets is what marks what is given to

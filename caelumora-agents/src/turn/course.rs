@@ -6,7 +6,7 @@
 //! instructions a compaction replaced is found and named again (`name_plan_again`).
 
 use super::TurnUnderWay;
-use crate::prompt::NAMESPACE;
+use crate::NAMESPACE;
 use anyhow::Result;
 use caelumora_domain::actor::ActorEvent;
 use caelumora_domain::context::PromptAt;
