@@ -292,7 +292,7 @@ either, so that a participant who does not own a shared session can start a sub-
 person and an agent alike open a thread at any open thread, the line or another (issue 649); where a
 person may branch is the frontends' choice - the REST API opens a thread at a message of the line
 alone (see [REST-SERVER.md](REST-SERVER.md)), and the web UI follows it. A person opens it at a
-message said there (`MessageNotFound` otherwise, as far as their view of the history reaches, issue
+message said there (`MessageNotFound` otherwise, as far as the history they may read reaches, issue
 595), asked by the procedure a frontend opens a thread by (`session::procedure::thread::Open`), not
 by the building block a plugin opens one of: a sub-agent's thread hangs at the call that starts it.
 Of an agent, whether the origin's message is in its thread is not asked there: a tool opens a thread
@@ -589,15 +589,15 @@ their positions in the history order them as the user sees them.
     it. The `UserChannelStateController` is its one writer
     (`UserChannelStateController::mark_read`), so that it is kept whether the channel runs or not,
     and for a reader who takes no part. It reaches the channel as the user reads it - the store
-    asks - and takes only a message from where the user's view of the history begins. The mark
+    asks - and takes only a message from where the history the user may read begins. The mark
     only moves forward, so that two frontends of the user cannot move it back, and nobody else
     reads it.
 *   **Counted by the views.** What is new in a thread (`ChannelView::unread_in`) is what others
     said that a participant hears in its view (`Message::is_heard`: words, attachments or calls
     that are heard, no steps of a plan, no tool message of an agent's work, nothing taken back;
     `Filter::shown_in`: of the line `Filter::shown_in_line`, of another `Filter::in_thread`), of
-    what the user may read, after its mark and from where their
-    view begins - counted up to a cap, and whether one of these messages addresses them, `@all`
+    what the user may read, after its mark and from where the history they
+    may read begins - counted up to a cap, and whether one of these messages addresses them, `@all`
     included (`Message::addressees`). The channel's (`ChannelView::unread`, `Detail::UNREAD`) is
     its line's, what addresses the user elsewhere included; each thread open beside it gives its
     own (`ThreadSnapshot::unread`), so that a sub-agent's work does not count for the channel.
@@ -1149,18 +1149,18 @@ listed without a range joins as its actor starts. In
 several threads a participant has a range in each (issue 602).
 
 *   A **joining actor** reads what it was given through its inbox (issue 223, see
-    [Actors and envelopes](#actors-and-envelopes)): the inbox opens behind, at where its view
-    begins, and reads the history on from there as the actor - a participant whose attendance the
-    join just recorded -, then what is delivered from there on. An agent takes it in as what it
-    hears, and keeps what passes its perceive processors in its transcript; an actor that keeps
-    nothing - a user, the approver - opens at the end, and reads its own join alone. Nothing the
-    history says it was given escapes it, and nothing comes twice (issue 423): there is no catching
-    up beside the inbox.
+    [Actors and envelopes](#actors-and-envelopes)): the inbox opens behind, at where the history it
+    may read begins, and reads the history on from there as the actor - a participant whose
+    attendance the join just recorded -, then what is delivered from there on. An agent takes it in
+    as what it hears, and keeps what passes its perceive processors in its transcript; an actor that
+    keeps nothing - a user, the approver - opens at the end, and reads its own join alone. Nothing
+    the history says it was given escapes it, and nothing comes twice (issue 423): there is no
+    catching up beside the inbox.
 *   A **rejoining actor** opens where it stood, as its state stores it (`AgentChannelState::heard`),
-    or where its new view begins if that lies after. The transcript is only ever appended to, so
-    older messages that a wider grant makes visible would land after the agent's own later answers;
-    the agent reaches them through `read_history`, and what it keeps stays in the order things were
-    said.
+    or where the history it may read begins if that lies after. The transcript is only ever
+    appended to, so older messages that a wider grant makes visible would land after the agent's
+    own later answers; the agent reaches them through `read_history`, and what it keeps stays in
+    the order things were said.
 
 Notes stay visible to everyone in the channel: they are written on paper, not part of the
 conversation.
@@ -1528,17 +1528,17 @@ An **actor** is anything that sends and receives events in a channel.
 *   **An actor's inbox** (`channel::inbox`, issue 223) is a bounded queue of the envelopes the
     channel delivers live, and behind it the channel's history, which it reads from wherever the
     queue fell short. The channel opens it as the actor starts, at where the actor stands in the
-    history (`Heard`): its stored mark after a restart, where its view begins as it joins, the end
-    for an actor that keeps nothing. Opened before the end, or once its queue is full, the inbox is
-    *behind*: a recorded envelope is dropped - the history has it - and read from the history once
-    the queue is empty, as the actor, from where it stands, until nothing more is to read; then the
-    queue takes over again. An overflow, a restart and a join are one case. What is not recorded is
-    transient and may be lost while the inbox is behind (`ActorEvent::is_transient`) - streamed
-    chunks, where an actor stands, the start of what ends recorded -, except the answers to
-    questions, which the history never holds (issue 165) and the inbox queues regardless. An
-    envelope carries no security context, live or read from the history: the channel builds the
-    sender's as it knows it when it admits the envelope (issue 516, see
-    [PERMISSION-CHECKS.md](PERMISSION-CHECKS.md)), and an actor reads back from the history the
+    history (`Heard`): its stored mark after a restart, where the history it may read begins as it
+    joins, the end for an actor that keeps nothing. Opened before the end, or once its queue is
+    full, the inbox is *behind*: a recorded envelope is dropped - the history has it - and read from
+    the history once the queue is empty, as the actor, from where it stands, until nothing more is
+    to read; then the queue takes over again. An overflow, a restart and a join are one case. What
+    is not recorded is transient and may be lost while the inbox is behind
+    (`ActorEvent::is_transient`) - streamed chunks, where an actor stands, the start of what ends
+    recorded -, except the answers to questions, which the history never holds (issue 165) and the
+    inbox queues regardless. An envelope carries no security context, live or read from the
+    history: the channel builds the sender's as it knows it when it admits the envelope (issue 516,
+    see [PERMISSION-CHECKS.md](PERMISSION-CHECKS.md)), and an actor reads back from the history the
     event as it was recorded, with its initiator. A command asked of an agent is admitted again as
     it is read back, with the issuer's rights as they are then: one not admitted is left out, and
     nobody is told - the issuer was answered when it entered, and what is read back enters nothing.

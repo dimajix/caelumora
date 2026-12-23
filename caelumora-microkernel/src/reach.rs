@@ -1,16 +1,16 @@
-//! Whom an interface may be handed to: the circles code is trusted in, the roles within a circle,
-//! and the reach over both.
+//! Whom an interface may be handed to: how far code is trusted, the roles of each trust, and the
+//! reach over both.
 
 /// How far code is trusted, which decides what it may link, build and name.
 ///
 /// The program gives it with the plugin it lists; nothing a plugin declares changes it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Circle {
+pub enum Trust {
     /// What decides, and acts in whose name a request is made.
     Platform,
 }
 
-/// What a client is within its circle.
+/// What a client is, beside its trust.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Role {
     /// The owner of one subject, made once for the process.
@@ -19,42 +19,42 @@ pub enum Role {
     Frontend,
 }
 
-/// Who asks for an interface: a role within a circle.
+/// Who asks for an interface: a role of a trust.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Client {
-    pub circle: Circle,
+    pub trust: Trust,
     pub role: Role,
 }
 
 impl Client {
     /// A service of the platform.
-    pub const SERVICE: Self = Self { circle: Circle::Platform, role: Role::Service };
+    pub const SERVICE: Self = Self { trust: Trust::Platform, role: Role::Service };
     /// A frontend of the platform.
-    pub const FRONTEND: Self = Self { circle: Circle::Platform, role: Role::Frontend };
+    pub const FRONTEND: Self = Self { trust: Trust::Platform, role: Role::Frontend };
 
     /// The bit a `Reach` admits the client by.
     const fn bit(self) -> u8 {
-        match (self.circle, self.role) {
-            (Circle::Platform, Role::Service) => 1,
-            (Circle::Platform, Role::Frontend) => 1 << 1,
+        match (self.trust, self.role) {
+            (Trust::Platform, Role::Service) => 1,
+            (Trust::Platform, Role::Frontend) => 1 << 1,
         }
     }
 }
 
-/// The clients an interface may be handed to, each a role within a circle.
+/// The clients an interface may be handed to, each a role of a trust.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Reach(u8);
 
 impl Reach {
     /// Reaches the services of the platform.
-    pub const SERVICES: Self = Self::of(Circle::Platform, &[Role::Service]);
+    pub const SERVICES: Self = Self::of(Trust::Platform, &[Role::Service]);
 
-    /// The roles given, within one circle.
-    pub const fn of(circle: Circle, roles: &[Role]) -> Self {
+    /// The roles given, of one trust.
+    pub const fn of(trust: Trust, roles: &[Role]) -> Self {
         let mut admitted = 0;
         let mut next = 0;
         while next < roles.len() {
-            admitted |= Client { circle, role: roles[next] }.bit();
+            admitted |= Client { trust, role: roles[next] }.bit();
             next += 1;
         }
         Self(admitted)

@@ -1,5 +1,5 @@
 //! Where a participant takes part in a channel's history and what part of it they see, read from
-//! the store (issues 46, 379, 590): a view begins at a position, and the history is read in pages
+//! the store: the history a participant may read begins at a position, and it is read in pages
 //! from its end only as far back as is needed; whose attendance is still open is what a channel
 //! reconciles as it is built.
 
@@ -20,8 +20,8 @@ use tracing::warn;
 /// rather than to show it.
 const READ_PAGE: usize = 200;
 
-/// Where the view of the history of `channel` begins for a participant
-/// granted `access` now (`HistoryAccess::start_in`): its messages read from
+/// Where the history of `channel` a participant granted `access` now may read
+/// begins (`HistoryAccess::start_in`): its messages read from
 /// the end, newest first, only as far back as the grant reaches - those that
 /// went to everybody, which is what a grant shares.
 ///
@@ -58,9 +58,9 @@ async fn start_of(
 /// The position from which on a participant granted `access` now sees the history of `channel`,
 /// whether it runs or not (`start_of`, issues 417, 659): fixed as it joins, so that what it is
 /// given does not move with what is said after. `None` - what is said from its start on, as a
-/// founder (`ChannelLoopChange::Start`) - where the view begins at the join (`HistoryStart::Join`),
-/// and where the message it begins at is gone meanwhile, so that nothing is seen rather than more
-/// than was granted.
+/// founder (`ChannelLoopChange::Start`) - where what it may read begins at the join
+/// (`HistoryStart::Join`), and where the message it begins at is gone meanwhile, so that nothing
+/// is seen rather than more than was granted.
 ///
 /// # Errors
 /// If the store cannot be read.

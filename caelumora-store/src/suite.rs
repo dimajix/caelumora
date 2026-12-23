@@ -1795,7 +1795,7 @@ async fn history_store_behaves(states: &dyn StateStore, histories: &dyn HistoryS
         (expected[597..].to_vec(), Some(Position::new(597)))
     );
     let from_middle = all_pages(histories, key, Position::new(250), 100).await;
-    assert_eq!(from_middle, expected[250..].to_vec(), "none before where a view begins");
+    assert_eq!(from_middle, expected[250..].to_vec(), "none before where the history read begins");
     let (at, first) = histories.said(key, &Reader::Channel, id(1)).await.unwrap().expect("said");
     assert_eq!(
         (at, first.event().said().and_then(|m| m.content.as_deref())),

@@ -42,8 +42,8 @@ pub trait HistoryStore: Debug + Send + Sync {
     /// on the item as it is recorded: a page of the
     /// history as it stands (issue 218), oldest first, with `earlier` set if
     /// an older item from `from` on is kept, and the digest of the history
-    /// as it was read. The page counts what its reader sees; where their
-    /// view begins is the store's to know (`attendance`), `from` only
+    /// as it was read. The page counts what its reader sees; where the history
+    /// they may read begins is the store's to know (`attendance`), `from` only
     /// bounds a query - what is new since a reader last read. Read backwards
     /// in the cost of the page and of what it passes over.
     async fn page(
@@ -513,7 +513,7 @@ mod tests {
         assert_eq!(
             (page.items.len(), page.earlier),
             (2, None),
-            "none before where the view begins"
+            "none before where the history read begins"
         );
         assert_eq!(page_of(all_seen(newest(0)), Position::START, 5, None).unwrap().items.len(), 0);
         assert_eq!(

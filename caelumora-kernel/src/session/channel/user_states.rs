@@ -150,8 +150,9 @@ impl UserChannelStateController {
     ///
     /// The channel lies in session `session_id` and is reached as `ctx`, the user's own context,
     /// reads it: the store asks whether they may read it and are cleared for it. The message must
-    /// be one of its history they see, from where their view of it begins; for a thread other than
-    /// the line, one said in it. The mark only moves forward: a message before it changes nothing.
+    /// be one of its history they see, from where the history they may read begins; for a thread
+    /// other than the line, one said in it. The mark only moves forward: a message before it
+    /// changes nothing.
     ///
     /// # Errors
     /// `StoreError::NotFound` for a channel `ctx` does not reach in the session and for a message

@@ -58,8 +58,8 @@ A plugin's crate is cut the same way for its kind.
 
 A program starts by the **microkernel**: it lists its plugins of the microkernel, each of which
 registers **services**. A service declares the interfaces it provides, each with the **reach** of
-the clients it may be handed to (a role, `Service` or `Frontend`, within a circle of trust), and
-those it uses. An interface a service **needs** is an extension point: any number of services
+the clients it may be handed to (a role, `Service` or `Frontend`, and the trust its code is given),
+and those it uses. An interface a service **needs** is an extension point: any number of services
 provide it, and it is handed to that service alone, its holder (`Wiring::all`). `build` refuses a
 use no service provides, one whose reach does not admit its client, an extension point another
 service uses or needs too, and services that use each other, before any is made; then it makes each

@@ -1,14 +1,14 @@
 //! How the start of a program fails: each error names what failed and whom it concerns.
 
-use crate::reach::{Circle, Role};
+use crate::reach::{Role, Trust};
 use std::error::Error;
 
 /// A composition that is wrong, or a service or frontend that cannot be made.
 #[derive(Debug, thiserror::Error)]
 pub enum WiringError {
     /// The reach of the interface does not admit the client.
-    #[error("{client}, a {role:?} of the circle {circle:?}, may not reach {interface}")]
-    Unreachable { client: String, interface: &'static str, circle: Circle, role: Role },
+    #[error("{client}, a {role:?} trusted as {trust:?}, may not reach {interface}")]
+    Unreachable { client: String, interface: &'static str, trust: Trust, role: Role },
     /// The client asked for an interface it did not declare it uses.
     #[error("{client} did not declare that it uses {interface}")]
     Undeclared { client: String, interface: &'static str },

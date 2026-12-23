@@ -142,3 +142,9 @@ they are no part of the rulebook. What the rulebook gains is the pointer to them
   be one. `scripts/glossary.sh`, run by the pre-commit hook, finds a type or a section it names
   that does not exist. AGENTS.md points to it under *Documentation* and in *Concepts need a
   reason*: a new concept gets its entry.
+- **2026-12-23** — From the glossary, decided by the maintainer: the microkernel's `Circle`, how
+  far code is trusted, is renamed `Trust`, so that "circle" names a thread's alone. Where the
+  history a participant may read begins (`HistoryStart`) is no longer called their "view" of it,
+  in the code's comments and the documents: a view is a read-only view of state. It is not called
+  a range either, which is a participant's attendance in a thread. Service, plugin, library and
+  system service go to epic [692](692-epic-a-service-architecture.md) as its step 8.

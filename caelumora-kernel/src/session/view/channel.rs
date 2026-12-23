@@ -732,7 +732,7 @@ impl ChannelView {
     /// What is new in the thread `thread` to the viewer (issues 404, 595), if they are a user
     /// reading the channel as a whole - of one read in part, nothing is new (issue 655): the
     /// messages others said that the viewer hears in the view of that thread (`Filter::shown_in`)
-    /// and may read, after the last one they read there and from where their view of the history
+    /// and may read, after the last one they read there and from where the history they may read
     /// begins - counted up to `Unread::CAP` -, and whether one of them addresses them. Read whether
     /// the channel runs or not: what they read of the controller of their state where one lives
     /// (`UserChannelStates::read`), the history from the store.
@@ -1640,7 +1640,7 @@ mod tests {
     }
 
     /// Issue 404: what is new to a user is what others said that they hear,
-    /// after the last message they read and from where their view begins;
+    /// after the last message they read and from where the history they may read begins;
     /// the mark moves forward only, and only to a message they see.
     #[tokio::test]
     #[expect(clippy::too_many_lines, reason = "to be split, longer since rustfmt (issue 490)")]
@@ -1747,7 +1747,7 @@ mod tests {
         assert_eq!(
             unread_of(&bob).await,
             unread(2, true, None),
-            "hers, from where his view begins, and what addresses him in another thread"
+            "hers, from where the history he may read begins, and what addresses him in another thread"
         );
         let without = kernel
             .views(as_user(alice.id))
@@ -1809,7 +1809,7 @@ mod tests {
         };
         assert!(
             not_found(mark(&bob, hello.id).await, "message"),
-            "not before where his view begins"
+            "not before where the history he may read begins"
         );
         assert!(
             not_found(mark(&bob, MessageId::new()).await, "message"),
@@ -1946,7 +1946,7 @@ mod tests {
         assert_eq!(for_alice.message(first.id).await.unwrap().content.as_deref(), Some("first"));
         assert!(
             matches!(for_bob.message(first.id).await, Err(ViewError::MessageNotFound { .. })),
-            "not before where his view begins"
+            "not before where the history he may read begins"
         );
         assert_eq!(for_bob.message(second.id).await.unwrap().id, second.id);
 
