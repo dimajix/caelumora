@@ -52,8 +52,8 @@ FNR == 1 {
     if (P_kind ~ /^a (heading|table row|field line|link reference)$/) next
     if (length(line) <= max) next
 
-    # A link is not broken: the spaces in it are no place to break.
-    line = unlinked(line)
+    # A link and a code span are not broken: the spaces in them are no place to break.
+    line = unbroken(line)
 
     # A line is too long only if it could be broken: at a space after its lead that leaves at most
     # max characters before it.

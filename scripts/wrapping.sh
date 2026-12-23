@@ -17,13 +17,13 @@
 # not bytes. Lines are read as `scripts/prose.awk` reads them. A line is not too long where it may
 # not be wrapped: a heading, a table row, a line in a code block, a field line such as
 # `**Summary:**` outside a list item, the reference of a link, and a line that has no space to break
-# at within its first 100 characters outside a link - a link is not broken, not even in its text. A
-# line that begins with a dash - `- `, or `-,` and `--all` as much, but for a line of dashes alone -
-# goes on with the sentence of the line before where that line belongs to the same comment, its
-# prose begins where the dash stands - after the list marker, if it is a list item -, is no heading
-# or table row, and does not end in `.`, `:`, `?`, `!` or `**`; otherwise the dash begins a list
-# item. Every line found is printed as `file:line: 112 characters` or `file:line: begins with a
-# dash`, and the script fails if there is one.
+# at within its first 100 characters outside a link or a code span - neither is broken, a link not
+# even in its text. A line that begins with a dash - `- `, or `-,` and `--all` as much, but for a
+# line of dashes alone - goes on with the sentence of the line before where that line belongs to the
+# same comment, its prose begins where the dash stands - after the list marker, if it is a list
+# item -, is no heading or table row, and does not end in `.`, `:`, `?`, `!` or `**`; otherwise the
+# dash begins a list item. Every line found is printed as `file:line: 112 characters` or `file:line:
+# begins with a dash`, and the script fails if there is one.
 set -eu
 
 max=100

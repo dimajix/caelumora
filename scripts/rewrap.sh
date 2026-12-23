@@ -11,8 +11,8 @@
 # its text that follow it; a list nested in it is a block of its own. A dash that goes on with the
 # sentence of the line before, as `scripts/wrapping.sh` finds it, and a number other than 1 that
 # continues no list (CommonMark) begin no item. The words of a block are filled into lines of at
-# most 100 characters, a link never broken, a word that would begin something else at the
-# beginning of a line kept from it by the word before.
+# most 100 characters, a link or a code span never broken, a word that would begin something else
+# at the beginning of a line kept from it by the word before.
 #
 # Before it writes, the script checks that the words of every block are the ones it read, in their
 # order; that the file, read again, holds each block as lines that go on with its first, and

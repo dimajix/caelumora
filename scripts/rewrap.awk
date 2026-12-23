@@ -19,9 +19,10 @@ function report(at, reason) {
     printf "%s:%d: %s\n", FILENAME, at, reason > "/dev/stderr"
     refused = 1
 }
-# Splits `text` into its words, a link one word with its spaces, into `word[1..]`; their count.
+# Splits `text` into its words, a link or a code span one word with its spaces, into `word[1..]`;
+# their count.
 function words(text, word,    n, i) {
-    text = unlinked(text)
+    text = unbroken(text)
     sub(/^ +/, "", text)
     sub(/ +$/, "", text)
     if (text == "") return 0

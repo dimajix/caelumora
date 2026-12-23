@@ -1,7 +1,7 @@
 # How prose is read, in a Markdown document or in a comment of Rust or TypeScript, by the rules of
-# docs/CODING-GUIDELINES.md, "Comments and documentation": a line and the first sentence of a text
-# - loaded with `awk -f` beside a program; it defines functions only. A comment's lines are read as
-# Markdown.
+# docs/CODING-GUIDELINES.md, "Comments and documentation": a line, a code span and the first
+# sentence of a text - loaded with `awk -f` beside a program; it defines functions only. A comment's
+# lines are read as Markdown.
 
 # Reads `l`, a line of a file of `kind` ("md", "rs" or "ts"), and returns whether it can hold
 # prose: any line of a document, the line of a comment in code. It sets `P_marker`, what the line
@@ -64,31 +64,74 @@ function goes_on(text) {
     return text !~ /^($|#|\|)/ && text !~ /([.:?!]|\*\*)[ \t]*$/
 }
 
-# `s` with the spaces in its links replaced by `\001`: a link is not broken.
-function unlinked(s,    joined, link) {
-    joined = ""
-    while (match(s, /\[[^]]*\]\([^)]*\)/)) {
-        link = substr(s, RSTART, RLENGTH)
-        gsub(/ /, "\001", link)
-        joined = joined substr(s, 1, RSTART - 1) link
-        s = substr(s, RSTART + RLENGTH)
+# The length of the run of backticks that begins at `i` of `s`, with the code span it opens: up to
+# the next run of as many (CommonMark); 0 where none begins, or the one there is escaped by `\`. It
+# sets `P_span`, whether the run opens a span; one that opens none is backticks as they are.
+function span_at(s, i,    run, rest, passed) {
+    if (substr(s, i, 1) != "`" || (i > 1 && substr(s, i - 1, 1) == "\\")) return 0
+    match(substr(s, i), /^`+/)
+    run = RLENGTH
+    rest = substr(s, i + run)
+    passed = run
+    while (match(rest, /`+/)) {
+        passed += RSTART - 1 + RLENGTH
+        if (RLENGTH == run) {
+            P_span = 1
+            return passed
+        }
+        rest = substr(rest, RSTART + RLENGTH)
     }
-    return joined s
+    P_span = 0
+    return run
 }
 
-# The first sentence of `text`: up to the first full stop outside backticks that ends it or is
+# Whether every run of backticks in `s` opens a code span or closes one: a line that a span
+# begins or ends outside of has its spans told apart by the lines around it.
+function spans_closed(s,    i, n) {
+    for (i = 1; i <= length(s); i += n) {
+        n = span_at(s, i)
+        if (!n) n = 1
+        else if (!P_span) return 0
+    }
+    return 1
+}
+
+# `s` with the spaces in its links, and in its code spans where all of them close in `s`, replaced
+# by `\001`: neither is broken.
+function unbroken(s,    joined, part, spans, i, n) {
+    spans = spans_closed(s)
+    joined = ""
+    for (i = 1; i <= length(s); i += n) {
+        n = spans ? span_at(s, i) : 0
+        if (n) {
+            part = substr(s, i, n)
+        } else if (substr(s, i, 1) == "[" && match(substr(s, i), /^\[[^]]*\]\([^)]*\)/)) {
+            n = RLENGTH
+            part = substr(s, i, n)
+        } else {
+            n = 1
+            joined = joined substr(s, i, 1)
+            continue
+        }
+        gsub(/ /, "\001", part)
+        joined = joined part
+    }
+    return joined
+}
+
+# The first sentence of `text`: up to the first full stop outside code spans that ends it or is
 # followed by a space, but for `e.g.` and `i.e.`; all of `text` if there is none.
-function first_sentence(text,    i, c, quoted, n) {
-    n = length(text)
-    quoted = 0
-    for (i = 1; i <= n; i++) {
-        c = substr(text, i, 1)
-        if (c == "`") {
-            quoted = !quoted
-        } else if (!quoted && c == "." && (i == n || substr(text, i + 1, 1) == " ") \
+function first_sentence(text,    i, n, len) {
+    len = length(text)
+    for (i = 1; i <= len; i += n) {
+        n = span_at(text, i)
+        if (n) continue
+        n = 1
+        if (substr(text, i, 1) == "." && (i == len || substr(text, i + 1, 1) == " ") \
             && substr(text, i - 3, 4) != "e.g." && substr(text, i - 3, 4) != "i.e.") {
             return substr(text, 1, i)
         }
     }
     return text
 }
+
