@@ -7,6 +7,7 @@
 use crate::giver::{SubAgent, SubAgentError, SubAgents, SubAgentsConfig};
 use crate::NAMESPACE;
 use async_trait::async_trait;
+use caelumora_agents::AgentManager;
 use caelumora_api::command::{CommandError, CommandResult};
 use caelumora_api::component::{
     ComponentFacets, ComponentKind, FactoryError, FactoryResult, Params,
@@ -22,7 +23,6 @@ use caelumora_domain::prompt_catalogue::{context, PromptCatalogue, PromptError, 
 use caelumora_domain::tool::ToolCallResult;
 use caelumora_domain::value::name::Name;
 use caelumora_domain::value::operation_name::OperationName;
-use caelumora_kernel::agent::AgentManager;
 use caelumora_kernel::component::ComponentRegistry;
 use caelumora_kernel::session::command::{
     CallRecord, ChannelCommand, CommandContext, CommandProvider,

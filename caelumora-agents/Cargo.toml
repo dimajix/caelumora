@@ -1,0 +1,42 @@
+[package]
+name = "caelumora-agents"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+caelumora-domain.workspace = true
+caelumora-security.workspace = true
+caelumora-store.workspace = true
+caelumora-entity.workspace = true
+caelumora-events.workspace = true
+caelumora-users.workspace = true
+caelumora-groups.workspace = true
+caelumora-microkernel.workspace = true
+arc-swap.workspace = true
+async-trait.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+
+[features]
+# What the tests of other crates make of the agents on their own: the manager over stores, guarded
+# by the holders a test hands (`AgentManager::in_stores`).
+test-support = [
+    "caelumora-entity/test-support",
+    "caelumora-users/test-support",
+    "caelumora-groups/test-support",
+]
+
+[dev-dependencies]
+caelumora-domain = { workspace = true, features = ["test-support"] }
+caelumora-security = { workspace = true, features = ["test-support"] }
+caelumora-store = { workspace = true, features = ["test-support"] }
+caelumora-entity = { workspace = true, features = ["test-support"] }
+caelumora-users = { workspace = true, features = ["test-support"] }
+caelumora-groups = { workspace = true, features = ["test-support"] }
+caelumora-events = { workspace = true, features = ["test-support"] }
+caelumora-secrets.workspace = true
+tokio = { workspace = true, features = ["macros", "rt", "sync", "time"] }
+
+[lints]
+workspace = true

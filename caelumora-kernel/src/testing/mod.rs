@@ -27,11 +27,10 @@ pub use scripted_agent::{Script, ScriptedAgent, ScriptedAgents};
 pub(crate) use stand_in::StandIn;
 pub use unasked_language_model::with_unasked_language_model;
 
-use crate::agent::AgentError;
 use crate::component::ComponentRegistry;
 use crate::error::refusal;
 use crate::kernel::{
-    kernel_service, locks, Kernel, KernelBuilder, KernelPlugin, ParticipantRuntime,
+    kernel_service, locks, provided, Kernel, KernelBuilder, KernelPlugin, ParticipantRuntime,
 };
 use crate::plugin::Plugin;
 use crate::procedure::project::Move;
@@ -57,6 +56,8 @@ use crate::workspace::WorkspaceController;
 use anyhow::{Error, Result};
 use async_trait::async_trait;
 use bytes::Bytes;
+use caelumora_agents::plugin::AgentsPlugin;
+use caelumora_agents::AgentError;
 use caelumora_api::content::ByteStream;
 use caelumora_api::error::RegisteredTwice;
 use caelumora_api::library::Library;
@@ -443,6 +444,7 @@ impl TestKernel {
         platform.push(Arc::new(SecretsPlugin::over(secrets)));
         platform.push(Arc::new(UsersPlugin::new(config.users.clone())));
         platform.push(Arc::new(GroupsPlugin));
+        platform.push(Arc::new(AgentsPlugin));
         platform.push(Arc::new(ContentPlugin::new(config.content.clone())));
         platform.push(Arc::new(StorePlugin::over(store)));
         platform.push(Arc::new(Parts {
@@ -452,9 +454,20 @@ impl TestKernel {
             libraries,
             built: Arc::clone(&built),
         }));
-        drop(microkernel_with(platform).build()?);
+        let wired = microkernel_with(platform).build();
         let built = built.lock().unwrap().take();
-        built.expect("the service kernel is made once the microkernel is built")
+        match built {
+            Some(Ok(kernel)) => {
+                drop(wired?);
+                Ok(kernel)
+            }
+            // What the kernel failed with, which the microkernel tells only as what it lacks.
+            Some(Err(error)) => Err(error),
+            None => {
+                drop(wired?);
+                unreachable!("the service kernel is made once the microkernel is built")
+            }
+        }
     }
 }
 
@@ -485,6 +498,7 @@ impl caelumora_microkernel::Plugin for Parts {
         builder.service(kernel_service(&self.plugins, move |wiring| {
             let components = components.lock().unwrap().take();
             let components = components.expect("the service kernel is made once");
+            let mut provisions = Provided::new();
             let kernel = KernelBuilder::new(&config, wiring).and_then(|mut builder| {
                 builder.registering_as(Origin::Test, |builder| components(builder.components()))?;
                 for plugin in &plugins {
@@ -496,10 +510,11 @@ impl caelumora_microkernel::Plugin for Parts {
                 builder.registering_as(Origin::Test, |builder| {
                     with_unasked_language_model(builder.components())
                 })?;
+                provisions = provided(&builder);
                 builder.build()
             });
             *built.lock().unwrap() = Some(kernel);
-            Ok(Provided::new())
+            Ok(provisions)
         }))
     }
 }
@@ -518,6 +533,7 @@ pub async fn kernel_of(
     platform.push(Arc::new(SecretsPlugin::new(config.secrets.clone())));
     platform.push(Arc::new(UsersPlugin::new(config.users.clone())));
     platform.push(Arc::new(GroupsPlugin));
+    platform.push(Arc::new(AgentsPlugin));
     platform.push(Arc::new(ContentPlugin::new(config.content.clone())));
     platform.push(Arc::new(StorePlugin::new(config.persistence.clone())));
     platform.push(Arc::new(KernelPlugin::new(config, plugins, Vec::new())));

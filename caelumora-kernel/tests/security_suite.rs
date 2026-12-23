@@ -11,6 +11,7 @@
 //! issue says what is expected and why.
 
 use anyhow::Error;
+use caelumora_agents::{AgentError, AgentSpec};
 use caelumora_api::command::CommandError;
 use caelumora_api::reader::ViewError;
 use caelumora_api::workspace::files::WorkspacePath;
@@ -53,7 +54,6 @@ use caelumora_domain::value::text::{Description, Introduction};
 use caelumora_domain::workspace::{ProcessState, ProcessStatus, Workspace, WorkspaceId};
 use caelumora_events::bus::{EventSubscription, SubscriptionTopic};
 use caelumora_groups::{GroupError, GroupSpec};
-use caelumora_kernel::agent::{AgentError, AgentSpec};
 use caelumora_kernel::component::BUNDLE_REF_KIND;
 use caelumora_kernel::procedure::workspace::{AttachWorkspace, DetachWorkspace};
 use caelumora_kernel::project::{ProjectError, ProjectSpec, ProjectView};

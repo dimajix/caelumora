@@ -36,6 +36,7 @@
 //! for a client that lists and offers: the node's data with its questions
 //! answered at one moment.
 
+mod agent;
 mod channel;
 mod context;
 mod entity;
@@ -48,6 +49,7 @@ mod session;
 #[cfg(test)]
 pub(crate) mod testing;
 
+pub use agent::AgentView;
 pub use channel::{ChannelView, ParticipantView};
 pub use context::{AgentContextError, AgentContextView};
 pub use entity::EntityView;

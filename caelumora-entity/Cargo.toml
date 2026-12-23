@@ -8,6 +8,7 @@ license.workspace = true
 caelumora-domain.workspace = true
 caelumora-security.workspace = true
 caelumora-store.workspace = true
+caelumora-microkernel.workspace = true
 anyhow.workspace = true
 arc-swap.workspace = true
 async-trait.workspace = true
@@ -23,6 +24,7 @@ test-support = []
 caelumora-domain = { workspace = true, features = ["test-support"] }
 caelumora-security = { workspace = true, features = ["test-support"] }
 caelumora-store = { workspace = true, features = ["test-support"] }
+caelumora-microkernel = { workspace = true, features = ["test-support"] }
 tokio = { workspace = true, features = ["macros", "rt", "sync", "time"] }
 uuid.workspace = true
 

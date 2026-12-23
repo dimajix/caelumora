@@ -139,3 +139,6 @@ microkernel checks hold for the kernel's own subjects.
   ([720](720-the-agents-logic-cut-by-its-kinds-of-agent.md)), in place of its renaming to
   `caelumora-cognition`: `caelumora-agent-body` and the kinds `caelumora-agent-internal` and
   `caelumora-agent-external`. `caelumora-agents` is free for the platform's agents.
+- **2026-12-23** — The platform's agents are a service of their own, `caelumora-agents` (issue
+  [721](721-the-agents-into-a-service-of-their-own.md)), which binds from the kernel the dependents
+  of agents and the holders of scopes.

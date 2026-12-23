@@ -6,8 +6,10 @@
 //! - the state store, a dependent of agents and of channels;
 //! - the lifecycle of channels, a dependent of sessions.
 //!
-//! A plugin may add a dependent to the kinds `KeepsBehind` names. Their `Lifecycle` holds the
-//! kernel's own dependents first, then those the plugins registered (`KernelBuilder::dependent`).
+//! A plugin may add a dependent to the kinds `KeepsBehind` names. The kernel's own dependents come
+//! first, then those the plugins registered (`KernelBuilder::dependent`): in the lifecycle of
+//! channels, and as the one dependent of agents the kernel provides to the lifecycle of agents,
+//! which the service `agents` makes.
 
 use async_trait::async_trait;
 use caelumora_domain::actor::ActorId;
@@ -26,8 +28,8 @@ use std::sync::Arc;
 /// A kind of the kernel's that a plugin may add a dependent to (`KernelBuilder::dependent`): agents
 /// and channels.
 ///
-/// The builder makes its `Lifecycle` once the plugins registered, so that their dependents reach
-/// it.
+/// The builder gathers their dependents once the plugins registered, so that they reach the
+/// lifecycle of the kind.
 pub trait KeepsBehind: Stored {}
 
 impl KeepsBehind for Agent {}

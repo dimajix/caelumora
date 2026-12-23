@@ -75,7 +75,7 @@ error what was refused (`Refused`, see [SECURITY.md](SECURITY.md)). The flow is 
 | **Managers** (`SessionLoop`, `AgentManager`, `WorkspaceManager`, `ProjectController`, `ArtifactManager`, `AttachmentManager`, `SkillManager`, `GroupManager`, `SecretManager`), rules 2 and 4 | their verb before they act, where they act before they store; the flow of what they keep or make | `require`, `require_*` | the manager's error |
 | **Channel loop** (`ChannelLoop`), rules 2, 3 and 4 | what changes the channel, who is admitted, and what enters it (`admit`) | `require`, `require_*` | `ChannelError::Forbidden`, `NotCleared`; `EventRejected` to the sender |
 | **Owners of acts** (`ToolExecutor` - asking the kernel through the turn's bound work (`WorkRuntime`), issues 516, 644 -, `CommandExecutor`, the approver, components on what they keep - asking it the same way), rule 4 | the act's own question, once | `require` | the act's own answer: a forbidden result, an answer refused (`EventRefused`, issue 567) |
-| **Views** (`session::view`, each other kind's beside it, as `agent::AgentView`), rule 5 and reach | reaching (concept 4) and the flags of a snapshot | `may`, `may_*`; `require` for reading a participant's tools, components and context | `*NotFound`, a flag false, `Forbidden` |
+| **Views** (`session::view`, a module for each kind, as `AgentView`), rule 5 and reach | reaching (concept 4) and the flags of a snapshot | `may`, `may_*`; `require` for reading a participant's tools, components and context | `*NotFound`, a flag false, `Forbidden` |
 | **Filters** (event bus, command lists, store lists), rule 5 | the read question per item | `check` | silently left out |
 
 The REST server asks nothing itself. It builds one context per request (`auth.rs`), reaches

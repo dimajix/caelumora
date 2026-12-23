@@ -12,6 +12,7 @@ caelumora-secrets.workspace = true
 caelumora-users.workspace = true
 caelumora-content.workspace = true
 caelumora-groups.workspace = true
+caelumora-agents.workspace = true
 caelumora-entity.workspace = true
 caelumora-events.workspace = true
 caelumora-locks.workspace = true
@@ -41,8 +42,8 @@ tempfile = { workspace = true, optional = true }
 [features]
 # The world of the security suite (`testing`), for the suite and for the
 # tests of a plugin; with it, what the domain, the stores, the policies, the
-# secrets, the users, the groups, the entity machinery, the event bus, the
-# locks and the microkernel offer tests.
+# secrets, the users, the groups, the agents, the entity machinery, the event
+# bus, the locks and the microkernel offer tests.
 test-support = [
     "dep:tempfile",
     "caelumora-domain/test-support",
@@ -51,6 +52,7 @@ test-support = [
     "caelumora-secrets/test-support",
     "caelumora-users/test-support",
     "caelumora-groups/test-support",
+    "caelumora-agents/test-support",
     "caelumora-entity/test-support",
     "caelumora-events/test-support",
     "caelumora-locks/test-support",

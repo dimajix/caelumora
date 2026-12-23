@@ -2,13 +2,13 @@
 //! what each plugin registers.
 //!
 //! The builder makes its own services and managers first, then what each plugin registers, then
-//! what goes with both: the `AgentManager` with the plugins' dependents of agents, and the members
-//! of a scope.
+//! what goes with both: the members of a scope. What the kernel provides to the other services is
+//! made once the plugins registered (`provided`): the dependents of agents, the plugins' with the
+//! kernel's, and the holders of its scopes.
 
 use super::directories::WorkDirectories;
 use super::extension::Extensions;
 use super::Kernel;
-use crate::agent::{AgentController, AgentManager};
 use crate::backend::{brought, gathered};
 use crate::component::{ComponentBuilder, ComponentRegistry};
 use crate::dependent::{KeepsBehind, SessionChannels, States};
@@ -31,6 +31,7 @@ use crate::workspace::reaper::ProcessReaper;
 use crate::workspace::storage::{self, WorkspacePlaces, WorkspaceStorage};
 use crate::workspace::{UsableWorkspace, WorkspaceController, WorkspaceManager, WorkspaceUse};
 use anyhow::{bail, Context, Result};
+use caelumora_agents::AgentManager;
 use caelumora_api::actor::{AgentFactory, Threads};
 use caelumora_api::component::Face;
 use caelumora_api::component::Services;
@@ -41,7 +42,7 @@ use caelumora_api::session_operations::{SessionOperationsReader, SessionOperatio
 use caelumora_api::staging::Committing;
 use caelumora_api::workspace::{WorkspaceReader, WorkspaceWriter};
 use caelumora_content::ContentStorage;
-use caelumora_domain::agent::{Agent, AgentId, PersonalityKind};
+use caelumora_domain::agent::{Agent, Personality, PersonalityKind};
 use caelumora_domain::approval::ApprovalRule;
 use caelumora_domain::channel::Channel;
 use caelumora_domain::component::ComponentConfig;
@@ -65,7 +66,7 @@ use caelumora_events::bus::EventBus;
 use caelumora_factory::NamedBackends;
 use caelumora_groups::{GroupManager, ParticipantGroups};
 use caelumora_locks::{ProcedureExecutor, SessionLeases};
-use caelumora_microkernel::Wiring;
+use caelumora_microkernel::{Provided, Wiring};
 use caelumora_secrets::SecretManager;
 use caelumora_security::confidentiality::ConfidentialityPolicy;
 use caelumora_security::{AccessPolicy, Policies};
@@ -88,8 +89,7 @@ use std::sync::{Arc, Weak};
 /// (`Library::register`). A plugin registers its component kinds, the stores of its kinds, the
 /// services it provides, the members of a scope, its dependents of agents and its sections of the
 /// configuration and of the seed. `build` makes the kernel of it, with what goes with what the
-/// plugins registered: the `AgentManager` and the members of a scope, the kernel's before the
-/// plugins'.
+/// plugins registered: the members of a scope, the kernel's before the plugins'.
 pub struct KernelBuilder<'w> {
     persistence: Persistence,
     /// What carries out the procedures, which the kernel binds to itself.
@@ -123,10 +123,18 @@ pub struct KernelBuilder<'w> {
     /// The dependent part by which the groups of participants follow sessions, channels and
     /// projects, given to the lifecycles and the documents of those kinds alike.
     participant_groups: Arc<ParticipantGroups>,
+    /// The manager of the agents, offered to the plugins only as the kernel is built, so that no
+    /// dependent of agents a plugin registers holds it: the agents' lifecycle holds those.
+    agents: Arc<AgentManager>,
+    /// The lifecycles of agents and personalities, which go with the holders of the scopes they
+    /// lie in (`held_kinds`).
+    agent_lifecycle: Arc<Lifecycle<Agent>>,
+    personality_lifecycle: Arc<Lifecycle<Personality>>,
     /// The plugins' dependents of agents and channels.
     ///
-    /// The lifecycles of those kinds are made with the kernel, once the plugins registered, and
-    /// purge them with each entity.
+    /// The lifecycle of channels is made with the kernel, once the plugins registered; the agents'
+    /// is the service `agents`', which binds those of agents (`provided`). Each purges them with
+    /// each entity.
     plugin_dependents: Vec<ErasedArc>,
     /// The lifecycle of workspaces, made with the builder, which the `WorkspaceManager` holds and
     /// which goes with the holders of the scopes workspaces lie in (`held_kinds`).
@@ -232,8 +240,9 @@ impl<'w> KernelBuilder<'w> {
     ///
     /// Of `wiring` it takes the stores (`Persistence`), the `SecretManager`, the `UserManager`, the
     /// `GroupManager` with the `ParticipantGroups`, the `EventBus`, the `ProcedureExecutor`, the
-    /// `SessionLeases` and the storages of content. The kernel checks by the policies of its
-    /// stores, and by no others. The procedures and the sessions that run here share the leases.
+    /// `AgentManager` with the lifecycles of agents and personalities, the `SessionLeases` and the
+    /// storages of content. The kernel checks by the policies of its stores, and by no others. The
+    /// procedures and the sessions that run here share the leases.
     ///
     /// Of `config`, the kernel takes what it runs by itself, so that a binary cannot drop a
     /// configured part for a default: the global user commands (`commands`), the components that
@@ -261,6 +270,9 @@ impl<'w> KernelBuilder<'w> {
         let user_manager = wiring.get::<UserManager>()?;
         let groups = wiring.get::<GroupManager>()?;
         let participant_groups = wiring.get::<ParticipantGroups>()?;
+        let agents = wiring.get::<AgentManager>()?;
+        let agent_lifecycle = wiring.get::<Lifecycle<Agent>>()?;
+        let personality_lifecycle = wiring.get::<Lifecycle<Personality>>()?;
         let event_bus = wiring.get::<EventBus>()?;
         let procedures = wiring.get::<ProcedureExecutor>()?;
         let leases = wiring.get::<SessionLeases>()?;
@@ -361,6 +373,9 @@ impl<'w> KernelBuilder<'w> {
             attachments,
             groups,
             participant_groups,
+            agents,
+            agent_lifecycle,
+            personality_lifecycle,
             plugin_dependents: Vec::new(),
             workspace_lifecycle,
             scoped_lifecycles: Vec::new(),
@@ -706,24 +721,6 @@ impl<'w> KernelBuilder<'w> {
         Arc::new(lifecycle.with_part(Arc::<ParticipantGroups>::clone(&self.participant_groups)))
     }
 
-    /// The manager of the agents `agents` keeps, whose controllers live in `controllers`, asking
-    /// the managers of users and groups.
-    fn agent_manager(
-        &self,
-        agents: Arc<Lifecycle<Agent>>,
-        controllers: Arc<LiveRegistry<AgentId, AgentController>>,
-    ) -> AgentManager {
-        AgentManager::new(
-            agents,
-            controllers,
-            Arc::clone(&self.entity_stores.personalities),
-            Arc::clone(&self.user_manager),
-            Arc::<GroupManager>::clone(&self.groups),
-            Arc::clone(&self.event_bus),
-            &self.policies,
-        )
-    }
-
     /// The manager of the projects `projects` keeps, whose controllers live in `controllers`,
     /// asking the managers of users and groups.
     fn project_manager(
@@ -777,15 +774,16 @@ impl<'w> KernelBuilder<'w> {
     ///
     /// The lifecycles of the kinds of item 1 announce nothing, since nobody announces their
     /// lifecycle elsewhere either, and guard no holder, since only the seed makes them.
-    fn held_kinds(&mut self, agents: Arc<Lifecycle<Agent>>) -> Vec<Arc<dyn HeldKind>> {
+    fn held_kinds(&mut self) -> Vec<Arc<dyn HeldKind>> {
         let policy = self.policies.access_policy();
         let stores = &self.entity_stores;
         let unannounced: [Arc<dyn HeldKind>; 3] = [
-            Arc::new(Lifecycle::new(&stores.personalities, Arc::new(()), Arc::clone(policy))),
+            Arc::<Lifecycle<Personality>>::clone(&self.personality_lifecycle),
             Arc::new(Lifecycle::new(&stores.session_templates, Arc::new(()), Arc::clone(policy))),
             Arc::new(Lifecycle::new(&stores.component_bundles, Arc::new(()), Arc::clone(policy))),
         ];
         let workspaces = Arc::<Lifecycle<Workspace>>::clone(&self.workspace_lifecycle);
+        let agents = Arc::<Lifecycle<Agent>>::clone(&self.agent_lifecycle);
         let kernels: [Arc<dyn HeldKind>; 2] = [agents, workspaces];
         let kernels = unannounced.into_iter().chain(kernels);
         kernels.chain(mem::take(&mut self.scoped_lifecycles)).collect()
@@ -909,15 +907,7 @@ impl<'w> KernelBuilder<'w> {
         self.component_registry.set_defaults(&self.component_defaults)?;
         let prompts = self.complete_prompts()?;
         let states = Arc::new(States(self.persistence.state_store()));
-        let agent_controllers = Arc::new(LiveRegistry::default());
-        let of_agents: [Arc<dyn Dependent<Agent>>; 2] = [
-            Arc::<States>::clone(&states),
-            Arc::<LiveRegistry<AgentId, AgentController>>::clone(&agent_controllers),
-        ];
-        let agent_lifecycle =
-            self.lifecycle(&self.entity_stores.agents, self.dependents_of(of_agents));
-        let agent_lifecycle = Arc::new(agent_lifecycle.guarded(&self.scope_holders));
-        let agents = Arc::new(self.agent_manager(Arc::clone(&agent_lifecycle), agent_controllers));
+        let agents = Arc::clone(&self.agents);
         self.provide(Arc::clone(&agents))?;
         let actor_directory = ActorDirectory::new(&self.user_manager, &agents);
         let process_reaper = ProcessReaper::new(
@@ -935,7 +925,7 @@ impl<'w> KernelBuilder<'w> {
         let project_lifecycle = self.project_lifecycle(&project_controllers);
         let own_projects = Arc::new(OwnProject::new(&project_lifecycle));
         let session_lifecycle = self.session_lifecycle(&channel_lifecycle, &own_projects);
-        let scoped = Arc::new(ScopedEntities::new(self.held_kinds(agent_lifecycle)));
+        let scoped = Arc::new(ScopedEntities::new(self.held_kinds()));
         let participation = Arc::new(Participation::new(&self.policies));
         let user_channel_states = Arc::new(self.user_channel_states());
         let projects = Arc::new(self.project_manager(project_lifecycle, project_controllers));
@@ -1001,6 +991,18 @@ impl<'w> KernelBuilder<'w> {
             }
         }))
     }
+}
+
+/// What the kernel `builder` builds provides to the services beside itself, once the plugins
+/// registered: the dependents of agents, its state store then its plugins' dependents of agents,
+/// which the service `agents` binds, and the holders of its scopes.
+///
+/// It is no method of the builder, which every plugin is handed: the state store as a dependent
+/// purges any agent's state unasked.
+pub(crate) fn provided(builder: &KernelBuilder) -> Provided {
+    let own: Arc<dyn Dependent<Agent>> = Arc::new(States(builder.persistence.state_store()));
+    let of_agents: Arc<dyn Dependent<Agent>> = Arc::new(builder.dependents_of([own]));
+    Provided::new().with(of_agents).with(Arc::clone(&builder.scope_holders))
 }
 
 #[cfg(test)]
@@ -1539,6 +1541,31 @@ mod tests {
             "The committer of what is staged as 'said' is registered by the plugin first and again \
              by the plugin again"
         );
+    }
+
+    /// A held controller of the kernel's agent is handed out to nobody as soon as the agent is
+    /// deleted, and knows it is deleted: the controllers follow a deletion before it is announced.
+    #[tokio::test]
+    async fn a_deleted_agents_controller_is_handed_out_to_nobody_at_once() {
+        use caelumora_domain::actor::ActorId;
+        use caelumora_domain::agent::testing::make_personality;
+        use caelumora_domain::store::StoreError;
+        use caelumora_domain::user::UserId;
+        use caelumora_entity::controller::SharedController;
+        use caelumora_security::SecurityContext;
+        use caelumora_store::testing::stored_agent;
+        let kernel = TestKernel::default().build();
+        let manager = kernel.agent_manager();
+        let owner = ActorId::User(UserId::new());
+        let personality = make_personality("plain");
+        let agent = stored_agent(kernel.entity_stores(), "helper", personality, owner).await;
+        let system = SecurityContext::system();
+        let held = manager.controller(&system, agent.id).await.unwrap();
+
+        assert!(manager.delete(&system, agent.id).await.unwrap(), "deleted");
+        let refused = manager.controller(&system, agent.id).await;
+        assert!(matches!(refused, Err(StoreError::NotFound { .. })), "though it is held");
+        assert!(held.is_deleted(), "it knows");
     }
 
     /// A plugin's dependent of agents is purged when an agent is purged, after the kernel's own

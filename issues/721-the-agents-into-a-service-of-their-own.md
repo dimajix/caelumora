@@ -1,6 +1,6 @@
 # 721 — The agents into a service of their own
 
-**Status:** open
+**Status:** done
 **Type:** refactoring
 **Priority:** medium
 **Area:** Code structure
@@ -56,3 +56,14 @@ that needs them reaches them through the kernel.
 - **2026-12-23** — Opened as the platform's agents' step of
   [696](696-the-subjects-into-crates-of-their-own.md), after the groups' and the cut of the agent
   side by its kinds of agent (720).
+- **2026-12-23** — The maintainer decided the cut: the service makes the lifecycle of agents and
+  hands it to the manager, as the groups' service does, and provides it and that of personalities to
+  the services alone, so that no frontend or plugin reaches a lifecycle through the manager.
+- **2026-12-23** — The maintainer decided that a binding bound to nothing is answered by the crate
+  of its interface, as the memberships are by `caelumora-security`: `caelumora-entity` implements
+  the dependents and the holders of scopes for their bindings.
+- **2026-12-23** — Done in three steps: dependents in a row are one dependent (`caelumora-entity`);
+  the agents are the service `agents` of `caelumora-agents` (`AgentsPlugin`), which provides the
+  `AgentManager` and the lifecycles of agents and personalities, and binds the dependents of agents
+  and the holders of scopes the kernel provides once its plugins registered; the documents name the
+  crate. The `AgentView` stays with the kernel's views.

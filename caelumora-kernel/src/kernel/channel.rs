@@ -3,7 +3,6 @@
 
 use super::{Acting, ActingKind};
 use super::{Kernel, ParticipantRuntime};
-use crate::agent::AgentManager;
 use crate::component::ComponentBuilder;
 use crate::session::actor::AgentBuilder;
 use crate::session::attachment::AttachmentManager;
@@ -15,6 +14,7 @@ use crate::session::command::CommandExecutor;
 use crate::session::SessionController;
 use crate::session::SessionLoop;
 use arc_swap::ArcSwap;
+use caelumora_agents::AgentManager;
 use caelumora_api::component::Services;
 use caelumora_domain::actor::ActorId;
 #[cfg(any(test, feature = "test-support"))]

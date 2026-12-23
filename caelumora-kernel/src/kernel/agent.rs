@@ -3,8 +3,8 @@
 
 use super::work::AgentWork;
 use super::{Kernel, ParticipantRuntime};
-use crate::agent::{AgentController, LivePersonality};
 use async_trait::async_trait;
+use caelumora_agents::{AgentController, LivePersonality};
 use caelumora_api::error::AttachmentResult;
 use caelumora_api::runtime::{ActorRuntime, WorkRuntime};
 use caelumora_domain::actor::{ActorId, EventId};

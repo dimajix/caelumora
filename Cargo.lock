@@ -488,6 +488,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "caelumora-agents"
+version = "0.1.0"
+dependencies = [
+ "arc-swap",
+ "async-trait",
+ "caelumora-domain",
+ "caelumora-entity",
+ "caelumora-events",
+ "caelumora-groups",
+ "caelumora-microkernel",
+ "caelumora-secrets",
+ "caelumora-security",
+ "caelumora-store",
+ "caelumora-users",
+ "thiserror",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "caelumora-api"
 version = "0.1.0"
 dependencies = [
@@ -517,6 +537,7 @@ dependencies = [
  "caelumora-agent-body",
  "caelumora-agent-external",
  "caelumora-agent-internal",
+ "caelumora-agents",
  "caelumora-api",
  "caelumora-artifacts",
  "caelumora-compaction",
@@ -689,6 +710,7 @@ dependencies = [
  "arc-swap",
  "async-trait",
  "caelumora-domain",
+ "caelumora-microkernel",
  "caelumora-security",
  "caelumora-store",
  "tokio",
@@ -761,6 +783,7 @@ dependencies = [
  "async-trait",
  "axum",
  "bytes",
+ "caelumora-agents",
  "caelumora-api",
  "caelumora-content",
  "caelumora-domain",
@@ -1014,6 +1037,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "axum",
+ "caelumora-agents",
  "caelumora-api",
  "caelumora-domain",
  "caelumora-events",
@@ -1191,6 +1215,7 @@ dependencies = [
  "caelumora-agent-body",
  "caelumora-agent-external",
  "caelumora-agent-internal",
+ "caelumora-agents",
  "caelumora-api",
  "caelumora-domain",
  "caelumora-entity",
@@ -1349,6 +1374,7 @@ dependencies = [
  "caelumora-agent-body",
  "caelumora-agent-external",
  "caelumora-agent-internal",
+ "caelumora-agents",
  "caelumora-api",
  "caelumora-artifacts",
  "caelumora-compaction",

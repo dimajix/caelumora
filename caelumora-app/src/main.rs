@@ -14,6 +14,7 @@ use caelumora_a2a::library::A2aLibrary;
 use caelumora_agent_body::library::AgentBodyLibrary;
 use caelumora_agent_external::library::ExternalAgentLibrary;
 use caelumora_agent_internal::library::InternalAgentLibrary;
+use caelumora_agents::plugin::AgentsPlugin;
 use caelumora_api::library::Library;
 use caelumora_artifacts::library::ArtifactsLibrary;
 use caelumora_artifacts::plugin::ArtifactsPlugin;
@@ -106,6 +107,7 @@ async fn kernel_of(
         Arc::new(secrets),
         Arc::new(users),
         Arc::new(GroupsPlugin),
+        Arc::new(AgentsPlugin),
         Arc::new(content),
         Arc::new(stores),
         Arc::new(plugin),

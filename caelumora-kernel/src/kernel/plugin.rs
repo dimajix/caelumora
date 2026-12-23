@@ -1,15 +1,20 @@
 //! How the kernel is joined to a program: as services of the microkernel.
 
-use super::{Kernel, KernelBuilder};
+use super::{provided, Kernel, KernelBuilder};
 use crate::backend::brought;
 use crate::plugin::Plugin;
 use crate::workspace::storage::WorkspaceStorage;
 use anyhow::Result;
 use async_trait::async_trait;
+use caelumora_agents::AgentManager;
 use caelumora_api::component::Services;
 use caelumora_api::library::Library;
 use caelumora_content::ContentStorage;
+use caelumora_domain::agent::{Agent, Personality};
 use caelumora_domain::config::AppConfig;
+use caelumora_entity::dependent::Dependent;
+use caelumora_entity::lifecycle::Lifecycle;
+use caelumora_entity::scoped::ScopeHolders;
 use caelumora_events::bus::EventBus;
 use caelumora_factory::{BackendError, BackendFactories, Backends, NamedBackends};
 use caelumora_groups::{GroupManager, ParticipantGroups};
@@ -37,13 +42,14 @@ const LOCKS: &str = "locks";
 /// | Service | Provides | Opens |
 /// |---|---|---|
 /// | `locks` | `ProcedureExecutor`, `SessionLeases` | |
-/// | `kernel` | `Kernel` | the seed |
+/// | `kernel` | `Kernel`; `dyn Dependent<Agent>`, `dyn ScopeHolders` to the services | the seed |
 ///
 /// The kernel uses the stores (`Persistence`), the secrets (`SecretManager`), the users
-/// (`UserManager`), the groups (`GroupManager`, `ParticipantGroups`), the storages of content
+/// (`UserManager`), the groups (`GroupManager`, `ParticipantGroups`), the agents (`AgentManager`
+/// and the lifecycles of agents and personalities), the storages of content
 /// (`NamedBackends<dyn ContentStorage>`) and the `EventBus` beside them, which the plugins of the
-/// stores, of the secrets, of the users, of the groups, of the content and of the bus provide; it
-/// checks by the policies its stores check by.
+/// stores, of the secrets, of the users, of the groups, of the agents, of the content and of the
+/// bus provide; it checks by the policies its stores check by.
 pub struct KernelPlugin {
     composition: Arc<Composition>,
 }
@@ -126,18 +132,21 @@ fn kernel(composition: &Arc<Composition>) -> ServiceDecl {
     let plugins = composition.plugins.clone();
     let composition = Arc::clone(composition);
     kernel_service(&plugins, move |wiring| {
-        let kernel = KernelBuilder::new(&composition.config, wiring)
-            .and_then(|builder| composition.kernel(builder))
-            .map_err(|e| wiring.failed(e))?;
+        let mut builder =
+            KernelBuilder::new(&composition.config, wiring).map_err(|e| wiring.failed(e))?;
+        composition.register(&mut builder).map_err(|e| wiring.failed(e))?;
+        let provisions = provided(&builder);
+        let kernel = builder.build().map_err(|e| wiring.failed(e))?;
         let files = composition.config.seed.clone();
         let seed = Arc::new(Seeding { kernel: Arc::clone(&kernel), files });
-        Ok(Provided::new().with(kernel).opens(seed))
+        Ok(provisions.with(kernel).opens(seed))
     })
     .provides::<Kernel>(Reach::of(Trust::Platform, &[Role::Frontend]))
 }
 
-/// The service `kernel`, made by `factory`, with what it uses and needs: the services the kernel
-/// is made of, the backends of what it serves, and what `plugins` declare beside them.
+/// The service `kernel`, made by `factory`, with what it uses, needs and provides: the services the
+/// kernel is made of, the backends of what it serves, what `plugins` declare beside them, and what
+/// its builder provides to the services beside the kernel (`provided`).
 pub(crate) fn kernel_service(
     plugins: &[Arc<dyn Plugin>],
     factory: impl Fn(&Wiring<'_>) -> Result<Provided, WiringError> + Send + Sync + 'static,
@@ -148,28 +157,33 @@ pub(crate) fn kernel_service(
         .uses::<UserManager>()
         .uses::<GroupManager>()
         .uses::<ParticipantGroups>()
+        .uses::<AgentManager>()
+        .uses::<Lifecycle<Agent>>()
+        .uses::<Lifecycle<Personality>>()
         .uses::<EventBus>()
         .uses::<ProcedureExecutor>()
         .uses::<SessionLeases>()
         .uses::<NamedBackends<dyn ContentStorage>>()
         .needs::<dyn BackendFactories<dyn WorkspaceStorage>>()
-        .needs::<dyn BackendFactories<dyn StoreDirectories>>();
+        .needs::<dyn BackendFactories<dyn StoreDirectories>>()
+        .provides::<dyn Dependent<Agent>>(Reach::SERVICES)
+        .provides::<dyn ScopeHolders>(Reach::SERVICES);
     plugins.iter().fold(kernel, |kernel, plugin| plugin.wired(kernel))
 }
 
 impl Composition {
-    /// The kernel `builder` builds once the plugins, then the libraries, have registered.
+    /// Registers the plugins, then the libraries, with `builder`.
     ///
     /// # Errors
-    /// As `KernelBuilder::plugin`, `library` and `build`.
-    fn kernel(&self, mut builder: KernelBuilder) -> Result<Arc<Kernel>> {
+    /// As `KernelBuilder::plugin` and `library`.
+    fn register(&self, builder: &mut KernelBuilder) -> Result<()> {
         for plugin in &self.plugins {
             builder.plugin(plugin.as_ref())?;
         }
         for library in &self.libraries {
             builder.library(library.as_ref())?;
         }
-        builder.build()
+        Ok(())
     }
 }
 
@@ -194,6 +208,7 @@ mod tests {
     use crate::session::testing::SharedStore;
     use crate::testing::{kernel_of, BackendPlugin};
     use crate::workspace::storage::WorkspaceStorage;
+    use caelumora_agents::plugin::AgentsPlugin;
     use caelumora_api::component::service_of;
     use caelumora_api::component::NoParams;
     use caelumora_content::plugin::ContentPlugin;
@@ -321,6 +336,7 @@ mod tests {
             secrets,
             users,
             groups,
+            Arc::new(AgentsPlugin),
             content,
             stores,
             plugin,
@@ -371,6 +387,7 @@ mod tests {
             Arc::new(SecretsPlugin::new(config.secrets.clone())),
             Arc::new(UsersPlugin::new(config.users.clone())),
             Arc::new(GroupsPlugin),
+            Arc::new(AgentsPlugin),
             Arc::new(ContentPlugin::new(config.content.clone())),
             Arc::new(StorePlugin::over(stores)),
             Arc::<SharedStore>::clone(&shared),

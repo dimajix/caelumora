@@ -10,8 +10,9 @@ use crate::state::AppState;
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
+use caelumora_agents::AgentSpec;
 use caelumora_domain::agent::AgentId;
-use caelumora_kernel::agent::{AgentSpec, AgentView};
+use caelumora_kernel::session::view::AgentView;
 use caelumora_rest_api::agent::{
     AgentChannelResponse, AgentResponse, CreateAgentRequest, PersonalityResponse,
     RenameAgentRequest,

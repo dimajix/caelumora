@@ -51,6 +51,7 @@ flowchart TD
         functions["caelumora-functions"]
     end
 
+    agents["caelumora-agents"]
     api["caelumora-api"]
     content["caelumora-content"]
     domain["caelumora-domain"]
@@ -93,18 +94,19 @@ flowchart TD
     tool_workspace --> compaction
     libraries --> domain
     agent_body & agent_external & agent_internal -. "test-support" .-> kernel
-    api & content & entity & groups & kernel & locks & logging & rest_api & rest_server & secrets & security & store & users --> domain
+    agents & api & content & entity & groups & kernel & locks & logging & rest_api & rest_server & secrets & security & store & users --> domain
+    agents & groups & kernel & locks & subagents & users --> entity
+    agents & groups & kernel & rest_server & users --> events
+    agents & kernel & rest_server --> groups
+    agents & content & entity & events & groups & kernel & model_comfyui & model_ollama & model_systemone & open_terminal & secrets & security & store & store_home & store_json & store_postgres & users --> microkernel
+    agents & content & decision & entity & events & groups & kernel & model & model_systemone & open_terminal & rest_server & secrets & store & store_json & store_postgres & subagents & users --> security
+    agents & entity & groups & kernel & rest_server & store_home & store_json & store_postgres & users --> store
+    agents & groups & kernel & rest_server --> users
     api & content & domain & kernel & model_comfyui & model_ollama & model_systemone & open_terminal & secrets & store & store_home & store_json & store_postgres & users --> factory
     content & decision & kernel & model & model_comfyui & model_ollama & model_systemone & open_terminal & rest_server & store_home & store_json & store_postgres & subagents --> api
-    content & events & groups & kernel & model_comfyui & model_ollama & model_systemone & open_terminal & secrets & security & store & store_home & store_json & store_postgres & users --> microkernel
     content & kernel & model_systemone & open_terminal & rest_server & store & store_postgres & users --> secrets
-    content & decision & entity & events & groups & kernel & model & model_systemone & open_terminal & rest_server & secrets & store & store_json & store_postgres & subagents & users --> security
-    entity & groups & kernel & rest_server & store_home & store_json & store_postgres & users --> store
-    groups & kernel & locks & subagents & users --> entity
-    groups & kernel & rest_server & users --> events
-    groups & kernel & rest_server --> users
+    kernel & rest_server & subagents --> agents
     kernel & store_home --> content
-    kernel & rest_server --> groups
     kernel & store_home & subagents --> locks
 ```
 <!-- gen-crate-graph.sh: end -->
@@ -157,22 +159,25 @@ The graph is not only what has grown, but holds rules of the design:
 *   A plugin of the kernel links the kernel, which it extends (see [PLUGINS.md](PLUGINS.md)). A
     plugin of the microkernel alone, as `caelumora-events`, `caelumora-security` (`PoliciesPlugin`),
     `caelumora-secrets` (`SecretsPlugin`), `caelumora-store` (`StorePlugin`), `caelumora-users`
-    (`UsersPlugin`), `caelumora-groups` (`GroupsPlugin`), `caelumora-content` (`ContentPlugin`) or
-    one that brings backends alone, links what its services use and the microkernel, not the kernel
-    to register with it: one that brings backends links the factory, whose `BackendFactories` it
-    provides, and the kernel only for the storages of workspaces and what they are built on, which
-    lie there (`caelumora-open-terminal`). A crate of a service that the kernel's plugin registers,
-    as `caelumora-locks`, links what the service uses and neither: it lies beneath the kernel.
+    (`UsersPlugin`), `caelumora-groups` (`GroupsPlugin`), `caelumora-agents` (`AgentsPlugin`),
+    `caelumora-content` (`ContentPlugin`) or one that brings backends alone, links what its services
+    use and the microkernel, not the kernel to register with it: one that brings backends links the
+    factory, whose `BackendFactories` it provides, and the kernel only for the storages of
+    workspaces and what they are built on, which lie there (`caelumora-open-terminal`). A crate of a
+    service that the kernel's plugin registers, as `caelumora-locks`, links what the service uses
+    and neither: it lies beneath the kernel.
 *   Nothing but the programs depends on a plugin - but a crate whose code names the interface of a
     service of the microkernel, which links the plugin of that service until it is handed the
     interface by the wiring (`caelumora-security`, linked by every crate that asks the policies;
-    `caelumora-events`, linked by the kernel, the kernel side of the crates on both levels, the REST
-    server and the terminal; `caelumora-store`, linked by the kernel, `caelumora-entity`, the REST
-    server and the backends of the stores; `caelumora-secrets`, linked by the kernel, the stores,
-    the users, the content, the REST server and the backends that read a secret; `caelumora-users`,
-    linked by the kernel, the groups and the REST server; `caelumora-groups`, linked by the kernel
-    and the REST server; `caelumora-content`, linked by the kernel, the artifacts and the backends
-    of content), a plugin that brings a backend of another plugin's service, as
+    `caelumora-events`, linked by the kernel, the users, the groups, the agents, the kernel side of
+    the crates on both levels, the REST server and the terminal; `caelumora-store`, linked by the
+    kernel, `caelumora-entity`, the users, the groups, the agents, the REST server and the backends
+    of the stores; `caelumora-secrets`, linked by the kernel, the stores, the users, the content,
+    the REST server and the backends that read a secret; `caelumora-users`, linked by the kernel,
+    the groups, the agents and the REST server; `caelumora-groups`, linked by the kernel, the agents
+    and the REST server; `caelumora-agents`, linked by the kernel, the REST server and the
+    sub-agents; `caelumora-content`, linked by the kernel, the artifacts and the backends of
+    content), a plugin that brings a backend of another plugin's service, as
     `caelumora-model-ollama`, `caelumora-model-comfyui` and `caelumora-model-systemone` bring ones
     of the models of `caelumora-model` (issues 520, 525, 551), or asks that service, as
     `caelumora-decision` asks it for a decision model's client, or builds a backend on the one of
