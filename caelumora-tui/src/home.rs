@@ -356,9 +356,13 @@ mod tests {
         let place = Scope::SessionScope { session_id: session_loop.id() };
         let helper = Name::new("helper").unwrap();
         let helper = views.personality_named(&helper, &place).await.expect("the helper");
-        let asked = kernel.agent_kinds().facets(helper.kind).expect("a kind the program runs");
+        let kinds = kernel.agent_kinds();
+        let asked = kinds.facets(helper.kind).expect("a kind the program runs");
+        let defaults = kinds.defaults(helper.kind).expect("registered with its facets");
         let context = BuildContext::new(SecurityContext::system(), kernel.services().clone());
-        let built = kernel.component_builder().build(&helper.components, asked, &context).await;
+        let builder = kernel.component_builder();
+        let built =
+            builder.build_with_defaults(&helper.components, defaults, asked, &context).await;
         built.expect("the helper's components built");
         procedure::shut_down(kernel.procedures()).await;
     }

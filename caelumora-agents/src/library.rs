@@ -43,6 +43,7 @@ impl Library for AgentsLibrary {
         library.register_agent_kind(
             PersonalityKind::Internal,
             AgentActor::COMPONENT_FACETS,
+            AgentActor::component_defaults(),
             Threads::Several,
             agent_factory(|runtime| async move {
                 Ok(Box::new(AgentActor::new(runtime).await?) as Box<dyn Actor>)
@@ -51,6 +52,7 @@ impl Library for AgentsLibrary {
         library.register_agent_kind(
             PersonalityKind::External,
             ExternalAgentActor::COMPONENT_FACETS,
+            ExternalAgentActor::component_defaults(),
             // It keeps one remote state in its channel (issue 602).
             Threads::One,
             agent_factory(|runtime| async move {
@@ -65,6 +67,9 @@ mod tests {
     use super::AgentsLibrary;
     use crate::actor::agent::AgentActor;
     use crate::actor::external_agent::ExternalAgentActor;
+    use crate::prompt::external_context::EXTERNAL_CONTEXT_KIND;
+    use crate::prompt::turn_context::TURN_CONTEXT_KIND;
+    use crate::prompt::ContextProvider;
     use crate::testing::{self, test_registry};
     use crate::tool::sleep::SLEEP_KIND;
     use caelumora_api::component::Services;
@@ -89,19 +94,27 @@ mod tests {
     }
 
     /// The library brings both kinds of agent, their components asked for
-    /// what their actors ask for (issue 337).
+    /// what their actors ask for and built on their actors' defaults: the
+    /// context of an agent run here is a turn's, an external agent's not.
     #[test]
     fn the_library_brings_both_kinds_of_agent() {
         let kernel =
             TestKernel { libraries: vec![Arc::new(AgentsLibrary)], ..Default::default() }.build();
+        let kinds = kernel.agent_kinds();
         assert_eq!(
-            names(kernel.agent_kinds().facets(PersonalityKind::Internal)),
+            names(kinds.facets(PersonalityKind::Internal)),
             names(Some(AgentActor::COMPONENT_FACETS))
         );
         assert_eq!(
-            names(kernel.agent_kinds().facets(PersonalityKind::External)),
+            names(kinds.facets(PersonalityKind::External)),
             names(Some(ExternalAgentActor::COMPONENT_FACETS))
         );
+        let context_kind = |kind| {
+            let registry = kernel.component_builder().registry();
+            registry.kind_of::<dyn ContextProvider>(kinds.defaults(kind).expect("registered"))
+        };
+        assert_eq!(context_kind(PersonalityKind::Internal).as_deref(), Some(TURN_CONTEXT_KIND));
+        assert_eq!(context_kind(PersonalityKind::External).as_deref(), Some(EXTERNAL_CONTEXT_KIND));
     }
 
     /// The owners' own declarations: a channel takes no tool, an agent no
@@ -165,7 +178,7 @@ mod tests {
             }
             .try_build()
         };
-        // As in `examples/config.yaml`.
+        // Every agent's, of either kind.
         assert!(manager(serde_json::json!([{"id": "context", "kind": "turn_context"}])).is_ok());
         let refused = manager(serde_json::json!([{"id": "context", "kind": "sleep"}]))
             .expect_err("provides no context");

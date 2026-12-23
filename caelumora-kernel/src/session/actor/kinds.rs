@@ -1,9 +1,9 @@
 //! The kinds of agent a program runs (issue 370): for each kind of personality, how the actor of an
-//! agent of that kind is built and which facets its components are asked for. Built after the
-//! pattern of `ComponentRegistry` and `Backends`: empty to begin with, filled by the libraries -
-//! the agents' (`caelumora_agents::library::AgentsLibrary`). The channel builds an agent's actor
-//! through them and knows no actor of an agent by name; the users' and the approvers' actors are
-//! the kernel's own.
+//! agent of that kind is built, and with which facets and defaults its components are built. Built
+//! after the pattern of `ComponentRegistry` and `Backends`: empty to begin with, filled by the
+//! libraries - the agents' (`caelumora_agents::library::AgentsLibrary`). The channel builds an
+//! agent's actor through them and knows no actor of an agent by name; the users' and the approvers'
+//! actors are the kernel's own.
 
 use crate::agent::{AgentController, LivePersonality};
 use crate::kernel::{AgentRuntime, ParticipantRuntime};
@@ -14,6 +14,7 @@ use caelumora_api::actor::{Actor, AgentFactory, Threads};
 use caelumora_api::error::RegisteredTwice;
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::agent::PersonalityKind;
+use caelumora_domain::component::ComponentConfig;
 use caelumora_domain::operation::told_apart;
 use caelumora_domain::type_map::TypeKey;
 use std::fmt;
@@ -23,6 +24,7 @@ use tracing::warn;
 /// A registered kind of agent.
 struct Registration {
     facets: &'static [TypeKey],
+    defaults: ComponentConfig,
     threads: Threads,
     factory: AgentFactory,
 }
@@ -49,9 +51,10 @@ impl fmt::Debug for AgentKinds {
 }
 
 impl AgentKinds {
-    /// Registers the agents of personalities of `kind`, as `origin`'s: their actor is built
-    /// by `factory` from the agent's runtime (issue 516), their components are asked for `facets`
-    /// (issue 337), and they take part in as many threads as `threads` says (issue 602).
+    /// Registers the agents of personalities of `kind`, as `origin`'s: their actor is built by
+    /// `factory` from the agent's runtime, their components are asked for `facets`, built on
+    /// `defaults` after the configuration's for the singles none of them provides, and they take
+    /// part in as many threads as `threads` says.
     ///
     /// # Errors
     /// `RegisteredTwice` if `kind` is registered already: the first registration is kept (issue
@@ -60,11 +63,13 @@ impl AgentKinds {
         &mut self,
         kind: PersonalityKind,
         facets: &'static [TypeKey],
+        defaults: ComponentConfig,
         threads: Threads,
         factory: AgentFactory,
         origin: Origin,
     ) -> Result<(), RegisteredTwice> {
-        self.kinds.insert(kind, Registration { facets, threads, factory }, origin)
+        let registration = Registration { facets, defaults, threads, factory };
+        self.kinds.insert(kind, registration, origin)
     }
 
     /// In how many threads of a channel an agent of `kind` takes part; `None` for a kind the
@@ -77,6 +82,12 @@ impl AgentKinds {
     /// `None` for a kind the program runs no agent of.
     pub fn facets(&self, kind: PersonalityKind) -> Option<&'static [TypeKey]> {
         self.kinds.get(&kind).map(|registration| registration.facets)
+    }
+
+    /// The defaults the components of an agent of `kind` are built on, after the configuration's,
+    /// for the singles none of them provides; `None` for a kind the program runs no agent of.
+    pub fn defaults(&self, kind: PersonalityKind) -> Option<&ComponentConfig> {
+        self.kinds.get(&kind).map(|registration| &registration.defaults)
     }
 
     /// The actor of the agent `agent` holds, built as the kind of the
@@ -135,6 +146,7 @@ mod tests {
     use caelumora_domain::agent::testing::make_personality;
     use caelumora_domain::agent::{Agent, Personality};
     use caelumora_domain::channel::testing::bare_channel;
+    use caelumora_domain::component::testing::make_components;
     use caelumora_domain::operation::OperationDescription;
     use caelumora_domain::scope::Scope;
     use caelumora_domain::session::testing::bare_session;
@@ -233,18 +245,21 @@ mod tests {
         );
     }
 
-    /// The actor of an agent is built by its personality's kind, as it was registered; a kind
-    /// registered again is refused, and the first registration kept (issue 521).
+    /// The actor of an agent is built by its personality's kind, as it was registered, and its
+    /// components on the kind's defaults; a kind registered again is refused, and the first
+    /// registration kept.
     #[tokio::test]
     async fn an_agent_is_built_by_the_kind_of_its_personality() {
         let mut kinds = AgentKinds::default();
         assert!(kinds.facets(PersonalityKind::Internal).is_none(), "none unless registered");
         let failing = |why: &'static str| agent_factory(move |_| async move { Err(anyhow!(why)) });
         let agents = Origin::Library("agents");
+        let defaults = make_components(&[("context", "remote_context")]);
         kinds
             .register(
                 PersonalityKind::Internal,
                 &[],
+                ComponentConfig::default(),
                 Threads::Several,
                 failing("built as internal"),
                 agents,
@@ -254,6 +269,7 @@ mod tests {
             .register(
                 PersonalityKind::External,
                 &[],
+                defaults.clone(),
                 Threads::Several,
                 failing("built as external"),
                 agents,
@@ -264,6 +280,7 @@ mod tests {
             .register(
                 PersonalityKind::External,
                 &[],
+                ComponentConfig::default(),
                 Threads::Several,
                 again,
                 Origin::Library("again"),
@@ -275,6 +292,7 @@ mod tests {
              library again",
             "{refused:#}"
         );
+        assert_eq!(kinds.defaults(PersonalityKind::External), Some(&defaults), "the first kept");
 
         let error = built(
             &kinds,
@@ -301,7 +319,14 @@ mod tests {
             Ok(Box::new(Helping(runtime.actor_id())) as Box<dyn Actor>)
         });
         kinds
-            .register(PersonalityKind::Internal, &[], Threads::Several, helping, Origin::Test)
+            .register(
+                PersonalityKind::Internal,
+                &[],
+                Default::default(),
+                Threads::Several,
+                helping,
+                Origin::Test,
+            )
             .unwrap();
         let help = |policy| {
             let help = ComponentImpl {

@@ -202,8 +202,8 @@ fn judged<T>(
 /// `TurnUnderWay::set_context`, an external agent's work with
 /// `Work::take_in_context` (issue 285). An agent has exactly one
 /// (`ComponentRegistry::single`, issue 98): the component of its
-/// personality that provides it, or the default - `turn_context`,
-/// unless the configuration names another (`AppConfig::component_defaults`).
+/// personality that provides it, or else the configuration's default
+/// (`AppConfig::component_defaults`), or else its kind's.
 /// Two would each answer for the whole, so a personality with two is
 /// refused.
 #[async_trait]
@@ -272,13 +272,13 @@ pub enum ContextError {
 }
 
 /// Registers the component kinds of this directory with `registry`, and the
-/// `ContextProvider` as a facet of which an agent has exactly one, with its
-/// default kind (issue 99).
+/// `ContextProvider` as a facet of which an agent has exactly one, whose
+/// default each kind of agent gives.
 ///
 /// # Errors
 /// `RegisteredTwice` if what it registers is registered already.
 pub fn register_all(registry: &mut LibraryComponents<'_>) -> Result<(), RegisteredTwice> {
-    registry.single::<dyn ContextProvider>(Some(turn_context::TURN_CONTEXT_KIND))?;
+    registry.single::<dyn ContextProvider>(None)?;
 
     channel_briefing::register(registry)?;
     channel_language::register(registry)?;

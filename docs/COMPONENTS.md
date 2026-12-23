@@ -217,7 +217,7 @@ it (issue 337):
 | channel | `Moderator` | `ChannelLoop::COMPONENT_FACETS` |
 | session | `CommandProvider`, `FunctionProvider` | `CommandExecutor::COMPONENT_FACETS`, built with the global commands (`Kernel::new_command_executor`) |
 
-An agent's closure thus holds the `PromptProvider`s its default `turn_context` needs, and,
+An agent's closure thus holds the `PromptProvider`s its kind's default `turn_context` needs, and,
 if it lists `compaction`, the `CompactionStrategy` and the `KnowledgeRestorer`s that component
 needs - its default strategy `summary_compaction` - and the `LanguageModelClient` that one needs in
 turn.
@@ -227,11 +227,12 @@ turn.
 Of some facets an agent has exactly one: the `ContextProvider`, the `LanguageModelClient`, the
 `ModelProfileProvider` and the `CompactionStrategy`; an external agent exactly one `ExternalAgent`
 and one `ModelProfileProvider`; a channel exactly one `Moderator` and one `ResponderPolicy`, built
-for each of its threads (see [CHANNELS.md](CHANNELS.md#its-threads)). They
-are registered with `ComponentRegistry::single` by the module that holds the default kind: the
+for each of its threads (see [CHANNELS.md](CHANNELS.md#its-threads)). They are registered with
+`ComponentRegistry::single` by the module that holds the default kind, if there is one: the
 `LanguageModelClient` and the `ModelProfileProvider` by the plugin `caelumora-model`, whose kind
-`language_model` is the default of both (issue 520); the `ExternalAgent` by the agents' library,
-without one.
+`language_model` is the default of both (issue 520); the `ExternalAgent` and the `ContextProvider`
+by the agents' library, without one. Each kind of agent gives its `ContextProvider`'s default as it
+is registered (`AgentKinds::defaults`); an `ExternalAgent` has none.
 
 The `ModelProfileProvider` says how the agent's model is given its context (issue 57): the
 `ModelProfile` - which reasoning it is given back, how senders are marked, how many images it is
@@ -247,13 +248,16 @@ its components are built, and keeps it with every turn.
     always named. A container asked for it that provides none fails then; nothing is checked
     beforehand.
 *   What a container's single is, is known without building it (`ComponentRegistry::kind_of`) -
-    unless the container refers to a component bundle, which might provide it.
-*   The default comes from, in this order: the container's own component; the defaults the container
-    was built with (an external agent's actor gives its `ContextProvider` so,
-    `external_context`); the configuration (`AppConfig::component_defaults`, see
-    [CONFIGURATION.md](CONFIGURATION.md)); and finally the kind it was registered with. A single
-    is declared once: a default for every container is replaced by the configuration, which the
-    operator writes, never by a plugin or a library declaring the single again.
+    unless the container refers to a component bundle, which might provide it, or the default is the
+    container's own, which only its builder is given.
+*   The default comes from, in this order: the container's own component; the configuration
+    (`AppConfig::component_defaults`, see [CONFIGURATION.md](CONFIGURATION.md)); the defaults the
+    container was built with, those of its owner's kind (an agent's `ContextProvider`, which is
+    `turn_context` for an agent run here and `external_context` for an external one, registered with
+    its kind, `AgentKinds::defaults`); and finally the kind it was declared with. The configuration
+    comes before the code's defaults, since the operator writes it. A single is declared once: a
+    default for every container is replaced by the configuration, never by a plugin or a library
+    declaring the single again.
 *   A default may provide several singles - a model, its client and its profile (issue 57) - as
     long as no other default provides one of them too. It is built once for all of them: a
     container keeps its defaults by the component, not by the facet asked for.
@@ -289,14 +293,15 @@ personalities:                   # of the seed
     An `endpoint` given takes nothing of the default's along - not its `timeout_secs`, and not an
     `auth`, so that a secret the default sends to its server is never sent where a personality
     points it.
-*   The default is found among the defaults the container was built with first (an external
-    agent's `ContextProvider`), then among the configuration's. One that is not configured keeps
-    the component from being built, with a message that names it: a seed that builds on `model`
-    needs a configuration whose default has that id.
+*   The default is found among the configuration's first, then among the defaults the container was
+    built with (those of an agent's kind). One that is not configured keeps the component from being
+    built, with a message that names it: a seed that builds on `model` needs a configuration whose
+    default has that id.
 *   It may stand in a component bundle as well; there it builds on the defaults of the container
     that includes the bundle. A default cannot build on a default itself.
 *   What the container was built from (`ComponentContainer::components`) shows the component as it
-    is built, its params merged; `ComponentRegistry::kind_of` tells the default's kind.
+    is built, its params merged; `ComponentRegistry::kind_of` tells the default's kind, if it is the
+    configuration's.
 
 ### Parameters
 

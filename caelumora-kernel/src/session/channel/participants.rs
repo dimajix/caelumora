@@ -1418,7 +1418,13 @@ mod tests {
                     Ok(Box::new(ScriptedAgent::new(runtime, answers)) as Box<dyn Actor>)
                 }
             });
-            library.register_agent_kind(PersonalityKind::Internal, &[], Threads::Several, factory)
+            library.register_agent_kind(
+                PersonalityKind::Internal,
+                &[],
+                Default::default(),
+                Threads::Several,
+                factory,
+            )
         }
     }
 

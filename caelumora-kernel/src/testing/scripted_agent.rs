@@ -14,6 +14,7 @@ use caelumora_api::transport::{EventReceiver, EventSender};
 use caelumora_domain::actor::{ActorEvent, ActorId, ActorState, Envelope};
 use caelumora_domain::agent::PersonalityKind;
 use caelumora_domain::channel::ThreadId;
+use caelumora_domain::component::ComponentConfig;
 use caelumora_domain::message::{Message, MessageId, MessageRole};
 use caelumora_domain::turn::GivenUpReason;
 use caelumora_domain::value::name::Name;
@@ -54,7 +55,13 @@ impl Library for ScriptedAgents {
                 let script = script.clone();
                 async move { Ok(Box::new(ScriptedAgent::new(runtime, script)) as Box<dyn Actor>) }
             });
-            library.register_agent_kind(kind, &[], Threads::Several, factory)?;
+            library.register_agent_kind(
+                kind,
+                &[],
+                ComponentConfig::default(),
+                Threads::Several,
+                factory,
+            )?;
         }
         Ok(())
     }

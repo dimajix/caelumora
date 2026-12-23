@@ -7,6 +7,7 @@ use caelumora_api::actor::{AgentFactory, Threads};
 use caelumora_api::component::LibraryComponents;
 use caelumora_api::library::LibraryBuilder;
 use caelumora_domain::agent::PersonalityKind;
+use caelumora_domain::component::ComponentConfig;
 use caelumora_domain::prompt_catalogue::PromptError;
 use caelumora_domain::type_map::{ErasedArc, TypeKey};
 use serde_json::Value;
@@ -23,10 +24,11 @@ impl LibraryBuilder for ForLibrary<'_, '_> {
         &mut self,
         kind: PersonalityKind,
         facets: &'static [TypeKey],
+        defaults: ComponentConfig,
         threads: Threads,
         factory: AgentFactory,
     ) -> Result<()> {
-        Ok(self.0.register_agent_kind(kind, facets, threads, factory)?)
+        Ok(self.0.register_agent_kind(kind, facets, defaults, threads, factory)?)
     }
 
     fn add_prompts(&mut self, namespace: &str, yaml: &str) -> Result<(), PromptError> {

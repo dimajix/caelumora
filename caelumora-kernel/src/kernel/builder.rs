@@ -544,10 +544,11 @@ impl<'w> KernelBuilder<'w> {
         &mut self,
         kind: PersonalityKind,
         facets: &'static [TypeKey],
+        defaults: ComponentConfig,
         threads: Threads,
         factory: AgentFactory,
     ) -> Result<(), RegisteredTwice> {
-        self.agent_kinds.register(kind, facets, threads, factory, self.origin)
+        self.agent_kinds.register(kind, facets, defaults, threads, factory, self.origin)
     }
 
     /// The texts given to models (issue 57), to add a plugin's with - under its namespace, from the

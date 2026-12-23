@@ -611,7 +611,13 @@ mod tests {
                 let answers = Script::Answers("ok".to_string());
                 Ok(Box::new(ScriptedAgent::new(runtime, answers)) as Box<dyn Actor>)
             });
-            library.register_agent_kind(PersonalityKind::Internal, &[], Threads::One, factory)
+            library.register_agent_kind(
+                PersonalityKind::Internal,
+                &[],
+                Default::default(),
+                Threads::One,
+                factory,
+            )
         }
     }
 
@@ -1885,7 +1891,13 @@ mod tests {
                 let answers = Script::Answers("ok".to_string());
                 Ok(Box::new(ScriptedAgent::new(runtime, answers)) as Box<dyn Actor>)
             });
-            library.register_agent_kind(PersonalityKind::Internal, &[], Threads::Several, factory)
+            library.register_agent_kind(
+                PersonalityKind::Internal,
+                &[],
+                Default::default(),
+                Threads::Several,
+                factory,
+            )
         }
     }
 

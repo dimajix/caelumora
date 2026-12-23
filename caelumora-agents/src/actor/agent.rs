@@ -12,6 +12,7 @@ use super::Interruption;
 use crate::activity::{self, ActivityFailed, ActivityProvider};
 use crate::agent_channel::AgentChannel;
 use crate::message::{EmitOutProcessor, PerceiveInProcessor};
+use crate::prompt::turn_context::TURN_CONTEXT_KIND;
 use crate::prompt::ContextProvider;
 use crate::tool::{tool_providers, unrun_results, ToolExecutor, ToolProvider};
 use crate::turn::{Turn, TurnSnapshot, TurnUnderWay};
@@ -25,7 +26,7 @@ use caelumora_api::runtime::ActorRuntime;
 use caelumora_api::transport::{EventReceiver, EventSender};
 use caelumora_domain::actor::{ActorDescription, ActorEvent, ActorId, ActorState, Envelope};
 use caelumora_domain::channel::ThreadId;
-use caelumora_domain::component::ComponentConfig;
+use caelumora_domain::component::{ComponentConfig, ComponentDescriptor};
 use caelumora_domain::history::Heard;
 use caelumora_domain::message::{Message, MessageId, MessageRole};
 use caelumora_domain::operation::{Invoker, OperationDescription};
@@ -76,6 +77,13 @@ impl AgentActor {
         TypeKey::of::<dyn FunctionProvider>(),
     ];
 
+    /// The defaults of its singles that none of its components provides: its
+    /// `ContextProvider` is a turn's.
+    pub fn component_defaults() -> ComponentConfig {
+        let context = ComponentDescriptor::new(TURN_CONTEXT_KIND, TURN_CONTEXT_KIND);
+        ComponentConfig { component_nodes: vec![context] }
+    }
+
     /// The actor of the agent of `actor_runtime` (issue 516), built from its personality, in
     /// its channel.
     pub(crate) async fn new(actor_runtime: Arc<dyn ActorRuntime>) -> Result<Self> {
@@ -95,7 +103,7 @@ impl AgentActor {
         };
         let (body, components) = AgentBody::build(
             Self::COMPONENT_FACETS,
-            &ComponentConfig::default(),
+            &Self::component_defaults(),
             actor_runtime,
             resume,
         )

@@ -87,6 +87,13 @@ impl ExternalAgentActor {
         TypeKey::of::<dyn ContextProvider>(),
     ];
 
+    /// The defaults of its singles that none of its components provides: its
+    /// `ContextProvider` is not a turn's.
+    pub fn component_defaults() -> ComponentConfig {
+        let context = ComponentDescriptor::new(EXTERNAL_CONTEXT_KIND, EXTERNAL_CONTEXT_KIND);
+        ComponentConfig { component_nodes: vec![context] }
+    }
+
     /// The one thread it takes part in (`one_thread`), whose branch of its transcript all its work
     /// reads and extends (issue 602): its remote agent keeps one conversation, so an external agent
     /// keeps to one thread.
@@ -104,19 +111,17 @@ impl ExternalAgentActor {
     pub(crate) async fn new(actor_runtime: Arc<dyn ActorRuntime>) -> Result<Self> {
         let channel = actor_runtime.channel_id();
         let channel_classification = actor_runtime.channel_classification();
-        // Its context provider is, unless it configures one, not a turn's.
-        let defaults = ComponentConfig {
-            component_nodes: vec![ComponentDescriptor::new(
-                EXTERNAL_CONTEXT_KIND,
-                EXTERNAL_CONTEXT_KIND,
-            )],
-        };
         // It resumes no answer: the remote agent's tasks are followed again
         // (`follow_open_tasks`), and it starts idle - it keeps no turn of its own in its state, and
         // never sleeps (issue 602).
         let resume = |_: &mut AgentChannel| {};
-        let (body, components) =
-            AgentBody::build(Self::COMPONENT_FACETS, &defaults, actor_runtime, resume).await?;
+        let (body, components) = AgentBody::build(
+            Self::COMPONENT_FACETS,
+            &Self::component_defaults(),
+            actor_runtime,
+            resume,
+        )
+        .await?;
         let remote = components.one::<dyn ExternalAgent>().await?;
 
         // Answers that may never enter the channel would each be dropped

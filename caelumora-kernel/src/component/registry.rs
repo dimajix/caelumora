@@ -249,10 +249,11 @@ impl ComponentRegistry {
     }
 
     /// Makes `T` a facet of which there is exactly one per container, built
-    /// from `default_kind` - unless the configuration names another default
-    /// (`set_defaults`) - if no component of the container provides it. With
+    /// from `default_kind` if no component of the container provides it and
+    /// neither the configuration (`set_defaults`) nor the container
+    /// (`ComponentBuilder::build_with_defaults`) names another default. With
     /// no default, a container that is asked for `T` and provides none fails
-    /// to build it (issue 179: a remote agent has no default).
+    /// where `T` is asked for: a remote agent has no default.
     ///
     /// # Errors
     /// `RegisteredTwice` if `T` is declared a single already: the first declaration is kept.
@@ -356,9 +357,10 @@ impl ComponentRegistry {
     }
 
     /// The kind of the component of `config` that provides `T`, a facet of
-    /// which there is one - or else of the default built for it - as
-    /// configured, without building anything (issue 174); of one that builds
-    /// on a default, the default's. `None` if `T` is no such facet, or if
+    /// which there is one, or else of the default the configuration or the
+    /// declaration gives it, as configured, without building anything; of one
+    /// that builds on a default, the default's. A container's own
+    /// defaults it does not know. `None` if `T` is no such facet, or if
     /// `config` refers to a bundle (`ref`) and none of its own provides `T`:
     /// what that one provides only the bundle in the store tells.
     pub fn kind_of<T: ?Sized + 'static>(&self, config: &ComponentConfig) -> Option<String> {
@@ -383,7 +385,7 @@ impl ComponentRegistry {
         if config.component_nodes.iter().any(|node| node.kind == BUNDLE_REF_KIND) {
             return None;
         }
-        self.default_of(facet.id).map(|descriptor| descriptor.kind)
+        self.default_for(facet.id, &HashMap::new()).map(|descriptor| descriptor.kind)
     }
 
     /// Whether `facet` is a facet of which there is one (`single`).
@@ -401,32 +403,27 @@ impl ComponentRegistry {
         self.singles.iter().map(|(single, _, _)| single)
     }
 
-    /// What is built for the single `facet` if no component of a container
-    /// provides it: the configuration's default, or else the kind it was
-    /// declared with, if it has one.
-    fn default_of(&self, facet: TypeId) -> Option<ComponentDescriptor> {
-        if let Some(descriptor) = self.defaults.get(&facet) {
-            return Some(descriptor.clone());
-        }
-        let kind = self.singles.get(&facet)?.as_deref()?;
-        Some(ComponentDescriptor::new(kind, kind))
-    }
-
-    /// What is built for the single `facet` if no component of a container
-    /// with the defaults `own_defaults` provides it: its own default, or
-    /// else the registry's (`default_of`).
+    /// What is built for the single `facet` if no component of a container with the defaults
+    /// `own_defaults` provides it: the configuration's default, or else the container's own, or
+    /// else the kind it was declared with, if it has one. The configuration comes first, since the
+    /// one who runs the program writes it, and the code its owner's defaults.
     pub(super) fn default_for(
         &self,
         facet: TypeId,
         own_defaults: &HashMap<TypeId, ComponentDescriptor>,
     ) -> Option<ComponentDescriptor> {
-        own_defaults.get(&facet).cloned().or_else(|| self.default_of(facet))
+        let declared = || {
+            let kind = self.singles.get(&facet)?.as_deref()?;
+            Some(ComponentDescriptor::new(kind, kind))
+        };
+        self.defaults.get(&facet).or_else(|| own_defaults.get(&facet)).cloned().or_else(declared)
     }
 
-    /// `node`, of `kind: "default"`, as the component default it names - the container's own
-    /// (`own_defaults`), or else the configuration's - with the params it gives over the default's:
-    /// each replaces the default's of its name whole, so that nothing of the default's stays beside
-    /// what it changes - an `endpoint` given takes none of the default's `auth` along (issue 445).
+    /// `node`, of `kind: "default"`, as the component default it names, with the params it gives
+    /// over the default's. The default is the configuration's of that id, or else the container's
+    /// own (`own_defaults`). Each param given replaces the default's of its name whole, so that
+    /// nothing of the default's stays beside what it changes: an `endpoint` given takes none of the
+    /// default's `auth` along.
     /// Its kind is the default's; its id and fail policy are its own.
     ///
     /// # Errors
@@ -439,9 +436,10 @@ impl ComponentRegistry {
     ) -> ComponentResult<ComponentDescriptor> {
         let target: DefaultRef = serde_json::from_value(node.params.clone())
             .map_err(|e| ComponentError::InvalidConfig(e.to_string()))?;
-        let base = own_defaults
+        let base = self
+            .defaults
             .values()
-            .chain(self.defaults.values())
+            .chain(own_defaults.values())
             .find(|default| default.id == target.id)
             .ok_or_else(|| {
                 ComponentError::InvalidConfig(format!(

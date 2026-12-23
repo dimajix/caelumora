@@ -86,3 +86,11 @@ the state, and a rename followed by a cut changes every import twice.
   problem names. The shared part also reached the internal kind through the body's beginning of a
   person's call (`begin_call`), through what an agent run here publishes (`Published::of`) and
   through the judgement of errors. `Waiting` is the shared part's, not the internal kind's.
+- **2026-12-23** — Decided with the maintainer: a kind of agent is registered with the defaults its
+  components are built on (`LibraryBuilder::register_agent_kind`, `AgentKinds::defaults`), so that
+  the shared part declares the `ContextProvider` without a default and each kind gives its own:
+  `turn_context` for an agent run here, `external_context` for an external one. This replaces what
+  issue 214 decided, an external agent's default given by its actor alone. The configuration now
+  comes before a container's own defaults, since the operator writes it: a `ContextProvider` in
+  `component_defaults` is every agent's, an external one's too, and the exception for external
+  personalities is gone. A default per kind in the configuration was weighed and left for later.

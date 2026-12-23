@@ -96,11 +96,10 @@ impl ComponentBuilder {
         self.build_with_defaults(config, &ComponentConfig::default(), asked, context).await
     }
 
-    /// Builds the components of `config` as `build` does, with the
-    /// components of `defaults` as the defaults of the singles they provide,
-    /// in place of the registry's, for this container alone: for a kind of
-    /// owner whose singles want another default, such as an external agent's
-    /// `ContextProvider` (issue 214).
+    /// Builds the components of `config` as `build` does, with the components of `defaults` as
+    /// the defaults of the singles they provide, for this container alone: after the
+    /// configuration's, in place of the kinds the singles were declared with. A kind of agent gives
+    /// its own (`AgentKinds::defaults`).
     ///
     /// # Errors
     /// As `build`; and as `ComponentRegistry::set_defaults` for
@@ -261,7 +260,7 @@ impl ComponentBuilder {
     /// (`ComponentKind::endpoints_of`) may be used in the name `context` and sent there (issue
     /// 310): for whoever writes a configuration, before the verb, and for its owner as it is built.
     /// The default of a single, built as it is first asked for and not planned, is asked only as
-    /// its credential is read - only the operator configures one.
+    /// its credential is read: the operator configures one, or the code of a kind of owner.
     ///
     /// # Errors
     /// `ComponentError::Secret` for the first whose credential may not, or whose vault is not
@@ -1112,10 +1111,10 @@ mod tests {
         );
     }
 
-    /// The default is found among the container's own defaults first, then
-    /// the configuration's; within a bundle as where it is written.
+    /// The default is found among the configuration's first, then the container's own; within a
+    /// bundle as where it is written.
     #[tokio::test]
-    async fn a_component_builds_on_the_containers_own_default_and_within_a_ref_as_well() {
+    async fn a_component_builds_on_the_configuration_s_default_and_within_a_ref_as_well() {
         let store = EntityStores::open(&Persistence::in_memory(Policies::permitting_all()))
             .unwrap()
             .component_bundles;
@@ -1137,12 +1136,27 @@ mod tests {
                 .collect::<Vec<_>>()
         };
 
+        let on = |id: &str| ComponentConfig {
+            component_nodes: vec![on_default("mine", id, json!(null))],
+        };
+        let configured = builder
+            .build_with_defaults(
+                &on("model"),
+                &make_components(&[("model", "declared")]),
+                ASKED,
+                &test_context(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            kinds(&configured),
+            [("mine".to_string(), "other".to_string())],
+            "the configuration's first"
+        );
         let own = builder
             .build_with_defaults(
-                &ComponentConfig {
-                    component_nodes: vec![on_default("mine", "model", json!(null))],
-                },
-                &make_components(&[("model", "declared")]),
+                &on("its_own"),
+                &make_components(&[("its_own", "declared")]),
                 ASKED,
                 &test_context(),
             )
@@ -1151,7 +1165,7 @@ mod tests {
         assert_eq!(
             kinds(&own),
             [("mine".to_string(), "declared".to_string())],
-            "the container's own first"
+            "the container's own"
         );
         let listed = builder
             .build(

@@ -257,8 +257,6 @@ component_defaults:
     params:
       sender_format: xml
       sender_style: handle
-#  - id: context
-#    kind: turn_context
 
 # Variants of the texts given to models (issue 57, docs/CONFIGURATION.md):
 # each a directory with a file per namespace it changes - agents.yaml,

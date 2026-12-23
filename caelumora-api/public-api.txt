@@ -289,7 +289,7 @@ pub trait caelumora_api::library::LibraryBuilder
 pub fn caelumora_api::library::LibraryBuilder::add_prompts(&mut self, &str, &str) -> anyhow::Result<(), caelumora_domain::prompt_catalogue::PromptError>
 pub fn caelumora_api::library::LibraryBuilder::components(&mut self) -> caelumora_api::component::LibraryComponents<'_>
 pub fn caelumora_api::library::LibraryBuilder::provide_erased(&mut self, caelumora_factory::type_map::ErasedArc) -> anyhow::Result<()>
-pub fn caelumora_api::library::LibraryBuilder::register_agent_kind(&mut self, caelumora_domain::agent::personality::PersonalityKind, &'static [caelumora_factory::type_map::TypeKey], caelumora_api::actor::Threads, caelumora_api::actor::AgentFactory) -> anyhow::Result<()>
+pub fn caelumora_api::library::LibraryBuilder::register_agent_kind(&mut self, caelumora_domain::agent::personality::PersonalityKind, &'static [caelumora_factory::type_map::TypeKey], caelumora_domain::component::ComponentConfig, caelumora_api::actor::Threads, caelumora_api::actor::AgentFactory) -> anyhow::Result<()>
 pub fn caelumora_api::library::LibraryBuilder::section(&mut self, &str) -> anyhow::Result<core::option::Option<serde_json::value::Value>>
 pub mod caelumora_api::logging
 pub fn caelumora_api::logging::agent_span(caelumora_domain::agent::AgentId, &str, caelumora_domain::actor::state::ActorState, core::option::Option<&caelumora_domain::actor::envelope::EventContext>) -> tracing::span::Span

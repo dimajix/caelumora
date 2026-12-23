@@ -1557,11 +1557,11 @@ An **actor** is anything that sends and receives events in a channel.
 *   **Which actor runs an agent** is its personality's `kind`: `internal` - the default - an
     `AgentActor`; `external` an `ExternalAgentActor`, for an agent that runs elsewhere and is
     reached through the personality's one `ExternalAgent` component. What builds the actor of each
-    kind, and which facets its components are asked for, is registered with the kernel
-    (`AgentKinds`, `LibraryBuilder::register_agent_kind`, issue 370) - both by the agents' library
-    (`AgentsLibrary`), an essential one. The channel builds an agent's actor through them and names
-    no actor of an agent itself, reading the personality as the agent may read it; a kind the
-    program registered nothing for is refused (`ChannelError::UnknownAgentKind`). The agent is
+    kind, which facets its components are asked for and on which defaults, is registered with the
+    kernel (`AgentKinds`, `LibraryBuilder::register_agent_kind`, issue 370) - both by the agents'
+    library (`AgentsLibrary`), an essential one. The channel builds an agent's actor through them
+    and names no actor of an agent itself, reading the personality as the agent may read it; a kind
+    the program registered nothing for is refused (`ChannelError::UnknownAgentKind`). The agent is
     `ActorId::Agent` either way, and nothing else - the participants, the REST API, the moderator -
     tells the two apart.
 *   **What both kinds of agent are in a channel** is their `AgentBody` (issue 355): the agent, its
