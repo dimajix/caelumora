@@ -8,8 +8,8 @@ mod text;
 mod tool;
 
 use crate::NAMESPACE;
-use caelumora_agents::prompt::{texts_of, writing_for_the_model};
-use caelumora_agents::tool::{ApprovalMode, FixedTools, KeepWholeAbove, ToolProvider};
+use caelumora_agent_body::prompt::{texts_of, writing_for_the_model};
+use caelumora_agent_internal::tool::{ApprovalMode, FixedTools, KeepWholeAbove, ToolProvider};
 use caelumora_api::component::{ComponentError, ComponentFacets, ComponentKind};
 use caelumora_api::component::{LibraryComponents, Params};
 use caelumora_api::error::describe_request_error;
@@ -104,7 +104,7 @@ pub(super) fn register(registry: &mut LibraryComponents<'_>) -> Result<(), Regis
 mod tests {
     use super::*;
     use crate::library::WebToolLibrary;
-    use caelumora_agents::library::AgentsLibrary;
+    use caelumora_agent_internal::testing::InternalAgents;
     use caelumora_domain::confidentiality::Classification;
     use caelumora_kernel::component::testing::{built, descriptor};
     use caelumora_kernel::testing::TestKernel;
@@ -115,7 +115,7 @@ mod tests {
     #[tokio::test]
     async fn a_component_is_built_with_its_tool_and_cleared_for_public_alone() {
         let kernel = TestKernel {
-            libraries: vec![Arc::new(AgentsLibrary), Arc::new(WebToolLibrary)],
+            libraries: vec![Arc::new(InternalAgents), Arc::new(WebToolLibrary)],
             ..Default::default()
         }
         .build();

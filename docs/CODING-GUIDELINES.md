@@ -38,8 +38,8 @@ reported.
     registers through its `LibraryBuilder`, asks through `ActorRuntime`, `WorkRuntime`,
     `Situation` and `Turn`, and reads through the readers.
 *   A new act in someone's name, or a change of what an act asks, comes with its test in the
-    security suite (`caelumora-kernel/tests/security_suite.rs`, an agent's in
-    `caelumora-agents/tests/security_suite.rs`; a plugin's in its own tests in the suite's world,
+    security suite (`caelumora-kernel/tests/security_suite.rs`, an agent's in the
+    `tests/security_suite.rs` of its kind's crate; a plugin's in its own tests in the suite's world,
     [SECURITY.md](SECURITY.md#the-security-suite)).
 *   A test uses what the code offers its callers; what only tests use stands in a `testing`
     module or a guarded `impl` block ([Testing](#testing)).
@@ -196,6 +196,8 @@ A type is the unit of its interface, as a class is:
 *   **Configured, then used:** a value is configured by its maker, in its constructor or by a
     consuming `with_…`, before it is handed out, and is not changed in place once handed out. A new
     value made of it (`SecurityContext::with_roles`) is no change: the one handed out stays as made.
+    So with building: what builds is done before what it built is used, and a runtime holds no
+    builder; what is to be built while others run is built by a factory (`AgentBuilder`).
 *   **What the agent side is given** (`caelumora-api`, and `caelumora-factory`, whose items it
     re-exports) is kept in a snapshot of its public API: a change of it is a change of the grants,
     made with `scripts/check-public-api.sh --update` and reviewed as such. The script needs a
@@ -353,11 +355,12 @@ A running object (`SessionLoop`, `ChannelLoop`, `ParticipantRuntime`) and the en
 
 Whoever defines an error type decides in one function what users see: `user_message_with` in
 `caelumora_api::error`, `user_message` in `caelumora_kernel::error` and in
-`caelumora_agents::error`, `error_printed` in `caelumora-tui`. Each looks through the chain for an
-error written to be read; the kernel's, the agents' and the terminal's ask their own judgement first
-and the API's for the rest, in one walk, so the outermost error that may be shown is shown. Anything
-else stays in the log. A new error type for users is added to its definer's function; a plugin's
-never.
+`caelumora_agent_body::error`, `error_printed` in `caelumora-tui`; a kind of agent judges its own
+facets' errors as it tells a failed answer (`failure_message_with`). Each looks through the chain
+for an error written to be read; the kernel's, the agents' and the terminal's ask their own
+judgement first and the API's for the rest, in one walk, so the outermost error that may be shown is
+shown. Anything else stays in the log. A new error type for users is added to its definer's
+function; a plugin's never.
 
 ### Rolling back
 
@@ -420,7 +423,7 @@ is a [finding](../AGENTS.md#findings), and no visibility is widened for it.
 
 *   **Placement:** unit tests in `#[cfg(test)] mod tests` at the end of the file; integration tests
     in the crate's `tests/`, or `examples/` where they document. Actor tests of a running channel in
-    the kernel's `session/channel/tests/`, agents' in `caelumora-agents`' `channel_tests/`.
+    the kernel's `session/channel/tests/`, agents' in the `channel_tests` of their kind's crate.
 *   **Shared fixtures** live in a `testing` module of the module they build, never loose in
     `lib.rs`: `#[cfg(test)] mod testing` with `pub(super)` items for its own subtree,
     `#[cfg(test)] pub(crate)` for the crate, `#[cfg(any(test, feature = "test-support"))] pub`
@@ -437,7 +440,7 @@ is a [finding](../AGENTS.md#findings), and no visibility is widened for it.
     (`actor::testing::context_in`, or `EventContext::new`), never `EventContext::default()`.
     Store fixtures are `caelumora_store::testing`'s, policies `caelumora_security::testing`'s.
 *   **A kernel** is built with `testing::TestKernel`, naming only what differs:
-    `TestKernel { libraries: vec![Arc::new(AgentsLibrary)], ..Default::default() }.build()`
+    `TestKernel { libraries: vec![Arc::new(InternalAgents)], ..Default::default() }.build()`
     (`try_build()` for one that must fail). It checks by the policies of its stores (`store`):
     what a test writes before it runs what it tests, it writes through them as the system. Only
     `TestKernel` and `KernelPlugin` call `KernelBuilder::new`. A test of the configuration goes

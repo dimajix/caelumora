@@ -38,8 +38,12 @@ The project is organized as a Rust workspace with the following crates:
   holds the objects it locks, and the leases of sessions against the other processes.
 - **`caelumora-kernel`**: The execution engine: sessions, channels, event routing and the views.
 - **`caelumora-api`**: The kernel's API: what a library of the agent side is given and declares.
-- **`caelumora-agents`**: What an agent does in a channel: its cognitive cycle, tools and
-  prompts; the model it talks to is offered by the plugin `caelumora-model`.
+- **`caelumora-agent-body`**: What every agent is in a channel: its body, its state there and
+  its prompt parts.
+- **`caelumora-agent-internal`**: An agent whose model runs here: its cognitive cycle and tools;
+  the model it talks to is offered by the plugin `caelumora-model`.
+- **`caelumora-agent-external`**: An agent that runs elsewhere, reached through a protocol such
+  as A2A (`caelumora-a2a`).
 - **`caelumora-rest-api`**: The request and response types of the REST interface.
 - **`caelumora-rest-server`**: REST interface for interacting with the system, as a crate the
   program links.

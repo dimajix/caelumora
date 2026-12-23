@@ -5,8 +5,8 @@
 use super::{tool, WorkspaceComponent};
 use crate::NAMESPACE;
 use async_trait::async_trait;
-use caelumora_agents::situation::Situation;
-use caelumora_agents::tool::ToolError;
+use caelumora_agent_body::situation::Situation;
+use caelumora_agent_internal::tool::ToolError;
 use caelumora_api::workspace::files::WorkspacePath;
 use caelumora_api::workspace::WorkspaceReader;
 use caelumora_compaction::{CompactionError, GivenAgain, KnowledgeRestorer};
@@ -86,8 +86,8 @@ impl KnowledgeRestorer for WorkspaceComponent {
 mod tests {
     use super::*;
     use crate::component::testing::component;
-    use caelumora_agents::agent_channel::AgentChannel;
-    use caelumora_agents::testing::{self, workspace_turn};
+    use caelumora_agent_body::agent_channel::AgentChannel;
+    use caelumora_agent_internal::testing::{self, workspace_turn};
     use caelumora_domain::digest;
     use caelumora_domain::workspace::WorkspaceId;
     use caelumora_kernel::workspace::testing::session_with_workspace;

@@ -1,0 +1,40 @@
+[package]
+name = "caelumora-agent-body"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+caelumora-domain.workspace = true
+caelumora-api.workspace = true
+caelumora-kernel = { workspace = true, optional = true }
+anyhow.workspace = true
+thiserror.workspace = true
+uuid = { workspace = true, features = ["serde"] }
+chrono = { workspace = true, features = ["serde"] }
+async-trait.workspace = true
+futures.workspace = true
+tokio = { workspace = true, features = ["macros", "rt", "sync", "time"] }
+serde.workspace = true
+serde_json.workspace = true
+tracing.workspace = true
+
+[features]
+# What the tests of every kind of agent share (`testing`), on the world of
+# the security suite, and the test helpers of the body the kinds' tests use.
+test-support = [
+    "dep:caelumora-kernel",
+    "caelumora-kernel/test-support",
+    "caelumora-domain/test-support",
+]
+
+[dev-dependencies]
+caelumora-security = { workspace = true, features = ["test-support"] }
+caelumora-store = { workspace = true, features = ["test-support"] }
+tokio = { workspace = true, features = ["full"] }
+caelumora-domain = { workspace = true, features = ["test-support"] }
+caelumora-kernel = { workspace = true, features = ["test-support"] }
+caelumora-agent-body = { workspace = true, features = ["test-support"] }
+
+[lints]
+workspace = true

@@ -1,16 +1,18 @@
 //! The tools of the workspace through the whole kernel (issues 251, 264, 267, 290, 428): the plugin
 //! joined to the world of the security suite - the ownership policy, recording what it is asked,
 //! and alice, bob and carol (`caelumora_kernel::testing`) - with the agents
-//! (`caelumora_agents::testing`). The tests of an action that acts in someone's name assert what it
-//! asks, as the suite does for the kernel's.
+//! (`caelumora_agent_internal::testing`). The tests of an action that acts in someone's name assert
+//! what it asks, as the suite does for the kernel's.
 
 use async_trait::async_trait;
-use caelumora_agents::library::AgentsLibrary;
-use caelumora_agents::testing::{
+use caelumora_agent_internal::testing::InternalAgents;
+use caelumora_agent_internal::testing::{
     asked_as_a_call_on_the_workspace, asked_for_a_call, calling, register_scripted, ONCE_MODEL_KIND,
 };
-use caelumora_agents::tool::{FixedTools, Invocation, Tool, ToolOutput, ToolProvider, ToolResult};
-use caelumora_agents::turn::Turn;
+use caelumora_agent_internal::tool::{
+    FixedTools, Invocation, Tool, ToolOutput, ToolProvider, ToolResult,
+};
+use caelumora_agent_internal::turn::Turn;
 use caelumora_api::command::CommandError;
 use caelumora_api::component::{ComponentFacets, ComponentKind};
 use caelumora_api::error::RegisteredTwice;
@@ -46,7 +48,7 @@ async fn asked_for_a_call_on_the_workspace(
     owner: fn(&World) -> UserId,
 ) -> Checks {
     let world =
-        World::with(Vec::new(), vec![Arc::new(AgentsLibrary), Arc::new(WorkspaceToolLibrary)], {
+        World::with(Vec::new(), vec![Arc::new(InternalAgents), Arc::new(WorkspaceToolLibrary)], {
             let call = calling(function, arguments);
             move |registry| register_scripted(registry, ONCE_MODEL_KIND, vec![call])
         })
@@ -144,7 +146,7 @@ async fn an_agent_is_offered_the_workspace_tools_its_list_lets_it_call_in_its_ch
         calling("write_file", serde_json::json!({ "path": "notes/a.md", "content": "written" }));
     let world = World::with(
         Vec::new(),
-        vec![Arc::new(AgentsLibrary), Arc::new(WorkspaceToolLibrary)],
+        vec![Arc::new(InternalAgents), Arc::new(WorkspaceToolLibrary)],
         |registry| register_scripted(registry, ONCE_MODEL_KIND, vec![write]),
     )
     .await;
@@ -277,7 +279,7 @@ async fn an_agent_is_offered_the_workspace_tools_its_list_lets_it_call_in_its_ch
 async fn a_person_does_not_have_an_agent_carry_out_a_tool_of_the_workspace() {
     let world = World::with(
         Vec::new(),
-        vec![Arc::new(AgentsLibrary), Arc::new(WorkspaceToolLibrary)],
+        vec![Arc::new(InternalAgents), Arc::new(WorkspaceToolLibrary)],
         |registry| {
             register_scripted(registry, ONCE_MODEL_KIND, Vec::new())?;
             register_greeting(registry)

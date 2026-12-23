@@ -1,16 +1,19 @@
 //! Compaction through the whole kernel (issues 16, 284, 464): the library joined to the world of
 //! the security suite - the ownership policy, recording what it is asked, and alice, bob and carol
-//! (`caelumora_kernel::testing`) - with the agents' library. An agent compacts on its own as an
-//! activity before a model call, and when its owner asks with `/compact`.
+//! (`caelumora_kernel::testing`) - with the agents whose model runs here (`InternalAgents`). An
+//! agent compacts on its own as an activity before a model call, and when its owner asks with
+//! `/compact`.
 #![expect(
     clippy::unwrap_used,
     clippy::expect_used,
     reason = "test code: what fails here fails the test that runs it"
 )]
 
-use caelumora_agents::library::AgentsLibrary;
-use caelumora_agents::testing::{activities_until_the_turn_ends, register_scripted, saying};
-use caelumora_agents::tool::sleep::SLEEP_KIND;
+use caelumora_agent_internal::testing::InternalAgents;
+use caelumora_agent_internal::testing::{
+    activities_until_the_turn_ends, register_scripted, saying,
+};
+use caelumora_agent_internal::tool::sleep::SLEEP_KIND;
 use caelumora_compaction::component::COMPACTION_KIND;
 use caelumora_compaction::library::CompactionLibrary;
 use caelumora_domain::actor::{ActorEvent, ActorId};
@@ -51,7 +54,7 @@ fn measured(prompt: u64, message: Message) -> Message {
 async fn world(answers: Vec<Message>) -> World {
     World::with(
         Vec::new(),
-        vec![Arc::new(AgentsLibrary), Arc::new(CompactionLibrary)],
+        vec![Arc::new(InternalAgents), Arc::new(CompactionLibrary)],
         |registry| register_scripted(registry, "scripted", answers),
     )
     .await

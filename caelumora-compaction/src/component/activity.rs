@@ -15,10 +15,10 @@
 
 use super::{nothing_to_compact, CompactionComponent, COMPACT_SUMMARY};
 use async_trait::async_trait;
-use caelumora_agents::activity::ActivityProvider;
-use caelumora_agents::situation::Situation;
-use caelumora_agents::tool::{Invocation, Tool, ToolError, ToolOutput, ToolResult};
-use caelumora_agents::turn::{Turn, TRANSCRIPT};
+use caelumora_agent_body::situation::Situation;
+use caelumora_agent_internal::activity::ActivityProvider;
+use caelumora_agent_internal::tool::{Invocation, Tool, ToolError, ToolOutput, ToolResult};
+use caelumora_agent_internal::turn::{Turn, TRANSCRIPT};
 use caelumora_api::operation::Operation;
 use caelumora_domain::agent::Branch;
 use caelumora_domain::operation::{Access, Accesses, Invokers, OperationDescription};
@@ -100,8 +100,8 @@ mod tests {
     use crate::component::testing::{component, nothing, Before};
     use crate::testing::{heard, two_calls, Scripted};
     use crate::CompactionError;
-    use caelumora_agents::agent_channel::AgentChannel;
-    use caelumora_agents::testing::workspace_turn;
+    use caelumora_agent_body::agent_channel::AgentChannel;
+    use caelumora_agent_internal::testing::workspace_turn;
     use caelumora_domain::actor::ActorId;
     use caelumora_domain::channel::ThreadId;
     use caelumora_domain::confidentiality::Classification;

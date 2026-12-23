@@ -16,8 +16,8 @@
 
 use crate::cut::Cut;
 use crate::{Compaction, CompactionError, CompactionStrategy, GivenAgain, KnowledgeRestorer};
-use caelumora_agents::situation::Situation;
-use caelumora_agents::turn::Turn;
+use caelumora_agent_body::situation::Situation;
+use caelumora_agent_internal::turn::Turn;
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::agent::{Branch, BranchReplacement};
 use caelumora_domain::context::{KnowledgeRef, KnowledgeSource};
@@ -222,9 +222,10 @@ mod tests {
     use super::*;
     use crate::testing::{heard, two_calls, Scripted, SUMMARY};
     use async_trait::async_trait;
-    use caelumora_agents::agent_channel::AgentChannel;
-    use caelumora_agents::testing::{agent_runtime, workspace_turn};
-    use caelumora_agents::turn::TurnUnderWay;
+    use caelumora_agent_body::agent_channel::AgentChannel;
+    use caelumora_agent_body::testing::agent_runtime;
+    use caelumora_agent_internal::testing::workspace_turn;
+    use caelumora_agent_internal::turn::TurnUnderWay;
     use caelumora_domain::actor::EventContext;
     use caelumora_domain::channel::ThreadId;
     use caelumora_domain::confidentiality::{Classification, Confidentiality};

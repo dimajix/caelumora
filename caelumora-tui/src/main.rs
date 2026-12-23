@@ -21,8 +21,10 @@ mod under_way;
 use anyhow::Context;
 use anyhow::Result;
 use caelumora_a2a::library::A2aLibrary;
-use caelumora_agents::library::AgentsLibrary;
-use caelumora_agents::program::ProgramLibrary;
+use caelumora_agent_body::library::AgentBodyLibrary;
+use caelumora_agent_body::program::ProgramLibrary;
+use caelumora_agent_external::library::ExternalAgentLibrary;
+use caelumora_agent_internal::library::InternalAgentLibrary;
 use caelumora_api::component::Params;
 use caelumora_api::library::Library;
 use caelumora_artifacts::library::ArtifactsLibrary;
@@ -219,12 +221,13 @@ fn platform() -> Vec<Arc<dyn microkernel::Plugin>> {
     ]
 }
 
-/// The libraries the terminal builds its kernel with, of the agent side (issue 516) - first the
-/// essential one, the agents' (issue 370) -, the last telling the agents where `log` lies, if it is
-/// a file (issue 577).
+/// The libraries the terminal builds its kernel with, of the agent side: first the essential ones,
+/// the agents', the last telling the agents where `log` lies, if it is a file.
 fn libraries(log: LogTarget) -> Vec<Arc<dyn Library>> {
     let mut libraries: Vec<Arc<dyn Library>> = vec![
-        Arc::new(AgentsLibrary),
+        Arc::new(AgentBodyLibrary),
+        Arc::new(InternalAgentLibrary),
+        Arc::new(ExternalAgentLibrary),
         Arc::new(FunctionsLibrary),
         Arc::new(CompactionLibrary),
         Arc::new(McpToolLibrary),

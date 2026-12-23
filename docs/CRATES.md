@@ -37,7 +37,9 @@ flowchart TD
     end
 
     subgraph libraries["Libraries"]
-        agents["caelumora-agents"]
+        agent_body["caelumora-agent-body"]
+        agent_internal["caelumora-agent-internal"]
+        agent_external["caelumora-agent-external"]
         a2a["caelumora-a2a"]
         compaction["caelumora-compaction"]
         tool_attachment["caelumora-tool-attachment"]
@@ -66,7 +68,8 @@ flowchart TD
     store["caelumora-store"]
     users["caelumora-users"]
 
-    both -. "library" .-> agents
+    both -. "library" .-> agent_body
+    both -. "library" .-> agent_internal
     both -. "api" .-> api
     skills -. "library" .-> compaction
     artifacts -. "kernel" .-> content
@@ -83,12 +86,13 @@ flowchart TD
     decision & model & open_terminal & rest_server & subagents --> kernel
     decision & model_comfyui & model_ollama & model_systemone --> model
     store_home --> store_json
-    a2a & compaction & tool_attachment & tool_image & tool_mcp & tool_openapi & tool_web & tool_workspace --> agents
+    agent_external & agent_internal & compaction & tool_attachment & tool_image & tool_mcp & tool_openapi & tool_web & tool_workspace --> agent_body
+    a2a --> agent_external
+    compaction & tool_attachment & tool_image & tool_mcp & tool_openapi & tool_web & tool_workspace --> agent_internal
     libraries --> api
     tool_workspace --> compaction
     libraries --> domain
-    agents -. "test-support" .-> kernel
-    agents -. "test-support" .-> store
+    agent_body & agent_external & agent_internal -. "test-support" .-> kernel
     api & content & entity & groups & kernel & locks & logging & rest_api & rest_server & secrets & security & store & users --> domain
     api & content & domain & kernel & model_comfyui & model_ollama & model_systemone & open_terminal & secrets & store & store_home & store_json & store_postgres & users --> factory
     content & decision & kernel & model & model_comfyui & model_ollama & model_systemone & open_terminal & rest_server & store_home & store_json & store_postgres & subagents --> api
@@ -144,9 +148,9 @@ The graph is not only what has grown, but holds rules of the design:
     or `caelumora-store` (issues 516, 517): it reaches the kernel through the API alone, and nothing
     that decides is there for it to name. `scripts/check-library-deps.sh` checks it, from the
     pre-commit hook, for the libraries and for the library side of the crates that are a plugin and
-    a library at once - without their features, and with `library` alone. `caelumora-agents` links
-    the kernel and the stores only with `test-support`, the feature its tests and those of other
-    libraries build the kernel's world with.
+    a library at once - without their features, and with `library` alone. The agents' crates
+    (`caelumora-agent-body`, `-internal`, `-external`) link the kernel only with `test-support`, the
+    feature their tests and those of other libraries build the kernel's world with.
 *   `caelumora-microkernel` and `caelumora-factory` link no crate of the workspace: the one wires
     services by type, the other makes a backend or a component of its configuration, and neither
     knows a subject. `scripts/check-library-deps.sh` checks it.

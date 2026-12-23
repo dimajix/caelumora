@@ -96,7 +96,7 @@ How backends are made:
 | `plugins.model` | The section of the plugin `caelumora-model` (issues 520, 525, 551): the models the platform offers by their kind - the language models under `language`, the image models under `image`, the decision models under `decision` -, each a [backend](#backends) by its name - see [The model](#the-model), [Image models](#image-models) and [Decision models](#decision-models). | no language model - the program offers one; no image model; no decision model |
 | `plugins.subagents` | The section of the plugin `caelumora-subagents` (issue 597): `max_open`, how many sub-agents may be open at once in a tree of a channel - a giver, person or agent, and all that descend from it there -, and `max_depth`, how deep they may lie - 1 for sub-agents that start none of their own. Checked as a sub-agent is started; which personalities a sub-agent may be of, a session's component `subagents` lists (issue 690). See [COMMANDS.md](COMMANDS.md#sub-agents). | 5; 1 |
 | `prompts` | The variants of the texts given to models, each by its name and the directory of its files - `default` overriding the defaults for every model. See [The texts given to models](#the-texts-given-to-models). | none - the texts compiled in |
-| `component_defaults` | Components that replace the default of a facet of which an agent or a channel has exactly one (`LanguageModelClient`, `ContextProvider`; `Moderator`, `ResponderPolicy`), for every personality or channel that does not configure its own - except the `ContextProvider` of an external personality, whose default is its own. One component per such facet; one that provides several is the default of each, built once. See [COMPONENTS.md](COMPONENTS.md#facets-of-which-there-is-exactly-one). | the built-in defaults - for the model, the kind `language_model` ([The model](#the-model)) |
+| `component_defaults` | Components that replace the default of a facet of which an agent or a channel has exactly one (`LanguageModelClient`, `ContextProvider`; `Moderator`, `ResponderPolicy`), for every personality or channel that does not configure its own, before the default of its kind of agent. One component per such facet; one that provides several is the default of each, built once. See [COMPONENTS.md](COMPONENTS.md#facets-of-which-there-is-exactly-one). | the built-in defaults - for the model, the kind `language_model` ([The model](#the-model)) |
 
 The approval rules and the compartments are checked when the configuration is read; the backends,
 `component_defaults`, the sections of the plugins and of the libraries, each among its own, and the
@@ -134,11 +134,13 @@ the host.**
 What the kernel tells a model in prose - its prompt parts, the descriptions of its tools, what it is
 told of a tool call - are the texts of the prompt catalogue (issue 57, see
 [AGENT-TURN.md](AGENT-TURN.md#the-prompt-catalogue)), compiled in, one file per namespace: the
-kernel's (`caelumora-domain/src/prompts.yaml`), the agents' (`caelumora-agents/src/prompts.yaml`),
-and those of the plugins and libraries (`skills`, `compaction`, `tool_workspace`, `tool_image`,
-`tool_attachment`, `tool_web`, `functions`, `artifacts`, `decision`, each in its
-`src/prompts.yaml`).
-`prompts` names variants of them:
+kernel's (`caelumora-domain/src/prompts.yaml`), the agents': `agent_body` for the prompt parts any
+agent may be given (`caelumora-agent-body/src/prompts.yaml`) and `agent_internal` for an agent whose
+model runs here (`caelumora-agent-internal/src/prompts.yaml`), and those of the plugins and
+libraries (`skills`, `compaction`, `tool_workspace`, `tool_image`, `tool_attachment`, `tool_web`,
+`functions`, `artifacts`, `memory`, `notes`, `subagents`, `decision`, each in its
+`src/prompts.yaml`, and `program` in `caelumora-agent-body/src/program_prompts.yaml`). `prompts`
+names variants of them:
 
 ```yaml
 prompts:
@@ -147,7 +149,7 @@ prompts:
 ```
 
 A variant is a directory with a file per namespace it changes, named after the namespace -
-`agents.yaml`, `kernel.yaml`, `skills.yaml` - and of the form of the namespace's own file, whose
+`agent_body.yaml`, `kernel.yaml`, `skills.yaml` - and of the form of the namespace's own file, whose
 entries it replaces one by one: a copy of that file, changed where it is to say something else,
 or only the entries that differ. What a file leaves out, and a namespace without a file, stay as
 they are; other files than `.yaml` ones are not read. A variant falls back to `default`, `default`
@@ -159,10 +161,7 @@ in `examples/prompts/gemma4`, which the model of Sassy in the example seed is gi
 
 The texts of functions (`functions`, issue 645) are given a person as well as a model, so they are
 not varied by model: the variant `default` changes them, a model's variant does not - its
-`functions.yaml` is read and checked, but never applied. Since issue 645 the descriptions of
-`calculator` and `echo` are no longer the agents' texts: a variant whose `agents.yaml` still
-overrides `tools.calculator` or `tools.echo` keeps the kernel from starting (a text the defaults do
-not have); they belong in its `functions.yaml`.
+`functions.yaml` is read and checked, but never applied.
 
 The variants are read when the kernel is built, after every plugin and library added its texts, and
 checked whole: a file of no namespace, a text the defaults do not have, a template that does not

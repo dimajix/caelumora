@@ -1,0 +1,38 @@
+[package]
+name = "caelumora-agent-external"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+caelumora-domain.workspace = true
+caelumora-api.workspace = true
+caelumora-agent-body.workspace = true
+caelumora-kernel = { workspace = true, optional = true }
+anyhow.workspace = true
+thiserror.workspace = true
+chrono = { workspace = true, features = ["serde"] }
+async-trait.workspace = true
+futures.workspace = true
+tokio = { workspace = true, features = ["macros", "rt", "sync", "time"] }
+serde.workspace = true
+serde_json.workspace = true
+tracing.workspace = true
+
+[features]
+# A scripted remote agent (`external::testing`), for the tests of what
+# reaches an agent that runs elsewhere.
+test-support = ["dep:caelumora-kernel"]
+
+[dev-dependencies]
+caelumora-security = { workspace = true, features = ["test-support"] }
+caelumora-secrets = { workspace = true, features = ["test-support"] }
+caelumora-store = { workspace = true, features = ["test-support"] }
+tokio = { workspace = true, features = ["full"] }
+caelumora-domain = { workspace = true, features = ["test-support"] }
+caelumora-kernel = { workspace = true, features = ["test-support"] }
+caelumora-agent-body = { workspace = true, features = ["test-support"] }
+caelumora-agent-external = { workspace = true, features = ["test-support"] }
+
+[lints]
+workspace = true

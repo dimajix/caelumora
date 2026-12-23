@@ -1,6 +1,6 @@
 # The texts an agent's memory gives a model (issues 57, 518), namespace `memory`: templates of
-# `minijinja`, rendered by `PromptCatalogue`; the conventions are those of the agents' file
-# (`caelumora-agents/src/prompts.yaml`). Names of tools are values.
+# `minijinja`, rendered by `PromptCatalogue`; the conventions are those of the prompt parts' file
+# (`caelumora-agent-body/src/prompts.yaml`). Names of tools are values.
 
 # `agent_memory`: what the agent recalls here, each by `id` and `text`; the
 # tools `remember`, `update` and `forget`.

@@ -60,10 +60,9 @@ impl AgentWork {
         Self { kernel, participant, initiator, classification, calls }
     }
 
-    /// The context the agent acts in now, for the work's initiator
-    /// (`ParticipantRuntime::acting_for`).
+    /// The context the agent acts in now, for the work's initiator (`Acting::context_for`).
     fn acting(&self) -> SecurityContext {
-        self.participant.acting_for(self.initiator)
+        self.participant.acting().context_for(self.initiator)
     }
 
     /// The views the work reads through: in its context, from its place. `None` while the channel

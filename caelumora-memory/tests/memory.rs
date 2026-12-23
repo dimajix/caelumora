@@ -8,8 +8,9 @@
     reason = "test code: what fails here fails the test that runs it"
 )]
 
-use caelumora_agents::library::AgentsLibrary;
-use caelumora_agents::testing::{agent_runtime, calling, register_scripted, work_for};
+use caelumora_agent_body::testing::{agent_runtime, work_for};
+use caelumora_agent_internal::testing::InternalAgents;
+use caelumora_agent_internal::testing::{calling, register_scripted};
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::agent::{AgentId, Personality};
 use caelumora_domain::approval::{ApprovalRule, Reach, RuleDecision, ToolMatcher};
@@ -46,7 +47,7 @@ async fn world_remembering(text: &str) -> World {
     };
     World::with(
         vec![Arc::new(MemoryPlugin)],
-        vec![Arc::new(AgentsLibrary), Arc::new(MemoryLibrary)],
+        vec![Arc::new(InternalAgents), Arc::new(MemoryLibrary)],
         |registry| {
             register_scripted(registry, "remembering", vec![remember, answer])?;
             Ok(())

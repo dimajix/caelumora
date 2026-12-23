@@ -4,7 +4,7 @@
 use super::{CompactionComponent, DEFAULT_THRESHOLD};
 use crate::compactor::Compactor;
 use crate::testing::Scripted;
-use caelumora_agents::turn::TurnUnderWay;
+use caelumora_agent_internal::turn::TurnUnderWay;
 use caelumora_domain::agent::AgentId;
 use std::sync::Arc;
 

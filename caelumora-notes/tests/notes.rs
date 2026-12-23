@@ -8,12 +8,13 @@
     reason = "test code: what fails here fails the test that runs it"
 )]
 
-use caelumora_agents::library::AgentsLibrary;
-use caelumora_agents::testing::{agent_runtime, calling, register_scripted, saying, work_for};
-use caelumora_agents::tool::{
+use caelumora_agent_body::testing::{agent_runtime, work_for};
+use caelumora_agent_internal::testing::InternalAgents;
+use caelumora_agent_internal::testing::{calling, register_scripted, saying};
+use caelumora_agent_internal::tool::{
     FixedTools, Invocation, Tool, ToolError, ToolOutput, ToolProvider, ToolResult,
 };
-use caelumora_agents::turn::Turn;
+use caelumora_agent_internal::turn::Turn;
 use caelumora_api::command::CommandError;
 use caelumora_api::component::{ComponentFacets, ComponentKind};
 use caelumora_api::operation::Operation;
@@ -71,7 +72,7 @@ async fn world_noting(text: &str) -> World {
     };
     World::configured(
         vec![Arc::new(NotesPlugin)],
-        vec![Arc::new(AgentsLibrary), Arc::new(NotesLibrary)],
+        vec![Arc::new(InternalAgents), Arc::new(NotesLibrary)],
         |registry| register_scripted(registry, "noting", vec![note, answer]),
         with_agent_notes,
     )
@@ -304,7 +305,7 @@ async fn an_agent_that_no_longer_takes_part_takes_its_notes_off_the_board() {
 #[tokio::test]
 async fn a_board_read_entry_by_entry_holds_what_was_released_and_else_answers_as_absent() {
     let world =
-        World::with(vec![Arc::new(NotesPlugin)], vec![Arc::new(AgentsLibrary)], |_| Ok(())).await;
+        World::with(vec![Arc::new(NotesPlugin)], vec![Arc::new(InternalAgents)], |_| Ok(())).await;
     let global = world.personality("global", None, &[]).await;
     let helper = world.agent("helper", world.alice, &global).await;
     let other = world.agent("other", world.alice, &global).await;
@@ -364,7 +365,7 @@ async fn read_notes_reads_of_every_channel_it_reaches_what_was_released() {
     let reading = calling("read_notes", serde_json::json!({}));
     let world = World::configured(
         vec![Arc::new(NotesPlugin)],
-        vec![Arc::new(AgentsLibrary), Arc::new(NotesLibrary)],
+        vec![Arc::new(InternalAgents), Arc::new(NotesLibrary)],
         |registry| register_scripted(registry, "reading", vec![reading, saying("read")]),
         |_| {},
     )
@@ -455,7 +456,7 @@ async fn released(world: &World, agent: AgentId, channel: ChannelId, text: &str)
 #[tokio::test]
 async fn an_agents_private_notes_are_read_from_every_channel_of_the_session_by_its_owner() {
     let world =
-        World::with(vec![Arc::new(NotesPlugin)], vec![Arc::new(AgentsLibrary)], |_| Ok(())).await;
+        World::with(vec![Arc::new(NotesPlugin)], vec![Arc::new(InternalAgents)], |_| Ok(())).await;
     let global = world.personality("global", None, &[]).await;
     let helper = world.agent("helper", world.alice, &global).await;
     let session = world.shared_session(&[helper], &[]).await;
@@ -508,7 +509,7 @@ async fn an_agents_private_notes_are_read_from_every_channel_of_the_session_by_i
 #[tokio::test]
 async fn an_agent_reads_its_own_notes_and_its_private_notes_of_other_channels_through_itself() {
     let world =
-        World::with(vec![Arc::new(NotesPlugin)], vec![Arc::new(AgentsLibrary)], |_| Ok(())).await;
+        World::with(vec![Arc::new(NotesPlugin)], vec![Arc::new(InternalAgents)], |_| Ok(())).await;
     let global = world.personality("global", None, &[]).await;
     let helper = world.agent("helper", world.alice, &global).await;
     let session = world.shared_session(&[helper], &[]).await;
@@ -606,7 +607,7 @@ async fn a_change_of_notes_not_the_turns_to_make_is_refused_as_it_is_committed()
 #[tokio::test]
 async fn notes_go_with_their_agent_and_with_their_channel_when_purged() {
     let world =
-        World::with(vec![Arc::new(NotesPlugin)], vec![Arc::new(AgentsLibrary)], |_| Ok(())).await;
+        World::with(vec![Arc::new(NotesPlugin)], vec![Arc::new(InternalAgents)], |_| Ok(())).await;
     let global = world.personality("global", None, &[]).await;
     let helper = world.agent("helper", world.alice, &global).await;
     let other = world.agent("other", world.alice, &global).await;
@@ -743,7 +744,7 @@ async fn channel_notes_asks_what_reading_the_channel_asks() {
 async fn a_person_does_not_have_an_agent_read_the_notes() {
     let world = World::with(
         vec![Arc::new(NotesPlugin)],
-        vec![Arc::new(AgentsLibrary), Arc::new(NotesLibrary)],
+        vec![Arc::new(InternalAgents), Arc::new(NotesLibrary)],
         |registry| {
             register_scripted(registry, "silent", vec![Message::new(Classification::PUBLIC)])?;
             Ok(())
@@ -773,7 +774,7 @@ async fn a_person_does_not_have_an_agent_read_the_notes() {
 async fn an_agents_private_notes_are_shown_to_whoever_invoked_them_and_reads_its_context() {
     let world = World::with(
         vec![Arc::new(NotesPlugin)],
-        vec![Arc::new(AgentsLibrary), Arc::new(NotesLibrary)],
+        vec![Arc::new(InternalAgents), Arc::new(NotesLibrary)],
         |registry| {
             register_scripted(registry, "silent", vec![Message::new(Classification::PUBLIC)])?;
             Ok(())
@@ -886,7 +887,7 @@ impl Tool for Noting {
 async fn what_a_turn_given_up_noted_is_not_committed() {
     let world = World::with(
         vec![Arc::new(NotesPlugin)],
-        vec![Arc::new(AgentsLibrary), Arc::new(NotesLibrary)],
+        vec![Arc::new(InternalAgents), Arc::new(NotesLibrary)],
         |registry| {
             register_scripted(registry, "silent", vec![Message::new(Classification::PUBLIC)])?;
             registry.register(
@@ -941,7 +942,7 @@ async fn what_a_turn_given_up_noted_is_not_committed() {
 #[tokio::test]
 async fn an_agent_knows_its_private_notes_of_a_channel_its_owner_may_not_read() {
     let world =
-        World::with(vec![Arc::new(NotesPlugin)], vec![Arc::new(AgentsLibrary)], |_| Ok(())).await;
+        World::with(vec![Arc::new(NotesPlugin)], vec![Arc::new(InternalAgents)], |_| Ok(())).await;
     let global = world.personality("global", None, &[]).await;
     let helper = world.agent("helper", world.bob, &global).await;
     let session = world.shared_session(&[helper], &[]).await;

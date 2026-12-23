@@ -7,8 +7,8 @@
 mod document;
 mod tool;
 
-use caelumora_agents::prompt::{texts_of, writing_for_the_model};
-use caelumora_agents::tool::{ApprovalMode, DiscoveredTools, KeepWholeAbove, ToolProvider};
+use caelumora_agent_body::prompt::{texts_of, writing_for_the_model};
+use caelumora_agent_internal::tool::{ApprovalMode, DiscoveredTools, KeepWholeAbove, ToolProvider};
 use caelumora_api::cache::ExpiringCache;
 use caelumora_api::component::{
     ComponentError, ComponentFacets, ComponentKind, ComponentResult, FactoryError, FactoryResult,
@@ -223,7 +223,7 @@ pub(crate) fn register(registry: &mut LibraryComponents<'_>) -> Result<(), Regis
 #[cfg(test)]
 mod tests {
     use super::*;
-    use caelumora_agents::testing::prompts;
+    use caelumora_agent_internal::testing::prompts;
     use caelumora_domain::confidentiality::Confidentiality;
     use serde_json::{json, Value};
 

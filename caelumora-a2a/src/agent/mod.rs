@@ -25,7 +25,7 @@ use self::wire::{
     TASK_NOT_CANCELABLE,
 };
 use async_trait::async_trait;
-use caelumora_agents::external::{
+use caelumora_agent_external::external::{
     ExternalAgent, ExternalAgentResult, ExternalStream, OutboundMessage,
 };
 use caelumora_api::component::{ComponentError, Params};
@@ -320,7 +320,7 @@ mod tests {
     use axum::response::Response;
     use axum::routing::{get, post};
     use axum::{Json, Router};
-    use caelumora_agents::external::{ExternalAgentError, ExternalEvent, Said};
+    use caelumora_agent_external::external::{ExternalAgentError, ExternalEvent, Said};
     use caelumora_domain::config::{BackendConfig, VaultConfig};
     use caelumora_domain::secret::{SecretError, SecretResult};
     use caelumora_domain::value::identifier::Identifier;

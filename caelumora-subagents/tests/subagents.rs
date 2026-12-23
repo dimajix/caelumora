@@ -4,13 +4,15 @@
 //! and ending it; a person doing the same by command.
 #![expect(clippy::unwrap_used, reason = "test code: what fails here fails the test that runs it")]
 
-use caelumora_agents::external::testing::{register_remote, ScriptedExternalAgent};
-use caelumora_agents::external::{ExternalAgentError, ExternalEvent};
-use caelumora_agents::library::AgentsLibrary;
-use caelumora_agents::testing::{
-    agent_runtime, calling, prompts_with, register_answering, register_scripted, work_for, Answer,
+use caelumora_agent_body::testing::{agent_runtime, work_for};
+use caelumora_agent_external::external::testing::{register_remote, ScriptedExternalAgent};
+use caelumora_agent_external::external::{ExternalAgentError, ExternalEvent};
+use caelumora_agent_external::library::ExternalAgentLibrary;
+use caelumora_agent_internal::testing::InternalAgents;
+use caelumora_agent_internal::testing::{
+    calling, prompts_with, register_answering, register_scripted, Answer,
 };
-use caelumora_agents::tool::session_operations::SESSION_OPERATIONS_KIND;
+use caelumora_agent_internal::tool::session_operations::SESSION_OPERATIONS_KIND;
 use caelumora_api::command::{CommandError, CommandResult};
 use caelumora_api::error::RegisteredTwice;
 use caelumora_api::operation::tool_text;
@@ -145,7 +147,7 @@ async fn configured_world(
     };
     World::configured(
         vec![Arc::new(SubAgentsPlugin)],
-        vec![Arc::new(AgentsLibrary)],
+        vec![Arc::new(InternalAgents), Arc::new(ExternalAgentLibrary)],
         register,
         configure,
     )

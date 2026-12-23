@@ -24,6 +24,8 @@ its entry in the change that makes it. The words for what an agent remembers are
 | moderator | What decides, for a thread, who is asked to respond. | `Moderator`, `PolicyModerator` | [CHANNELS.md](CHANNELS.md#moderators) |
 | actor | Everything that takes part in a channel: a user, an agent, an external agent, the approver, a delegate. | `ActorId`, `UserActor`, `AgentActor` | [CHANNELS.md](CHANNELS.md#actors-and-envelopes) |
 | internal actor | An actor that belongs to the channel itself, such as its approver and its delegates; no participant. | `Channel::internal_actors` | [CHANNELS.md](CHANNELS.md#building-a-channel) |
+| kind of agent | What runs the agents of a kind of personality: the factory of their actor, the facets and defaults of their components, the threads they take part in; registered by a library as the kernel is built. | `AgentKinds`, `PersonalityKind` | [CHANNELS.md](CHANNELS.md#actors-and-envelopes) |
+| agent builder | What builds an agent's actor and its components as its kind of agent was registered, made as the kernel is built; the one place that builds them while the kernel runs. | `AgentBuilder` | [CHANNELS.md](CHANNELS.md#the-channel-and-actor-runtime) |
 | envelope | An event with its sender and context, the only way actors communicate. | `Envelope`, `EventContext` | [CHANNELS.md](CHANNELS.md#actors-and-envelopes) |
 | door | What decides whether what an actor sends may enter a running channel, and as what; the one way to a moderator. | `Admitted`, `Rejection` | [CHANNELS.md](CHANNELS.md#acting-in-a-channel) |
 | inbox | An actor's bounded queue of the envelopes its channel delivers live, with the channel's history behind it. | `Inbox` | [CHANNELS.md](CHANNELS.md#actors-and-envelopes) |

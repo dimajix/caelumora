@@ -11,7 +11,9 @@ use axum::middleware;
 use axum::routing;
 use axum::Router;
 use caelumora_a2a::library::A2aLibrary;
-use caelumora_agents::library::AgentsLibrary;
+use caelumora_agent_body::library::AgentBodyLibrary;
+use caelumora_agent_external::library::ExternalAgentLibrary;
+use caelumora_agent_internal::library::InternalAgentLibrary;
 use caelumora_api::library::Library;
 use caelumora_artifacts::library::ArtifactsLibrary;
 use caelumora_artifacts::plugin::ArtifactsPlugin;
@@ -271,10 +273,12 @@ fn platform() -> Vec<Arc<dyn microkernel::Plugin>> {
 }
 
 /// The libraries of the program, of the agent side (issues 252, 325, 326, 329, 428, 464, 516, 518,
-/// 525, 533, 544, 607, 645) - first the essential one, the agents' (issue 370).
+/// 525, 533, 544, 607, 645) - first the essential ones, the agents'.
 fn libraries() -> Vec<Arc<dyn Library>> {
     vec![
-        Arc::new(AgentsLibrary),
+        Arc::new(AgentBodyLibrary),
+        Arc::new(InternalAgentLibrary),
+        Arc::new(ExternalAgentLibrary),
         Arc::new(FunctionsLibrary),
         Arc::new(CompactionLibrary),
         Arc::new(McpToolLibrary),
@@ -310,8 +314,8 @@ mod tests {
     use axum::body::Body;
     use axum::http::{Request, StatusCode};
     use axum::routing::get;
-    use caelumora_agents::testing::offered_anywhere;
-    use caelumora_agents::tool::ToolProvider;
+    use caelumora_agent_internal::testing::offered_anywhere;
+    use caelumora_agent_internal::tool::ToolProvider;
     use caelumora_api::component::Services;
     use caelumora_domain::actor::ActorId;
     use caelumora_domain::component::{ComponentConfig, ComponentDescriptor};
@@ -641,15 +645,12 @@ mod tests {
         // The services a kernel gives them (issue 296).
         let context = BuildContext::new(SecurityContext::system(), kernel.services().clone());
         for personality in seed.personalities.iter().map(|seeded| &seeded.personality) {
-            // Asked for what its actor asks for (issue 337).
-            let asked = kernel
-                .agent_kinds()
-                .facets(personality.kind)
-                .expect("a kind of agent the program runs");
+            // As the kernel builds them for its actor.
             kernel
-                .component_builder()
-                .build(&personality.components, asked, &context)
+                .agent_builder()
+                .build_components(personality.kind, &personality.components, &context)
                 .await
+                .expect("a kind of agent the program runs")
                 .unwrap_or_else(|e| {
                     panic!("personality {} cannot be built: {e}", personality.name)
                 });

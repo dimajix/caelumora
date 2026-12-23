@@ -6,8 +6,8 @@ use super::super::tool;
 use super::GREP_FILES;
 use super::{of_file, path, reading_files, text, READ_LIMIT};
 use async_trait::async_trait;
-use caelumora_agents::tool::{Invocation, Tool, ToolError, ToolOutput, ToolResult};
-use caelumora_agents::turn::Turn;
+use caelumora_agent_internal::tool::{Invocation, Tool, ToolError, ToolOutput, ToolResult};
+use caelumora_agent_internal::turn::Turn;
 use caelumora_api::operation::{self, Operation};
 use caelumora_api::workspace::files::{WorkspaceFilesReader, WorkspacePath};
 use caelumora_domain::operation::{

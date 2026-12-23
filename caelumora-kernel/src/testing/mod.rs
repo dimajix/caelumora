@@ -589,8 +589,8 @@ impl World {
     }
 
     /// The world with `plugins` (issue 323) and `libraries` (issue 516), and the component kinds
-    /// `register` adds besides the built-in ones. It runs no agent unless a library brings them:
-    /// in the agents' tests, `caelumora_agents::library::AgentsLibrary` does (issues 370, 373).
+    /// `register` adds besides the built-in ones. It runs no agent unless a library brings them: in
+    /// the agents' tests, the kinds' own (`InternalAgentLibrary`, `ExternalAgentLibrary`) do.
     pub async fn with(
         plugins: Vec<Arc<dyn Plugin>>,
         libraries: Vec<Arc<dyn Library>>,
@@ -1069,7 +1069,7 @@ pub async fn approval_put(watch: &mut ChannelWatch) -> InquiryId {
 
 /// The component kinds a test builds components with that has no kernel: the kernel's own
 /// (`ComponentRegistry::built_in`), built by `component::testing::builder_of`. Those of an agent
-/// and a model are the agents' tests' (`caelumora_agents::testing::test_registry`, issue 370).
+/// and a model are the agents' tests' (`caelumora_agent_internal::testing::test_registry`).
 pub fn test_registry() -> ComponentRegistry {
     ComponentRegistry::built_in().expect("the kernel's kinds registered once")
 }

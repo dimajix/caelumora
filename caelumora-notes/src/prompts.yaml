@@ -1,6 +1,6 @@
 # The texts of an agent's notes (issues 17, 51, 57, 607), namespace `notes`: templates of
-# `minijinja`, rendered by `PromptCatalogue`; the conventions are those of the agents' file
-# (`caelumora-agents/src/prompts.yaml`). Names of tools are values.
+# `minijinja`, rendered by `PromptCatalogue`; the conventions are those of the prompt parts' file
+# (`caelumora-agent-body/src/prompts.yaml`). Names of tools are values.
 
 # `notes`: the agent's `own` notes and those of the `others` by `name`, each
 # note by `id` and `text`; the tools `write`, `update` and `revoke`.

@@ -2,6 +2,7 @@
 //! one that answers in turns of its own (`Turns`), and the context an actor answers in
 //! (`Answering`).
 
+use crate::component::ComponentContainer;
 use crate::runtime::ActorRuntime;
 use crate::transport::{EventReceiver, EventSender};
 use anyhow::{Context, Result};
@@ -35,26 +36,30 @@ pub enum Threads {
     One,
 }
 
-/// What builds the actor of an agent of one kind: from its runtime alone (issue 516), which
-/// holds the agent, its personality and the channel it takes part in.
-pub type AgentFactory =
-    Box<dyn Fn(Arc<dyn ActorRuntime>) -> BoxFuture<'static, Result<Box<dyn Actor>>> + Send + Sync>;
+/// What builds the actor of an agent of one kind: from its runtime, which holds the agent, its
+/// personality and the channel it takes part in, and its components, which the kernel built for
+/// its kind's facets, on its kind's defaults.
+pub type AgentFactory = Box<
+    dyn Fn(Arc<dyn ActorRuntime>, ComponentContainer) -> BoxFuture<'static, Result<Box<dyn Actor>>>
+        + Send
+        + Sync,
+>;
 
-/// The factory of `build`, which builds the actor of an agent from its runtime.
+/// The factory of `build`, which builds the actor of an agent from its runtime and its components.
 pub fn agent_factory<F, Fut>(build: F) -> AgentFactory
 where
-    F: Fn(Arc<dyn ActorRuntime>) -> Fut + Send + Sync + 'static,
+    F: Fn(Arc<dyn ActorRuntime>, ComponentContainer) -> Fut + Send + Sync + 'static,
     Fut: Future<Output = Result<Box<dyn Actor>>> + Send + 'static,
 {
-    Box::new(move |runtime| Box::pin(build(runtime)))
+    Box::new(move |runtime, components| Box::pin(build(runtime, components)))
 }
 
 /// An actor of a channel as the channel runs it: a participant's, or one of the channel's internal
 /// actors, which are no participants (see CHANNELS.md). The kernel's own are the user's, the
-/// approver's and a thread's delegate; an agent's is built by its kind (`AgentKinds`, issue 370).
-/// Public, so that a kind of agent can be built in a crate of its own; its control methods - `run`,
-/// `stop`, `end`, and those of its turns (`Turns`) - check nothing and are called by the channel
-/// alone, as the consequence of an act that was checked (SECURITY.md).
+/// approver's and a thread's delegate; an agent's is built by its kind (`AgentKinds`), through the
+/// kernel's `AgentBuilder`. Public, so that a kind of agent can be built in a crate of its own; its
+/// control methods - `run`, `stop`, `end`, and those of its turns (`Turns`) - check nothing and are
+/// called by the channel alone, as the consequence of an act that was checked (SECURITY.md).
 #[async_trait]
 pub trait Actor: Any + Debug + Send + Sync {
     fn id(&self) -> ActorId;

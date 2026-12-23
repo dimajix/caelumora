@@ -1,7 +1,7 @@
 //! The built-in command group `agent` (issue 560): the commands on the agents of a session -
 //! `agent list`, `create`, `delete`, `wakeup`, `cancel` and `usage` -, contributed by one
-//! component, one file per command. The commands an agent carries out itself are its own
-//! (`caelumora_agents::command`).
+//! component, one file per command. The commands an agent carries out itself are calls of its own
+//! operations (`Invokers`).
 
 mod cancel;
 mod create;

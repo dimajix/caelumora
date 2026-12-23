@@ -1,9 +1,8 @@
-//! An agent whose answers are scripted (issue 370): an actor of a kind of
-//! agent, registered in place of the agents' library's (`ScriptedAgents`),
-//! with nothing of an agent's logic - no model, no tools, no turn - for the
-//! tests of what a channel, a session and the views do with an agent among
-//! their participants. It tells where it stands, begins and ends its answers
-//! as an agent does, and keeps what it hears.
+//! An agent whose answers are scripted: an actor of a kind of agent, registered in place of those
+//! of the agents' libraries (`ScriptedAgents`), with nothing of an agent's logic - no model, no
+//! tools, no turn - for the tests of what a channel, a session and the views do with an agent among
+//! their participants. It tells where it stands, begins and ends its answers as an agent does, and
+//! keeps what it hears.
 
 use anyhow::Result;
 use async_trait::async_trait;
@@ -14,6 +13,7 @@ use caelumora_api::transport::{EventReceiver, EventSender};
 use caelumora_domain::actor::{ActorEvent, ActorId, ActorState, Envelope};
 use caelumora_domain::agent::PersonalityKind;
 use caelumora_domain::channel::ThreadId;
+use caelumora_domain::component::ComponentConfig;
 use caelumora_domain::message::{Message, MessageId, MessageRole};
 use caelumora_domain::turn::GivenUpReason;
 use caelumora_domain::value::name::Name;
@@ -37,8 +37,8 @@ pub enum Script {
     Hangs,
 }
 
-/// Scripted agents in place of the agents' library's, as a library: every
-/// agent, of either kind, is a `ScriptedAgent` that follows the script.
+/// Scripted agents in place of those of the agents' libraries, as a library: every agent, of either
+/// kind, is a `ScriptedAgent` that follows the script.
 #[derive(Debug, Clone)]
 pub struct ScriptedAgents(pub Script);
 
@@ -50,11 +50,17 @@ impl Library for ScriptedAgents {
     fn register(&self, library: &mut dyn LibraryBuilder) -> Result<()> {
         for kind in [PersonalityKind::Internal, PersonalityKind::External] {
             let script = self.0.clone();
-            let factory = agent_factory(move |runtime| {
+            let factory = agent_factory(move |runtime, _| {
                 let script = script.clone();
                 async move { Ok(Box::new(ScriptedAgent::new(runtime, script)) as Box<dyn Actor>) }
             });
-            library.register_agent_kind(kind, &[], Threads::Several, factory)?;
+            library.register_agent_kind(
+                kind,
+                &[],
+                ComponentConfig::default(),
+                Threads::Several,
+                factory,
+            )?;
         }
         Ok(())
     }

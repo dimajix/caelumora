@@ -2,7 +2,7 @@
 //! agent run here is and what it has produced and staged so far, stored with
 //! the agent's `AgentChannelState` while it runs. What a turn does to that
 //! state when it begins, says something and ends are rules of the agent's
-//! `AgentChannel`, on the agent side (`caelumora-agents`, issue 653:
+//! `AgentChannel`, on the agent side (`caelumora-agent-body`:
 //! `begin_turn`, `said`, `finish_turn`, `give_up_turn`).
 //! What it says is not kept here: it goes into the agent's transcript and
 //! history as it is said (issue 260). What it stages for a system service it

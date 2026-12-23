@@ -10,11 +10,11 @@ use super::client::{FetchError, Refusal};
 use super::WEB_FETCH_KIND;
 use crate::NAMESPACE;
 use async_trait::async_trait;
-use caelumora_agents::tool::{
+use caelumora_agent_internal::tool::{
     page_of, page_parameters, Invocation, KeepWholeAbove, TextPosition, Tool, ToolError,
     ToolOutput, ToolResult,
 };
-use caelumora_agents::turn::Turn;
+use caelumora_agent_internal::turn::Turn;
 use caelumora_api::operation::{arguments, described, Operation};
 use caelumora_domain::approval::{ArgumentMatcher, ToolMatcher};
 use caelumora_domain::confidentiality::Classification;
@@ -187,14 +187,14 @@ mod tests {
     use crate::testing::prompts;
     use axum::routing::get;
     use axum::Router;
-    use caelumora_agents::agent_channel::AgentChannel;
-    use caelumora_agents::library::AgentsLibrary;
-    use caelumora_agents::testing::{
-        calling, detached_actor_runtime, register_scripted, saying, turn, world as agents_world,
-        ONCE_MODEL_KIND,
+    use caelumora_agent_body::agent_channel::AgentChannel;
+    use caelumora_agent_internal::testing::detached_actor_runtime;
+    use caelumora_agent_internal::testing::InternalAgents;
+    use caelumora_agent_internal::testing::{
+        calling, register_scripted, saying, turn, world as agents_world, ONCE_MODEL_KIND,
     };
-    use caelumora_agents::tool::{ApprovalMode, ToolProvider};
-    use caelumora_agents::turn::TurnUnderWay;
+    use caelumora_agent_internal::tool::{ApprovalMode, ToolProvider};
+    use caelumora_agent_internal::turn::TurnUnderWay;
     use caelumora_api::component::{ComponentFacets, ComponentKind};
     use caelumora_domain::actor::ActorEvent;
     use caelumora_domain::agent::{AgentId, Personality};
@@ -406,7 +406,7 @@ mod tests {
         let port = server().await;
         let world = World::configured(
             Vec::new(),
-            vec![Arc::new(AgentsLibrary)],
+            vec![Arc::new(InternalAgents)],
             |_| Ok(()),
             |config| {
                 config.attachments.max_per_message = 1;
@@ -433,7 +433,7 @@ mod tests {
         ];
         let world = World::with(
             Vec::new(),
-            vec![Arc::new(AgentsLibrary), Arc::new(AttachmentToolLibrary)],
+            vec![Arc::new(InternalAgents), Arc::new(AttachmentToolLibrary)],
             |registry| {
                 register_scripted(registry, ONCE_MODEL_KIND, answers)?;
                 registry.register(

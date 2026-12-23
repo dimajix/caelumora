@@ -404,7 +404,7 @@ impl ChannelLoop {
                     }
                 }
             };
-            let several = resolved.takes_part_in_several_threads(&self.agent_kinds);
+            let several = resolved.takes_part_in_several_threads(self.agent_builder.kinds());
             if !self.state.draws_in(id, thread, several).await {
                 continue;
             }

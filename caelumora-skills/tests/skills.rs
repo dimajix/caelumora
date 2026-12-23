@@ -8,15 +8,15 @@
     reason = "test code: what fails here fails the test that runs it"
 )]
 
-use caelumora_agents::agent_channel::AgentChannel;
-use caelumora_agents::library::AgentsLibrary;
-use caelumora_agents::prompt::{Prompt, PromptProvider};
-use caelumora_agents::testing::{
+use caelumora_agent_body::agent_channel::AgentChannel;
+use caelumora_agent_body::prompt::{Prompt, PromptProvider};
+use caelumora_agent_internal::testing::InternalAgents;
+use caelumora_agent_internal::testing::{
     self as agent_testing, activities_until_the_turn_ends, described_tools, register_scripted,
     saying, tool_named,
 };
-use caelumora_agents::tool::{Invocation, ToolError, ToolOutput, ToolProvider, ToolResult};
-use caelumora_agents::turn::TurnUnderWay;
+use caelumora_agent_internal::tool::{Invocation, ToolError, ToolOutput, ToolProvider, ToolResult};
+use caelumora_agent_internal::turn::TurnUnderWay;
 use caelumora_api::reader::ViewError;
 use caelumora_compaction::component::COMPACTION_KIND;
 use caelumora_compaction::library::CompactionLibrary;
@@ -77,7 +77,7 @@ use std::sync::Arc;
 async fn world() -> World {
     World::with(
         vec![Arc::new(SkillsPlugin)],
-        vec![Arc::new(AgentsLibrary), Arc::new(SkillsLibrary)],
+        vec![Arc::new(InternalAgents), Arc::new(SkillsLibrary)],
         |_| Ok(()),
     )
     .await
@@ -577,7 +577,7 @@ async fn a_compaction_gives_again_the_skills_given_in_the_part_it_replaces_that_
     ];
     let world = World::with(
         vec![Arc::new(SkillsPlugin)],
-        vec![Arc::new(AgentsLibrary), Arc::new(SkillsLibrary), Arc::new(CompactionLibrary)],
+        vec![Arc::new(InternalAgents), Arc::new(SkillsLibrary), Arc::new(CompactionLibrary)],
         |registry| register_scripted(registry, "scripted", script),
     )
     .await;
@@ -843,7 +843,7 @@ async fn with_a_skilled_agent() -> (World, Arc<SessionLoop>, Arc<ChannelLoop>, A
 {
     let world = World::with(
         vec![Arc::new(SkillsPlugin)],
-        vec![Arc::new(AgentsLibrary), Arc::new(SkillsLibrary)],
+        vec![Arc::new(InternalAgents), Arc::new(SkillsLibrary)],
         |registry| {
             register_scripted(registry, "silent", vec![Message::new(Classification::PUBLIC)])
         },
@@ -1017,7 +1017,7 @@ async fn with_a_writing_agent(
     };
     let world = World::with(
         vec![Arc::new(SkillsPlugin)],
-        vec![Arc::new(AgentsLibrary), Arc::new(SkillsLibrary)],
+        vec![Arc::new(InternalAgents), Arc::new(SkillsLibrary)],
         |registry| register_scripted(registry, "writing", vec![call]),
     )
     .await;

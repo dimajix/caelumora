@@ -1,6 +1,6 @@
 # The texts sub-agents give a model (issue 558), namespace `subagents`: templates of `minijinja`,
-# rendered by `PromptCatalogue`; the conventions are those of the agents' file
-# (`caelumora-agents/src/prompts.yaml`). Names of tools are values. The operations are the
+# rendered by `PromptCatalogue`; the conventions are those of the prompt parts' file
+# (`caelumora-agent-body/src/prompts.yaml`). Names of tools are values. The operations are the
 # session's (issue 690), built once for a session: their texts are read in the default variant.
 
 # What a model is told of the operations, by the names it calls them by

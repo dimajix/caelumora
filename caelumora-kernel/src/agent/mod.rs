@@ -1,5 +1,5 @@
-//! An agent as the kernel works with it, apart from the actor that runs it in a channel, which its
-//! kind builds (`crate::session::actor::AgentKinds`).
+//! An agent as the kernel works with it, apart from the actor that runs it in a channel, which the
+//! `AgentBuilder` builds by its kind (`crate::session::actor::AgentBuilder`).
 //!
 //! The `AgentManager` owns the agents' lifecycle, making one as its `AgentSpec` asks, and hands out
 //! what this instance holds of each: its `AgentController`, the one writer of its document, and the

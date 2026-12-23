@@ -8,9 +8,9 @@ use axum::http::{header, StatusCode};
 use axum::response::IntoResponse;
 use axum::routing::{get, patch};
 use axum::{Json, Router};
-use caelumora_agents::library::AgentsLibrary;
-use caelumora_agents::testing::{described_tools, executed_anywhere, offered_anywhere};
-use caelumora_agents::tool::{ToolError, ToolProvider};
+use caelumora_agent_internal::testing::InternalAgents;
+use caelumora_agent_internal::testing::{described_tools, executed_anywhere, offered_anywhere};
+use caelumora_agent_internal::tool::{ToolError, ToolProvider};
 use caelumora_domain::agent::Personality;
 use caelumora_domain::component::{ComponentConfig, ComponentDescriptor};
 use caelumora_domain::confidentiality::{Classification, Confidentiality};
@@ -98,7 +98,7 @@ async fn start_server() -> String {
 fn kernel(store: &Persistence) -> Arc<Kernel> {
     TestKernel {
         store: store.clone(),
-        libraries: vec![Arc::new(AgentsLibrary), Arc::new(OpenApiToolLibrary)],
+        libraries: vec![Arc::new(InternalAgents), Arc::new(OpenApiToolLibrary)],
         ..Default::default()
     }
     .build()
@@ -290,7 +290,7 @@ async fn an_answer_above_the_bound_is_kept_whole() {
 async fn the_document_is_read_in_the_name_of_whoever_acts() {
     let world = World::with(
         Vec::new(),
-        vec![Arc::new(AgentsLibrary), Arc::new(OpenApiToolLibrary)],
+        vec![Arc::new(InternalAgents), Arc::new(OpenApiToolLibrary)],
         |_| Ok(()),
     )
     .await;

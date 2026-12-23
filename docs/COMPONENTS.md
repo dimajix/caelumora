@@ -24,14 +24,14 @@ turn is in [AGENT-TURN.md](AGENT-TURN.md).
     (`KernelBuilder::components`), a library through a `LibraryComponents`, and a test its own
     before the plugins (`TestKernel::components`). The registry keeps who registered each kind and
     declared each single, so that a library's are known as such (issue 516). A kind is registered
-    under its name once, and a single declared once: one registered or declared again - by a
-    plugin, a library, the kernel or a test alike - is refused at once and the first kept, as
-    everything registered is (see [PLUGINS.md](PLUGINS.md#what-a-plugin-is)). A test's kernel
-    registers a model that is not to be asked after its plugins and libraries, where none of them
-    declares one. A test that builds components without a kernel starts from
-    `caelumora_kernel::testing::test_registry`, or the agents'
-    `caelumora_agents::testing::test_registry`, with a model that is not to be asked as the default,
-    and builds them with `caelumora_kernel::component::testing::builder_of`.
+    under its name once, and a single declared once: one registered or declared again - by a plugin,
+    a library, the kernel or a test alike - is refused at once and the first kept, as everything
+    registered is (see [PLUGINS.md](PLUGINS.md#what-a-plugin-is)). A test's kernel registers a model
+    that is not to be asked after its plugins and libraries, where none of them declares one. A test
+    that builds components without a kernel starts from `caelumora_kernel::testing::test_registry`,
+    or the agents' `caelumora_agent_internal::testing::test_registry`, with a model that is not to
+    be asked as the default, and builds them with
+    `caelumora_kernel::component::testing::builder_of`.
 *   **`ComponentBuilder`** builds the container of a configuration against the registry: it
     resolves its `ref`s in the store of the bundles and asks the secrets whether its credentials
     may be used, and checks all of it before anything is built. The kernel holds it
@@ -217,7 +217,7 @@ it (issue 337):
 | channel | `Moderator` | `ChannelLoop::COMPONENT_FACETS` |
 | session | `CommandProvider`, `FunctionProvider` | `CommandExecutor::COMPONENT_FACETS`, built with the global commands (`Kernel::new_command_executor`) |
 
-An agent's closure thus holds the `PromptProvider`s its default `turn_context` needs, and,
+An agent's closure thus holds the `PromptProvider`s its kind's default `turn_context` needs, and,
 if it lists `compaction`, the `CompactionStrategy` and the `KnowledgeRestorer`s that component
 needs - its default strategy `summary_compaction` - and the `LanguageModelClient` that one needs in
 turn.
@@ -227,11 +227,13 @@ turn.
 Of some facets an agent has exactly one: the `ContextProvider`, the `LanguageModelClient`, the
 `ModelProfileProvider` and the `CompactionStrategy`; an external agent exactly one `ExternalAgent`
 and one `ModelProfileProvider`; a channel exactly one `Moderator` and one `ResponderPolicy`, built
-for each of its threads (see [CHANNELS.md](CHANNELS.md#its-threads)). They
-are registered with `ComponentRegistry::single` by the module that holds the default kind: the
+for each of its threads (see [CHANNELS.md](CHANNELS.md#its-threads)). They are registered with
+`ComponentRegistry::single` by the module that holds the default kind, if there is one: the
 `LanguageModelClient` and the `ModelProfileProvider` by the plugin `caelumora-model`, whose kind
-`language_model` is the default of both (issue 520); the `ExternalAgent` by the agents' library,
-without one.
+`language_model` is the default of both (issue 520); the `ExternalAgent` by `ExternalAgentLibrary`
+and the `ContextProvider` by `AgentBodyLibrary`, without one. Each kind of agent gives its
+`ContextProvider`'s default as it is registered (`LibraryBuilder::register_agent_kind`); an
+`ExternalAgent` has none.
 
 The `ModelProfileProvider` says how the agent's model is given its context (issue 57): the
 `ModelProfile` - which reasoning it is given back, how senders are marked, how many images it is
@@ -247,13 +249,16 @@ its components are built, and keeps it with every turn.
     always named. A container asked for it that provides none fails then; nothing is checked
     beforehand.
 *   What a container's single is, is known without building it (`ComponentRegistry::kind_of`) -
-    unless the container refers to a component bundle, which might provide it.
-*   The default comes from, in this order: the container's own component; the defaults the container
-    was built with (an external agent's actor gives its `ContextProvider` so,
-    `external_context`); the configuration (`AppConfig::component_defaults`, see
-    [CONFIGURATION.md](CONFIGURATION.md)); and finally the kind it was registered with. A single
-    is declared once: a default for every container is replaced by the configuration, which the
-    operator writes, never by a plugin or a library declaring the single again.
+    unless the container refers to a component bundle, which might provide it, or the default is the
+    container's own, which only its builder is given.
+*   The default comes from, in this order: the container's own component; the configuration
+    (`AppConfig::component_defaults`, see [CONFIGURATION.md](CONFIGURATION.md)); the defaults the
+    container was built with, those of its owner's kind (an agent's `ContextProvider`, which is
+    `turn_context` for an agent run here and `external_context` for an external one, registered with
+    its kind, `LibraryBuilder::register_agent_kind`); and finally the kind it was declared with. The
+    configuration comes before the code's defaults, since the operator writes it. A single is
+    declared once: a default for every container is replaced by the configuration, never by a plugin
+    or a library declaring the single again.
 *   A default may provide several singles - a model, its client and its profile (issue 57) - as
     long as no other default provides one of them too. It is built once for all of them: a
     container keeps its defaults by the component, not by the facet asked for.
@@ -289,14 +294,15 @@ personalities:                   # of the seed
     An `endpoint` given takes nothing of the default's along - not its `timeout_secs`, and not an
     `auth`, so that a secret the default sends to its server is never sent where a personality
     points it.
-*   The default is found among the defaults the container was built with first (an external
-    agent's `ContextProvider`), then among the configuration's. One that is not configured keeps
-    the component from being built, with a message that names it: a seed that builds on `model`
-    needs a configuration whose default has that id.
+*   The default is found among the configuration's first, then among the defaults the container was
+    built with (those of an agent's kind). One that is not configured keeps the component from being
+    built, with a message that names it: a seed that builds on `model` needs a configuration whose
+    default has that id.
 *   It may stand in a component bundle as well; there it builds on the defaults of the container
     that includes the bundle. A default cannot build on a default itself.
 *   What the container was built from (`ComponentContainer::components`) shows the component as it
-    is built, its params merged; `ComponentRegistry::kind_of` tells the default's kind.
+    is built, its params merged; `ComponentRegistry::kind_of` tells the default's kind, if it is the
+    configuration's.
 
 ### Parameters
 
@@ -325,14 +331,15 @@ between them they hold:
 *   in whose name the graph is built, which the `BuildContext` holds as an `Acting` and the graph
     keeps - never a `ComponentContext`, so that no component is given it (issue 516) - for an
     agent's components the agent's own, with its owner's rights, as the controllers hold them when
-    the graph is planned (`ActorRuntime::build_components`); for a channel's components and a
-    session's commands the owner's, given once, with their roles as they are when it is built
-    (`acting::owner_context`). The graph resolves every `ref` in its context; a component
-    is not given it: what it asks it asks in the context of the act it serves - a tool in its
-    turn's, a moderator in the event's it routes -, one context per piece of work. One component of
-    a plugin is the exception: the agent's model (`language_model` of `caelumora-model`, issue 520)
-    is given the `Acting` as a service and keeps it, a handle that builds the context of each of its
-    calls when the call is made - one no library can name, since it does not link the kernel;
+    the graph is planned, before its actor is built (`AgentBuilder::build`); for a channel's
+    components and a session's commands the owner's, given once, with their roles as they are when
+    it is built (`acting::owner_context`). The graph resolves every `ref` in its context; a
+    component is not given it: what it asks it asks in the context of the act it serves - a tool in
+    its turn's, a moderator in the event's it routes -, one context per piece of work. One component
+    of a plugin is the exception: the agent's model (`language_model` of `caelumora-model`,
+    issue 520) is given the `Acting` as a service and keeps it, a handle that builds the context of
+    each of its calls when the call is made - one no library can name, since it does not link the
+    kernel;
 *   the services of the kernel its kind declares it uses - for a component of the kernel the
     policies, the `SecretManager`, the `AgentManager`; the prompt catalogue - by type, not as fields
     of the context, so that a new service needs no new field and no component is given one it does
@@ -357,20 +364,21 @@ the call (issue 516).
 
 ## Writing a component
 
-The built-in components live **one file per component kind**, named after the kind
-(`ask_user.rs`, `planning.rs`, ...), in the module of the facet that is their purpose. Those of
-`command/` and `moderator/` are the kernel's own, in `caelumora-kernel/src/session/`
-(`ComponentRegistry::built_in`); the others are an agent's, in `caelumora-agents/src/`, registered
-by the agents' library (`caelumora_agents::library::register_components`, issue 370). That module's
-`mod.rs` holds the facet trait and `register_all`; beside the components' files stand the modules
-of what goes with the facet, what consumes it among them, such as the `ToolExecutor`
-(`tool/executor.rs`):
+The built-in components live **one file per component kind**, named after the kind (`ask_user.rs`,
+`planning.rs`, ...), in the module of the facet that is their purpose. Those of `command/` and
+`moderator/` are the kernel's own, in `caelumora-kernel/src/session/`
+(`ComponentRegistry::built_in`); the others are an agent's, in `caelumora-agent-body/src/` and the
+crate of each kind (`caelumora-agent-internal/src/`, `caelumora-agent-external/src/`), registered by
+the agents' libraries (issue 370): the prompt parts any agent may have by `AgentBodyLibrary`, each
+kind's own by the library of its kind. That module's `mod.rs` holds the facet trait and
+`register_all`; beside the components' files stand the modules of what goes with the facet, what
+consumes it among them, such as the `ToolExecutor` (`tool/executor.rs`):
 
 | Module | Components |
 |---|---|
 | `tool/` | components that give tools (`ask_user`, `sleep`, ...), and what tools share - the bridge by which functions are tools among it (`functions.rs`) |
 | `command/` | command providers (`help`, and the command groups `participant`, `agent` and `channel`) |
-| `prompt/` | prompt providers (`system_prompt`, `channel_participants`, ...) and the context providers (`turn_context`, `external_context`), with what their parts share (`Prompt`) and the agents' texts in the prompt catalogue (`PROMPTS`) |
+| `prompt/` | prompt providers (`system_prompt`, `channel_participants`, ...) and the context providers (`turn_context`, `external_context`), with what their parts share (`Prompt`) |
 | `moderator/` | the moderator and its responder policies |
 | `external/` | the facet through which an external agent is reached, and no kind: each protocol is a library (`a2a_agent` in `caelumora-a2a`) |
 | `components/` | everything else, and every component that offers several facets |
@@ -555,7 +563,7 @@ text.
 | `artifacts` | `ToolProvider` | `requires_approval` (`true`; `false` - `"unless_read_only"` asks too, since publishing changes what is kept), `description` (built in) | Of the library of `caelumora-artifacts` (`ArtifactsLibrary`), registered where it is joined. `publish_artifact`: a file of the session's workspace published as a version of an artifact, kept beyond the workspace ([TOOLS.md](TOOLS.md#artifacts)). Offered where the turn may use a workspace in its channel and a storage of content is configured. |
 | `system_prompt` | `PromptProvider` | `prompt` (required), `title` (none; required at `given`), `position` (`start`), `classification` (public) | A fixed prompt part, under `[title]` if one is named. |
 | `channel_briefing` | `PromptProvider` | `position` (`start`) | Tells the agent the names and ids of its session and channel and what they are for, as their owners wrote it ([AGENT-TURN.md](AGENT-TURN.md#the-session-and-channel)). |
-| `program_log` | `PromptProvider` | `position` (`start`) | Of `ProgramLibrary` in `caelumora-agents`, which a program lists with the file it logs to - the terminal does: tells the agent that file, what it holds, and the ids of its session and channel to look for there ([AGENT-TURN.md](AGENT-TURN.md#the-programs-log)). |
+| `program_log` | `PromptProvider` | `position` (`start`) | Of `ProgramLibrary` in `caelumora-agent-body`, which a program lists with the file it logs to - the terminal does: tells the agent that file, what it holds, and the ids of its session and channel to look for there ([AGENT-TURN.md](AGENT-TURN.md#the-programs-log)). |
 | `store_directories` | `PromptProvider` | `position` (`start`) | Tells the agent the directory the program keeps its data below and those of its session and channel, where a backend beside the stores tells where they keep what lies in a scope - `home` has one -, else nothing ([AGENT-TURN.md](AGENT-TURN.md#where-the-program-keeps-its-data)). Reads the kernel's `StoreDirectoriesReader`. |
 | `channel_language` | `PromptProvider` | `position` (`start`) | Tells the agent the language its channel's conversation is held in ([AGENT-TURN.md](AGENT-TURN.md#the-channels-language)). |
 | `current_time` | `PromptProvider` | `position` (`before_turn_input`) | Tells the agent the current date and time in its session's time zone ([AGENT-TURN.md](AGENT-TURN.md#the-current-time)). |

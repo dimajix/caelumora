@@ -11,8 +11,8 @@
 
 use crate::extension::{MemoryReader, MemoryWriter};
 use crate::memory::{MemoryChange, MemoryId};
-use caelumora_agents::tool::{ToolError, ToolResult};
-use caelumora_agents::turn::Turn;
+use caelumora_agent_internal::tool::{ToolError, ToolResult};
+use caelumora_agent_internal::turn::Turn;
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::ledger::Change;
 use std::sync::Arc;

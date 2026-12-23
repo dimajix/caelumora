@@ -56,8 +56,8 @@ pub(super) struct Graph {
     asked: Vec<TypeKey>,
     planned: Vec<Planned>,
     states: Mutex<Vec<State>>,
-    /// The defaults of singles for this graph alone, in place of the
-    /// registry's (`ComponentBuilder::build_with_defaults`).
+    /// The defaults of singles for this graph alone, after the configuration's
+    /// (`ComponentBuilder::build_with_defaults`).
     own_defaults: HashMap<TypeId, ComponentDescriptor>,
     /// The defaults built for singles no component of the graph provides,
     /// by their ids: a default that provides several singles is built once
@@ -68,7 +68,7 @@ pub(super) struct Graph {
 impl Graph {
     /// The container of `planned` - a configuration planned and checked by the `ComponentBuilder` -
     /// built with the factories of `registry`, each in `context`, for an owner that asks it for
-    /// the facets `asked`, with the defaults `own_defaults` in place of the registry's: a
+    /// the facets `asked`, with the defaults `own_defaults` after the configuration's: a
     /// component asked for by another first, the rest in the order of the configuration.
     ///
     /// # Errors
@@ -413,13 +413,13 @@ mod tests {
         assert!(matches!(not_single, ComponentError::InvalidConfig(_)), "{not_single}");
     }
 
+    /// A container's own defaults replace the kinds its singles were declared with, but not the
+    /// configuration's: the one who runs the program has the last word.
     #[tokio::test]
-    async fn a_container_may_have_defaults_of_its_own_in_place_of_the_registrys() {
-        let (mut registry, built) = choices();
-        registry.set_defaults(&make_components(&[("configured", "declared")])).unwrap();
-        let builder = builder_of(registry);
-
-        let own = builder
+    async fn a_container_s_own_defaults_come_after_the_configuration_s() {
+        let (registry, built) = choices();
+        let unconfigured = builder_of(registry);
+        let own = unconfigured
             .build_with_defaults(
                 &make_components(&[]),
                 &make_components(&[("its_own", "other")]),
@@ -431,7 +431,26 @@ mod tests {
         assert_eq!(
             own.one::<dyn Choice>().await.unwrap().id,
             "its_own",
-            "in place of the configuration's too"
+            "in place of the kind declared"
+        );
+        assert_eq!(built.load(Ordering::SeqCst), 0, "the kind declared is not built");
+
+        let (mut registry, _) = choices();
+        registry.set_defaults(&make_components(&[("configured", "other")])).unwrap();
+        let builder = builder_of(registry);
+        let configured = builder
+            .build_with_defaults(
+                &make_components(&[]),
+                &make_components(&[("its_own", "other")]),
+                ASKED,
+                &test_context(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            configured.one::<dyn Choice>().await.unwrap().id,
+            "configured",
+            "the configuration's comes first"
         );
         let mine = builder
             .build_with_defaults(
@@ -445,9 +464,8 @@ mod tests {
         assert_eq!(
             mine.one::<dyn Choice>().await.unwrap().id,
             "mine",
-            "what the container configures still comes first"
+            "what the container configures comes before every default"
         );
-        assert_eq!(built.load(Ordering::SeqCst), 0, "no other default is built");
 
         let refused = builder
             .build_with_defaults(
@@ -465,7 +483,7 @@ mod tests {
 
     /// A default that provides two singles - a model, its client and its
     /// profile - is built once and serves both, whether it is the kind
-    /// declared or the configuration's.
+    /// declared or the container's own.
     #[tokio::test]
     async fn a_default_of_two_singles_is_built_once_for_both() {
         let mut registry = ComponentRegistry::default();
@@ -505,7 +523,7 @@ mod tests {
             .unwrap();
         assert_eq!(configured.one::<dyn Choice>().await.unwrap().id, "model");
         assert_eq!(configured.one::<dyn Other>().await.unwrap().id, "model");
-        assert_eq!(built.load(Ordering::SeqCst), 2, "the configuration's, once as well");
+        assert_eq!(built.load(Ordering::SeqCst), 2, "the container's own, once as well");
     }
 
     #[tokio::test]

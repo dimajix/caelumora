@@ -25,7 +25,7 @@ kernel = [
     "dep:anyhow",
 ]
 # The component and the library: the agent side.
-library = ["api", "dep:caelumora-agents", "dep:anyhow", "dep:serde_json"]
+library = ["api", "dep:caelumora-agent-body", "dep:caelumora-agent-internal", "dep:anyhow", "dep:serde_json"]
 # The routes, and how the plugin's errors are answered.
 server = ["kernel", "dep:caelumora-rest-server", "dep:axum"]
 
@@ -42,7 +42,8 @@ caelumora-entity = { workspace = true, optional = true }
 caelumora-events = { workspace = true, optional = true }
 caelumora-store = { workspace = true, optional = true }
 caelumora-security = { workspace = true, optional = true }
-caelumora-agents = { workspace = true, optional = true }
+caelumora-agent-body = { workspace = true, optional = true }
+caelumora-agent-internal = { workspace = true, optional = true }
 caelumora-rest-server = { workspace = true, optional = true }
 axum = { workspace = true, optional = true }
 async-trait = { workspace = true, optional = true }
@@ -54,7 +55,8 @@ serde_json = { workspace = true, optional = true }
 [dev-dependencies]
 caelumora-security = { workspace = true, features = ["test-support"] }
 caelumora-store = { workspace = true, features = ["test-support"] }
-caelumora-agents = { workspace = true, features = ["test-support"] }
+caelumora-agent-body = { workspace = true, features = ["test-support"] }
+caelumora-agent-internal = { workspace = true, features = ["test-support"] }
 caelumora-kernel = { workspace = true, features = ["test-support"] }
 caelumora-groups.workspace = true
 tokio = { workspace = true, features = ["full"] }

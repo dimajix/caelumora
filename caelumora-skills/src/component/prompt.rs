@@ -8,8 +8,8 @@ use crate::extension::SkillError;
 use crate::skill::Skill;
 use crate::NAMESPACE;
 use async_trait::async_trait;
-use caelumora_agents::prompt::{ContextError, Prompt, PromptPosition, PromptProvider};
-use caelumora_agents::situation::Situation;
+use caelumora_agent_body::prompt::{ContextError, Prompt, PromptPosition, PromptProvider};
+use caelumora_agent_body::situation::Situation;
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::prompt_catalogue::{context, PromptError};
 
@@ -68,7 +68,7 @@ impl PromptProvider for SkillsComponent {
 mod tests {
     use super::*;
     use anyhow::Error;
-    use caelumora_agents::error::user_message;
+    use caelumora_agent_body::error::user_message;
     use caelumora_domain::store::StoreError;
 
     #[test]

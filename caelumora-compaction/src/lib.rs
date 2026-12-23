@@ -1,8 +1,8 @@
 //! Compaction (issues 16, 464): an agent's context replaced by a shorter one when it grows too long
 //! for its model, as a library of its own (`library::CompactionLibrary`).
 //!
-//! When a context is compacted and how are kept apart. The [`component`] - `compaction` -
-//! compacts the agent's context on its own, as an activity (`caelumora_agents::activity`, issue
+//! When a context is compacted and how are kept apart. The [`component`] - `compaction` - compacts
+//! the agent's context on its own, as an activity (`caelumora_agent_internal::activity`, issue
 //! 284), once it fills a share of its model's size, and offers the operation `compact`, which a
 //! person invokes by `/compact @agent` (issue 645); an agent whose personality does not list it
 //! does not compact. What stands in the place of the older part of the context is left to the
@@ -28,8 +28,8 @@ pub mod summary_compaction;
 mod testing;
 
 use async_trait::async_trait;
-use caelumora_agents::situation::Situation;
-use caelumora_agents::turn::Turn;
+use caelumora_agent_body::situation::Situation;
+use caelumora_agent_internal::turn::Turn;
 use caelumora_domain::context::{KnowledgeRef, KnowledgeSource};
 use caelumora_domain::message::{CallMeasures, Message};
 use caelumora_domain::prompt_catalogue::PromptError;

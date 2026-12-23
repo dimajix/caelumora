@@ -257,13 +257,11 @@ component_defaults:
     params:
       sender_format: xml
       sender_style: handle
-#  - id: context
-#    kind: turn_context
 
 # Variants of the texts given to models (issue 57, docs/CONFIGURATION.md):
-# each a directory with a file per namespace it changes - agents.yaml,
+# each a directory with a file per namespace it changes - agent_internal.yaml,
 # kernel.yaml, skills.yaml, ... -, of the form of the file compiled in
-# (caelumora-agents/src/prompts.yaml, say), whose entries it replaces one by
+# (caelumora-agent-internal/src/prompts.yaml, say), whose entries it replaces one by
 # one. `default` overrides the texts for every model. Without this section
 # the texts compiled in are used. Sassy's model is given `gemma4`
 # (examples/seed/personalities/sassy-assistant.yaml).

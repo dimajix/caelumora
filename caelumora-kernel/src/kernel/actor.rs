@@ -21,16 +21,16 @@ use caelumora_security::{AccessPolicy, SecurityContext};
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-/// What a participant's actor runs with (issue 69): the context it acts in, built by the kernel at
-/// every call from what it holds of the participant (`acting_for`, issue 516), and access to what
-/// concerns this actor alone - the controllers of its session and its channel, its channel's
-/// events, the access policy and the managers the kernel's actors use. It is made for one
-/// participant (`ChannelRuntime::participant_runtime`) and hands out nothing about others. The
-/// actors of the kernel - the user's and the approver's - hold it; an agent's actor, on the agent
-/// side, is given the `ActorRuntime` of its agent (`AgentRuntime`), which answers what only an
-/// agent asks - its state, its session to read, what the kernel decides of its work - and asks this
-/// runtime for the rest. What is the kernel's alone - the controllers, the commands of the session,
-/// the channel's loop - is `pub(crate)`.
+/// What a participant's actor runs with: the context it acts in, built by the kernel at every call
+/// from what it holds of the participant (`acting`), and access to what concerns this actor alone -
+/// the controllers of its session and its channel, its channel's events, the access policy and the
+/// managers the kernel's actors use. It is made for one participant
+/// (`ChannelRuntime::participant_runtime`) and hands out nothing about others. The actors of the
+/// kernel - the user's and the approver's - hold it; an agent's actor, on the agent side, is given
+/// the `ActorRuntime` of its agent (`AgentRuntime`), which answers what only an agent asks - its
+/// state, its session to read, what the kernel decides of its work - and asks this runtime for the
+/// rest. What is the kernel's alone - the controllers, the commands of the session, the channel's
+/// loop - is `pub(crate)`.
 #[derive(Debug, Clone)]
 pub struct ParticipantRuntime {
     pub(super) runtime: ChannelRuntime,
@@ -46,13 +46,6 @@ pub struct ParticipantRuntime {
 }
 
 impl ParticipantRuntime {
-    /// The context the actor acts in now, for `initiator` - who began the chain it answers, for the
-    /// record, never for rights (issue 516): built by the kernel at every call, from what it holds
-    /// of the actor (`Acting`), never handed in by the actor.
-    pub(crate) fn acting_for(&self, initiator: ActorId) -> SecurityContext {
-        self.acting.context_for(initiator)
-    }
-
     /// The threads of its channel the actor takes part in now (issues 557, 602).
     pub(crate) fn threads(&self) -> BTreeSet<ThreadId> {
         BTreeSet::clone(&self.threads.load())
@@ -63,6 +56,12 @@ impl ParticipantRuntime {
     /// channel is gone.
     pub(crate) fn origin_of(&self, thread: ThreadId) -> Option<ThreadOrigin> {
         self.channel_loop()?.origin_of(thread)
+    }
+
+    /// In whose name the actor acts, as the kernel holds it: the context it acts in is built of it
+    /// at every call (`Acting::context_for`), never handed in by the actor.
+    pub fn acting(&self) -> &Acting {
+        &self.acting
     }
 
     /// The kernel of the process the participant runs in, which the runtime of its agent answers by
@@ -191,7 +190,7 @@ mod tests {
         let runtime = participant_runtime_in(&main, ActorId::Agent(helper));
         let bob = ActorId::User(world.bob);
 
-        let context = runtime.acting_for(bob);
+        let context = runtime.acting().context_for(bob);
         assert_eq!(
             (context.caller_id, context.principal_id, context.initiator_id),
             (ActorId::Agent(helper), ActorId::User(world.alice), bob),
@@ -199,7 +198,8 @@ mod tests {
         );
         assert_eq!(context.roles, [*STAFF], "with her roles");
         world.take_roles(world.alice).await;
-        assert!(runtime.acting_for(bob).roles.is_empty(), "not any more, at the next call");
+        let roles = runtime.acting().context_for(bob).roles;
+        assert!(roles.is_empty(), "not any more, at the next call");
         world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();
     }
 }

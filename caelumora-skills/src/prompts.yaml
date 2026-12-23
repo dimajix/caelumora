@@ -1,6 +1,6 @@
 # The texts skills give a model (issue 57), namespace `skills`: templates
 # of `minijinja`, rendered by `PromptCatalogue`; the conventions are those of
-# the agents' file (`caelumora-agents/src/prompts.yaml`). Names of tools are
+# the prompt parts' file (`caelumora-agent-body/src/prompts.yaml`). Names of tools are
 # values.
 
 # The catalogue of the `skills` the agent may load here, each by `name` and

@@ -49,7 +49,7 @@ use crate::component::BuildContext;
 use crate::kernel::{owner_context, ChannelRuntime};
 use crate::session::actor::approval::ApproverActor;
 use crate::session::actor::user::UserActor;
-use crate::session::actor::AgentKinds;
+use crate::session::actor::AgentBuilder;
 use crate::session::attachment::AttachmentManager;
 use crate::session::moderator::Moderator;
 use crate::session::SessionError;
@@ -395,7 +395,7 @@ pub struct ChannelLoop {
     /// What the attachments of a message are claimed from (issue 282).
     attachments: Arc<AttachmentManager>,
     /// What builds the actors of its agents, as their kind says (issue 370).
-    agent_kinds: Arc<AgentKinds>,
+    agent_builder: Arc<AgentBuilder>,
     /// The actors of the participants and of the channel's internal actors (issue 420), with the
     /// handles by which a mention names them; changed by `run` alone once it runs (issue 659), as
     /// `threads` is.
@@ -472,7 +472,7 @@ pub(crate) async fn build_channel(runtime: ChannelRuntime) -> Result<Arc<Channel
         agents: Arc::clone(runtime.agent_manager()),
         participation: Arc::clone(runtime.participation()),
         attachments: Arc::clone(runtime.attachment_manager()),
-        agent_kinds: Arc::clone(runtime.agent_kinds()),
+        agent_builder: Arc::clone(runtime.agent_builder()),
         runtime,
         actors: ChannelActors::new(),
         threads: ArcSwap::from_pointee(HashMap::new()),
@@ -897,7 +897,7 @@ impl ChannelLoop {
         Ok(match resolved.kind().clone() {
             ResolvedKind::User(user) => Box::new(UserActor::new(user, participant_runtime).await?),
             ResolvedKind::Agent(agent, personality) => {
-                self.agent_kinds.build(agent, personality, participant_runtime).await?
+                self.agent_builder.build(agent, personality, participant_runtime).await?
             }
             ResolvedKind::Approver(approver) => {
                 Box::new(ApproverActor::new(approver, participant_runtime))

@@ -17,7 +17,9 @@ caelumora-kernel.workspace = true
 caelumora-events.workspace = true
 caelumora-microkernel.workspace = true
 caelumora-security.workspace = true
-caelumora-agents.workspace = true
+caelumora-agent-body.workspace = true
+caelumora-agent-internal.workspace = true
+caelumora-agent-external.workspace = true
 caelumora-logging.workspace = true
 caelumora-rest-server.workspace = true
 caelumora-skills = { workspace = true, default-features = true }
@@ -61,7 +63,7 @@ mime_guess = { workspace = true, optional = true }
 caelumora-security = { workspace = true, features = ["test-support"] }
 caelumora-microkernel = { workspace = true, features = ["test-support"] }
 caelumora-store = { workspace = true, features = ["test-support"] }
-caelumora-agents = { workspace = true, features = ["test-support"] }
+caelumora-agent-internal = { workspace = true, features = ["test-support"] }
 caelumora-kernel = { workspace = true, features = ["test-support"] }
 tower.workspace = true
 serde_json.workspace = true

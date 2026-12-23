@@ -7,8 +7,8 @@ use super::super::tool;
 use super::PUBLISH_FILE;
 use super::{digest, of_file, path, reading_files};
 use async_trait::async_trait;
-use caelumora_agents::tool::{Invocation, Tool, ToolError, ToolOutput, ToolResult};
-use caelumora_agents::turn::Turn;
+use caelumora_agent_internal::tool::{Invocation, Tool, ToolError, ToolOutput, ToolResult};
+use caelumora_agent_internal::turn::Turn;
 use caelumora_api::operation::{self, Operation};
 use caelumora_domain::operation::{
     Accesses, CallPresentation, OperationDescription, Parameter, Parameters,
@@ -145,8 +145,8 @@ mod tests {
     use super::super::PUBLISH_FILE;
     use super::*;
     use crate::component::testing::component;
-    use caelumora_agents::agent_channel::AgentChannel;
-    use caelumora_agents::testing::{tool_named, workspace_turn};
+    use caelumora_agent_body::agent_channel::AgentChannel;
+    use caelumora_agent_internal::testing::{tool_named, workspace_turn};
     use caelumora_domain::digest;
     use caelumora_domain::workspace::Workspace;
     use caelumora_kernel::workspace::testing::session_with_workspace;

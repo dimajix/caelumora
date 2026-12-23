@@ -1,7 +1,7 @@
 # The texts the tools of the workspace give a model (issue 57), namespace
 # `tool_workspace`: templates of `minijinja`, rendered by `PromptCatalogue`;
-# the conventions are those of the agents' file
-# (`caelumora-agents/src/prompts.yaml`). Names of tools are values.
+# the conventions are those of the prompt parts' file
+# (`caelumora-agent-body/src/prompts.yaml`). Names of tools are values.
 
 # A file as the model is given it again after a compaction (issue 538): its
 # `path` and its `text`.
@@ -118,6 +118,6 @@ tools:
 # What a result says of how to go on, as its `next`: a process still
 # running, to be followed with `command_output` or ended with
 # `kill_command`. A file read in part says it as every text does
-# (`agents.results.read_on`).
+# (`agent_internal.results.read_on`).
 results:
   still_running: "It is still running: follow it with {{ command_output }} (id, offset = next_offset), or end it with {{ kill_command }}."

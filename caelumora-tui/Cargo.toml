@@ -16,7 +16,9 @@ caelumora-kernel.workspace = true
 caelumora-microkernel.workspace = true
 caelumora-events.workspace = true
 caelumora-security.workspace = true
-caelumora-agents.workspace = true
+caelumora-agent-body.workspace = true
+caelumora-agent-internal.workspace = true
+caelumora-agent-external.workspace = true
 caelumora-logging.workspace = true
 caelumora-skills = { workspace = true, features = ["kernel", "library"] }
 caelumora-artifacts = { workspace = true, features = ["kernel", "library"] }

@@ -182,14 +182,12 @@ impl PromptCatalogue {
         Ok(())
     }
 
-    /// Adds the variant `variant` - `DEFAULT_VARIANT` to override the
-    /// defaults for every model - from the files of the directory `dir`:
-    /// one per namespace, named after it (`agents.yaml`), of the form of
-    /// the namespace's file, whose entries replace the default's one by
-    /// one. What a file leaves out, and a namespace without a file, stay the
-    /// default's; other files than `.yaml` ones are not read. Added after
-    /// every namespace, and the default before the others, which fall back
-    /// to it.
+    /// Adds the variant `variant` - `DEFAULT_VARIANT` to override the defaults for every model -
+    /// from the files of the directory `dir`: one per namespace, named after it (`kernel.yaml`), of
+    /// the form of the namespace's file, whose entries replace the default's one by one. What a
+    /// file leaves out, and a namespace without a file, stay the default's; other files than
+    /// `.yaml` ones are not read. Added after every namespace, and the default before the others,
+    /// which fall back to it.
     ///
     /// # Errors
     /// `PromptError::VariantNamed` for a name that is none;
