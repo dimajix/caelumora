@@ -5,7 +5,7 @@ description: >-
   rules of docs/CODING-GUIDELINES.md and the design principles of AGENTS.md. Use it in the
   self-review step, once a change is implemented, tested and documented. Tell it the base if not
   the uncommitted changes, the issue, and the pattern and interface agreed in the plan.
-tools: Read, Grep, Glob, Bash
+tools: Read, Grep, Glob, Bash, LSP
 model: inherit
 ---
 

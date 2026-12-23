@@ -15,10 +15,15 @@ when the code around it reads as if it had been designed with the change in mind
 
 Start with [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), the map, and
 [docs/PATTERNS.md](docs/PATTERNS.md). Every module with its one responsibility is in
-[docs/MODULES.md](docs/MODULES.md), generated: search it by the terms of the work, or read a
-crate's section, before reading the code. The project's words, each with its types and section,
-are in [docs/GLOSSARY.md](docs/GLOSSARY.md). Before changing something, read the document on its
-subject:
+[docs/MODULES.md](docs/MODULES.md), generated: search it by the terms of the work, or read a crate's
+section, before reading the code. In the Rust code a symbol, its definition, uses, implementations
+and callers, and what a file holds are found by the language server (Claude Code: the `LSP` tool of
+the plugin `rust-analyzer-lsp@claude-plugins-official`, with `rust-analyzer` on the `PATH`, by
+`workspaceSymbol`, `goToDefinition`, `findReferences`, `goToImplementation`, `incomingCalls`,
+`documentSymbol`); right after a session starts it may still be indexing, and an empty answer is
+asked again. `grep` finds text: documents, comments, strings and the TypeScript code, which has no
+server. The project's words, each with its types and section, are in
+[docs/GLOSSARY.md](docs/GLOSSARY.md). Before changing something, read the document on its subject:
 
 | When you work on ... | read |
 |---|---|
@@ -279,8 +284,7 @@ yours, since a fork has seen the work.
 *   Long runs (the test suite, a commit through the hook) go to the background, so that the next
     steps can be discussed meanwhile; the working tree stays untouched until they end.
 *   Never `pkill -f` a pattern that is in the current command line; kill the exact PID.
-*   With the IDE's MCP server (`mcp__rustrover__*`), rename a Rust symbol by
-    `rename_refactoring` at its declaration (`contextSnippet`), then check `git diff --stat` and
-    `cargo check` and fix names in comments and documents by hand. `get_file_problems` checks one
-    file fast; `get_symbol_info` resolves a symbol at a position. Not used: `analyze_calls` (finds
-    no Rust symbol), `build_project` (slower than `cargo check`).
+*   With the IDE's MCP server (`mcp__rustrover__*`), rename a Rust symbol by `rename_refactoring` at
+    its declaration (`contextSnippet`), then check `git diff --stat` and `cargo check` and fix names
+    in comments and documents by hand. `get_file_problems` checks one file fast. Not used:
+    `analyze_calls` (finds no Rust symbol), `build_project` (slower than `cargo check`).

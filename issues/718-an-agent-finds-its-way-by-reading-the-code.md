@@ -52,8 +52,8 @@ It also shows where the rule is kept loosely: some first sentences run over seve
 log`: derived, never out of date. Whether it does, and how many it names for a module changed by
 hundreds of commits, is decided with the map.
 
-**No index of symbols.** A list of where each type lies says what a search (`grep`, the IDE's
-`search_symbol`) finds at once, goes out of date with every move and adds no meaning.
+**No index of symbols.** A list of where each type lies says what a search (the language server's
+`workspaceSymbol`) finds at once, goes out of date with every move and adds no meaning.
 
 **A glossary.** The words of the project (a delegate, a door, a reach, a follower, an outbox, a
 situation) with one line each, their types and the section that describes them. The vocabulary
@@ -96,8 +96,8 @@ they are no part of the rulebook. What the rulebook gains is the pointer to them
 5. A rule that definitions, uses, implementations and callers are found through the language
    server, and text by `grep`.
 6. Scripts for what the language server does not answer, their interfaces put before the
-   maintainer first: the outline of a file, one item, one section of a document, the issues of a
-   module.
+   maintainer first: the items of a file with their first sentences, one item, one section of a
+   document, the issues of a module.
 7. A script that rewraps a paragraph, a list item or a comment by the rules, and refuses what it
    cannot rewrap safely, so that its result is read only where it reports. Done before steps 5 and
    6: every change to a document needs it.
@@ -171,3 +171,15 @@ they are no part of the rulebook. What the rulebook gains is the pointer to them
   `scripts/tests/rewrap/`, run by `scripts/tests/rewrap.sh` and by the pre-commit hook when the
   scripts change. Code in a string that begins with a comment marker, and code commented out, are
   read as comments, as the maintainer decided: the lines given are those a change edited.
+- **2026-12-23** — Step 5: AGENTS.md, *Documentation*, says that a symbol of the Rust code, its
+  definition, uses, implementations and callers, and what a file holds are found by the language
+  server (the `LSP` tool), and text by `grep`. Tried on `HistoryStart` and
+  `HistoryAccess::start_in`: `workspaceSymbol`, `goToDefinition`, `findReferences`,
+  `goToImplementation`, `incomingCalls` and `documentSymbol` answer at once. In an earlier session
+  the server answered nothing for about a minute after the start, while it indexed; the rule has an
+  empty answer asked again. `documentSymbol` gives the items of a file with their signatures and
+  lines, not their first sentences, so step 6 keeps the items with their first sentences and drops
+  the outline. TypeScript has no server. The IDE's `get_symbol_info` is no longer named beside the
+  tool. The rule names the plugin that provides the server,
+  `rust-analyzer-lsp@claude-plugins-official` with `rust-analyzer` on the `PATH`, and the reviewer
+  is given the tool.
