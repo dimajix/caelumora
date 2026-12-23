@@ -8,7 +8,7 @@ use super::wire::{
     CARD_PATH, JSONRPC_BINDING,
 };
 use bytes::Buf;
-use caelumora_agents::external::{ExternalAgentError, ExternalAgentResult};
+use caelumora_agent_external::external::{ExternalAgentError, ExternalAgentResult};
 use caelumora_api::cache::ExpiringCache;
 use caelumora_api::component::ComponentError;
 use caelumora_api::error::{describe_chain, describe_request_error};

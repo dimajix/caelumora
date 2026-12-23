@@ -1,6 +1,6 @@
 # The variant `gemma4` of the texts an agent whose model runs here gives it
 # (docs/CONFIGURATION.md), namespace `agent_internal`: what
-# replaces an entry of caelumora-agents/src/prompts.yaml for a model whose
+# replaces an entry of caelumora-agent-internal/src/prompts.yaml for a model whose
 # component names it (`prompt_texts: gemma4`). An example: every entry left
 # out is given as it is compiled in.
 

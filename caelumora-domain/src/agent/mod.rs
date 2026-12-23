@@ -8,8 +8,8 @@
 //!   kernel reads it: its record (`AgentChannelRecord`, `record`) - its transcript, what its
 //!   contexts name by digest, the numbers its transcript gives attachments (`AttachmentIndex`,
 //!   issue 282) -, and its part of each thread, the turn under way there (`AgentThreadState`,
-//!   issue 602). The rules by which it is kept are the agent side's (`caelumora-agents`, issue
-//!   653). What it remembers across its channels is the memory plugin's (issue 518).
+//!   one per thread). The rules by which it is kept are the agent side's
+//!   (`caelumora-agent-body`). What it remembers across its channels is the memory plugin's.
 //! - A `Batch` (`batch`) is what it was asked there and is yet to answer,
 //!   held where a person's request ended what it took in (issues 269, 645).
 //! - A `Branch` (`branch`) is a branch of its transcript as a piece of its work

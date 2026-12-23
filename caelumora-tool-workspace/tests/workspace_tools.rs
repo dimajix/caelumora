@@ -1,16 +1,18 @@
 //! The tools of the workspace through the whole kernel (issues 251, 264, 267, 290, 428): the plugin
 //! joined to the world of the security suite - the ownership policy, recording what it is asked,
 //! and alice, bob and carol (`caelumora_kernel::testing`) - with the agents
-//! (`caelumora_agents::testing`). The tests of an action that acts in someone's name assert what it
-//! asks, as the suite does for the kernel's.
+//! (`caelumora_agent_internal::testing`). The tests of an action that acts in someone's name assert
+//! what it asks, as the suite does for the kernel's.
 
 use async_trait::async_trait;
-use caelumora_agents::testing::InternalAgents;
-use caelumora_agents::testing::{
+use caelumora_agent_internal::testing::InternalAgents;
+use caelumora_agent_internal::testing::{
     asked_as_a_call_on_the_workspace, asked_for_a_call, calling, register_scripted, ONCE_MODEL_KIND,
 };
-use caelumora_agents::tool::{FixedTools, Invocation, Tool, ToolOutput, ToolProvider, ToolResult};
-use caelumora_agents::turn::Turn;
+use caelumora_agent_internal::tool::{
+    FixedTools, Invocation, Tool, ToolOutput, ToolProvider, ToolResult,
+};
+use caelumora_agent_internal::turn::Turn;
 use caelumora_api::command::CommandError;
 use caelumora_api::component::{ComponentFacets, ComponentKind};
 use caelumora_api::error::RegisteredTwice;

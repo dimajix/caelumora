@@ -2,9 +2,9 @@
 #![expect(clippy::unwrap_used, reason = "test code: what fails here fails the test that runs it")]
 
 use axum::Router;
-use caelumora_agents::testing::InternalAgents;
-use caelumora_agents::testing::{described_tools, executed_anywhere, offered_anywhere};
-use caelumora_agents::tool::{ToolError, ToolProvider};
+use caelumora_agent_internal::testing::InternalAgents;
+use caelumora_agent_internal::testing::{described_tools, executed_anywhere, offered_anywhere};
+use caelumora_agent_internal::tool::{ToolError, ToolProvider};
 use caelumora_domain::agent::Personality;
 use caelumora_domain::component::testing::make_bundle;
 use caelumora_domain::component::{

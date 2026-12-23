@@ -17,8 +17,8 @@ use super::tool::READ_FILE;
 use super::WorkspaceComponent;
 use crate::NAMESPACE;
 use async_trait::async_trait;
-use caelumora_agents::prompt::{ContextError, Prompt, PromptPosition, PromptProvider};
-use caelumora_agents::situation::Situation;
+use caelumora_agent_body::prompt::{ContextError, Prompt, PromptPosition, PromptProvider};
+use caelumora_agent_body::situation::Situation;
 use caelumora_api::workspace::files::WorkspacePath;
 use caelumora_api::workspace::{StorageError, WorkspaceReader};
 use caelumora_domain::confidentiality::Classification;
@@ -127,9 +127,9 @@ impl PromptProvider for WorkspaceComponent {
 #[cfg(test)]
 mod tests {
     use crate::component::testing::component;
-    use caelumora_agents::agent_channel::AgentChannel;
-    use caelumora_agents::prompt::PromptProvider;
-    use caelumora_agents::testing::workspace_turn;
+    use caelumora_agent_body::agent_channel::AgentChannel;
+    use caelumora_agent_body::prompt::PromptProvider;
+    use caelumora_agent_internal::testing::workspace_turn;
     use caelumora_kernel::workspace::testing::session_with_workspace;
     use caelumora_security::SecurityContext;
     use serde_json::json;

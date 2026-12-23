@@ -24,7 +24,9 @@ serde_json.workspace = true
 [dev-dependencies]
 caelumora-security = { workspace = true, features = ["test-support"] }
 caelumora-store = { workspace = true, features = ["test-support"] }
-caelumora-agents = { workspace = true, features = ["test-support"] }
+caelumora-agent-body = { workspace = true, features = ["test-support"] }
+caelumora-agent-internal = { workspace = true, features = ["test-support"] }
+caelumora-agent-external = { workspace = true, features = ["test-support"] }
 caelumora-domain = { workspace = true, features = ["test-support"] }
 caelumora-kernel = { workspace = true, features = ["test-support"] }
 tokio = { workspace = true, features = ["full"] }

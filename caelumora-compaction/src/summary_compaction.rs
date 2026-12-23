@@ -12,8 +12,8 @@
 use crate::NAMESPACE;
 use crate::{CompactionError, CompactionStrategy, Replacement};
 use async_trait::async_trait;
-use caelumora_agents::prompt::{texts_of, writing_for_the_model};
-use caelumora_agents::turn::Turn;
+use caelumora_agent_body::prompt::{texts_of, writing_for_the_model};
+use caelumora_agent_internal::turn::Turn;
 use caelumora_api::component::{ComponentFacets, ComponentKind, LibraryComponents};
 use caelumora_api::error::RegisteredTwice;
 use caelumora_api::model::LanguageModelClient;
@@ -205,8 +205,8 @@ pub fn register(registry: &mut LibraryComponents<'_>) -> Result<(), RegisteredTw
 mod tests {
     use super::*;
     use crate::testing::{heard, prompts};
-    use caelumora_agents::agent_channel::AgentChannel;
-    use caelumora_agents::testing::workspace_turn;
+    use caelumora_agent_body::agent_channel::AgentChannel;
+    use caelumora_agent_internal::testing::workspace_turn;
     use caelumora_api::model::{unlabelled_message, ModelError, ModelResult};
     use caelumora_domain::operation::OperationDescription;
     use caelumora_kernel::workspace::testing::session_with_workspace;

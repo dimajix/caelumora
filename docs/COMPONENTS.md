@@ -24,14 +24,14 @@ turn is in [AGENT-TURN.md](AGENT-TURN.md).
     (`KernelBuilder::components`), a library through a `LibraryComponents`, and a test its own
     before the plugins (`TestKernel::components`). The registry keeps who registered each kind and
     declared each single, so that a library's are known as such (issue 516). A kind is registered
-    under its name once, and a single declared once: one registered or declared again - by a
-    plugin, a library, the kernel or a test alike - is refused at once and the first kept, as
-    everything registered is (see [PLUGINS.md](PLUGINS.md#what-a-plugin-is)). A test's kernel
-    registers a model that is not to be asked after its plugins and libraries, where none of them
-    declares one. A test that builds components without a kernel starts from
-    `caelumora_kernel::testing::test_registry`, or the agents'
-    `caelumora_agents::testing::test_registry`, with a model that is not to be asked as the default,
-    and builds them with `caelumora_kernel::component::testing::builder_of`.
+    under its name once, and a single declared once: one registered or declared again - by a plugin,
+    a library, the kernel or a test alike - is refused at once and the first kept, as everything
+    registered is (see [PLUGINS.md](PLUGINS.md#what-a-plugin-is)). A test's kernel registers a model
+    that is not to be asked after its plugins and libraries, where none of them declares one. A test
+    that builds components without a kernel starts from `caelumora_kernel::testing::test_registry`,
+    or the agents' `caelumora_agent_internal::testing::test_registry`, with a model that is not to
+    be asked as the default, and builds them with
+    `caelumora_kernel::component::testing::builder_of`.
 *   **`ComponentBuilder`** builds the container of a configuration against the registry: it
     resolves its `ref`s in the store of the bundles and asks the secrets whether its credentials
     may be used, and checks all of it before anything is built. The kernel holds it
@@ -367,11 +367,12 @@ the call (issue 516).
 The built-in components live **one file per component kind**, named after the kind (`ask_user.rs`,
 `planning.rs`, ...), in the module of the facet that is their purpose. Those of `command/` and
 `moderator/` are the kernel's own, in `caelumora-kernel/src/session/`
-(`ComponentRegistry::built_in`); the others are an agent's, in `caelumora-agents/src/`, registered
-by the agents' libraries (`caelumora_agents::library`, issue 370): the prompt parts any agent may
-have by `AgentBodyLibrary`, each kind's own by the library of its kind. That module's `mod.rs` holds
-the facet trait and `register_all`; beside the components' files stand the modules of what goes with
-the facet, what consumes it among them, such as the `ToolExecutor` (`tool/executor.rs`):
+(`ComponentRegistry::built_in`); the others are an agent's, in `caelumora-agent-body/src/` and the
+crate of each kind (`caelumora-agent-internal/src/`, `caelumora-agent-external/src/`), registered by
+the agents' libraries (issue 370): the prompt parts any agent may have by `AgentBodyLibrary`, each
+kind's own by the library of its kind. That module's `mod.rs` holds the facet trait and
+`register_all`; beside the components' files stand the modules of what goes with the facet, what
+consumes it among them, such as the `ToolExecutor` (`tool/executor.rs`):
 
 | Module | Components |
 |---|---|

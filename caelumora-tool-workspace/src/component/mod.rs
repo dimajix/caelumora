@@ -14,8 +14,10 @@ mod testing;
 mod tool;
 
 use crate::NAMESPACE;
-use caelumora_agents::prompt::{texts_of, writing_for_the_model, PromptPosition, PromptProvider};
-use caelumora_agents::tool::{ApprovalMode, ToolProvider};
+use caelumora_agent_body::prompt::{
+    texts_of, writing_for_the_model, PromptPosition, PromptProvider,
+};
+use caelumora_agent_internal::tool::{ApprovalMode, ToolProvider};
 use caelumora_api::component::{ComponentFacets, ComponentKind, LibraryComponents};
 use caelumora_api::component::{FactoryError, FactoryResult, Params};
 use caelumora_api::error::RegisteredTwice;
@@ -167,7 +169,7 @@ pub(crate) fn register(registry: &mut LibraryComponents<'_>) -> Result<(), Regis
 mod tests {
     use super::*;
     use crate::testing::catalogue;
-    use caelumora_agents::testing::with_agent_kinds;
+    use caelumora_agent_internal::testing::with_agent_kinds;
     use caelumora_domain::component::testing::make_components;
     use caelumora_domain::type_map::TypeKey;
     use caelumora_kernel::component::testing::builder_of;

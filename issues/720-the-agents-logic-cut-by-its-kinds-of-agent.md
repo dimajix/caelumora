@@ -111,3 +111,9 @@ the state, and a rename followed by a cut changes every import twice.
   registers `ExternalAgentLibrary` itself. The tests of the internal kind and of the libraries of
   tools register both of an agent run here as one (`testing::InternalAgents`); what becomes public
   is left to the move, where the compiler names it.
+- **2026-12-23** — Step 2b: `caelumora-agents` is cut into `caelumora-agent-body`,
+  `caelumora-agent-internal` and `caelumora-agent-external`; both kinds link the body, neither the
+  other, and each links the kernel only for its tests. What the kinds use of the body is public,
+  some 130 items the compiler named at the crates' borders. A detached body takes the runtime of
+  its kind's tests (`AgentBody::detached`), so that they have their kind's texts. The tests are
+  split by crate, the security suite with them; none is lost.

@@ -25,9 +25,11 @@ pub use tool::{
 use crate::extension::{SkillReader, SkillWriter};
 use crate::skill::Skill;
 use crate::NAMESPACE;
-use caelumora_agents::prompt::{texts_of, writing_for_the_model, PromptPosition, PromptProvider};
-use caelumora_agents::situation::Situation;
-use caelumora_agents::tool::{ApprovalMode, ToolProvider};
+use caelumora_agent_body::prompt::{
+    texts_of, writing_for_the_model, PromptPosition, PromptProvider,
+};
+use caelumora_agent_body::situation::Situation;
+use caelumora_agent_internal::tool::{ApprovalMode, ToolProvider};
 use caelumora_api::component::{ComponentFacets, ComponentKind, LibraryComponents, Params};
 use caelumora_api::error::RegisteredTwice;
 use caelumora_compaction::KnowledgeRestorer;

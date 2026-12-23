@@ -14,11 +14,11 @@ use super::{ArtifactsComponent, ARTIFACTS_KIND};
 use crate::extension::{ArtifactError, ArtifactPublisher};
 use crate::NAMESPACE;
 use async_trait::async_trait;
-use caelumora_agents::situation::Situation;
-use caelumora_agents::tool::{
+use caelumora_agent_body::situation::Situation;
+use caelumora_agent_internal::tool::{
     workspace_reader, Invocation, Tool, ToolError, ToolOutput, ToolProvider, ToolResult,
 };
-use caelumora_agents::turn::Turn;
+use caelumora_agent_internal::turn::Turn;
 use caelumora_api::error::ContentError;
 use caelumora_api::operation::{self, described, Operation};
 use caelumora_api::workspace::files::WorkspacePath;

@@ -6,8 +6,8 @@
 mod tool;
 
 use crate::NAMESPACE;
-use caelumora_agents::prompt::{texts_of, writing_for_the_model};
-use caelumora_agents::tool::{ApprovalMode, FixedTools, ToolProvider};
+use caelumora_agent_body::prompt::{texts_of, writing_for_the_model};
+use caelumora_agent_internal::tool::{ApprovalMode, FixedTools, ToolProvider};
 use caelumora_api::component::{ComponentError, Params};
 use caelumora_api::component::{ComponentFacets, ComponentKind, LibraryComponents};
 use caelumora_api::error::RegisteredTwice;
@@ -103,7 +103,7 @@ pub(crate) fn register(registry: &mut LibraryComponents<'_>) -> Result<(), Regis
 mod tests {
     use super::*;
     use crate::library::ImageToolLibrary;
-    use caelumora_agents::testing::InternalAgents;
+    use caelumora_agent_internal::testing::InternalAgents;
     use caelumora_kernel::component::testing::{built, descriptor};
     use caelumora_kernel::testing::TestKernel;
     use serde_json::json;

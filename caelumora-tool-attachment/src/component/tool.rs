@@ -10,12 +10,12 @@
 use super::{AttachmentsComponent, ATTACHMENTS_KIND};
 use crate::NAMESPACE;
 use async_trait::async_trait;
-use caelumora_agents::situation::Situation;
-use caelumora_agents::tool::{
+use caelumora_agent_body::situation::Situation;
+use caelumora_agent_internal::tool::{
     page_of, page_parameters, workspace_reader, workspace_writer, Invocation, TextPosition, Tool,
     ToolError, ToolOutput, ToolProvider, ToolResult,
 };
-use caelumora_agents::turn::Turn;
+use caelumora_agent_internal::turn::Turn;
 use caelumora_api::content::ByteStream;
 use caelumora_api::error::ContentError;
 use caelumora_api::operation::{self, described, tool_text, Operation};
@@ -428,9 +428,10 @@ mod tests {
     use super::*;
     use crate::testing::prompts;
     use bytes::Bytes;
-    use caelumora_agents::agent_channel::AgentChannel;
-    use caelumora_agents::testing::{self, agent_runtime};
-    use caelumora_agents::turn::TurnUnderWay;
+    use caelumora_agent_body::agent_channel::AgentChannel;
+    use caelumora_agent_body::testing::{agent_runtime, work_for};
+    use caelumora_agent_internal::testing;
+    use caelumora_agent_internal::turn::TurnUnderWay;
     use caelumora_api::content::ByteStream;
     use caelumora_domain::actor::{ActorEvent, ActorId};
     use caelumora_domain::agent::AgentId;
@@ -577,8 +578,7 @@ mod tests {
             ("late.txt", Bytes::from(late)),
         ]
         .map(|(name, bytes)| ToolContent { name: name.to_string(), bytes });
-        let work =
-            runtime.work(&testing::work_for(ActorId::User(world.alice), classification.clone()));
+        let work = runtime.work(&work_for(ActorId::User(world.alice), classification.clone()));
         let kept = work.create_content(classification.clone(), given.to_vec()).await.unwrap();
         assert_eq!(kept[1].media_type, "text/plain", "by its first bytes");
         let mut agent_channel = AgentChannel::default();
@@ -617,8 +617,7 @@ mod tests {
         let classification = main.classification();
         let page =
             ToolContent { name: "page.txt".to_string(), bytes: Bytes::from_static(b"text\n") };
-        let work =
-            runtime.work(&testing::work_for(ActorId::User(world.alice), classification.clone()));
+        let work = runtime.work(&work_for(ActorId::User(world.alice), classification.clone()));
         let kept = work.create_content(classification.clone(), vec![page]).await.unwrap();
         let mut agent_channel = AgentChannel::default();
         let unrecorded =

@@ -1,6 +1,6 @@
 # The texts artifacts give a model (issue 57), namespace `artifacts`:
 # templates of `minijinja`, rendered by `PromptCatalogue`; the conventions
-# are those of the prompt parts' file (`caelumora-agents/src/prompt/prompts.yaml`). Names
+# are those of the prompt parts' file (`caelumora-agent-body/src/prompts.yaml`). Names
 # of tools are values.
 
 # The descriptions of the tools (`caelumora_api::operation::described`).

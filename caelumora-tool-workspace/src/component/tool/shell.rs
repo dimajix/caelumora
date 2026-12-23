@@ -11,8 +11,8 @@
 use super::{next, of_workspace, shell, tool, Use, UsingTool};
 use crate::component::WorkspaceParams;
 use async_trait::async_trait;
-use caelumora_agents::tool::{Invocation, Tool, ToolError, ToolOutput, ToolResult};
-use caelumora_agents::turn::Turn;
+use caelumora_agent_internal::tool::{Invocation, Tool, ToolError, ToolOutput, ToolResult};
+use caelumora_agent_internal::turn::Turn;
 use caelumora_api::operation::{self, Operation};
 use caelumora_api::workspace::shell::{
     run, run_description, Until, RUN_COMMAND, SHELL_PRESENTATION,
@@ -295,9 +295,9 @@ mod tests {
     use super::*;
     use crate::component::testing::component;
     use crate::component::WorkspaceComponent;
-    use caelumora_agents::agent_channel::AgentChannel;
-    use caelumora_agents::testing::{tool_named, workspace_turn};
-    use caelumora_agents::tool::ToolProvider;
+    use caelumora_agent_body::agent_channel::AgentChannel;
+    use caelumora_agent_internal::testing::{tool_named, workspace_turn};
+    use caelumora_agent_internal::tool::ToolProvider;
     use caelumora_api::workspace::shell::process_state;
     use caelumora_domain::approval::ArgumentMatcher;
     use caelumora_domain::operation::CallPresentation;

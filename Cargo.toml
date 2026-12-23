@@ -13,7 +13,9 @@ members = [
     "caelumora-locks",
     "caelumora-api",
     "caelumora-kernel",
-    "caelumora-agents",
+    "caelumora-agent-body",
+    "caelumora-agent-internal",
+    "caelumora-agent-external",
     "caelumora-logging",
     "caelumora-tui",
     "caelumora-app",
@@ -135,7 +137,9 @@ caelumora-events = { path = "caelumora-events" }
 caelumora-locks = { path = "caelumora-locks" }
 caelumora-api = { path = "caelumora-api" }
 caelumora-kernel = { path = "caelumora-kernel" }
-caelumora-agents = { path = "caelumora-agents" }
+caelumora-agent-body = { path = "caelumora-agent-body" }
+caelumora-agent-internal = { path = "caelumora-agent-internal" }
+caelumora-agent-external = { path = "caelumora-agent-external" }
 caelumora-logging = { path = "caelumora-logging" }
 caelumora-rest-api = { path = "caelumora-rest-api" }
 caelumora-rest-server = { path = "caelumora-rest-server" }

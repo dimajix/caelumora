@@ -1,7 +1,7 @@
 //! What the tests of the tools share: the texts they are given.
 
 use crate::{NAMESPACE, PROMPTS};
-use caelumora_agents::testing::catalogue_with;
+use caelumora_agent_internal::testing::catalogue_with;
 use caelumora_domain::prompt_catalogue::{PromptCatalogue, PromptTexts};
 use std::sync::Arc;
 

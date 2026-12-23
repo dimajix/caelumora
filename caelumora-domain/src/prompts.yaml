@@ -1,7 +1,7 @@
 # The texts of the kernel (issue 57), namespace `kernel`: what the model is told
 # as its context is resolved (`ContextResolver`), and how what it is given is
 # marked. Templates of `minijinja`, rendered by `PromptCatalogue`; the
-# conventions are those of the prompt parts' file (`caelumora-agents/src/prompt/prompts.yaml`).
+# conventions are those of the prompt parts' file (`caelumora-agent-body/src/prompts.yaml`).
 
 # `ModelProfile::framing_explanation`: how the messages of others are marked
 # - `format` "prefix" or "xml", the sender by `style` "handle" or "name",

@@ -7,7 +7,8 @@ license.workspace = true
 [dependencies]
 caelumora-domain.workspace = true
 caelumora-api.workspace = true
-caelumora-agents.workspace = true
+caelumora-agent-body.workspace = true
+caelumora-agent-internal.workspace = true
 anyhow.workspace = true
 async-trait.workspace = true
 reqwest.workspace = true
@@ -20,7 +21,8 @@ tokio = { workspace = true, features = ["fs"] }
 caelumora-security = { workspace = true, features = ["test-support"] }
 caelumora-secrets = { workspace = true, features = ["test-support"] }
 caelumora-store.workspace = true
-caelumora-agents = { workspace = true, features = ["test-support"] }
+caelumora-agent-body = { workspace = true, features = ["test-support"] }
+caelumora-agent-internal = { workspace = true, features = ["test-support"] }
 caelumora-kernel = { workspace = true, features = ["test-support"] }
 caelumora-domain = { workspace = true, features = ["test-support"] }
 tokio = { workspace = true, features = ["full"] }

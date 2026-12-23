@@ -6,8 +6,8 @@ use super::super::tool;
 use super::REPLACE_IN_FILE;
 use super::{changing_alike, of_file, path, text, unchanged, write, writing_files};
 use async_trait::async_trait;
-use caelumora_agents::tool::{Invocation, Tool, ToolError, ToolOutput, ToolResult};
-use caelumora_agents::turn::Turn;
+use caelumora_agent_internal::tool::{Invocation, Tool, ToolError, ToolOutput, ToolResult};
+use caelumora_agent_internal::turn::Turn;
 use caelumora_api::operation::{self, Operation};
 use caelumora_domain::approval::ToolMatcher;
 use caelumora_domain::operation::{

@@ -8,9 +8,11 @@
     reason = "test code: what fails here fails the test that runs it"
 )]
 
-use caelumora_agents::testing::InternalAgents;
-use caelumora_agents::testing::{activities_until_the_turn_ends, register_scripted, saying};
-use caelumora_agents::tool::sleep::SLEEP_KIND;
+use caelumora_agent_internal::testing::InternalAgents;
+use caelumora_agent_internal::testing::{
+    activities_until_the_turn_ends, register_scripted, saying,
+};
+use caelumora_agent_internal::tool::sleep::SLEEP_KIND;
 use caelumora_compaction::component::COMPACTION_KIND;
 use caelumora_compaction::library::CompactionLibrary;
 use caelumora_domain::actor::{ActorEvent, ActorId};

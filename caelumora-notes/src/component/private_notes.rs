@@ -26,15 +26,15 @@ use crate::extension::{NotesReader, NotesWriter};
 use crate::note::{AgentNotes, Note, NoteKind, PrivateNotesElsewhere};
 use crate::NAMESPACE;
 use async_trait::async_trait;
-use caelumora_agents::prompt::{
+use caelumora_agent_body::prompt::{
     texts_of, writing_for_the_model, ContextError, PositionParams, Prompt, PromptPosition,
     PromptProvider,
 };
-use caelumora_agents::situation::Situation;
-use caelumora_agents::tool::{
+use caelumora_agent_body::situation::Situation;
+use caelumora_agent_internal::tool::{
     FixedTools, Invocation, Tool, ToolError, ToolOutput, ToolProvider, ToolResult,
 };
-use caelumora_agents::turn::Turn;
+use caelumora_agent_internal::turn::Turn;
 use caelumora_api::component::{ComponentFacets, ComponentKind, LibraryComponents};
 use caelumora_api::error::RegisteredTwice;
 use caelumora_api::operation::{tool_text, Operation};
@@ -286,8 +286,8 @@ mod tests {
     use super::*;
     use crate::note::NoteId;
     use crate::PROMPTS;
-    use caelumora_agents::testing::prompts_with;
-    use caelumora_agents::tool::NOTE_PRESENTATION;
+    use caelumora_agent_internal::testing::prompts_with;
+    use caelumora_agent_internal::tool::NOTE_PRESENTATION;
     use caelumora_domain::channel::ChannelId;
     use caelumora_domain::message::MessageId;
     use caelumora_domain::operation::CallVisibility;

@@ -7,7 +7,7 @@ license.workspace = true
 [dependencies]
 caelumora-domain.workspace = true
 caelumora-api.workspace = true
-caelumora-agents.workspace = true
+caelumora-agent-external.workspace = true
 anyhow.workspace = true
 arc-swap.workspace = true
 async-stream.workspace = true

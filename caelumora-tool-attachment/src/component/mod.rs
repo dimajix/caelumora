@@ -6,8 +6,8 @@
 mod tool;
 
 use crate::NAMESPACE;
-use caelumora_agents::prompt::{texts_of, writing_for_the_model};
-use caelumora_agents::tool::{Tool, ToolProvider};
+use caelumora_agent_body::prompt::{texts_of, writing_for_the_model};
+use caelumora_agent_internal::tool::{Tool, ToolProvider};
 use caelumora_api::component::{ComponentFacets, ComponentKind, LibraryComponents};
 use caelumora_api::error::RegisteredTwice;
 use caelumora_api::operation::tool_text;

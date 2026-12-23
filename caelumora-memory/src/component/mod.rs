@@ -21,12 +21,12 @@ mod turn;
 use crate::extension::{MemoryReader, MemoryWriter};
 use crate::memory::{AgentMemory, Memory};
 use async_trait::async_trait;
-use caelumora_agents::prompt::{
+use caelumora_agent_body::prompt::{
     texts_of, writing_for_the_model, ContextError, PositionParams, Prompt, PromptPosition,
     PromptProvider,
 };
-use caelumora_agents::situation::Situation;
-use caelumora_agents::tool::ToolProvider;
+use caelumora_agent_body::situation::Situation;
+use caelumora_agent_internal::tool::ToolProvider;
 use caelumora_api::component::{ComponentFacets, ComponentKind, LibraryComponents};
 use caelumora_api::error::RegisteredTwice;
 use caelumora_domain::actor::ActorId;
@@ -164,12 +164,13 @@ mod tests {
     use crate::plugin::MemoryPlugin;
     use crate::NAMESPACE;
     use crate::PROMPTS;
-    use caelumora_agents::agent_channel::AgentChannel;
-    use caelumora_agents::testing::InternalAgents;
-    use caelumora_agents::testing::{prompts_with, tool_named, work_for};
-    use caelumora_agents::tool::ToolError;
-    use caelumora_agents::tool::{FixedTools, Tool};
-    use caelumora_agents::turn::TurnUnderWay;
+    use caelumora_agent_body::agent_channel::AgentChannel;
+    use caelumora_agent_body::testing::work_for;
+    use caelumora_agent_internal::testing::InternalAgents;
+    use caelumora_agent_internal::testing::{prompts_with, tool_named};
+    use caelumora_agent_internal::tool::ToolError;
+    use caelumora_agent_internal::tool::{FixedTools, Tool};
+    use caelumora_agent_internal::turn::TurnUnderWay;
     use caelumora_api::runtime::ActorRuntime;
     use caelumora_api::staging::CommitError;
     use caelumora_domain::actor::{ActorId, EventContext};

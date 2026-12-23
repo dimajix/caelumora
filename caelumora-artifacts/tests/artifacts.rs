@@ -15,13 +15,13 @@ use axum::http::{Request, StatusCode};
 use axum::response::IntoResponse;
 use axum::Router;
 use bytes::Bytes;
-use caelumora_agents::agent_channel::AgentChannel;
-use caelumora_agents::testing::InternalAgents;
-use caelumora_agents::testing::{
+use caelumora_agent_body::agent_channel::AgentChannel;
+use caelumora_agent_internal::testing::InternalAgents;
+use caelumora_agent_internal::testing::{
     self as agent_testing, asked_as_a_call_on_the_workspace, asked_for_a_call, calling,
     register_scripted, tool_named, ONCE_MODEL_KIND,
 };
-use caelumora_agents::tool::{Invocation, ToolError, ToolProvider};
+use caelumora_agent_internal::tool::{Invocation, ToolError, ToolProvider};
 use caelumora_api::content::ByteStream;
 use caelumora_api::error::ContentError;
 use caelumora_api::error::StorageGone;

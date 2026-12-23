@@ -8,8 +8,9 @@
     reason = "test code: what fails here fails the test that runs it"
 )]
 
-use caelumora_agents::testing::InternalAgents;
-use caelumora_agents::testing::{agent_runtime, calling, register_scripted, work_for};
+use caelumora_agent_body::testing::{agent_runtime, work_for};
+use caelumora_agent_internal::testing::InternalAgents;
+use caelumora_agent_internal::testing::{calling, register_scripted};
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::agent::{AgentId, Personality};
 use caelumora_domain::approval::{ApprovalRule, Reach, RuleDecision, ToolMatcher};

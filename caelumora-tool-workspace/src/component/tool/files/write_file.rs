@@ -6,8 +6,8 @@ use super::super::tool;
 use super::WRITE_FILE;
 use super::{changing_alike, digest, of_file, path, unchanged, write, writing_files};
 use async_trait::async_trait;
-use caelumora_agents::tool::{Invocation, Tool, ToolOutput, ToolResult};
-use caelumora_agents::turn::Turn;
+use caelumora_agent_internal::tool::{Invocation, Tool, ToolOutput, ToolResult};
+use caelumora_agent_internal::turn::Turn;
 use caelumora_api::operation::{self, Operation};
 use caelumora_api::workspace::StorageError;
 use caelumora_domain::approval::ToolMatcher;
@@ -111,9 +111,9 @@ impl Tool for WriteFileTool {
 mod tests {
     use super::super::WRITE_FILE;
     use crate::component::testing::component;
-    use caelumora_agents::agent_channel::AgentChannel;
-    use caelumora_agents::testing::{tool_named, workspace_turn};
-    use caelumora_agents::tool::{Invocation, ToolError};
+    use caelumora_agent_body::agent_channel::AgentChannel;
+    use caelumora_agent_internal::testing::{tool_named, workspace_turn};
+    use caelumora_agent_internal::tool::{Invocation, ToolError};
     use caelumora_kernel::workspace::testing::{session_with_workspace, MAX_FILE_BYTES};
     use serde_json::json;
 

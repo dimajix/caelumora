@@ -11,8 +11,8 @@
 
 use crate::extension::{NotesReader, NotesWriter};
 use crate::note::{NoteChange, NoteId, NoteKind, Notes};
-use caelumora_agents::tool::{ToolError, ToolResult};
-use caelumora_agents::turn::Turn;
+use caelumora_agent_internal::tool::{ToolError, ToolResult};
+use caelumora_agent_internal::turn::Turn;
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::ledger::{Change, Staged};
 use std::sync::Arc;
@@ -145,10 +145,10 @@ mod tests {
     use super::*;
     use crate::note::{AgentNotes, AgentNotesId};
     use crate::plugin::NotesPlugin;
-    use caelumora_agents::agent_channel::AgentChannel;
-    use caelumora_agents::testing::agent_runtime;
-    use caelumora_agents::testing::InternalAgents;
-    use caelumora_agents::turn::TurnUnderWay;
+    use caelumora_agent_body::agent_channel::AgentChannel;
+    use caelumora_agent_body::testing::agent_runtime;
+    use caelumora_agent_internal::testing::InternalAgents;
+    use caelumora_agent_internal::turn::TurnUnderWay;
     use caelumora_domain::actor::{ActorId, EventContext};
     use caelumora_domain::agent::AgentId;
     use caelumora_domain::channel::ThreadId;

@@ -4,8 +4,8 @@
 use super::IMAGE_GENERATION_KIND;
 use crate::NAMESPACE;
 use async_trait::async_trait;
-use caelumora_agents::tool::{Invocation, Tool, ToolError, ToolOutput, ToolResult};
-use caelumora_agents::turn::Turn;
+use caelumora_agent_internal::tool::{Invocation, Tool, ToolError, ToolOutput, ToolResult};
+use caelumora_agent_internal::turn::Turn;
 use caelumora_api::image::{Image, ImageModelClient, ImageRequest};
 use caelumora_api::operation::{arguments, described, Operation};
 use caelumora_domain::content;
@@ -164,11 +164,11 @@ mod tests {
     use crate::component::{tools, ImageGenerationParams};
     use crate::testing::prompts;
     use bytes::Bytes;
-    use caelumora_agents::agent_channel::AgentChannel;
-    use caelumora_agents::testing::detached_actor_runtime;
-    use caelumora_agents::testing::tool_named;
-    use caelumora_agents::tool::{FixedTools, ToolProvider};
-    use caelumora_agents::turn::TurnUnderWay;
+    use caelumora_agent_body::agent_channel::AgentChannel;
+    use caelumora_agent_internal::testing::detached_actor_runtime;
+    use caelumora_agent_internal::testing::tool_named;
+    use caelumora_agent_internal::tool::{FixedTools, ToolProvider};
+    use caelumora_agent_internal::turn::TurnUnderWay;
     use caelumora_api::component::{ComponentResult, Params};
     use caelumora_api::model::{ModelError, ModelResult};
     use caelumora_domain::actor::ActorId;

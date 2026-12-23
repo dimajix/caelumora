@@ -11,12 +11,12 @@ use crate::extension::MemoryReader;
 use crate::memory::{Memory, MemoryId};
 use crate::NAMESPACE;
 use async_trait::async_trait;
-use caelumora_agents::tool::NOTE_PRESENTATION;
-use caelumora_agents::tool::{
+use caelumora_agent_internal::tool::NOTE_PRESENTATION;
+use caelumora_agent_internal::tool::{
     classification_argument, id_argument, reclassify_parameters, text_argument, FixedTools,
     Invocation, Tool, ToolError, ToolOutput, ToolResult,
 };
-use caelumora_agents::turn::Turn;
+use caelumora_agent_internal::turn::Turn;
 use caelumora_api::operation::{described, tool_text, Operation};
 use caelumora_domain::operation::{
     Access, Accesses, CallVisibility, Invokers, OperationDescription, Parameter, Parameters,
@@ -306,8 +306,8 @@ fn writing_memory() -> Accesses {
 mod tests {
     use super::*;
     use crate::PROMPTS;
-    use caelumora_agents::testing::prompts_with;
-    use caelumora_agents::tool::ToolProvider;
+    use caelumora_agent_internal::testing::prompts_with;
+    use caelumora_agent_internal::tool::ToolProvider;
     use serde_json::Value;
 
     /// The tools its model is offered, without the operation of a person (`/memory`).

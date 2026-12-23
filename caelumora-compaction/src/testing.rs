@@ -3,8 +3,8 @@
 
 use crate::{CompactionError, CompactionStrategy, Replacement, NAMESPACE, PROMPTS};
 use async_trait::async_trait;
-use caelumora_agents::testing;
-use caelumora_agents::turn::{Turn, TurnUnderWay};
+use caelumora_agent_internal::testing;
+use caelumora_agent_internal::turn::{Turn, TurnUnderWay};
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::agent::AgentId;
 use caelumora_domain::confidentiality::Classification;

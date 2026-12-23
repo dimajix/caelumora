@@ -96,7 +96,7 @@ pub type AttachmentResult<T> = Result<T, AttachmentError>;
 /// it knows, `None` for one it does not know or that may not be shown - then judged by the API's
 /// types (and the domain's). One walk through the chain, so the outermost error that may be shown
 /// is shown, whoever knows its type: the agents' logic judges its own errors so
-/// (`caelumora_agents::error::failure_message_with`).
+/// (`caelumora_agent_body::error::failure_message_with`).
 pub fn user_message_with(
     error: &anyhow::Error,
     judge: impl Fn(&(dyn Error + 'static)) -> Option<String>,

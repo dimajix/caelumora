@@ -8,15 +8,15 @@
     reason = "test code: what fails here fails the test that runs it"
 )]
 
-use caelumora_agents::agent_channel::AgentChannel;
-use caelumora_agents::prompt::{Prompt, PromptProvider};
-use caelumora_agents::testing::InternalAgents;
-use caelumora_agents::testing::{
+use caelumora_agent_body::agent_channel::AgentChannel;
+use caelumora_agent_body::prompt::{Prompt, PromptProvider};
+use caelumora_agent_internal::testing::InternalAgents;
+use caelumora_agent_internal::testing::{
     self as agent_testing, activities_until_the_turn_ends, described_tools, register_scripted,
     saying, tool_named,
 };
-use caelumora_agents::tool::{Invocation, ToolError, ToolOutput, ToolProvider, ToolResult};
-use caelumora_agents::turn::TurnUnderWay;
+use caelumora_agent_internal::tool::{Invocation, ToolError, ToolOutput, ToolProvider, ToolResult};
+use caelumora_agent_internal::turn::TurnUnderWay;
 use caelumora_api::reader::ViewError;
 use caelumora_compaction::component::COMPACTION_KIND;
 use caelumora_compaction::library::CompactionLibrary;

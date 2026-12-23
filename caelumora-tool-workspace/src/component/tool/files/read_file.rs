@@ -7,9 +7,11 @@ use super::READ_FILE;
 use super::{of_file, path, reading_files, text};
 use crate::component::WorkspaceParams;
 use async_trait::async_trait;
-use caelumora_agents::tool::page_parameters;
-use caelumora_agents::tool::{page_of, Invocation, TextPosition, Tool, ToolOutput, ToolResult};
-use caelumora_agents::turn::Turn;
+use caelumora_agent_internal::tool::page_parameters;
+use caelumora_agent_internal::tool::{
+    page_of, Invocation, TextPosition, Tool, ToolOutput, ToolResult,
+};
+use caelumora_agent_internal::turn::Turn;
 use caelumora_api::operation::{self, Operation};
 use caelumora_domain::operation::{
     Accesses, CallPresentation, OperationDescription, Parameter, Parameters,
@@ -121,9 +123,9 @@ impl Tool for ReadFileTool {
 mod tests {
     use super::super::READ_FILE;
     use crate::component::testing::component;
-    use caelumora_agents::agent_channel::AgentChannel;
-    use caelumora_agents::testing::{tool_named, workspace_turn};
-    use caelumora_agents::tool::Invocation;
+    use caelumora_agent_body::agent_channel::AgentChannel;
+    use caelumora_agent_internal::testing::{tool_named, workspace_turn};
+    use caelumora_agent_internal::tool::Invocation;
     use caelumora_kernel::workspace::testing::session_with_workspace;
     use serde_json::json;
     use std::fs;

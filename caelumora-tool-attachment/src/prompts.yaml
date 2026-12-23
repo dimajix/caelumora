@@ -1,6 +1,6 @@
 # The texts the tools on attachments give a model (issue 57), namespace `tool_attachment`:
 # templates of `minijinja`, rendered by `PromptCatalogue`; the conventions are those of the prompt
-# parts' file (`caelumora-agents/src/prompt/prompts.yaml`).
+# parts' file (`caelumora-agent-body/src/prompts.yaml`).
 
 # The descriptions of the tools (`caelumora_api::operation::described`) and the texts of their
 # results.

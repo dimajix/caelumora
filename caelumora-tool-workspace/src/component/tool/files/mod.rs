@@ -35,9 +35,9 @@ mod write_file;
 use super::{of_workspace, Use, UsingTool};
 use crate::component::WorkspaceParams;
 use bytes::Bytes;
-use caelumora_agents::situation::Situation;
-use caelumora_agents::tool::{Tool, ToolError, ToolOutput, ToolResult};
-use caelumora_agents::turn::Turn;
+use caelumora_agent_body::situation::Situation;
+use caelumora_agent_internal::tool::{Tool, ToolError, ToolOutput, ToolResult};
+use caelumora_agent_internal::turn::Turn;
 use caelumora_api::content::ByteStream;
 use caelumora_api::workspace::files::{WorkspaceFiles, WorkspaceFilesReader, WorkspacePath};
 use caelumora_domain::approval::{ArgumentMatcher, ToolMatcher};
@@ -276,7 +276,7 @@ pub(in crate::component) fn known(
 /// What the tests of the file tools share.
 #[cfg(test)]
 mod testing {
-    use caelumora_agents::agent_channel::AgentChannel;
+    use caelumora_agent_body::agent_channel::AgentChannel;
     use caelumora_domain::context::KnowledgeRef;
 
     /// What the turn under way in `agent_channel` - the one a test began, in whichever thread - was
@@ -303,10 +303,10 @@ mod tests {
     use super::write_file::FILE_WRITE_PRESENTATION;
     use super::*;
     use crate::component::testing::component;
-    use caelumora_agents::agent_channel::AgentChannel;
-    use caelumora_agents::testing::{tool_named, workspace_turn};
-    use caelumora_agents::tool::{Invocation, ToolProvider};
-    use caelumora_agents::turn::TurnUnderWay;
+    use caelumora_agent_body::agent_channel::AgentChannel;
+    use caelumora_agent_internal::testing::{tool_named, workspace_turn};
+    use caelumora_agent_internal::tool::{Invocation, ToolProvider};
+    use caelumora_agent_internal::turn::TurnUnderWay;
     use caelumora_domain::digest;
     use caelumora_domain::digest::Digest;
     use caelumora_domain::message::testing::make_message;

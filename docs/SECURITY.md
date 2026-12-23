@@ -770,13 +770,15 @@ leaves it out of the action's questions and records it in a test of its own.
 The world the suite runs in - the kernel, the recording policy, the users alice, bob and carol, and
 the helpers that put what the system starts from into the store - is `caelumora_kernel::testing`,
 public behind the feature `test-support` (issue 323). It runs no agent; the actions of agents are
-tested in the same world with the agents' library and the models of a test
-(`caelumora_agents::testing::world`, issue 370). A plugin's actions are tested in the plugin, in the
-same world, taken as a dev-dependency with that feature, and follow the same rule. What a procedure
-carries out, the suites and the plugins' tests call through the kernel's, the session's and the
-channel's methods for tests in the `testing` modules (`Kernel::delete_session`,
-`Kernel::delete_project`), so that an act carried out another way changes the tests in one
-place.
+tested in the same world with the libraries of their kind, in the suite of each kind: an agent whose
+model runs here with the models of a test (`caelumora-agent-internal/tests/security_suite.rs`, on
+`caelumora_agent_internal::testing::world`), an agent that runs elsewhere with a scripted remote
+agent (`caelumora-agent-external/tests/security_suite.rs`, on `with_remote_at_work`; issue 370). A
+plugin's actions are tested in the plugin, in the same world, taken as a dev-dependency with that
+feature, and follow the same rule. What a procedure carries out, the suites and the plugins' tests
+call through the kernel's, the session's and the channel's methods for tests in the `testing`
+modules (`Kernel::delete_session`, `Kernel::delete_project`), so that an act carried out another way
+changes the tests in one place.
 
 ### Filters
 

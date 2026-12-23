@@ -4,7 +4,7 @@
 use super::{reader_in, SkillsComponent};
 use crate::skill::Skill;
 use async_trait::async_trait;
-use caelumora_agents::situation::Situation;
+use caelumora_agent_body::situation::Situation;
 use caelumora_compaction::{CompactionError, GivenAgain, KnowledgeRestorer};
 use caelumora_domain::context::KnowledgeSource;
 use caelumora_domain::store::{EntityKind, Stored};

@@ -17,12 +17,12 @@
 
 use super::{Discovered, McpServer, McpServerParams};
 use async_trait::async_trait;
-use caelumora_agents::situation::Situation;
-use caelumora_agents::tool::{
+use caelumora_agent_body::situation::Situation;
+use caelumora_agent_internal::tool::{
     cut_to_preview, named_apart, Invocation, Tool, ToolError, ToolOutput, ToolResult, ToolSource,
     Undiscovered,
 };
-use caelumora_agents::turn::Turn;
+use caelumora_agent_internal::turn::Turn;
 use caelumora_api::cache::ExpiringCache;
 use caelumora_api::operation::Operation;
 use caelumora_domain::operation::{OperationDescription, Parameters};
@@ -314,8 +314,8 @@ impl Tool for McpTool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use caelumora_agents::testing::prompts;
-    use caelumora_agents::tool::{ApprovalMode, KeepWholeAbove};
+    use caelumora_agent_internal::testing::prompts;
+    use caelumora_agent_internal::tool::{ApprovalMode, KeepWholeAbove};
     use rmcp::model::ContentBlock;
     use serde_json::json;
 

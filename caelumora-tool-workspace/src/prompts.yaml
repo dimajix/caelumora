@@ -1,7 +1,7 @@
 # The texts the tools of the workspace give a model (issue 57), namespace
 # `tool_workspace`: templates of `minijinja`, rendered by `PromptCatalogue`;
 # the conventions are those of the prompt parts' file
-# (`caelumora-agents/src/prompt/prompts.yaml`). Names of tools are values.
+# (`caelumora-agent-body/src/prompts.yaml`). Names of tools are values.
 
 # A file as the model is given it again after a compaction (issue 538): its
 # `path` and its `text`.

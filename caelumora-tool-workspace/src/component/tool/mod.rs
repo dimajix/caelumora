@@ -31,11 +31,11 @@ pub(super) use files::{known, text, READ_FILE};
 use super::{WorkspaceComponent, WorkspaceParams, WORKSPACE_KIND};
 use crate::NAMESPACE;
 use async_trait::async_trait;
-use caelumora_agents::situation::Situation;
-use caelumora_agents::tool::{
+use caelumora_agent_body::situation::Situation;
+use caelumora_agent_internal::tool::{
     workspace_reader, workspace_writer, Tool, ToolError, ToolOutput, ToolProvider, ToolResult,
 };
-use caelumora_agents::turn::Turn;
+use caelumora_agent_internal::turn::Turn;
 use caelumora_api::operation::described;
 use caelumora_api::workspace::files::{WorkspaceFiles, WorkspaceFilesReader};
 use caelumora_api::workspace::shell::Shell;
@@ -185,11 +185,11 @@ mod tests {
     use super::*;
     use crate::component::testing::component;
     use crate::library::WorkspaceToolLibrary;
-    use caelumora_agents::agent_channel::AgentChannel;
-    use caelumora_agents::testing as agent_testing;
-    use caelumora_agents::testing::workspace_turn;
-    use caelumora_agents::testing::InternalAgents;
-    use caelumora_agents::tool::Invocation;
+    use caelumora_agent_body::agent_channel::AgentChannel;
+    use caelumora_agent_internal::testing as agent_testing;
+    use caelumora_agent_internal::testing::workspace_turn;
+    use caelumora_agent_internal::testing::InternalAgents;
+    use caelumora_agent_internal::tool::Invocation;
     use caelumora_api::workspace::shell::RUN_COMMAND;
     use caelumora_domain::scope::Scope;
     use caelumora_domain::security::Grant;

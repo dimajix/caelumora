@@ -230,11 +230,11 @@ too - as long as its kind needs no other component, which would be built in the 
 its own: `caelumora-compaction` registers its `CompactionStrategy` as a single with its default
 kind. A library whose components serve an agent's facets tests them with the agents whose model runs
 here beside it - `World::with(Vec::new(), vec![Arc::new(InternalAgents), Arc::new(Library)], …)`
-(`caelumora_agents::testing::InternalAgents`, what every agent is given and the internal kind) -,
-whose kernel gives its agents a model that is not to be asked unless a test brings the models'
-plugin (`testing::with_unasked_language_model`, issues 370, 373, 520). A library may bring a model
-of its own (a `LanguageModelClient`): what it costs is then the agent's affair, and its credentials
-only the secrets the kernel lets it read.
+(`caelumora_agent_internal::testing::InternalAgents`, what every agent is given and the internal
+kind) -, whose kernel gives its agents a model that is not to be asked unless a test brings the
+models' plugin (`testing::with_unasked_language_model`, issues 370, 373, 520). A library may bring a
+model of its own (a `LanguageModelClient`): what it costs is then the agent's affair, and its
+credentials only the secrets the kernel lets it read.
 
 ## What a system service offers an agent's work
 
@@ -360,8 +360,8 @@ The kernel decides what a person is told of an error by the types it knows -
 inside an `anyhow`, whatever a plugin's error says is shown as a failure that points to the log. The
 agents' library, which defines the facets most plugins serve, is a judge of its own in this: what an
 agent's owner is told when an answer fails is judged first by the kind of agent that answered, which
-knows the error types of its own facets, then by `caelumora_agents::error`, which knows those of the
-facets every agent has, and by the API's judgement for the rest (`failure_message_with`,
+knows the error types of its own facets, then by `caelumora_agent_body::error`, which knows those of
+the facets every agent has, and by the API's judgement for the rest (`failure_message_with`,
 `caelumora_api::error::user_message_with`, issues 370, 516). A registry of judgements the plugins
 add is not needed, and would be the registry of downcasts rejected below. A library may define a
 facet in turn that other libraries serve - `caelumora-compaction` the `KnowledgeRestorer`, which the

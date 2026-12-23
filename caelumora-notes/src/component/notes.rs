@@ -14,16 +14,16 @@ use crate::extension::{NotesReader, NotesWriter};
 use crate::note::{AgentNotes, Note, NoteId, NoteKind, PublishedNotes};
 use crate::NAMESPACE;
 use async_trait::async_trait;
-use caelumora_agents::prompt::{
+use caelumora_agent_body::prompt::{
     texts_of, writing_for_the_model, ContextError, PositionParams, Prompt, PromptPosition,
     PromptProvider,
 };
-use caelumora_agents::situation::Situation;
-use caelumora_agents::tool::{
+use caelumora_agent_body::situation::Situation;
+use caelumora_agent_internal::tool::{
     classification_argument, id_argument, reclassify_parameters, text_argument, FixedTools,
     Invocation, Tool, ToolError, ToolOutput, ToolProvider, ToolResult, NOTE_PRESENTATION,
 };
-use caelumora_agents::turn::Turn;
+use caelumora_agent_internal::turn::Turn;
 use caelumora_api::component::{ComponentFacets, ComponentKind, LibraryComponents};
 use caelumora_api::error::RegisteredTwice;
 use caelumora_api::operation::{arguments, described, tool_text, Operation};
@@ -523,7 +523,7 @@ pub(crate) fn register(registry: &mut LibraryComponents<'_>) -> Result<(), Regis
 mod tests {
     use super::*;
     use crate::PROMPTS;
-    use caelumora_agents::testing::prompts_with;
+    use caelumora_agent_internal::testing::prompts_with;
     use caelumora_domain::message::MessageId;
     use chrono::Utc;
     use std::iter;
@@ -618,7 +618,7 @@ mod tests {
     /// waits for a note written before it, and reads run at once.
     #[test]
     fn its_tools_read_or_write_the_notes() {
-        use caelumora_agents::tool::ToolProvider;
+        use caelumora_agent_internal::tool::ToolProvider;
         let tools = tools(&prompts_with(NAMESPACE, PROMPTS)).unwrap().tools();
         for tool in tools {
             let mode = match tool.description().tool_name().as_str() {

@@ -6,8 +6,8 @@
 use super::{tavily, Found, Provider, SearchError, WEB_SEARCH_KIND};
 use crate::NAMESPACE;
 use async_trait::async_trait;
-use caelumora_agents::tool::{Invocation, Tool, ToolError, ToolOutput, ToolResult};
-use caelumora_agents::turn::Turn;
+use caelumora_agent_internal::tool::{Invocation, Tool, ToolError, ToolOutput, ToolResult};
+use caelumora_agent_internal::turn::Turn;
 use caelumora_api::operation::{arguments, described, Operation};
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::operation::{
@@ -161,9 +161,9 @@ mod tests {
     use axum::response::{IntoResponse, Response};
     use axum::routing::post;
     use axum::{Json, Router};
-    use caelumora_agents::agent_channel::AgentChannel;
-    use caelumora_agents::testing::detached_actor_runtime;
-    use caelumora_agents::turn::TurnUnderWay;
+    use caelumora_agent_body::agent_channel::AgentChannel;
+    use caelumora_agent_internal::testing::detached_actor_runtime;
+    use caelumora_agent_internal::turn::TurnUnderWay;
     use caelumora_domain::agent::AgentId;
     use caelumora_domain::channel::ThreadId;
     use caelumora_domain::remote::RemoteEndpoint;

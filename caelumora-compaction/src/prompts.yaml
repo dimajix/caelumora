@@ -1,6 +1,6 @@
 # The texts of compaction (issue 57), namespace `compaction`: templates of
 # `minijinja`, rendered by `PromptCatalogue`; the conventions are those of
-# the prompt parts' file (`caelumora-agents/src/prompt/prompts.yaml`).
+# the prompt parts' file (`caelumora-agent-body/src/prompts.yaml`).
 
 # `summary_compaction`: what its model is asked to summarise for - going on
 # from the summary alone -, leaving out what was `given` and can be given

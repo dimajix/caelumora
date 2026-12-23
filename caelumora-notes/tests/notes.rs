@@ -8,12 +8,13 @@
     reason = "test code: what fails here fails the test that runs it"
 )]
 
-use caelumora_agents::testing::InternalAgents;
-use caelumora_agents::testing::{agent_runtime, calling, register_scripted, saying, work_for};
-use caelumora_agents::tool::{
+use caelumora_agent_body::testing::{agent_runtime, work_for};
+use caelumora_agent_internal::testing::InternalAgents;
+use caelumora_agent_internal::testing::{calling, register_scripted, saying};
+use caelumora_agent_internal::tool::{
     FixedTools, Invocation, Tool, ToolError, ToolOutput, ToolProvider, ToolResult,
 };
-use caelumora_agents::turn::Turn;
+use caelumora_agent_internal::turn::Turn;
 use caelumora_api::command::CommandError;
 use caelumora_api::component::{ComponentFacets, ComponentKind};
 use caelumora_api::operation::Operation;

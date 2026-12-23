@@ -1,7 +1,7 @@
 # The questions the decision model is asked (issue 57), namespace
 # `decision`: templates of `minijinja`, rendered by `PromptCatalogue`; the
 # conventions are those of the prompt parts' file
-# (`caelumora-agents/src/prompt/prompts.yaml`).
+# (`caelumora-agent-body/src/prompts.yaml`).
 
 # A candidate as the model is told of it: its `name`, and how it is
 # introduced, `introduction`, on one line (none if it is not).

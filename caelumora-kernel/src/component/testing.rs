@@ -82,12 +82,27 @@ pub async fn built<T: ?Sized + Send + Sync + 'static>(
     kernel: &Kernel,
     component: ComponentDescriptor,
 ) -> ComponentResult<Arc<T>> {
-    let config = ComponentConfig { component_nodes: vec![component] };
+    built_from(kernel, &ComponentConfig { component_nodes: vec![component] }).await
+}
+
+/// The first facet `T` of the components of `config`, built by the registry of `kernel` in
+/// nobody's name, as the owner of a container that asks for `T` builds it: `built`, beside the
+/// components a component of `T` needs.
+///
+/// # Errors
+/// What building them reports.
+///
+/// # Panics
+/// If none of them provides `T`.
+pub async fn built_from<T: ?Sized + Send + Sync + 'static>(
+    kernel: &Kernel,
+    config: &ComponentConfig,
+) -> ComponentResult<Arc<T>> {
     let context = BuildContext::new(SecurityContext::default(), kernel.services().clone());
     let container =
-        kernel.component_builder().build(&config, &[TypeKey::of::<T>()], &context).await?;
+        kernel.component_builder().build(config, &[TypeKey::of::<T>()], &context).await?;
     let built = container.get_all::<T>()?.into_iter().next();
-    Ok(built.expect("the component provides what it is asked for").facet)
+    Ok(built.expect("a component provides what it is asked for").facet)
 }
 
 /// A facet that says which component it came from.
