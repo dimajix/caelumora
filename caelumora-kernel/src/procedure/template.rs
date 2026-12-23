@@ -380,6 +380,7 @@ mod tests {
     use crate::agent::AgentError;
     use crate::agent::AgentManager;
     use crate::component::BUNDLE_REF_KIND;
+    use crate::scoped::scope_holders;
     use crate::session::testing::*;
     use caelumora_domain::agent::testing::make_personality;
     use caelumora_domain::agent::{Agent, Personality, PersonalityId};
@@ -464,7 +465,8 @@ mod tests {
     ) -> Result<Vec<(String, Participant)>> {
         let events = Arc::new(EventBus::new(store.policies()));
         let stores = EntityStores::open(store).unwrap();
-        let agents = AgentManager::in_stores(&stores, &events, store.policies());
+        let agents =
+            AgentManager::in_stores(&stores, &events, store.policies(), &scope_holders(&stores));
         let (mut participants, named) =
             resolve_participants(&stores, context, template, session_id, ActorId::User(owner))
                 .await?;

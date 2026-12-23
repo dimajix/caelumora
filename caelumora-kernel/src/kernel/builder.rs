@@ -910,12 +910,12 @@ impl<'w> KernelBuilder<'w> {
         let prompts = self.complete_prompts()?;
         let states = Arc::new(States(self.persistence.state_store()));
         let agent_controllers = Arc::new(LiveRegistry::default());
+        let own: Arc<dyn Dependent<Agent>> = Arc::<States>::clone(&states);
         let of_agents: [Arc<dyn Dependent<Agent>>; 2] = [
-            Arc::<States>::clone(&states),
             Arc::<LiveRegistry<AgentId, AgentController>>::clone(&agent_controllers),
+            Arc::new(self.dependents_of([own])),
         ];
-        let agent_lifecycle =
-            self.lifecycle(&self.entity_stores.agents, self.dependents_of(of_agents));
+        let agent_lifecycle = self.lifecycle(&self.entity_stores.agents, of_agents.into());
         let agent_lifecycle = Arc::new(agent_lifecycle.guarded(&self.scope_holders));
         let agents = Arc::new(self.agent_manager(Arc::clone(&agent_lifecycle), agent_controllers));
         self.provide(Arc::clone(&agents))?;
@@ -1539,6 +1539,31 @@ mod tests {
             "The committer of what is staged as 'said' is registered by the plugin first and again \
              by the plugin again"
         );
+    }
+
+    /// A held controller of the kernel's agent is handed out to nobody as soon as the agent is
+    /// deleted, and knows it is deleted: the controllers follow a deletion before it is announced.
+    #[tokio::test]
+    async fn a_deleted_agents_controller_is_handed_out_to_nobody_at_once() {
+        use caelumora_domain::actor::ActorId;
+        use caelumora_domain::agent::testing::make_personality;
+        use caelumora_domain::store::StoreError;
+        use caelumora_domain::user::UserId;
+        use caelumora_entity::controller::SharedController;
+        use caelumora_security::SecurityContext;
+        use caelumora_store::testing::stored_agent;
+        let kernel = TestKernel::default().build();
+        let manager = kernel.agent_manager();
+        let owner = ActorId::User(UserId::new());
+        let personality = make_personality("plain");
+        let agent = stored_agent(kernel.entity_stores(), "helper", personality, owner).await;
+        let system = SecurityContext::system();
+        let held = manager.controller(&system, agent.id).await.unwrap();
+
+        assert!(manager.delete(&system, agent.id).await.unwrap(), "deleted");
+        let refused = manager.controller(&system, agent.id).await;
+        assert!(matches!(refused, Err(StoreError::NotFound { .. })), "though it is held");
+        assert!(held.is_deleted(), "it knows");
     }
 
     /// A plugin's dependent of agents is purged when an agent is purged, after the kernel's own

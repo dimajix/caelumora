@@ -291,7 +291,7 @@ impl<T: Stored> Lifecycle<T> {
         let system = SecurityContext::system();
         self.delete(&system, document, &Removal::now(ActorId::System)).await?;
         if !self.purge(&system, document.id()).await? {
-            self.purge_dependents(document).await?;
+            self.dependents.purge(document).await?;
         }
         Err(gone)
     }
@@ -315,7 +315,7 @@ impl<T: Stored> Lifecycle<T> {
         if !self.store.delete(ctx, document.id(), removal).await? {
             return Ok(false);
         }
-        Self::follow_removal(&self.dependents, &document.id()).await;
+        self.dependents.follow_removal(&document.id()).await;
         self.events.announce(GlobalEvent::deleted::<T>(&document.address()), document);
         if self.parts.is_empty() {
             return Ok(true);
@@ -326,7 +326,7 @@ impl<T: Stored> Lifecycle<T> {
             let id = document.id();
             log.record("marking a document deleted", async move {
                 let restored = store.restore(&SecurityContext::system(), id).await?;
-                Self::follow_removal(&dependents, &restored.id()).await;
+                dependents.follow_removal(&restored.id()).await;
                 events.announce(GlobalEvent::restored::<T>(&restored.address()), &restored);
                 Ok(())
             });
@@ -437,7 +437,7 @@ impl<T: Stored> Lifecycle<T> {
             self.store.restore(ctx, id).await
         })
         .await?;
-        Self::follow_removal(&self.dependents, &document.id()).await;
+        self.dependents.follow_removal(&document.id()).await;
         self.events.announce(GlobalEvent::restored::<T>(&document.address()), &document);
         let (Some(guard), Some(Deleted { removal, .. })) = (&self.guard, &deleted) else {
             return Ok(document);
@@ -476,7 +476,7 @@ impl<T: Stored> Lifecycle<T> {
     /// The order is that of every purge of an entity with dependents (`EntityStore::purge_with`):
     ///
     /// 1. its purge begun (`Purge`, asked by the store);
-    /// 2. its dependents (`purge_dependents`);
+    /// 2. its dependents, in their order;
     /// 3. its parts;
     /// 4. the document.
     ///
@@ -507,7 +507,7 @@ impl<T: Stored> Lifecycle<T> {
         besides: impl AsyncFnOnce(&T) -> Result<(), E>,
     ) -> Result<bool, E> {
         let removing = async |document: &T| {
-            self.purge_dependents(document).await?;
+            self.dependents.purge(document).await?;
             besides(document).await?;
             for part in &self.parts {
                 part.purge(document).await?;
@@ -533,31 +533,8 @@ impl<T: Stored> Lifecycle<T> {
         if self.store.delete(&system, id.clone(), &removal).await.optional()?.is_none() {
             return Ok(false);
         }
-        Self::follow_removal(&self.dependents, &id).await;
+        self.dependents.follow_removal(&id).await;
         self.purge(&system, id).await
-    }
-
-    /// Purges the dependents of `document`, one after the other in their order, the first that
-    /// fails ending it.
-    ///
-    /// It runs as the document is purged, or as it is taken back after its purge went by it
-    /// (`keep_made`).
-    ///
-    /// # Errors
-    /// What the dependent that failed reports.
-    async fn purge_dependents(&self, document: &T) -> StoreResult<()> {
-        for dependent in &self.dependents {
-            dependent.purge(document).await?;
-        }
-        Ok(())
-    }
-
-    /// Has each of `dependents` follow that document `id` was marked deleted or its mark taken
-    /// away, as stored, before it is announced (`Dependent::follow_removal`).
-    async fn follow_removal(dependents: &[Arc<dyn Dependent<T>>], id: &T::Id) {
-        for dependent in dependents {
-            dependent.follow_removal(id).await;
-        }
     }
 }
 

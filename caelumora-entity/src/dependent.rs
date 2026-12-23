@@ -8,6 +8,7 @@
 
 use async_trait::async_trait;
 use caelumora_domain::store::{StoreResult, Stored};
+use std::sync::Arc;
 
 /// What an owner keeps for each entity of kind `T`, which follows the entity's deletion and
 /// restoring, and is purged with it.
@@ -33,4 +34,88 @@ pub trait Dependent<T: Stored>: Send + Sync {
     ///
     /// Nothing by default.
     async fn follow_removal(&self, _entity: &T::Id) {}
+}
+
+/// Dependents in a row, as one: each follows a deletion and a restoring, and they are purged one
+/// after the other in their order, the first that fails ending the purge.
+#[async_trait]
+impl<T: Stored> Dependent<T> for Vec<Arc<dyn Dependent<T>>> {
+    async fn purge(&self, entity: &T) -> StoreResult<()> {
+        for dependent in self {
+            dependent.purge(entity).await?;
+        }
+        Ok(())
+    }
+
+    async fn follow_removal(&self, entity: &T::Id) {
+        for dependent in self {
+            dependent.follow_removal(entity).await;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use caelumora_domain::agent::testing::make_personality;
+    use caelumora_domain::agent::Personality;
+    use caelumora_domain::store::StoreError;
+    use std::sync::Mutex;
+
+    /// A dependent that tells `seen` what it was asked, under its `name`, and fails its purges if
+    /// it `fails`.
+    struct Recorder {
+        name: &'static str,
+        fails: bool,
+        seen: Arc<Mutex<Vec<String>>>,
+    }
+
+    #[async_trait]
+    impl Dependent<Personality> for Recorder {
+        async fn purge(&self, _: &Personality) -> StoreResult<()> {
+            self.seen.lock().unwrap().push(format!("purge {}", self.name));
+            if self.fails {
+                return Err(StoreError::Backend(format!("{} fails", self.name)));
+            }
+            Ok(())
+        }
+
+        async fn follow_removal(&self, _: &<Personality as Stored>::Id) {
+            self.seen.lock().unwrap().push(format!("follow {}", self.name));
+        }
+    }
+
+    /// Dependents `first` and `second` in a row, telling `seen`; the first fails if `fails`.
+    fn row(fails: bool, seen: &Arc<Mutex<Vec<String>>>) -> Vec<Arc<dyn Dependent<Personality>>> {
+        let first = Recorder { name: "first", fails, seen: Arc::clone(seen) };
+        let second = Recorder { name: "second", fails: false, seen: Arc::clone(seen) };
+        vec![Arc::new(first), Arc::new(second)]
+    }
+
+    /// Dependents in a row follow a removal and are purged one after the other, in their order.
+    #[tokio::test]
+    async fn dependents_in_a_row_follow_and_are_purged_in_their_order() {
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let dependents = row(false, &seen);
+        let personality = make_personality("plain");
+
+        dependents.follow_removal(&personality.id()).await;
+        dependents.purge(&personality).await.unwrap();
+
+        let told = seen.lock().unwrap().clone();
+        let expected = ["follow first", "follow second", "purge first", "purge second"];
+        assert_eq!(told, expected, "each in its order");
+    }
+
+    /// The first dependent that fails ends the purge of a row: those after it are not asked.
+    #[tokio::test]
+    async fn the_first_dependent_that_fails_ends_the_purge() {
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let dependents = row(true, &seen);
+
+        let purged = dependents.purge(&make_personality("plain")).await;
+
+        assert!(matches!(purged, Err(StoreError::Backend(_))), "its error: {purged:?}");
+        assert_eq!(*seen.lock().unwrap(), ["purge first"], "the second is not asked");
+    }
 }

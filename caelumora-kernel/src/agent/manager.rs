@@ -29,6 +29,8 @@ use caelumora_entity::document::NamedGroups;
 use caelumora_entity::lifecycle::Lifecycle;
 use caelumora_entity::registry::LiveRegistry;
 use caelumora_entity::scoped::found_or_made;
+#[cfg(test)]
+use caelumora_entity::scoped::ScopeHolders;
 use caelumora_events::bus::EventBus;
 use caelumora_security::{AccessPolicy, ActionType, Enforcement, Policies, SecurityContext};
 use caelumora_store::EntityStore;
@@ -42,8 +44,8 @@ pub struct AgentManager {
     /// The lifecycle of agents: each made, deleted, restored and purged by it.
     ///
     /// Each is announced as it is, put into a scope only while its holder is there, and purged with
-    /// its dependents: its states and the plugins' dependents of agents. It is shared with the
-    /// agents' scopes, which go with their holders (`ScopedEntities`).
+    /// its dependents. It is shared with the agents' scopes, which go with their holders
+    /// (`ScopedEntities`).
     agents: Arc<Lifecycle<Agent>>,
     personalities: Arc<dyn EntityStore<Personality>>,
     access_policy: Arc<dyn AccessPolicy>,
@@ -256,13 +258,12 @@ impl AgentManager {
     /// Removes the deleted agent `id` for good on behalf of `context`, its dependents first, in the
     /// order of every purge of an entity with dependents (`Lifecycle::purge`).
     ///
-    /// Its dependents are its states in every channel and the plugins' dependents of it
-    /// (`Dependent`). Only what was deleted is purged; the store asks `Purge`. A dependent that
-    /// cannot be purged leaves the agent deleted, its purge begun, so that the next purge tries
-    /// again. Announces nothing, as no purge does. What it said stays in the channels' histories,
-    /// by an agent that no longer exists; the channels it rested in show it as a former
-    /// participant, without when it left.
-    /// `false` if there was nothing deleted the caller could see.
+    /// Only what was deleted is purged;
+    /// the store asks `Purge`. A dependent that cannot be purged leaves the agent deleted, its
+    /// purge begun, so that the next purge tries again. Announces nothing, as no purge does. What
+    /// it said stays in the channels' histories, by an agent that no longer exists; the channels it
+    /// rested in show it as a former participant, without when it left. `false` if there was
+    /// nothing deleted the caller could see.
     ///
     /// # Errors
     /// `StoreError::PermissionDenied` if they may see it but not purge it, or whatever else the
@@ -279,14 +280,15 @@ impl AgentManager {
 /// The manager the tests of this crate make on its own.
 #[cfg(test)]
 impl AgentManager {
-    /// The manager of the agents in `stores`, following `events` and asking `policies`, as the
-    /// manager of their owners does. Of the groups the access lists name, everything is permitted.
+    /// The manager of the agents in `stores`, each put into a scope only while `holders` hold it,
+    /// following `events` and asking `policies`, as the manager of their owners does. Of the groups
+    /// the access lists name, everything is permitted.
     pub fn in_stores(
         stores: &caelumora_store::EntityStores,
         events: &Arc<EventBus>,
         policies: &Policies,
+        holders: &Arc<dyn ScopeHolders>,
     ) -> Self {
-        use crate::scoped::scope_holders;
         use caelumora_entity::dependent::Dependent;
         use caelumora_groups::GroupManager;
         let announcing = Arc::<EventBus>::clone(events);
@@ -295,7 +297,7 @@ impl AgentManager {
         let live: Arc<dyn Dependent<Agent>> =
             Arc::<LiveRegistry<AgentId, AgentController>>::clone(&controllers);
         let agents = Lifecycle::new(&stores.agents, announcing, policy).with_dependents(vec![live]);
-        let agents = Arc::new(agents.guarded(&scope_holders(stores)));
+        let agents = Arc::new(agents.guarded(holders));
         let users = Arc::new(UserManager::in_stores(stores, events, policies));
         let announcing = Arc::<EventBus>::clone(events);
         let groups = Arc::new(GroupManager::permitting(stores, announcing));
@@ -307,11 +309,12 @@ impl AgentManager {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testing::TestKernel;
+    use async_trait::async_trait;
     use caelumora_domain::actor::ActorId;
     use caelumora_domain::agent::testing::make_personality;
     use caelumora_domain::event::{EventPublisher, GlobalEvent};
     use caelumora_domain::role::RoleId;
+    use caelumora_domain::scope::Scope;
     use caelumora_domain::security::SecurityAttributes;
     use caelumora_domain::session::{Session, SessionId};
     use caelumora_domain::testing::eventually;
@@ -325,13 +328,28 @@ mod tests {
     use std::time::Duration;
     use tokio::time;
 
+    /// Holders that hold every scope: what lies in a scope is not what these tests are about.
+    struct UniversalHolders;
+
+    #[async_trait]
+    impl ScopeHolders for UniversalHolders {
+        async fn require_held(&self, _: &SecurityContext, _: &Scope) -> StoreResult<()> {
+            Ok(())
+        }
+    }
+
+    /// A manager of agents in the stores of `policies`, with those stores and the bus it follows.
+    fn manager_checked_by(policies: &Policies) -> (EntityStores, Arc<EventBus>, AgentManager) {
+        let stores = EntityStores::open(&Persistence::in_memory(policies.clone())).unwrap();
+        let bus = Arc::new(EventBus::new(policies));
+        let holders: Arc<dyn ScopeHolders> = Arc::new(UniversalHolders);
+        let manager = AgentManager::in_stores(&stores, &bus, policies, &holders);
+        (stores, bus, manager)
+    }
+
     /// A manager of agents in memory, permitting all, with its stores and the bus it follows.
     fn manager() -> (EntityStores, Arc<EventBus>, AgentManager) {
-        let policies = Policies::permitting_all();
-        let stores = EntityStores::open(&Persistence::in_memory(policies.clone())).unwrap();
-        let bus = Arc::new(EventBus::new(&policies));
-        let manager = AgentManager::in_stores(&stores, &bus, &policies);
-        (stores, bus, manager)
+        manager_checked_by(&Policies::permitting_all())
     }
 
     /// An agent of a user of its own, stored in `stores`.
@@ -345,9 +363,7 @@ mod tests {
     #[tokio::test]
     async fn a_controller_is_handed_out_to_whom_may_read_its_agent() {
         let policies = Policies::by_default_rules(Arc::new(OwnershipPolicy::new()));
-        let stores = EntityStores::open(&Persistence::in_memory(policies.clone())).unwrap();
-        let bus = Arc::new(EventBus::new(&policies));
-        let manager = AgentManager::in_stores(&stores, &bus, &policies);
+        let (stores, _, manager) = manager_checked_by(&policies);
         let agent = agent_in(&stores).await;
         let owner = SecurityContext::new(agent.security_attributes.owner_id);
         let stranger = SecurityContext::new(ActorId::User(UserId::new()));
@@ -377,13 +393,11 @@ mod tests {
     }
 
     /// A deleted agent's controller is handed out to nobody as soon as it is deleted, though it is
-    /// held, and knows it is deleted; restored, it is handed out again, the same one. The kernel's
-    /// agents have their controllers follow so.
+    /// held, and knows it is deleted; restored, it is handed out again, the same one.
     #[tokio::test]
     async fn a_deleted_agents_controller_is_handed_out_to_nobody_at_once() {
-        let kernel = TestKernel::default().build();
-        let manager = kernel.agent_manager();
-        let agent = agent_in(kernel.entity_stores()).await;
+        let (stores, _, manager) = manager();
+        let agent = agent_in(&stores).await;
         let system = SecurityContext::system();
         let held = manager.controller(&system, agent.id).await.unwrap();
 
