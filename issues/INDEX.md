@@ -750,6 +750,7 @@ issues are kept is described in [README.md](README.md); those open or in progres
 | [714](714-the-secrets-into-a-service-of-their-own.md) | done | The service `secrets` is registered by the kernel's plugin, and its own backends, `env` and `file`, lie in the kernel, so that a plugin that uses one of them links the kernel, and the secrets cannot be a service without the kernel. |
 | [715](715-the-texts-into-a-service-of-their-own.md) | open | The catalogue of the texts given to models lies in the domain and is built by the kernel's builder, which the plugins and libraries add their texts to as they register, so that the texts are no service the other services are wired with, and the kernel's builder carries a subject that is not the kernel's. |
 | [716](716-the-users-into-a-service-of-their-own.md) | done | The users - their manager, their controllers and the backends that know them - lie in the kernel and are made by its builder, so that the users are no service the other services are wired with, and whoever authenticates a user links the kernel. |
+| [717](717-the-groups-into-a-service-of-their-own.md) | open | The groups - the teams, their manager and controllers, and the groups of the participants of sessions, channels and projects - lie in the kernel and are made by its builder, which also binds the memberships the policies read to its store of groups, so that the groups are no service and the policies stay registered by the kernel's plugin. |
 
 ## Integrations
 
