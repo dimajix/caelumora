@@ -2,7 +2,9 @@
 //! order the services are made, and what each is handed as it is made.
 //!
 //! An interface a service needs is an extension point. Any number of services provide it, and it
-//! is handed to that service alone, its holder. Every other interface has one provider.
+//! is handed to that service alone, its holder. Every other interface has one provider. An
+//! interface a service binds is handed to it alone, too, but only once its provider is made, so
+//! that the two need not be made one before the other (`Binding`).
 
 use crate::error::WiringError;
 use crate::opening::Opens;
@@ -10,13 +12,15 @@ use crate::reach::{admits, Client, Reach};
 use std::any::{self, Any, TypeId};
 use std::collections::HashMap;
 use std::error::Error;
-use std::sync::Arc;
+use std::fmt;
+use std::marker::PhantomData;
+use std::sync::{Arc, OnceLock};
 
-/// How a service is made, of the interfaces it declared it uses and needs.
+/// How a service is made, of the interfaces it declared it uses, needs and binds.
 pub(crate) type Factory = dyn Fn(&Wiring<'_>) -> Result<Provided, WiringError> + Send + Sync;
 
-/// An `Arc` of an interface, as its type is not known here.
-type Erased = Box<dyn Any + Send + Sync>;
+/// An `Arc` of an interface, as its type is not known here, shared as the interface is handed out.
+type Erased = Arc<dyn Any + Send + Sync>;
 
 /// An interface by its type, with its name for messages.
 #[derive(Debug, Clone, Copy)]
@@ -49,6 +53,7 @@ pub(crate) struct Service {
     pub provides: Vec<Provision>,
     pub uses: Vec<Interface>,
     pub needs: Vec<Interface>,
+    pub binds: Vec<Interface>,
     pub factory: Box<Factory>,
 }
 
@@ -67,7 +72,7 @@ impl Provided {
 
     /// Adds an interface, as the `Arc` its clients are handed.
     pub fn with<I: ?Sized + Send + Sync + 'static>(mut self, value: Arc<I>) -> Self {
-        self.interfaces.insert(TypeId::of::<I>(), Box::new(value));
+        self.interfaces.insert(TypeId::of::<I>(), Arc::new(value));
         self
     }
 
@@ -78,8 +83,8 @@ impl Provided {
     }
 }
 
-/// What a client is handed as it is made: the interfaces it declared it uses and needs, nothing
-/// else.
+/// What a client is handed as it is made: the interfaces it declared it uses, needs and binds,
+/// nothing else.
 ///
 /// A factory keeps what it took, never the `Wiring`, which is borrowed for as long as it runs:
 ///
@@ -95,6 +100,7 @@ pub struct Wiring<'a> {
     client: &'a str,
     uses: &'a [Interface],
     needs: &'a [Interface],
+    binds: &'a [Interface],
     made: &'a Made,
 }
 
@@ -126,6 +132,20 @@ impl Wiring<'_> {
         Ok(self.made::<I>())
     }
 
+    /// The binding of the interface `I`, bound once the service that provides it is made: by then,
+    /// or later, if it is made after the client.
+    ///
+    /// # Errors
+    /// `Unbound` if the client did not declare that it binds it.
+    pub fn binding<I: ?Sized + Send + Sync + 'static>(&self) -> Result<Binding<I>, WiringError> {
+        let slot = self.made.bindings.get(&TypeId::of::<I>()).filter(|_| declares::<I>(self.binds));
+        let slot = slot.ok_or_else(|| {
+            let interface = Interface::of::<I>().name;
+            WiringError::Unbound { client: self.client.to_string(), interface }
+        })?;
+        Ok(Binding { slot: Arc::clone(slot), interface: PhantomData })
+    }
+
     /// The error of the client it serves, which cannot be made for a reason of its own.
     pub fn failed(&self, source: impl Into<Box<dyn Error + Send + Sync>>) -> WiringError {
         WiringError::Failed { client: self.client.to_string(), source: source.into() }
@@ -134,11 +154,63 @@ impl Wiring<'_> {
     /// What was made of `I`, each with the plugin of its service, in the order the services were
     /// registered.
     fn made<I: ?Sized + Send + Sync + 'static>(&self) -> Vec<(&'static str, Arc<I>)> {
-        let made = self.made.0.get(&TypeId::of::<I>()).map(Vec::as_slice).unwrap_or_default();
+        let made =
+            self.made.interfaces.get(&TypeId::of::<I>()).map(Vec::as_slice).unwrap_or_default();
         let made = made.iter().filter_map(|made| {
             made.value.downcast_ref::<Arc<I>>().map(|value| (made.plugin, Arc::clone(value)))
         });
         made.collect()
+    }
+}
+
+/// An interface of another service, handed to its holder once its provider is made.
+///
+/// The two services are made in either order, so that each may use what the other provides. Until
+/// its provider is made, it is bound to nothing. It holds what it is bound to as a use does; a
+/// provider that holds its holder, directly or by what it is made of, makes a cycle of `Arc`s that
+/// is never freed, and holds that part weakly.
+pub struct Binding<I: ?Sized> {
+    slot: Arc<OnceLock<Erased>>,
+    interface: PhantomData<fn() -> Arc<I>>,
+}
+
+impl<I: ?Sized + Send + Sync + 'static> Binding<I> {
+    /// What it is bound to, `None` while its provider is not made.
+    pub fn get(&self) -> Option<Arc<I>> {
+        self.slot.get().and_then(|value| value.downcast_ref::<Arc<I>>()).map(Arc::clone)
+    }
+}
+
+/// One bound to nothing yet, which a test binds by hand.
+#[cfg(test)]
+impl<I: ?Sized> Default for Binding<I> {
+    fn default() -> Self {
+        Self { slot: Arc::default(), interface: PhantomData }
+    }
+}
+
+/// What tests bind by hand, past a microkernel.
+#[cfg(test)]
+impl<I: ?Sized + Send + Sync + 'static> Binding<I> {
+    /// Binds it to `value`, once: a second binding is ignored.
+    pub fn bind(&self, value: Arc<I>) {
+        let _ = self.slot.set(Arc::new(value));
+    }
+}
+
+impl<I: ?Sized> Clone for Binding<I> {
+    fn clone(&self) -> Self {
+        Self { slot: Arc::clone(&self.slot), interface: PhantomData }
+    }
+}
+
+impl<I: ?Sized> fmt::Debug for Binding<I> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let bound = self.slot.get().is_some();
+        f.debug_struct("Binding")
+            .field("interface", &any::type_name::<I>())
+            .field("bound", &bound)
+            .finish()
     }
 }
 
@@ -156,23 +228,35 @@ struct MadeBy {
     value: Erased,
 }
 
-/// The interfaces of the services made so far, each in the order its services were registered.
-#[derive(Default)]
-pub(crate) struct Made(HashMap<TypeId, Vec<MadeBy>>);
+/// The interfaces of the services made so far, each in the order its services were registered,
+/// and the bindings, each bound as its provider is made.
+pub(crate) struct Made {
+    interfaces: HashMap<TypeId, Vec<MadeBy>>,
+    bindings: HashMap<TypeId, Arc<OnceLock<Erased>>>,
+}
 
 impl Made {
-    /// What `client`, which declared `uses` and `needs`, is handed of them.
+    /// Nothing made yet, and a binding of each interface one of `services` binds, bound to nothing
+    /// yet.
+    pub fn of(services: &[Service]) -> Self {
+        let bound = services.iter().flat_map(|service| &service.binds);
+        let bindings = bound.map(|interface| (interface.id, Arc::default())).collect();
+        Self { interfaces: HashMap::new(), bindings }
+    }
+
+    /// What `client`, which declared `uses`, `needs` and `binds`, is handed of them.
     pub fn wiring<'a>(
         &'a self,
         client: &'a str,
         uses: &'a [Interface],
         needs: &'a [Interface],
+        binds: &'a [Interface],
     ) -> Wiring<'a> {
-        Wiring { client, uses, needs, made: self }
+        Wiring { client, uses, needs, binds, made: self }
     }
 
     /// Makes `service`, the one at `place` among the services, adds the interfaces it declared,
-    /// and answers what it opens.
+    /// binds those another service binds, and answers what it opens.
     ///
     /// # Errors
     /// What its factory fails with; `NotProvided` for an interface it declared and did not make.
@@ -181,14 +265,18 @@ impl Made {
         place: usize,
         service: &Service,
     ) -> Result<Vec<Arc<dyn Opens>>, WiringError> {
-        let wiring = self.wiring(&service.name, &service.uses, &service.needs);
+        let wiring = self.wiring(&service.name, &service.uses, &service.needs, &service.binds);
         let mut provided = (service.factory)(&wiring)?;
         for Provision { interface, .. } in &service.provides {
             let Some(value) = provided.interfaces.remove(&interface.id) else {
                 let (service, interface) = (service.name.clone(), interface.name);
                 return Err(WiringError::NotProvided { service, interface });
             };
-            let made = self.0.entry(interface.id).or_default();
+            if let Some(binding) = self.bindings.get(&interface.id) {
+                // The one provider of what is bound, so it is bound once.
+                let _ = binding.set(Arc::clone(&value));
+            }
+            let made = self.interfaces.entry(interface.id).or_default();
             let at = made.partition_point(|earlier| earlier.service < place);
             made.insert(at, MadeBy { service: place, plugin: service.plugin, value });
         }
@@ -224,38 +312,44 @@ impl Provider {
     }
 }
 
-/// Who provides which interface, and who holds which extension point, as the services declared
-/// it.
+/// Who provides which interface, and who holds which extension point and which binding, as the
+/// services declared it.
 pub(crate) struct Providers {
     providers: HashMap<TypeId, Vec<Provider>>,
-    /// The name of the service that needs each extension point.
+    /// The name of the service that needs each extension point, or binds each interface bound.
     holders: HashMap<TypeId, String>,
 }
 
 impl Providers {
-    /// What `services` declare they provide and need.
+    /// What `services` declare they provide, need and bind.
     ///
     /// # Errors
-    /// `NotTheHolder` for an extension point a second of them needs; `RegisteredTwice` for an
-    /// interface two of them provide that none needs.
+    /// `NotTheHolder` for an extension point or a binding a second of them needs or binds;
+    /// `RegisteredTwice` for an interface two of them provide that none needs.
     pub fn of(services: &[Service]) -> Result<Self, WiringError> {
         let mut holders: HashMap<TypeId, String> = HashMap::new();
-        for service in services {
-            for interface in &service.needs {
-                if let Some(holder) = holders.get(&interface.id).filter(|h| **h != service.name) {
-                    let (client, holder) = (service.name.clone(), holder.clone());
-                    let interface = interface.name;
-                    return Err(WiringError::NotTheHolder { client, interface, holder });
-                }
-                holders.insert(interface.id, service.name.clone());
+        let held = services.iter().flat_map(|service| {
+            let needed = service.needs.iter().map(move |interface| (service, interface));
+            needed.chain(service.binds.iter().map(move |interface| (service, interface)))
+        });
+        for (service, interface) in held {
+            if let Some(holder) = holders.get(&interface.id).filter(|h| **h != service.name) {
+                let (client, holder) = (service.name.clone(), holder.clone());
+                let interface = interface.name;
+                return Err(WiringError::NotTheHolder { client, interface, holder });
             }
+            holders.insert(interface.id, service.name.clone());
         }
+        let needed = services.iter().flat_map(|service| &service.needs);
+        let gathered: Vec<TypeId> = needed.map(|interface| interface.id).collect();
+        let bound: Vec<TypeId> = services.iter().flat_map(|s| &s.binds).map(|i| i.id).collect();
+        // An extension point has any number of providers; what is bound, one.
+        let many = |id: &TypeId| gathered.contains(id) && !bound.contains(id);
         let mut providers: HashMap<TypeId, Vec<Provider>> = HashMap::new();
         for (index, service) in services.iter().enumerate() {
             for Provision { interface, reach } in &service.provides {
                 let those = providers.entry(interface.id).or_default();
-                if let Some(first) = those.first().filter(|_| !holders.contains_key(&interface.id))
-                {
+                if let Some(first) = those.first().filter(|_| !many(&interface.id)) {
                     return Err(WiringError::RegisteredTwice {
                         what: format!("the interface {}", interface.name),
                         first: services[first.service].name.clone(),
@@ -271,8 +365,7 @@ impl Providers {
     /// The place of the service that provides `interface` to `client`, named `name`.
     ///
     /// # Errors
-    /// `NotTheHolder` if it is an extension point; `Missing` if none provides it; `Unreachable` if
-    /// its reach does not admit the client.
+    /// `NotTheHolder` if it is an extension point or bound; as `provider` otherwise.
     pub fn admit(
         &self,
         interface: Interface,
@@ -283,6 +376,20 @@ impl Providers {
             let (client, holder) = (name.to_string(), holder.clone());
             return Err(WiringError::NotTheHolder { client, interface: interface.name, holder });
         }
+        self.provider(interface, name, client)
+    }
+
+    /// The place of the one service that provides `interface` to `client`, named `name`, whoever
+    /// holds it.
+    ///
+    /// # Errors
+    /// `Missing` if none provides it; `Unreachable` if its reach does not admit the client.
+    fn provider(
+        &self,
+        interface: Interface,
+        name: &str,
+        client: Client,
+    ) -> Result<usize, WiringError> {
         let Some(provider) = self.providers.get(&interface.id).and_then(|those| those.first())
         else {
             let interface = interface.name;
@@ -313,11 +420,11 @@ impl Providers {
     }
 
     /// The places of `services` in the order they are made: each after those it uses, and after
-    /// every provider of what it needs.
+    /// every provider of what it needs; what it binds orders nothing.
     ///
     /// # Errors
-    /// As `admit` for each interface used, as `gathered` for each needed; `Cycle` for services
-    /// that use each other.
+    /// As `admit` for each interface used, as `gathered` for each needed, as `provider` for each
+    /// bound; `Cycle` for services that use each other.
     pub fn order(&self, services: &[Service]) -> Result<Vec<usize>, WiringError> {
         let mut order =
             Order { providers: self, services, under_way: Vec::new(), placed: Vec::new() };
@@ -348,7 +455,10 @@ impl Order<'_> {
         if self.placed.contains(&index) {
             return Ok(());
         }
-        let Service { name, client, uses, needs, .. } = &self.services[index];
+        let Service { name, client, uses, needs, binds, .. } = &self.services[index];
+        for interface in binds {
+            self.providers.provider(*interface, name, *client)?;
+        }
         self.under_way.push(index);
         let mut before = Vec::new();
         for interface in uses {
@@ -367,5 +477,20 @@ impl Order<'_> {
         self.under_way.pop();
         self.placed.push(index);
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_binding_bound_by_hand_keeps_what_it_was_bound_to_first() {
+        let binding = Binding::<str>::default();
+        assert!(binding.get().is_none(), "bound to nothing yet");
+        let copy = binding.clone();
+        binding.bind(Arc::from("first"));
+        binding.bind(Arc::from("second"));
+        assert_eq!(copy.get().as_deref(), Some("first"), "{copy:?}");
     }
 }

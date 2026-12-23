@@ -58,9 +58,12 @@ A program starts by the **microkernel**: it lists its plugins of the microkernel
 registers **services**. A service declares the interfaces it provides, each with the **reach** of
 the clients it may be handed to (a role, `Service` or `Frontend`, within a circle of trust), and
 those it uses. An interface a service **needs** is an extension point: any number of services
-provide it, and it is handed to that service alone, its holder (`Wiring::all`). `build` refuses a
-use no service provides, one whose reach does not admit its client, an extension point another
-service uses or needs too, and services that use each other, before any is made; then it makes each
+provide it, and it is handed to that service alone, its holder (`Wiring::all`). An interface a
+service **binds** is handed to it alone too, as a `Binding` bound once its one provider is made. Its
+provider may be made of the service: the one cycle between services there may be, declared. Until
+its provider is made, the binding is bound to nothing. `build` refuses a use or a binding no service
+provides, one whose reach does not admit its client, an extension point or a binding another service
+uses, needs or binds too, and services that use each other, before any is made; then it makes each
 after those it uses and the providers of what it needs, without waiting, and refuses a factory that
 asks for what it did not declare. `open` opens what the services open (`Opens`), in the same order,
 and only the running `Microkernel` builds a **frontend**, which declares what it uses as a service

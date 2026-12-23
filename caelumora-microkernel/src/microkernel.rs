@@ -38,9 +38,10 @@ impl MicrokernelBuilder {
     /// - what a plugin's `register` answers;
     /// - `RegisteredTwice` for a service registered twice, or an interface two services provide
     ///   that no service needs;
-    /// - `NotTheHolder` for an extension point a second service needs or a service uses;
-    /// - `Missing` or `Unreachable` for an interface used that no service provides, or whose reach
-    ///   does not admit the service;
+    /// - `NotTheHolder` for an extension point a second service needs or a service uses, or an
+    ///   interface bound that another service binds, needs or uses;
+    /// - `Missing` or `Unreachable` for an interface used or bound that no service provides, or
+    ///   whose reach does not admit the service;
     /// - `Unreachable` for a provider of an extension point whose reach does not admit its holder;
     /// - `Cycle` for services each made of the other, such as a provider that uses its holder;
     /// - `NotProvided` for an interface declared and not made, or what the factory answers.
@@ -50,7 +51,7 @@ impl MicrokernelBuilder {
             register(plugin.as_ref(), client, &mut services)?;
         }
         let providers = Providers::of(&services)?;
-        let mut made = Made::default();
+        let mut made = Made::of(&services);
         let mut openings = Vec::new();
         for index in providers.order(&services)? {
             let service = &services[index];
@@ -100,7 +101,7 @@ impl Microkernel {
         for interface in &uses {
             self.providers.admit(*interface, &name, Client::FRONTEND)?;
         }
-        factory(&self.made.wiring(&name, &uses, &[]))
+        factory(&self.made.wiring(&name, &uses, &[], &[]))
     }
 }
 

@@ -41,6 +41,9 @@ binds their memberships, the policies depend on the kernel being built.
   the views are cut with the client API (692, step 6).
 - Who binds the memberships, and where the service `policies` goes, is the plan's question: the
   decision of 693 assumed that `caelumora-security` could register it once the groups have left.
+- A binding of the microkernel holds what it is bound to strongly, as a use does; a provider that
+  holds its holder breaks the cycle by a weak reference. The microkernel is to break such cycles
+  too, at a shutdown of the program, which it does not have yet (decided 2026-12-23).
 
 ## Done when
 
@@ -53,3 +56,6 @@ binds their memberships, the policies depend on the kernel being built.
 
 - **2026-12-23** — Opened as the groups' step of
   [696](696-the-subjects-into-crates-of-their-own.md), after the users'.
+- **2026-12-23** — The maintainer decided the cut: the policies become a service of
+  `caelumora-security`, and the groups answer the memberships, by a binding of the microkernel
+  (`Binding`, a step of its own before), which holds what it is bound to strongly.
