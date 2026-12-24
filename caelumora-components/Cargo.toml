@@ -1,0 +1,39 @@
+[package]
+name = "caelumora-components"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+async-trait.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+caelumora-domain.workspace = true
+caelumora-factory.workspace = true
+caelumora-security.workspace = true
+caelumora-secrets.workspace = true
+caelumora-store.workspace = true
+caelumora-entity.workspace = true
+caelumora-microkernel.workspace = true
+
+[features]
+# What tests share to build components without a program (`testing`); with it, what the domain,
+# the factory, the stores, the policies, the secrets and the microkernel offer tests.
+test-support = [
+    "caelumora-domain/test-support",
+    "caelumora-factory/test-support",
+    "caelumora-store/test-support",
+    "caelumora-security/test-support",
+    "caelumora-secrets/test-support",
+    "caelumora-microkernel/test-support",
+]
+
+[dev-dependencies]
+caelumora-components = { workspace = true, features = ["test-support"] }
+caelumora-events.workspace = true
+caelumora-groups.workspace = true
+caelumora-users.workspace = true
+tokio = { workspace = true, features = ["macros", "rt"] }
+
+[lints]
+workspace = true

@@ -2,18 +2,23 @@
 //! bundles of its store and checks their credentials before it builds them as a graph.
 //!
 //! The plan (`Plan`) resolves the entries and checks them against the registered kinds; the
-//! builder gives it the bundles a `ref` names (`StoredBundles`), found in someone's name, and asks
-//! the secrets whether the credentials of the components planned may be used there.
+//! builder gives it the bundles a `ref` names (`StoredBundles`), found in the name of its
+//! `BuildContext`, and asks the secrets whether the credentials of the components planned may be
+//! used there. Whether a bundle could not be read because it is gone or not the reader's is asked
+//! of the error (`component_unavailable`).
 
-use super::BuildContext;
 use async_trait::async_trait;
-use caelumora_api::component::{ComponentContainer, ComponentError, ComponentResult};
 use caelumora_domain::component::{ComponentBundle, ComponentConfig, ComponentDescriptor};
 use caelumora_domain::remote::RemoteEndpoint;
 use caelumora_domain::scope::Scope;
+use caelumora_domain::store::StoreError;
 use caelumora_domain::type_map::TypeKey;
 use caelumora_domain::value::name::{Name, ScopedName};
-use caelumora_factory::component::{Bundles, ComponentRegistry, Graph, Plan, Planned};
+use caelumora_factory::component::{
+    Bundles, ComponentContainer, ComponentError, ComponentRegistry, ComponentResult, Graph, Plan,
+    Services,
+};
+use caelumora_microkernel::Binding;
 use caelumora_secrets::SecretManager;
 use caelumora_security::SecurityContext;
 use caelumora_store::EntityStore;
@@ -21,6 +26,24 @@ use serde::Deserialize;
 use std::fmt;
 use std::fmt::Debug;
 use std::sync::Arc;
+
+/// The environment a configuration of components is built in: the name in which every `ref` is
+/// resolved and the credentials are checked, and the services the graph keeps, of which each
+/// component is given those its kind uses (`ComponentContext`). A component does not keep the
+/// name: what it does later it does in the context of the act it serves.
+#[derive(Debug, Clone)]
+pub struct BuildContext {
+    security_context: SecurityContext,
+    services: Services,
+}
+
+impl BuildContext {
+    /// The environment of a graph built in the name `security_context`, with `services` and no
+    /// other: a kind that uses the `Acting` of its owner finds it only among them.
+    pub fn new(security_context: SecurityContext, services: Services) -> Self {
+        Self { security_context, services }
+    }
+}
 
 /// The bundle a `ref` names: its name, in exactly its scope.
 #[derive(Deserialize)]
@@ -35,33 +58,32 @@ struct BundleRef {
 /// resolved, its params, what asks for its components and their credentials checked before anything
 /// is built.
 pub struct ComponentBuilder {
-    registry: Arc<ComponentRegistry>,
+    /// The kinds it plans with, asked at each build. They are bound, not used: the kernel registers
+    /// the kinds and uses the builder, so the registry is made after the builder. The cycle
+    /// dissolves once the plugins register their kinds through an extension point of the
+    /// microkernel.
+    kinds: Binding<ComponentRegistry>,
     bundles: Arc<dyn EntityStore<ComponentBundle>>,
-    /// What the credentials of the components that reach a remote side are asked of (issue 310).
+    /// What the credentials of the components that reach a remote side are asked of.
     secrets: Arc<SecretManager>,
 }
 
 impl Debug for ComponentBuilder {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("ComponentBuilder").field("registry", &self.registry).finish()
+        f.debug_struct("ComponentBuilder").field("kinds", &self.kinds).finish_non_exhaustive()
     }
 }
 
 impl ComponentBuilder {
-    /// A builder with the kinds of `registry`, resolving the bundles a `ref` names in `bundles`,
-    /// and asking `secrets` whether the credentials of the components that reach a remote side
-    /// may be used.
-    pub(crate) fn new(
-        registry: Arc<ComponentRegistry>,
+    /// A builder with the kinds `kinds` is bound to, resolving the bundles a `ref` names in
+    /// `bundles`, and asking `secrets` whether the credentials of the components that reach a
+    /// remote side may be used.
+    pub fn new(
+        kinds: Binding<ComponentRegistry>,
         bundles: Arc<dyn EntityStore<ComponentBundle>>,
         secrets: Arc<SecretManager>,
     ) -> Self {
-        Self { registry, bundles, secrets }
-    }
-
-    /// The registry it plans with.
-    pub fn registry(&self) -> &Arc<ComponentRegistry> {
-        &self.registry
+        Self { kinds, bundles, secrets }
     }
 
     /// Builds the components of `config` with the factories of the registry,
@@ -79,14 +101,16 @@ impl ComponentBuilder {
     /// secrets, connecting - and is refused before anything is built.
     ///
     /// # Errors
-    /// `ComponentError::DuplicateId` if two entries of `config` share an id, or two of the
-    /// components they stand for do - wrapped with the `ref` that brings the second -;
-    /// `ComponentError::InvalidConfig` if two provide a facet of which there is one, or - wrapped
-    /// with its entry - one provides no facet of the closure or has params its kind does not take
-    /// or finds wrong, refused before anything is built; `ComponentError::Failed` of a
-    /// `SecretError`, wrapped so, for one whose credential its owner may not use or not send to its
-    /// endpoint, or whose vault is not configured, refused before anything is built; whatever
-    /// resolving a `ref` or building a component reports, wrapped with its id and kind.
+    /// - `ComponentError::NoKinds` while the kinds are not bound;
+    /// - `ComponentError::DuplicateId` if two entries of `config` share an id, or two of the
+    ///   components they stand for do, wrapped with the `ref` that brings the second;
+    /// - `ComponentError::InvalidConfig` if two provide a facet of which there is one, or one
+    ///   provides no facet of the closure or has params its kind does not take or finds wrong,
+    ///   wrapped with its entry, refused before anything is built;
+    /// - `ComponentError::Failed` of a `SecretError`, wrapped so, for one whose credential its
+    ///   owner may not use or not send to its endpoint, or whose vault is not configured, refused
+    ///   before anything is built;
+    /// - whatever resolving a `ref` or building a component reports, wrapped with its id and kind.
     pub async fn build(
         &self,
         config: &ComponentConfig,
@@ -111,10 +135,10 @@ impl ComponentBuilder {
         asked: &[TypeKey],
         context: &BuildContext,
     ) -> ComponentResult<ComponentContainer> {
-        let plan = self.plan(config, defaults, asked, &context.acting.context()).await?;
+        let plan = self.plan(config, defaults, asked, &context.security_context).await?;
         // Credentials its owner may not use, or not send where they go, are refused before
-        // anything reads them (issue 310).
-        self.require_usable(plan.planned(), &context.acting.context()).await?;
+        // anything reads them.
+        self.require_usable(&plan, &context.security_context).await?;
         Graph::build(&context.services, plan).await
     }
 
@@ -127,13 +151,17 @@ impl ComponentBuilder {
     /// they may use (issue 310). Nothing is built.
     ///
     /// # Errors
-    /// As `build` before it builds anything: `ComponentError::Bundle`, wrapped with the `ref`, for
-    /// one `context` may not read or whose store fails; `ComponentError::DuplicateId`,
-    /// `ComponentError::UnsupportedKind`, `ComponentError::InvalidConfig` for two components of a
-    /// single, one nobody asks for, or one whose params its kind does not take or finds wrong -
-    /// wrapped with it, and with the `ref` that brings it -; `ComponentError::Failed` of a
-    /// `SecretError`, wrapped so, for one whose credential `context` may not use or not send to its
-    /// endpoint, or whose vault is not configured.
+    /// As `build` before it builds anything:
+    ///
+    /// - `ComponentError::NoKinds` while the kinds are not bound;
+    /// - `ComponentError::Bundle`, wrapped with the `ref`, for one `context` may not read or whose
+    ///   store fails;
+    /// - `ComponentError::DuplicateId`, `ComponentError::UnsupportedKind`, and
+    ///   `ComponentError::InvalidConfig` for two components of a single, one nobody asks for, or
+    ///   one whose params its kind does not take or finds wrong, each wrapped with it and with the
+    ///   `ref` that brings it;
+    /// - `ComponentError::Failed` of a `SecretError`, wrapped so, for one whose credential
+    ///   `context` may not use or not send to its endpoint, or whose vault is not configured.
     pub async fn require_acceptable(
         &self,
         config: &ComponentConfig,
@@ -141,15 +169,16 @@ impl ComponentBuilder {
         context: &SecurityContext,
     ) -> ComponentResult<()> {
         let plan = self.plan(config, &ComponentConfig::default(), asked, context).await?;
-        self.require_usable(plan.planned(), context).await
+        self.require_usable(&plan, context).await
     }
 
-    /// The plan of `config` against the registry, for an owner that asks for the facets `asked`,
-    /// with the defaults `defaults` after the configuration's, its `ref`s resolved in the name
-    /// `context`.
+    /// The plan of `config` against the kinds bound, for an owner that asks for the facets
+    /// `asked`, with the defaults `defaults` after the configuration's, its `ref`s resolved in the
+    /// name `context`.
     ///
     /// # Errors
-    /// As `Plan::new`, and as `StoredBundles::bundle_for`.
+    /// `ComponentError::NoKinds` while the kinds are not bound; as `Plan::new`, and as
+    /// `StoredBundles::bundle_for`.
     async fn plan(
         &self,
         config: &ComponentConfig,
@@ -157,31 +186,28 @@ impl ComponentBuilder {
         asked: &[TypeKey],
         context: &SecurityContext,
     ) -> ComponentResult<Plan> {
+        let kinds = self.kinds.get().ok_or(ComponentError::NoKinds)?;
         let bundles = StoredBundles { store: self.bundles.as_ref(), context };
-        Plan::new(&self.registry, config, defaults, asked, &bundles).await
+        Plan::new(&kinds, config, defaults, asked, &bundles).await
     }
 
-    /// Whether the credential of every remote side extracted of the params of a component of
-    /// `planned` (`ComponentKind::extracted`) may be used in the name `context` and sent there: for
+    /// Whether the credential of every remote side extracted of the params of a component planned
+    /// by `plan` (`ComponentKind::extracted`) may be used in the name `context` and sent there: for
     /// whoever writes a configuration, before the verb, and for its owner as it is built. The
     /// default of a single, built as it is first asked for and not planned, is asked only as its
     /// credential is read: the operator configures one, or the code of a kind of owner.
     ///
     /// # Errors
     /// `ComponentError::Failed` of a `SecretError` for the first whose credential may not, or whose
-    /// vault is not configured - wrapped with the component and the `ref` that brings it
+    /// vault is not configured, wrapped with the component and the `ref` that brings it
     /// (`Planned::wrapped`).
-    async fn require_usable(
-        &self,
-        planned: &[Planned],
-        context: &SecurityContext,
-    ) -> ComponentResult<()> {
+    async fn require_usable(&self, plan: &Plan, context: &SecurityContext) -> ComponentResult<()> {
         let secrets = self.secrets.for_context(context.clone());
-        for component in planned {
+        for component in plan.planned() {
             let descriptor = &component.descriptor;
             // A kind that is not registered, and params it does not take, were refused as it was
             // planned (`Plan::new`).
-            let Some(kind) = self.registry.kind(&descriptor.kind) else { continue };
+            let Some(kind) = plan.registry().kind(&descriptor.kind) else { continue };
             let checked = async {
                 for endpoint in kind.extracted::<RemoteEndpoint>(&descriptor.params)? {
                     endpoint.require_usable(&secrets).await?;
@@ -191,6 +217,20 @@ impl ComponentBuilder {
             checked.await.map_err(|cause: ComponentError| component.wrapped(cause))?;
         }
         Ok(())
+    }
+}
+
+/// Whether `error` says that a component bundle is gone or not the reader's (`Bundle`,
+/// `StoreError::is_absent_or_refused`). It says so itself, or as the cause of a component that
+/// could not be built. Gone or not the reader's, a bundle keeps an agent from being run, as its
+/// personality's would.
+pub fn component_unavailable(error: &ComponentError) -> bool {
+    match error {
+        ComponentError::Bundle { cause, .. } => {
+            cause.downcast_ref::<StoreError>().is_some_and(StoreError::is_absent_or_refused)
+        }
+        ComponentError::Build { cause, .. } => component_unavailable(cause),
+        _ => false,
     }
 }
 
@@ -232,13 +272,8 @@ impl Bundles for StoredBundles<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::component::testing::*;
-    use crate::component::BUNDLE_REF_KIND;
+    use crate::testing::*;
     use async_trait::async_trait;
-    use caelumora_api::component::{
-        ComponentFacets, ComponentKind, FactoryError, FactoryResult, Params, Services,
-    };
-    use caelumora_api::error::component_unavailable;
     use caelumora_domain::actor::ActorId;
     use caelumora_domain::component::testing::{make_bundle, make_components};
     use caelumora_domain::component::ComponentBundleId;
@@ -250,10 +285,16 @@ mod tests {
     use caelumora_domain::security::SecurityAttributes;
     use caelumora_domain::store::{StoreError, StoreResult};
     use caelumora_domain::user::UserId;
-    use caelumora_security::{OwnershipPolicy, Policies};
+    use caelumora_factory::component::testing::*;
+    use caelumora_factory::component::{ComponentFacets, ComponentKind, BUNDLE_REF_KIND};
+    use caelumora_factory::{FactoryError, FactoryResult, Params};
+    use caelumora_security::{AccessPolicy, OwnershipPolicy, Policies};
     use caelumora_store::{Deleted, EntityStores, Persistence};
     use serde_json::{json, Value};
+    use std::error::Error;
+    use std::io;
     use std::sync::atomic::{AtomicUsize, Ordering};
+
     #[derive(Debug)]
     struct MarkerImpl;
     impl Marker for MarkerImpl {}
@@ -680,8 +721,9 @@ mod tests {
                 },
             )
             .expect("registered once");
-        let builder =
-            Arc::new(ComponentBuilder::new(Arc::new(registry), store_with(&[]).await, secrets));
+        let kinds = Binding::default();
+        kinds.bind(Arc::new(registry));
+        let builder = Arc::new(ComponentBuilder::new(kinds, store_with(&[]).await, secrets));
         let reaching = |url: &str, secret: &str| {
             let auth = json!({ "type": "bearer", "secret": secret });
             let params = json!({ "server": { "url": url, "auth": auth } });
@@ -729,5 +771,81 @@ mod tests {
         let building = builder.build(&withheld, ASKED, &context).await.map(drop);
         assert_eq!(refused(building), Some("not hers"), "in the owner's name, as it is built");
         assert_eq!(built.load(Ordering::SeqCst), 0, "nothing built");
+    }
+
+    /// A kind is given the services it declares it uses, and none it does not: the context of the
+    /// graph has the policy, the one of `blind` does not.
+    #[tokio::test]
+    async fn a_component_is_given_the_services_its_kind_uses_alone() {
+        let mut registry = ComponentRegistry::default();
+        registry
+            .register(
+                ComponentKind::new("seeing").provides::<dyn Named>().uses::<dyn AccessPolicy>(),
+                |node, context| {
+                    context.service::<dyn AccessPolicy>()?;
+                    Ok(named(&node.id))
+                },
+            )
+            .expect("registered once");
+        registry
+            .register(ComponentKind::new("blind").provides::<dyn Named>(), |node, context| {
+                context.service::<dyn AccessPolicy>()?;
+                Ok(named(&node.id))
+            })
+            .expect("registered once");
+        let builder = builder_of(registry);
+
+        builder
+            .build(&make_components(&[("seeing", "seeing")]), ASKED, &test_context())
+            .await
+            .expect("given what it uses");
+        let error = builder
+            .build(&make_components(&[("blind", "blind")]), ASKED, &test_context())
+            .await
+            .expect_err("not what it does not declare");
+        assert!(
+            causes(&error)
+                .iter()
+                .any(|e| matches!(e, ComponentError::NoService(name) if name == "AccessPolicy")),
+            "{error}"
+        );
+    }
+
+    /// A builder whose kinds are not bound yet neither builds nor accepts a configuration.
+    #[tokio::test]
+    async fn a_builder_whose_kinds_are_not_bound_refuses_to_plan() {
+        let builder =
+            ComponentBuilder::new(Binding::default(), store_with(&[]).await, no_secrets());
+        let config = make_components(&[]);
+
+        let built = builder.build(&config, ASKED, &test_context()).await.map(drop);
+        let accepted =
+            builder.require_acceptable(&config, ASKED, &SecurityContext::default()).await;
+
+        assert!(matches!(built, Err(ComponentError::NoKinds)), "not built: {built:?}");
+        assert!(matches!(accepted, Err(ComponentError::NoKinds)), "not accepted: {accepted:?}");
+    }
+
+    /// A bundle whose store says it is gone is unavailable, bare and as the cause of a component;
+    /// one whose store failed is not, and neither is one whose cause is of another type.
+    #[test]
+    fn a_bundle_is_unavailable_by_the_error_of_its_store() {
+        let bundle = |cause: Box<dyn Error + Send + Sync>| ComponentError::Bundle {
+            name: "tools".to_string(),
+            cause,
+        };
+        let gone = || {
+            let id = "tools".to_string();
+            bundle(Box::new(StoreError::NotFound { entity: "component_bundle", id }))
+        };
+        let failed = bundle(Box::new(StoreError::Backend("/srv/data: denied".to_string())));
+        let foreign = bundle(Box::new(io::Error::other("/srv/data: denied")));
+        let built =
+            ComponentError::of_component(&descriptor("remote", "named", json!(null)), gone());
+
+        assert!(component_unavailable(&gone()), "gone");
+        assert!(component_unavailable(&built), "as a component's cause");
+        assert!(!component_unavailable(&failed), "its store failed");
+        assert!(!component_unavailable(&foreign), "a cause of another type");
     }
 }

@@ -44,8 +44,7 @@ pub(crate) use states::ChannelStates;
 pub(crate) use threads::{require_closing, require_opening, require_origin};
 pub use user_states::{UserChannelStateController, UserChannelStates};
 
-use crate::component::BuildContext;
-use crate::kernel::{owner_context, ChannelRuntime};
+use crate::kernel::{owner_context, Acting, ChannelRuntime};
 use crate::session::actor::approval::ApproverActor;
 use crate::session::actor::user::UserActor;
 use crate::session::actor::AgentBuilder;
@@ -59,7 +58,7 @@ use arc_swap::ArcSwap;
 use caelumora_agents::AgentManager;
 use caelumora_api::actor::Actor;
 use caelumora_api::component::{ComponentError, ComponentImpl};
-use caelumora_api::error::component_unavailable;
+use caelumora_components::component_unavailable;
 use caelumora_domain::actor::ActorId;
 #[cfg(any(test, feature = "test-support"))]
 use caelumora_domain::actor::Envelope;
@@ -572,7 +571,7 @@ impl ChannelLoop {
             .build(
                 &channel.components,
                 Self::COMPONENT_FACETS,
-                &BuildContext::new(security_context, runtime.services().clone()),
+                &Acting::given(security_context).build_context(runtime.services().clone()),
             )
             .await
             .map_err(SessionError::InvalidComponents)?;

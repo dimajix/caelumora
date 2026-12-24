@@ -10,7 +10,7 @@ use super::directories::WorkDirectories;
 use super::extension::Extensions;
 use super::Kernel;
 use crate::backend::{brought, gathered};
-use crate::component::{ComponentBuilder, ComponentRegistry};
+use crate::component::ComponentRegistry;
 use crate::dependent::{KeepsBehind, SessionChannels, States};
 use crate::library::ForLibrary;
 use crate::lock;
@@ -39,11 +39,12 @@ use caelumora_api::library::Library;
 use caelumora_api::session_operations::{SessionOperationsReader, SessionOperationsWriter};
 use caelumora_api::staging::Committing;
 use caelumora_api::workspace::{WorkspaceReader, WorkspaceWriter};
+use caelumora_components::ComponentBuilder;
 use caelumora_content::ContentStorage;
 use caelumora_domain::agent::{Agent, Personality, PersonalityKind};
 use caelumora_domain::approval::ApprovalRule;
 use caelumora_domain::channel::Channel;
-use caelumora_domain::component::ComponentConfig;
+use caelumora_domain::component::{ComponentBundle, ComponentConfig};
 use caelumora_domain::config::{AppConfig, BackendConfig};
 use caelumora_domain::project::Project;
 use caelumora_domain::prompt_catalogue::{
@@ -137,6 +138,11 @@ pub struct KernelBuilder<'w> {
     /// The lifecycle of session templates, which goes with the holders of the scopes they lie in
     /// (`held_kinds`).
     template_lifecycle: Arc<Lifecycle<SessionTemplate>>,
+    /// What the components of a configuration are built by.
+    component_builder: Arc<ComponentBuilder>,
+    /// The lifecycle of the component bundles a `ref` names, which goes with the holders of the
+    /// scopes they lie in (`held_kinds`).
+    bundle_lifecycle: Arc<Lifecycle<ComponentBundle>>,
     /// The plugins' dependents of agents and channels.
     ///
     /// The lifecycle of channels is made with the kernel, once the plugins registered; the agents'
@@ -248,9 +254,10 @@ impl<'w> KernelBuilder<'w> {
     /// Of `wiring` it takes the stores (`Persistence`), the `SecretManager`, the `UserManager`, the
     /// `GroupManager` with the `ParticipantGroups`, the `EventBus`, the `ProcedureExecutor`, the
     /// `AgentManager` with the lifecycles of agents and personalities, the `ProjectManager` with
-    /// the lifecycle of projects, the lifecycle of session templates, the `SessionLeases` and the
-    /// storages of content. The kernel checks by the policies of its stores, and by no others. The
-    /// procedures and the sessions that run here share the leases.
+    /// the lifecycle of projects, the lifecycle of session templates, the `ComponentBuilder` with
+    /// the lifecycle of component bundles, the `SessionLeases` and the storages of content. The
+    /// kernel checks by the policies of its stores, and by no others. The procedures and the
+    /// sessions that run here share the leases.
     ///
     /// Of `config`, the kernel takes what it runs by itself, so that a binary cannot drop a
     /// configured part for a default: the global user commands (`commands`), the components that
@@ -259,8 +266,8 @@ impl<'w> KernelBuilder<'w> {
     /// (`workspaces`), what a message may carry (`attachments`) and the sections of the plugins and
     /// the libraries. The component kinds agents and sessions are built from are the kernel's own
     /// (`session::register_all`); a plugin adds its own, and a test stand-ins, such as a model of
-    /// its own, through `components`. Their configurations are built with the bundles in
-    /// the builder's stores (`ComponentBuilder`). Of the backends `wiring` hands the service
+    /// its own, through `components`. Their configurations are built by the `ComponentBuilder`,
+    /// over the registry once the kernel is built. Of the backends `wiring` hands the service
     /// `kernel`, beside its own, it makes the storages of workspaces `config` names, what tells the
     /// directories beside the entity store it names, where its type has it, and what the services
     /// of the plugins are served by (`make_named`).
@@ -284,6 +291,8 @@ impl<'w> KernelBuilder<'w> {
         let projects = wiring.get::<ProjectManager>()?;
         let project_lifecycle = wiring.get::<Lifecycle<Project>>()?;
         let template_lifecycle = wiring.get::<Lifecycle<SessionTemplate>>()?;
+        let component_builder = wiring.get::<ComponentBuilder>()?;
+        let bundle_lifecycle = wiring.get::<Lifecycle<ComponentBundle>>()?;
         let event_bus = wiring.get::<EventBus>()?;
         let procedures = wiring.get::<ProcedureExecutor>()?;
         let leases = wiring.get::<SessionLeases>()?;
@@ -391,6 +400,8 @@ impl<'w> KernelBuilder<'w> {
             projects,
             project_lifecycle,
             template_lifecycle,
+            component_builder,
+            bundle_lifecycle,
             plugin_dependents: Vec::new(),
             workspace_lifecycle,
             scoped_lifecycles: Vec::new(),
@@ -761,12 +772,10 @@ impl<'w> KernelBuilder<'w> {
     /// The lifecycles of the kinds of item 1 announce nothing, since nobody announces their
     /// lifecycle elsewhere either, and guard no holder, since only the seed makes them.
     fn held_kinds(&mut self) -> Vec<Arc<dyn HeldKind>> {
-        let policy = self.policies.access_policy();
-        let stores = &self.entity_stores;
         let unannounced: [Arc<dyn HeldKind>; 3] = [
             Arc::<Lifecycle<Personality>>::clone(&self.personality_lifecycle),
             Arc::<Lifecycle<SessionTemplate>>::clone(&self.template_lifecycle),
-            Arc::new(Lifecycle::new(&stores.component_bundles, Arc::new(()), Arc::clone(policy))),
+            Arc::<Lifecycle<ComponentBundle>>::clone(&self.bundle_lifecycle),
         ];
         let workspaces = Arc::<Lifecycle<Workspace>>::clone(&self.workspace_lifecycle);
         let agents = Arc::<Lifecycle<Agent>>::clone(&self.agent_lifecycle);
@@ -912,15 +921,10 @@ impl<'w> KernelBuilder<'w> {
         let scoped = Arc::new(ScopedEntities::new(self.held_kinds()));
         let participation = Arc::new(Participation::new(&self.policies));
         let user_channel_states = Arc::new(self.user_channel_states());
-        let component_builder = Arc::new(ComponentBuilder::new(
-            Arc::new(self.component_registry),
-            Arc::clone(&self.entity_stores.component_bundles),
-            Arc::clone(&self.secret_manager),
-        ));
         let services = Self::offered(self.services);
         let agent_builder = Arc::new(AgentBuilder::new(
             Arc::new(self.agent_kinds),
-            Arc::clone(&component_builder),
+            Arc::clone(&self.component_builder),
             services.clone(),
         ));
         Ok(Arc::new_cyclic(|kernel| {
@@ -947,7 +951,8 @@ impl<'w> KernelBuilder<'w> {
                 entity_stores: self.entity_stores,
                 secret_manager: self.secret_manager,
                 user_manager: self.user_manager,
-                component_builder,
+                component_registry: Arc::new(self.component_registry),
+                component_builder: self.component_builder,
                 agent_builder,
                 event_bus: self.event_bus,
                 actor_directory,

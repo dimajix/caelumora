@@ -63,6 +63,7 @@ use caelumora_api::library::Library;
 use caelumora_api::session_operations::InvokedIn;
 use caelumora_api::workspace::files::{WorkspaceFilesReader, WorkspacePath};
 use caelumora_api::workspace::WorkspaceError;
+use caelumora_components::plugin::ComponentsPlugin;
 use caelumora_content::plugin::ContentPlugin;
 use caelumora_domain::actor::ActorEvent;
 use caelumora_domain::actor::ActorId;
@@ -450,6 +451,7 @@ impl TestKernel {
         platform.push(Arc::new(AgentsPlugin));
         platform.push(Arc::new(ProjectsPlugin));
         platform.push(Arc::new(TemplatesPlugin));
+        platform.push(Arc::new(ComponentsPlugin));
         platform.push(Arc::new(ContentPlugin::new(config.content.clone())));
         platform.push(Arc::new(StorePlugin::over(store)));
         platform.push(Arc::new(Parts {
@@ -518,6 +520,9 @@ impl caelumora_microkernel::Plugin for Parts {
                 provisions = provided(&builder);
                 builder.build()
             });
+            if let Ok(kernel) = &kernel {
+                provisions = provisions.with(Arc::clone(kernel.component_registry()));
+            }
             *built.lock().unwrap() = Some(kernel);
             Ok(provisions)
         }))
@@ -541,6 +546,7 @@ pub async fn kernel_of(
     platform.push(Arc::new(AgentsPlugin));
     platform.push(Arc::new(ProjectsPlugin));
     platform.push(Arc::new(TemplatesPlugin));
+    platform.push(Arc::new(ComponentsPlugin));
     platform.push(Arc::new(ContentPlugin::new(config.content.clone())));
     platform.push(Arc::new(StorePlugin::new(config.persistence.clone())));
     platform.push(Arc::new(KernelPlugin::new(config, plugins, Vec::new())));
@@ -1091,8 +1097,8 @@ pub async fn approval_put(watch: &mut ChannelWatch) -> InquiryId {
 }
 
 /// The component kinds a test builds components with that has no kernel: the kernel's own
-/// (`session::register_all`), built by `component::testing::builder_of`. Those of an agent
-/// and a model are the agents' tests' (`caelumora_agent_internal::testing::test_registry`).
+/// (`session::register_all`), built by `component::testing::builder_of`. Those of an agent and a
+/// model are the agents' tests' (`caelumora_agent_internal::testing::test_registry`).
 pub fn test_registry() -> ComponentRegistry {
     let mut registry = ComponentRegistry::default();
     session::register_all(&mut registry).expect("the kernel's kinds registered once");

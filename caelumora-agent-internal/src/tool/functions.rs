@@ -96,7 +96,7 @@ mod tests {
     use caelumora_domain::value::operation_name::OperationName;
     use caelumora_functions::echo::ECHO_KIND;
     use caelumora_functions::library::FunctionsLibrary;
-    use caelumora_kernel::component::BuildContext;
+    use caelumora_kernel::kernel::Acting;
     use caelumora_kernel::testing::TestKernel;
     use caelumora_security::SecurityContext;
     use serde_json::{json, Value};
@@ -169,7 +169,8 @@ mod tests {
             ..Default::default()
         }
         .build();
-        let context = BuildContext::new(SecurityContext::system(), kernel.services().clone());
+        let context =
+            Acting::given(SecurityContext::system()).build_context(kernel.services().clone());
         let config = make_components(&[("echo", ECHO_KIND), ("sleep", SLEEP_KIND)]);
         let built = kernel
             .component_builder()

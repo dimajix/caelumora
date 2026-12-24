@@ -194,7 +194,7 @@ impl Views {
             histories: Arc::clone(kernel.history_store()),
             transcripts: Arc::clone(kernel.transcript_store()),
             prompts: Arc::clone(kernel.prompts()),
-            components: Arc::clone(kernel.component_builder().registry()),
+            components: Arc::clone(kernel.component_registry()),
             workspaces: Arc::clone(kernel.workspace_manager()),
             directory: kernel.actor_directory().clone(),
             channel_states: Arc::clone(kernel.channel_states()),

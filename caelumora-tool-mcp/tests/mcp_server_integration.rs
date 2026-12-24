@@ -15,8 +15,8 @@ use caelumora_domain::operation::OperationDescription;
 use caelumora_domain::scope::Scope;
 use caelumora_domain::type_map::TypeKey;
 use caelumora_kernel::component::testing::{built, descriptor};
-use caelumora_kernel::component::BuildContext;
 use caelumora_kernel::component::BUNDLE_REF_KIND;
+use caelumora_kernel::kernel::Acting;
 use caelumora_kernel::kernel::Kernel;
 use caelumora_kernel::testing::{asked_for, TestKernel, World};
 use caelumora_security::{Policies, SecurityContext};
@@ -258,7 +258,8 @@ async fn shared_component_via_ref_reuses_config_but_builds_independently_per_con
 
     let kernel = kernel(&store);
     let builder = kernel.component_builder();
-    let context = BuildContext::new(SecurityContext::default(), kernel.services().clone());
+    let context =
+        Acting::given(SecurityContext::default()).build_context(kernel.services().clone());
 
     let ref_config = ComponentConfig {
         component_nodes: vec![ComponentDescriptor {

@@ -27,7 +27,7 @@ use caelumora_domain::tool::testing::make_waiting_call;
 use caelumora_domain::type_map::TypeKey;
 use caelumora_domain::user::UserId;
 use caelumora_domain::work::Work;
-use caelumora_kernel::component::BuildContext;
+use caelumora_kernel::kernel::Acting;
 use caelumora_kernel::kernel::Kernel;
 use caelumora_kernel::session::testing::detached_participant_in;
 use caelumora_kernel::testing::TestKernel;
@@ -81,7 +81,7 @@ async fn the_texts_are_given_in_the_variant_of_the_model() {
 
     let components =
         make_components(&[("model", "gemma"), ("time", CURRENT_TIME_KIND), ("sleep", SLEEP_KIND)]);
-    let context = BuildContext::new(SecurityContext::system(), kernel.services().clone());
+    let context = Acting::given(SecurityContext::system()).build_context(kernel.services().clone());
     let built = kernel
         .component_builder()
         .build(

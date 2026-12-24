@@ -35,6 +35,7 @@ caelumora-groups.workspace = true
 caelumora-agents.workspace = true
 caelumora-projects.workspace = true
 caelumora-templates.workspace = true
+caelumora-components.workspace = true
 caelumora-content.workspace = true
 caelumora-store.workspace = true
 caelumora-store-home.workspace = true

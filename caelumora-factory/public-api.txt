@@ -15,6 +15,7 @@ pub caelumora_factory::component::ComponentError::Cycle::other: alloc::string::S
 pub caelumora_factory::component::ComponentError::DuplicateId(alloc::string::String)
 pub caelumora_factory::component::ComponentError::Failed(alloc::boxed::Box<(dyn core::error::Error + core::marker::Send + core::marker::Sync)>)
 pub caelumora_factory::component::ComponentError::InvalidConfig(alloc::string::String)
+pub caelumora_factory::component::ComponentError::NoKinds
 pub caelumora_factory::component::ComponentError::NoService(alloc::string::String)
 pub caelumora_factory::component::ComponentError::Undeclared(alloc::string::String)
 pub caelumora_factory::component::ComponentError::UnsupportedKind(alloc::string::String)

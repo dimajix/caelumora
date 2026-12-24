@@ -62,7 +62,7 @@ mod tests {
     use caelumora_domain::actor::ActorId;
     use caelumora_domain::component::{ComponentConfig, ComponentDescriptor};
     use caelumora_domain::type_map::TypeKey;
-    use caelumora_kernel::component::BuildContext;
+    use caelumora_kernel::kernel::Acting;
     use caelumora_kernel::kernel::Kernel;
     use caelumora_security::SecurityContext;
     use serde_json::{json, Value};
@@ -86,7 +86,8 @@ mod tests {
             .collect();
         let config = ComponentConfig { component_nodes: nodes };
         let facets = [TypeKey::of::<dyn ImageModelClient>()];
-        let context = BuildContext::new(SecurityContext::default(), kernel.services().clone());
+        let context =
+            Acting::given(SecurityContext::default()).build_context(kernel.services().clone());
         kernel.component_builder().build(&config, &facets, &context).await
     }
 

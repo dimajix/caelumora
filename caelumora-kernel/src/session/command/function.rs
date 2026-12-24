@@ -76,7 +76,7 @@ impl ChannelCommand for FunctionCommand {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::component::BuildContext;
+    use crate::kernel::Acting;
     use crate::session::channel::testing::as_command_error;
     use crate::session::command::CommandExecutor;
     use crate::testing::{permissions, TestKernel, World};
@@ -204,7 +204,8 @@ mod tests {
     async fn functions_and_commands_stand_as_they_are_configured() {
         let kernel =
             TestKernel { libraries: vec![Arc::new(Doubling)], ..Default::default() }.build();
-        let context = BuildContext::new(SecurityContext::system(), kernel.services().clone());
+        let context =
+            Acting::given(SecurityContext::system()).build_context(kernel.services().clone());
         let config = make_components(&[("doubling", "doubling"), ("help", HELP_KIND)]);
         let built = kernel
             .component_builder()
@@ -223,7 +224,8 @@ mod tests {
     async fn a_function_a_person_may_not_give_takes_its_name_among_the_commands() {
         let kernel =
             TestKernel { libraries: vec![Arc::new(Doubling)], ..Default::default() }.build();
-        let context = BuildContext::new(SecurityContext::system(), kernel.services().clone());
+        let context =
+            Acting::given(SecurityContext::system()).build_context(kernel.services().clone());
         let config = make_components(&[("doubling", "doubling")]);
         let built = kernel
             .component_builder()

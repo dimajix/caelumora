@@ -1,14 +1,13 @@
 //! The errors the kernel's calls answer a library in, beside those of their own module, and how
-//! the API's errors are judged: what a person is told of them, and whether a bundle is gone.
+//! the API's errors are judged: what a person is told of them.
 //!
 //! Beside a module's own errors lie what is kept as content (`ContentError`), an attachment
 //! (`AttachmentError`), a storage since removed (`StorageGone`) and a registration under a key that
 //! is taken (`RegisteredTwice`). Some errors are written to be read by users: they name the
 //! component, the endpoint or the entity that failed, and nothing that must not be disclosed.
 //! Others, like a store backend failure, may carry file paths or other internals and belong in the
-//! log only (`user_message`). Whether a component bundle is gone or not the reader's is asked of a
-//! component's error (`component_unavailable`). An error's chain of causes is described as one
-//! line (`describe_chain`), a failed request's without the URL its client writes into it
+//! log only (`user_message`). An error's chain of causes is described as one line
+//! (`describe_chain`), a failed request's without the URL its client writes into it
 //! (`describe_request_error`).
 
 pub use caelumora_factory::{describe_chain, RegisteredTwice, StorageGone};
@@ -163,20 +162,6 @@ pub fn component_message(error: &ComponentError) -> Option<String> {
     }
 }
 
-/// Whether `error` says that a component bundle is gone or not the reader's (`Bundle`,
-/// `StoreError::is_absent_or_refused`). It says so itself, or as the cause of a component that
-/// could not be built. Gone or not the reader's, a bundle keeps an agent from being run, as its
-/// personality's would.
-pub fn component_unavailable(error: &ComponentError) -> bool {
-    match error {
-        ComponentError::Bundle { cause, .. } => {
-            cause.downcast_ref::<StoreError>().is_some_and(StoreError::is_absent_or_refused)
-        }
-        ComponentError::Build { cause, .. } => component_unavailable(cause),
-        _ => false,
-    }
-}
-
 /// Store errors name entities and ids - except `Backend` and `Unreadable`, which wrap what the
 /// storage itself reported or what it could not read, file paths included - for an error of
 /// another crate that holds one, too.
@@ -281,8 +266,8 @@ mod tests {
         assert_eq!(component_message(&foreign), None, "a cause of another type");
     }
 
-    /// A bundle whose store says it is gone is shown and unavailable; one whose store failed is
-    /// neither, and so is one whose cause is of another type than its store's.
+    /// A bundle whose store says it is gone is shown; one whose store failed is not, and neither is
+    /// one whose cause is of another type than its store's.
     #[test]
     fn a_bundle_is_judged_by_the_error_of_its_store() {
         let bundle = |cause: Box<dyn StdError + Send + Sync>| {
@@ -295,10 +280,8 @@ mod tests {
         let failed = bundle(Box::new(StoreError::Backend("/srv/data: denied".to_string())));
         let foreign = bundle(Box::new(io::Error::other("/srv/data: denied")));
 
-        assert!(component_message(&gone).is_some() && component_unavailable(&gone), "gone");
+        assert!(component_message(&gone).is_some(), "gone");
         assert_eq!(component_message(&failed), None, "its store failed");
-        assert!(!component_unavailable(&failed), "and it is not gone");
         assert_eq!(component_message(&foreign), None, "a cause of another type");
-        assert!(!component_unavailable(&foreign), "is no bundle gone");
     }
 }

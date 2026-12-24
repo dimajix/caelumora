@@ -2,6 +2,7 @@
 
 use super::{provided, Kernel, KernelBuilder};
 use crate::backend::brought;
+use crate::component::ComponentRegistry;
 use crate::plugin::Plugin;
 use crate::workspace::storage::WorkspaceStorage;
 use anyhow::Result;
@@ -9,8 +10,10 @@ use async_trait::async_trait;
 use caelumora_agents::AgentManager;
 use caelumora_api::component::Services;
 use caelumora_api::library::Library;
+use caelumora_components::ComponentBuilder;
 use caelumora_content::ContentStorage;
 use caelumora_domain::agent::{Agent, Personality};
+use caelumora_domain::component::ComponentBundle;
 use caelumora_domain::config::AppConfig;
 use caelumora_domain::project::Project;
 use caelumora_domain::template::SessionTemplate;
@@ -45,16 +48,17 @@ const LOCKS: &str = "locks";
 /// | Service | Provides | Opens |
 /// |---|---|---|
 /// | `locks` | `ProcedureExecutor`, `SessionLeases` | |
-/// | `kernel` | `Kernel`; `dyn Dependent<Agent>`, `dyn ScopeHolders` to the services | the seed |
+/// | `kernel` | `Kernel`; `dyn Dependent<Agent>`, `dyn ScopeHolders`, `ComponentRegistry` to the services | the seed |
 ///
 /// The kernel uses the stores (`Persistence`), the secrets (`SecretManager`), the users
 /// (`UserManager`), the groups (`GroupManager`, `ParticipantGroups`), the agents (`AgentManager`
 /// and the lifecycles of agents and personalities), the projects (`ProjectManager` and the
-/// lifecycle of projects), the lifecycle of session templates, the storages of content
+/// lifecycle of projects), the lifecycle of session templates, the components (`ComponentBuilder`
+/// and the lifecycle of component bundles), the storages of content
 /// (`NamedBackends<dyn ContentStorage>`) and the `EventBus` beside them, which the plugins of the
 /// stores, of the secrets, of the users, of the groups, of the agents, of the projects, of the
-/// templates, of the content and of the bus provide; it checks by the policies its stores check
-/// by.
+/// templates, of the components, of the content and of the bus provide; it checks by the policies
+/// its stores check by.
 pub struct KernelPlugin {
     composition: Arc<Composition>,
 }
@@ -142,6 +146,7 @@ fn kernel(composition: &Arc<Composition>) -> ServiceDecl {
         composition.register(&mut builder).map_err(|e| wiring.failed(e))?;
         let provisions = provided(&builder);
         let kernel = builder.build().map_err(|e| wiring.failed(e))?;
+        let provisions = provisions.with(Arc::clone(kernel.component_registry()));
         let files = composition.config.seed.clone();
         let seed = Arc::new(Seeding { kernel: Arc::clone(&kernel), files });
         Ok(provisions.with(kernel).opens(seed))
@@ -150,8 +155,9 @@ fn kernel(composition: &Arc<Composition>) -> ServiceDecl {
 }
 
 /// The service `kernel`, made by `factory`, with what it uses, needs and provides: the services the
-/// kernel is made of, the backends of what it serves, what `plugins` declare beside them, and what
-/// its builder provides to the services beside the kernel (`provided`).
+/// kernel is made of, the backends of what it serves, what `plugins` declare beside them, what its
+/// builder provides to the services beside the kernel (`provided`), and the registry of the kinds
+/// of components, which the kernel provides once it is built.
 pub(crate) fn kernel_service(
     plugins: &[Arc<dyn Plugin>],
     factory: impl Fn(&Wiring<'_>) -> Result<Provided, WiringError> + Send + Sync + 'static,
@@ -168,6 +174,8 @@ pub(crate) fn kernel_service(
         .uses::<ProjectManager>()
         .uses::<Lifecycle<Project>>()
         .uses::<Lifecycle<SessionTemplate>>()
+        .uses::<ComponentBuilder>()
+        .uses::<Lifecycle<ComponentBundle>>()
         .uses::<EventBus>()
         .uses::<ProcedureExecutor>()
         .uses::<SessionLeases>()
@@ -175,7 +183,8 @@ pub(crate) fn kernel_service(
         .needs::<dyn BackendFactories<dyn WorkspaceStorage>>()
         .needs::<dyn BackendFactories<dyn StoreDirectories>>()
         .provides::<dyn Dependent<Agent>>(Reach::SERVICES)
-        .provides::<dyn ScopeHolders>(Reach::SERVICES);
+        .provides::<dyn ScopeHolders>(Reach::SERVICES)
+        .provides::<ComponentRegistry>(Reach::SERVICES);
     plugins.iter().fold(kernel, |kernel, plugin| plugin.wired(kernel))
 }
 
@@ -219,6 +228,7 @@ mod tests {
     use caelumora_agents::plugin::AgentsPlugin;
     use caelumora_api::component::service_of;
     use caelumora_api::component::NoParams;
+    use caelumora_components::plugin::ComponentsPlugin;
     use caelumora_content::plugin::ContentPlugin;
     use caelumora_domain::config::BackendConfig;
     use caelumora_domain::lock::Key;
@@ -349,6 +359,7 @@ mod tests {
             Arc::new(AgentsPlugin),
             Arc::new(ProjectsPlugin),
             Arc::new(TemplatesPlugin),
+            Arc::new(ComponentsPlugin),
             content,
             stores,
             plugin,
@@ -402,6 +413,7 @@ mod tests {
             Arc::new(AgentsPlugin),
             Arc::new(ProjectsPlugin),
             Arc::new(TemplatesPlugin),
+            Arc::new(ComponentsPlugin),
             Arc::new(ContentPlugin::new(config.content.clone())),
             Arc::new(StorePlugin::over(stores)),
             Arc::<SharedStore>::clone(&shared),

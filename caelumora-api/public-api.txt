@@ -154,7 +154,6 @@ pub caelumora_api::error::ContentError::Unavailable(alloc::string::String)
 impl caelumora_api::error::ContentError
 pub fn caelumora_api::error::ContentError::unavailable(core::io::error::Error) -> Self
 pub fn caelumora_api::error::component_message(&caelumora_factory::component::ComponentError) -> core::option::Option<alloc::string::String>
-pub fn caelumora_api::error::component_unavailable(&caelumora_factory::component::ComponentError) -> bool
 pub fn caelumora_api::error::describe_request_error(reqwest::error::Error) -> alloc::string::String
 pub fn caelumora_api::error::store_message(&caelumora_domain::store::StoreError) -> core::option::Option<alloc::string::String>
 pub fn caelumora_api::error::user_message_with(&anyhow::Error, impl core::ops::function::Fn(&(dyn core::error::Error + 'static)) -> core::option::Option<alloc::string::String>) -> core::option::Option<alloc::string::String>

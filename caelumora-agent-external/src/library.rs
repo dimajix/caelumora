@@ -48,7 +48,7 @@ mod tests {
     use caelumora_domain::component::ComponentConfig;
     use caelumora_domain::config::AppConfig;
     use caelumora_domain::type_map::TypeKey;
-    use caelumora_kernel::component::BuildContext;
+    use caelumora_kernel::kernel::Acting;
     use caelumora_kernel::testing::TestKernel;
     use caelumora_security::SecurityContext;
     use std::sync::Arc;
@@ -84,7 +84,8 @@ mod tests {
                 ..Default::default()
             }
             .build();
-            let context = BuildContext::new(SecurityContext::system(), kernel.services().clone());
+            let context =
+                Acting::given(SecurityContext::system()).build_context(kernel.services().clone());
             let none = make_components(&[]);
             let built =
                 kernel.agent_builder().build_components(PersonalityKind::External, &none, &context);

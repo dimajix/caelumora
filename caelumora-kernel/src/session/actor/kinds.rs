@@ -9,7 +9,6 @@
 //! agent's actor through it and knows no actor of an agent by name; the users' and the approvers'
 //! actors are the kernel's own.
 
-use crate::component::{BuildContext, ComponentBuilder};
 use crate::kernel::{AgentRuntime, ParticipantRuntime};
 use crate::session::channel::ChannelError;
 use anyhow::Result;
@@ -17,6 +16,7 @@ use caelumora_agents::{AgentController, LivePersonality};
 use caelumora_api::actor::{Actor, AgentFactory, Threads};
 use caelumora_api::component::{ComponentContainer, ComponentResult, Services};
 use caelumora_api::error::RegisteredTwice;
+use caelumora_components::{BuildContext, ComponentBuilder};
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::agent::PersonalityKind;
 use caelumora_domain::component::ComponentConfig;
@@ -175,7 +175,7 @@ impl AgentBuilder {
             .into());
         };
         let session = runtime.command_executor().commands().descriptions();
-        let context = BuildContext::acting_as(runtime.acting().clone(), self.services.clone());
+        let context = runtime.acting().build_context(self.services.clone());
         let components = registration
             .build_components(&personality_now.components, &self.components, &context)
             .await?;

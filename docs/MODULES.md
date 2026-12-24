@@ -141,7 +141,7 @@ is in [ARCHITECTURE.md](ARCHITECTURE.md#crates). A file whose line is empty has 
 | `caelumora-api/src/decision.rs` | What is given of a decision model (issue 551): the facet `DecisionModelClient`, through which one of the decision models the platform offers is asked typed questions about a text, with what it is asked (`Question`) and what it answers (`Answer`). |
 | `caelumora-api/src/directories.rs` | Where the program keeps the session and the channel of an agent's work on its host, as the work reads it (`StoreDirectoriesReader`, issue 577). |
 | `caelumora-api/src/end_on_drop.rs` | What ends work a call started outside Caelumora when the call is dropped before it ended (`EndOnDrop`, issues 161, 512): a process in a workspace, a prompt on a server. |
-| `caelumora-api/src/error.rs` | The errors the kernel's calls answer a library in, beside those of their own module, and how the API's errors are judged: what a person is told of them, and whether a bundle is gone. |
+| `caelumora-api/src/error.rs` | The errors the kernel's calls answer a library in, beside those of their own module, and how the API's errors are judged: what a person is told of them. |
 | `caelumora-api/src/function.rs` | Operations that need no host (issue 645): neither an agent's turn nor the kernel (`Function`), what a call of one fails with (`FunctionError`), and the facet of a component that gives them (`FunctionProvider`, `FixedFunctions`). |
 | `caelumora-api/src/image.rs` | What an agent is given of an image model (issue 525): the facet `ImageModelClient`, through which it asks one of the image models the platform offers, with what it asks (`ImageRequest`) and what it is given (`Image`). |
 | `caelumora-api/src/lib.rs` | The kernel's API (issue 516): what a library is given and declares - the interface of the agent side -, and nothing that decides. |
@@ -198,6 +198,15 @@ is in [ARCHITECTURE.md](ARCHITECTURE.md#crates). A file whose line is empty has 
 | `caelumora-compaction/src/summary_compaction.rs` | The `summary_compaction` component: the older part of an agent's context summarised by its own model, which stands in its place, with what of what was given there the agent still needs. |
 | `caelumora-compaction/src/testing.rs` | What the tests of the crate share: the texts, a strategy that answers as it is told, and a turn whose context can be compacted. |
 | `caelumora-compaction/tests/compaction.rs` | Compaction through the whole kernel (issues 16, 284, 464): the library joined to the world of the security suite - the ownership policy, recording what it is asked, and alice, bob and carol (`caelumora_kernel::testing`) - with the agents whose model runs here (`InternalAgents`). |
+
+## caelumora-components
+
+| File | Responsibility |
+|---|---|
+| `caelumora-components/src/builder.rs` | The builder of the components of a configuration (`ComponentBuilder`): it plans them with the bundles of its store and checks their credentials before it builds them as a graph. |
+| `caelumora-components/src/lib.rs` | The builder of the components of a configuration (`ComponentBuilder`), and the service `components` that makes it with the lifecycle of the component bundles (`plugin`). |
+| `caelumora-components/src/plugin.rs` | How the components are joined to a program: as the service `components` of the microkernel, which makes their builder (`ComponentsPlugin`). |
+| `caelumora-components/src/testing.rs` | What tests share to build components without a program (`builder_of`): a builder over kinds bound by hand, no bundle stored and no secret known, and the context it builds in. |
 
 ## caelumora-content
 
@@ -402,9 +411,7 @@ is in [ARCHITECTURE.md](ARCHITECTURE.md#crates). A file whose line is empty has 
 | File | Responsibility |
 |---|---|
 | `caelumora-kernel/src/backend.rs` | The backends of the kernel's services, gathered by the service each serves: those the kernel registers as its own, then those the plugins bring, which reach that service alone as an extension point (`BackendFactories`). |
-| `caelumora-kernel/src/component/builder.rs` | The builder of the components of a configuration (`ComponentBuilder`): it plans them with the bundles of its store and checks their credentials before it builds them as a graph. |
-| `caelumora-kernel/src/component/context.rs` | The environment a configuration of components is built in (`BuildContext`). |
-| `caelumora-kernel/src/component/mod.rs` | How the kernel builds the components of a configuration (`ComponentBuilder`): its `ref`s resolved and its credentials checked in someone's name, then built as a graph. |
+| `caelumora-kernel/src/component/mod.rs` | What a plugin names of components through the kernel (`ComponentRegistry`): the registry it registers its kinds with, and the kinds of a `ref` and of a default. |
 | `caelumora-kernel/src/component/testing.rs` | What tests share to build components (`built`): for the tests of a kind that a library or a plugin registers, a component of it built through a kernel. |
 | `caelumora-kernel/src/dependent.rs` | The dependents of the kernel's kinds, the kernel's own and those of the plugins. |
 | `caelumora-kernel/src/error.rs` | Turning errors into messages that may be shown to users (issue 02). |

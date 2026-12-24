@@ -61,7 +61,7 @@ mod tests {
     use caelumora_domain::component::{ComponentConfig, ComponentDescriptor};
     use caelumora_domain::confidentiality::{Classification, Confidentiality};
     use caelumora_domain::type_map::TypeKey;
-    use caelumora_kernel::component::BuildContext;
+    use caelumora_kernel::kernel::Acting;
     use caelumora_kernel::kernel::Kernel;
     use caelumora_security::SecurityContext;
     use serde_json::{json, Value};
@@ -94,7 +94,7 @@ mod tests {
             }],
         };
         let facets = [TypeKey::of::<dyn DecisionModelClient>()];
-        let context = BuildContext::new(built_as, kernel.services().clone());
+        let context = Acting::given(built_as).build_context(kernel.services().clone());
         let container = kernel.component_builder().build(&config, &facets, &context).await?;
         Ok(Arc::clone(&container.get_all::<dyn DecisionModelClient>()?[0].facet))
     }

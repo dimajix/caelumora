@@ -8,6 +8,16 @@
 //! builds a plan on demand: a component is built with a `ComponentContext`, its owner holds the
 //! graph as a `ComponentContainer` and is handed a built component as one of its facets
 //! (`ComponentImpl`). What building one fails with is a `ComponentError`.
+//!
+//! Components are wired the way Spring Boot wires beans: a component kind declares, when it is
+//! registered, which facets it provides; what a component needs, its factory asks its context for
+//! by type while it is built (`context.all::<dyn PromptProvider>()`), which builds the components
+//! that provide it on demand. Nothing is wired by hand, so nothing can be forgotten.
+//!
+//! Of most facets there may be any number. Of some there is exactly one per container
+//! (`ComponentRegistry::single`, such as what assembles the model's context): two components
+//! providing one are an error, and if none does, a default is built when it is first asked for,
+//! the configuration's (`ComponentRegistry::set_defaults`) or else the kind registered in code.
 
 mod config;
 mod container;
@@ -77,6 +87,10 @@ pub enum ComponentError {
         #[source]
         cause: Box<ComponentError>,
     },
+    /// The kinds of components are not bound yet: a builder was asked before the registry of the
+    /// kinds was made.
+    #[error("the kinds of components are not bound yet")]
+    NoKinds,
 }
 
 impl ComponentError {
