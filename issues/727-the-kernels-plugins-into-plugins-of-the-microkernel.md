@@ -1,0 +1,98 @@
+# 727 — The kernel's plugins into plugins of the microkernel
+
+**Status:** open
+**Type:** refactoring
+**Priority:** medium
+**Area:** Code structure
+**Epic:** [692](692-epic-a-service-architecture.md)
+**Summary:** The kernel's plugins and the libraries register with the kernel's builder (`Plugin`, `Library`, `KernelBuilder`, `LibraryBuilder`), not with the microkernel, so that what they bring - component kinds, texts, sections of the seed and of the configuration, readers and writers of a work - reaches the other services only through the kernel, and the texts and the seed cannot become services.
+
+## The problem
+
+A program joins its parts in two ways:
+
+- **Services** register with the microkernel (`caelumora_microkernel::Plugin`, `PluginBuilder`).
+  They declare what they use, bind and collect, and are made of each other by type and by reach.
+  The events, the policies, the secrets, the stores, the users, the groups, the agents, the
+  projects, the content, the templates, the components, the workspaces and the backends'
+  plugins are joined this way.
+- **The kernel's plugins and the libraries** register with the kernel's builder:
+  - The plugins are `caelumora-artifacts`, `-decision`, `-memory`, `-model`, `-notes`, `-skills`
+    and `-subagents`. They implement `caelumora_kernel::plugin::Plugin` and register through the
+    `KernelBuilder`.
+  - The libraries implement `caelumora_api::library::Library` and register through the
+    `LibraryBuilder`, the part of the builder a library may use. They are the agents' crates,
+    the tools, `caelumora-a2a`, `-compaction`, `-functions`, and the library side of skills,
+    artifacts, memory and notes.
+  - What they register:
+    - component kinds;
+    - kinds of agent;
+    - the texts given to models;
+    - sections of the configuration and of the seed;
+    - services they offer;
+    - the readers and writers a work is given;
+    - the stores, lifecycles and dependents of their kinds.
+
+So everything these parts bring passes through the kernel:
+
+- The kernel collects the component kinds, and provides the registry that the service
+  `components` binds: a cycle broken by a binding.
+- The kernel's builder completes the catalogue of the texts as the last part registers, so the
+  texts cannot be a service that is made before the kernel
+  ([715](715-the-texts-into-a-service-of-their-own.md)). The seed's sections wait the same way.
+- The rule that a library keeps to the agent side (`libraries_keep_to_their_side`) is checked
+  by the kernel, not by the microkernel's reach.
+- The `KernelBuilder` carries some 40 methods. Most of them serve what the plugins and libraries
+  register, not the kernel's own subject.
+
+## Why it matters
+
+Issue [696](696-the-subjects-into-crates-of-their-own.md) waits on this step: the texts (715) and
+the seed come after it. The registry of the components (724) dissolves only once the kinds reach
+their service through an extension point of the microkernel (epic 692, History 2026-12-24). As
+long as the kernel's builder takes what the plugins bring, the kernel cannot shrink to the
+sessions service, the end of 696.
+
+## Considerations
+
+- **The extension points.** What a plugin brings becomes an extension point of the service that
+  owns it, which collects it:
+  - the component kinds, collected by the service `components`;
+  - the texts, collected by the texts' service once 715 makes it;
+  - the sections of the seed, collected by the seed;
+  - the readers and writers of a work, and what a turn commits, collected by the kernel as long
+    as it runs the sessions.
+  - Which of these come with this issue, and which with the step of their owner, is decided
+    with the plan.
+- **The sections of the configuration.** A service of the microkernel is handed its section by
+  the program (`WorkspacesPlugin::new(WorkspacesConfig)`); a kernel's plugin claims its section at
+  the builder (`KernelBuilder::config`), which also finds sections nobody claims. One way for
+  both is decided here.
+- **The libraries.** A library is trusted for its honesty alone (issues 516, 656). The
+  microkernel has no circle of the agent side yet (epic 692, step 6). There are two options, and
+  the choice is an architecture decision:
+  - The libraries stay behind the `LibraryBuilder` for now, as an extension point the kernel
+    collects.
+  - The circle comes with this issue, and the libraries become plugins of the microkernel too.
+- **The order.** The mechanism, one extension point at a time, each with its first user; then the
+  plugins one by one, each a step without a change of behaviour. `caelumora-model`, which serves
+  backends of other plugins, and the crates on both levels may need steps of their own.
+- **The words.** The renames of the kernel's `Plugin` and `Library` traits and of
+  `LibraryBuilder` are taken where the plugins move
+  ([725](725-the-words-of-the-cut.md), *Collisions*).
+- **One container** ([697](697-one-container-for-services-and-components.md)) stays apart: this
+  issue joins the parts through the microkernel; 697 merges the engines that resolve them.
+
+## Done when
+
+- The kernel's plugins are plugins of the microkernel, and `caelumora_kernel::plugin::Plugin` is
+  gone.
+- The libraries are joined as decided under *Considerations*.
+- The `KernelBuilder` keeps only what makes the kernel itself, and the texts and the seed can be
+  made as services of their own.
+
+## History
+
+- **2026-12-24** — Opened as the step of [696](696-the-subjects-into-crates-of-their-own.md) that
+  the texts ([715](715-the-texts-into-a-service-of-their-own.md)) and the seed wait on, after
+  [726](726-the-workspaces-into-a-service-of-their-own.md).
