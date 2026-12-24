@@ -34,7 +34,7 @@ pub trait Plugin: Send + Sync {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::component::BuildContext;
+    use crate::kernel::Acting;
     use crate::kernel::Kernel;
     use crate::seed::SeedSection;
     use crate::session::view::Viewer;
@@ -215,7 +215,8 @@ mod tests {
         assert!(views.service::<Notebook>().is_some(), "reached by its views");
 
         // Its component kind, given the manager it uses.
-        let context = BuildContext::new(SecurityContext::system(), kernel.services().clone());
+        let context =
+            Acting::given(SecurityContext::system()).build_context(kernel.services().clone());
         let config = make_components(&[("notebook", "notebook")]);
         kernel
             .component_builder()

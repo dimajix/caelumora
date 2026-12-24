@@ -64,7 +64,7 @@ mod tests {
     use caelumora_domain::config::AppConfig;
     use caelumora_domain::type_map::TypeKey;
     use caelumora_kernel::component::testing::builder_of;
-    use caelumora_kernel::component::BuildContext;
+    use caelumora_kernel::kernel::Acting;
     use caelumora_kernel::session::channel::ChannelLoop;
     use caelumora_kernel::session::moderator::policy_moderator::POLICY_MODERATOR_KIND;
     use caelumora_kernel::session::moderator::round_robin_policy::ROUND_ROBIN_POLICY_KIND;
@@ -99,10 +99,8 @@ mod tests {
     async fn a_channel_takes_no_tool_and_an_agent_no_moderator() {
         let builder = builder_of(test_registry());
         // The texts its tools are made with.
-        let context = BuildContext::new(
-            SecurityContext::default(),
-            Services::empty().with(testing::catalogue()),
-        );
+        let context = Acting::given(SecurityContext::default())
+            .build_context(Services::empty().with(testing::catalogue()));
 
         let channel = make_components(&[
             ("moderator", POLICY_MODERATOR_KIND),
@@ -154,7 +152,8 @@ mod tests {
                 ..Default::default()
             }
             .build();
-            let context = BuildContext::new(SecurityContext::system(), kernel.services().clone());
+            let context =
+                Acting::given(SecurityContext::system()).build_context(kernel.services().clone());
             let none = make_components(&[]);
             let built =
                 kernel.agent_builder().build_components(PersonalityKind::Internal, &none, &context);

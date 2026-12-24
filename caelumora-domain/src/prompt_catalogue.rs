@@ -27,6 +27,7 @@ pub use minijinja::context;
 use crate::config::parse_yaml;
 use crate::intern::intern;
 use crate::value::identifier::Identifier;
+use caelumora_factory::component::ComponentError;
 use minijinja::syntax::SyntaxConfig;
 use minijinja::value::Serde;
 use minijinja::{AutoEscape, Environment, UndefinedBehavior};
@@ -399,6 +400,13 @@ pub enum PromptError {
     UnknownText { variant: String, key: String },
     #[error("the text '{key}' of the variant '{variant}' names '{name}', which its default is not given")]
     UnknownValue { variant: String, key: String, name: String },
+}
+
+/// A text that could not be had is what a component could not have of another subject.
+impl From<PromptError> for ComponentError {
+    fn from(error: PromptError) -> Self {
+        Self::Failed(Box::new(error))
+    }
 }
 
 /// What the tests of this crate render texts with.

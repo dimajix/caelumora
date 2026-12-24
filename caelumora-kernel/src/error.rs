@@ -158,10 +158,13 @@ mod tests {
     /// wraps it; one that is gone is (issue 457).
     #[test]
     fn a_bundle_whose_store_failed_is_not_disclosed() {
-        let built = |cause| ComponentError::Build {
+        let built = |cause: StoreError| ComponentError::Build {
             component: "tools".to_string(),
             kind: "ref".to_string(),
-            cause: Box::new(ComponentError::Bundle { name: "tools".to_string(), cause }),
+            cause: Box::new(ComponentError::Bundle {
+                name: "tools".to_string(),
+                cause: cause.into(),
+            }),
         };
         let failed = || {
             built(StoreError::Backend("/srv/data/component_bundle: permission denied".to_string()))

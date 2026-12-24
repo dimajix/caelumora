@@ -574,7 +574,7 @@ pub(crate) fn names(names: &[String]) -> String {
 ///
 /// # Errors
 /// `RegisteredTwice` if what it registers is registered already.
-pub fn register_all(registry: &mut ComponentRegistry) -> Result<(), RegisteredTwice> {
+pub(crate) fn register_all(registry: &mut ComponentRegistry) -> Result<(), RegisteredTwice> {
     agent::register(registry)?;
     channel::register(registry)?;
     help::register(registry)?;

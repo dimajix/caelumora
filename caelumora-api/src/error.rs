@@ -1,13 +1,16 @@
-//! The errors the kernel's calls answer a library in, beside those of their own module - what is
-//! kept as content (`ContentError`), an attachment (`AttachmentError`), a storage since removed
-//! (`StorageGone`), a registration under a key that is taken (`RegisteredTwice`) -, and how the
-//! API's errors are told to a person (issue 02): some are written to be read by users - they name
-//! the component, the endpoint or the entity that failed, and nothing that must not be disclosed -,
-//! others, like a store backend failure, may carry file paths or other internals and belong in the
-//! log only. An error's chain of causes is described as one line (`describe_chain`), a failed
-//! request's without the URL its client writes into it (`describe_request_error`, issue 188).
+//! The errors the kernel's calls answer a library in, beside those of their own module, and how
+//! the API's errors are judged: what a person is told of them.
+//!
+//! Beside a module's own errors lie what is kept as content (`ContentError`), an attachment
+//! (`AttachmentError`), a storage since removed (`StorageGone`) and a registration under a key that
+//! is taken (`RegisteredTwice`). Some errors are written to be read by users: they name the
+//! component, the endpoint or the entity that failed, and nothing that must not be disclosed.
+//! Others, like a store backend failure, may carry file paths or other internals and belong in the
+//! log only (`user_message`). An error's chain of causes is described as one line
+//! (`describe_chain`), a failed request's without the URL its client writes into it
+//! (`describe_request_error`).
 
-pub use caelumora_factory::{RegisteredTwice, StorageGone};
+pub use caelumora_factory::{describe_chain, RegisteredTwice, StorageGone};
 
 use crate::command::CommandError;
 use crate::component::ComponentError;
@@ -16,6 +19,7 @@ use crate::reader::ViewError;
 use crate::workspace::{StorageError, WorkspaceError};
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::content::ContentId;
+use caelumora_domain::prompt_catalogue::PromptError;
 use caelumora_domain::scope::ScopeNotEmpty;
 use caelumora_domain::secret::SecretError;
 use caelumora_domain::store::StoreError;
@@ -143,8 +147,16 @@ fn content_message(error: &ContentError) -> Option<String> {
 /// none of it is shown, the components that wrap it included.
 pub fn component_message(error: &ComponentError) -> Option<String> {
     match error {
-        ComponentError::Bundle { cause, .. } => store_message(cause).map(|_| error.to_string()),
-        ComponentError::Secret(SecretError::Backend(_)) => None,
+        // A cause of another type than its store's is not shown, as one the API does not know.
+        ComponentError::Bundle { cause, .. } => {
+            cause.downcast_ref::<StoreError>().and_then(store_message).map(|_| error.to_string())
+        }
+        // A cause of another type than the two written to be read is judged on its own.
+        ComponentError::Failed(cause) => match cause.downcast_ref::<SecretError>() {
+            Some(SecretError::Backend(_)) => None,
+            Some(_) => Some(error.to_string()),
+            None => cause.is::<PromptError>().then(|| error.to_string()),
+        },
         ComponentError::Build { cause, .. } => component_message(cause).map(|_| error.to_string()),
         _ => Some(error.to_string()),
     }
@@ -205,26 +217,14 @@ pub fn describe_request_error(error: reqwest::Error) -> String {
     describe_chain(&error.without_url())
 }
 
-/// The full chain of an error's causes as one line, e.g. "error sending
-/// request: connection refused", for errors whose own `Display` stops at
-/// the outermost layer.
-pub fn describe_chain(error: &(dyn Error + 'static)) -> String {
-    let mut parts: Vec<String> = Vec::new();
-    let mut current: Option<&(dyn Error + 'static)> = Some(error);
-    while let Some(e) = current {
-        let text = e.to_string();
-        if !parts.iter().any(|p| p.contains(&text)) {
-            parts.push(text);
-        }
-        current = e.source();
-    }
-    parts.join(": ")
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::component::ComponentKind;
     use anyhow::Error;
+    use caelumora_domain::component::ComponentDescriptor;
+    use caelumora_domain::value::secret_ref::SecretRef;
+    use std::error::Error as StdError;
 
     #[test]
     fn finds_the_disclosable_error_inside_a_context_chain() {
@@ -238,5 +238,50 @@ mod tests {
             user_message_with(&error, |_| None).as_deref(),
             Some("cannot reach the model server at http://localhost:11434: connection refused")
         );
+    }
+
+    /// `cause`, as what went wrong with the component `remote`.
+    fn built(cause: ComponentError) -> ComponentError {
+        let remote = ComponentKind::new("a2a_agent");
+        let descriptor = ComponentDescriptor::new("remote", remote.name());
+        ComponentError::of_component(&descriptor, cause)
+    }
+
+    /// Of what a component could not have, a secret refused and a text are shown, bare and as the
+    /// cause of a component; a backend of the secrets that failed, and a cause of another type,
+    /// are not.
+    #[test]
+    fn what_a_component_could_not_have_is_shown_as_its_type_is_written_to_be_read() {
+        let secret = SecretRef::new("withheld/TOKEN").unwrap();
+        let refused = || ComponentError::from(SecretError::UnknownVault(secret.clone()));
+        let backend = || ComponentError::from(SecretError::Backend("/srv/vault: denied".into()));
+        let text = ComponentError::from(PromptError::Unknown("greeting".to_string()));
+        let foreign = ComponentError::Failed(Box::new(io::Error::other("/srv/data: denied")));
+
+        assert!(component_message(&refused()).is_some(), "a secret refused");
+        assert!(component_message(&built(refused())).is_some(), "as a component's cause");
+        assert!(component_message(&text).is_some(), "a text");
+        assert_eq!(component_message(&backend()), None, "a backend of the secrets");
+        assert_eq!(component_message(&built(backend())), None, "as a component's cause");
+        assert_eq!(component_message(&foreign), None, "a cause of another type");
+    }
+
+    /// A bundle whose store says it is gone is shown; one whose store failed is not, and neither is
+    /// one whose cause is of another type than its store's.
+    #[test]
+    fn a_bundle_is_judged_by_the_error_of_its_store() {
+        let bundle = |cause: Box<dyn StdError + Send + Sync>| {
+            built(ComponentError::Bundle { name: "tools".to_string(), cause })
+        };
+        let gone = bundle(Box::new(StoreError::NotFound {
+            entity: "component_bundle",
+            id: "tools".to_string(),
+        }));
+        let failed = bundle(Box::new(StoreError::Backend("/srv/data: denied".to_string())));
+        let foreign = bundle(Box::new(io::Error::other("/srv/data: denied")));
+
+        assert!(component_message(&gone).is_some(), "gone");
+        assert_eq!(component_message(&failed), None, "its store failed");
+        assert_eq!(component_message(&foreign), None, "a cause of another type");
     }
 }

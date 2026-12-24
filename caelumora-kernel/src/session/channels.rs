@@ -6,6 +6,7 @@ use crate::session::channel::{build_channel, ChannelError, ChannelLoop, Ending};
 use crate::session::view::{channel_reading, ReadingBasis};
 use anyhow::{Error, Result};
 use caelumora_api::error::describe_chain;
+use caelumora_components::component_unavailable;
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::agent::AgentId;
 use caelumora_domain::channel::{self, Channel, ChannelId};
@@ -21,12 +22,12 @@ use std::sync::Arc;
 use tracing::warn;
 
 /// Why `error` of building a channel's loop says the channel cannot run (`Unavailable`): its
-/// components cannot be read (`ComponentError::is_unavailable`, issue 463), or its history cannot
-/// (`ChannelError::HistoryUnreadable`, issue 659); `error` itself otherwise - a store that failed
-/// among it.
+/// components cannot be read (`component_unavailable`), or its history cannot
+/// (`ChannelError::HistoryUnreadable`). Otherwise it is `error` itself, such as a store that
+/// failed.
 pub(crate) fn unavailable(error: Error) -> Result<Unavailable, Error> {
     let error = match error.downcast::<SessionError>() {
-        Ok(SessionError::InvalidComponents(cause)) if cause.is_unavailable() => {
+        Ok(SessionError::InvalidComponents(cause)) if component_unavailable(&cause) => {
             return Ok(Unavailable::Components(cause));
         }
         Ok(other) => return Err(other.into()),
@@ -317,7 +318,10 @@ mod tests {
             Error::new(SessionError::InvalidComponents(ComponentError::Build {
                 component: "policy".to_string(),
                 kind: "ref".to_string(),
-                cause: Box::new(ComponentError::Bundle { name: "shared".to_string(), cause }),
+                cause: Box::new(ComponentError::Bundle {
+                    name: "shared".to_string(),
+                    cause: cause.into(),
+                }),
             }))
         };
         let gone = StoreError::NotFound { entity: "component_bundle", id: "shared".to_string() };

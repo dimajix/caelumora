@@ -10,7 +10,7 @@ use serde_json::{Map, Value};
 /// does not know, and checked there beyond the types of its fields.
 ///
 /// It says what a valid value is, and nothing of what the value means: that is said by what takes
-/// it, such as the remote sides a component kind reaches (`ComponentKind::reaches`).
+/// it, such as the remote sides a component kind extracts of it (`ComponentKind::extracts`).
 pub trait Params: DeserializeOwned {
     /// `params` read as these parameters; left out, they are read as an empty object, so that
     /// parameters whose fields all have a default are built from them.

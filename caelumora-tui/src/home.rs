@@ -323,7 +323,7 @@ mod tests {
         use crate::{kernel_of, sessions_for};
         use caelumora_domain::scope::Scope;
         use caelumora_domain::value::name::Name;
-        use caelumora_kernel::component::BuildContext;
+        use caelumora_kernel::kernel::Acting;
         use caelumora_kernel::session::procedure;
         use caelumora_logging::LogTarget;
         use caelumora_model_ollama::plugin::with_local_model;
@@ -357,7 +357,8 @@ mod tests {
         let place = Scope::SessionScope { session_id: session_loop.id() };
         let helper = Name::new("helper").unwrap();
         let helper = views.personality_named(&helper, &place).await.expect("the helper");
-        let context = BuildContext::new(SecurityContext::system(), kernel.services().clone());
+        let context =
+            Acting::given(SecurityContext::system()).build_context(kernel.services().clone());
         let builder = kernel.agent_builder();
         let built = builder.build_components(helper.kind, &helper.components, &context).await;
         built.expect("a kind the program runs").expect("the helper's components built");

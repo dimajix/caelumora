@@ -5,7 +5,6 @@
 //! and the kernel is not built where one is bound by none. A writer may commit what a turn staged
 //! of a kind (`Committing`, issue 518), which is handed to it when the turn completes.
 
-use crate::registration::{Origin, Registrations};
 use crate::session::view::SessionView;
 use anyhow::{bail, Result};
 use caelumora_api::component::Face;
@@ -14,6 +13,7 @@ use caelumora_api::staging::{CommitError, CommitResult, Committing};
 use caelumora_domain::message::MessageId;
 use caelumora_domain::turn::{StagedChange, StagedChanges};
 use caelumora_domain::type_map::{ErasedArc, TypeKey};
+use caelumora_factory::{Origin, Registrations};
 use futures::future;
 use futures::future::BoxFuture;
 use futures::FutureExt;

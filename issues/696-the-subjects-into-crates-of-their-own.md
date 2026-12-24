@@ -149,3 +149,7 @@ microkernel checks hold for the kernel's own subjects.
   [723](723-the-templates-into-a-service-of-their-own.md)), which provides their lifecycle; the
   frontends read them by the kernel's views, and making a session of one stays the kernel's
   procedure until the orchestrator's step.
+- **2026-12-24** — The components are a service of their own, `caelumora-components` (issue
+  [724](724-the-components-into-a-service-of-their-own.md)), which builds the containers of
+  configurations and provides the lifecycle of the bundles; their engine lies in
+  `caelumora-factory`, and the kernel registers the kinds and provides the registry.

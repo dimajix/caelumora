@@ -114,7 +114,7 @@ pub(super) fn register(registry: &mut LibraryComponents<'_>) -> Result<(), Regis
     registry.register_async(
         writing_for_the_model(
             ComponentKind::new(WEB_SEARCH_KIND)
-                .reaches(|params: &WebSearchParams| vec![&params.endpoint])
+                .extracts(|params: &WebSearchParams| vec![&params.endpoint])
                 .provides::<dyn ToolProvider>(),
         ),
         |descriptor, context| async move {

@@ -2,6 +2,8 @@
 //! call from, never handed in by whoever acts.
 
 use crate::session::channel::{ChannelController, ResolvedParticipant};
+use caelumora_api::component::Services;
+use caelumora_components::BuildContext;
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::store::{StoreResult, StoreResultExt};
 use caelumora_security::SecurityContext;
@@ -9,11 +11,12 @@ use caelumora_users::UserManager;
 use std::sync::Arc;
 
 /// In whose name something acts or is built: the context of each of its calls, built by the kernel
-/// when the call is made - a participant's from what the controllers hold of it then, so that a
-/// role taken away applies at the next call -, or one given once. Public for a plugin that acts in
-/// that name later - the models' client of an agent -, which is given it as a service
-/// of the components it builds (`BuildContext`); opaque, made by the kernel alone, and never part
-/// of `caelumora-api`: a library, which does not link the kernel, cannot name it.
+/// when the call is made, or one given once. A participant's is built from what the controllers
+/// hold of it then, so that a role taken away applies at the next call. Public for a plugin that
+/// acts in that name later, such as the models' client of an agent, which is given it as a service
+/// of the components it builds (`build_context`). A participant's is made by the kernel alone, one
+/// given once by whoever builds in that name (`given`). It is never part of `caelumora-api`: a
+/// library, which does not link the kernel, cannot name it.
 #[derive(Debug, Clone)]
 pub struct Acting(pub(crate) ActingKind);
 
@@ -35,6 +38,17 @@ pub(crate) enum ActingKind {
 }
 
 impl Acting {
+    /// One acting in the name `context`, given once.
+    pub fn given(context: SecurityContext) -> Self {
+        Self(ActingKind::Given(context))
+    }
+
+    /// The environment of a graph built in its name as it is now, with `services` and itself among
+    /// them, for a kind that acts in that name later.
+    pub fn build_context(&self, services: Services) -> BuildContext {
+        BuildContext::new(self.context(), services.with(Arc::new(self.clone())))
+    }
+
     /// The context it acts in now in its own name: of what it does of its own accord, and what it
     /// is built in.
     pub fn context(&self) -> SecurityContext {

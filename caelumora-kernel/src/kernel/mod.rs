@@ -42,8 +42,7 @@ pub use plugin::KernelPlugin;
 #[cfg(any(test, feature = "test-support"))]
 pub(crate) use plugin::{kernel_service, locks};
 
-use crate::component::BuildContext;
-use crate::component::ComponentBuilder;
+use crate::component::ComponentRegistry;
 use crate::lock::KernelExecutor;
 use crate::seed::{self, SeedSection};
 use crate::session::actor::{AgentBuilder, AgentKinds, OutboxManager};
@@ -57,6 +56,7 @@ use crate::workspace::WorkspaceManager;
 use anyhow::Result;
 use caelumora_agents::AgentManager;
 use caelumora_api::component::Services;
+use caelumora_components::ComponentBuilder;
 use caelumora_domain::approval::ApprovalRule;
 use caelumora_domain::component::ComponentConfig;
 use caelumora_domain::project::Project;
@@ -95,6 +95,8 @@ pub struct Kernel {
     secret_manager: Arc<SecretManager>,
     /// The one writer of user records, asked at a login (issue 306).
     user_manager: Arc<UserManager>,
+    /// The kinds of components the kernel and its plugins registered.
+    component_registry: Arc<ComponentRegistry>,
     component_builder: Arc<ComponentBuilder>,
     /// What builds an agent's actor, by the kinds of agent it runs.
     agent_builder: Arc<AgentBuilder>,
@@ -171,7 +173,7 @@ impl Kernel {
     pub async fn new_command_executor(&self, session: &Session) -> Result<CommandExecutor> {
         let owner = session.security_attributes.owner_id;
         let security = owner_context(&self.user_manager, owner).await?;
-        let context = BuildContext::new(security, self.services().clone());
+        let context = Acting::given(security).build_context(self.services().clone());
         let mut providers = Vec::new();
         // Each configuration on its own, so that component ids only need to
         // be unique within one of them.
@@ -259,8 +261,12 @@ impl Kernel {
         &self.agent_builder
     }
 
-    /// What the components of a configuration are built by, with the registry of
-    /// their kinds (`ComponentBuilder::registry`).
+    /// The kinds of components the kernel and its plugins registered.
+    pub fn component_registry(&self) -> &Arc<ComponentRegistry> {
+        &self.component_registry
+    }
+
+    /// What the components of a configuration are built by.
     pub fn component_builder(&self) -> &Arc<ComponentBuilder> {
         &self.component_builder
     }

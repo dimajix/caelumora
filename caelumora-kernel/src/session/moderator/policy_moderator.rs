@@ -641,7 +641,7 @@ pub fn register(registry: &mut ComponentRegistry) -> Result<(), RegisteredTwice>
 mod tests {
     use super::*;
     use crate::component::testing::builder_of;
-    use crate::component::BuildContext;
+    use crate::kernel::Acting;
     use crate::session::channel::ChannelLoop;
     use crate::session::moderator::{
         broadcast_policy, mentions_only_policy, random_policy, round_robin_policy,
@@ -957,7 +957,7 @@ mod tests {
         use caelumora_api::component::Services;
         use caelumora_domain::component::testing::make_components;
         let builder = builder_of(test_registry());
-        let context = BuildContext::new(SecurityContext::default(), Services::empty());
+        let context = Acting::given(SecurityContext::default()).build_context(Services::empty());
         let config = make_components(config);
         let container =
             builder.build(&config, ChannelLoop::COMPONENT_FACETS, &context).await.unwrap();
@@ -1599,7 +1599,7 @@ mod tests {
         use caelumora_api::component::Services;
         use caelumora_domain::component::{ComponentConfig, ComponentDescriptor};
         let builder = builder_of(test_registry());
-        let context = BuildContext::new(SecurityContext::default(), Services::empty());
+        let context = Acting::given(SecurityContext::default()).build_context(Services::empty());
         let configured = |max_agent_hops: Value| ComponentConfig {
             component_nodes: vec![ComponentDescriptor {
                 params: serde_json::json!({ "max_agent_hops": max_agent_hops }),
@@ -1845,7 +1845,7 @@ mod tests {
         use caelumora_api::component::Services;
         use caelumora_domain::component::{ComponentConfig, ComponentDescriptor};
         let builder = builder_of(test_registry());
-        let context = BuildContext::new(SecurityContext::default(), Services::empty());
+        let context = Acting::given(SecurityContext::default()).build_context(Services::empty());
         let configured = |max_span_depth: Value| ComponentConfig {
             component_nodes: vec![ComponentDescriptor {
                 params: serde_json::json!({ "max_span_depth": max_span_depth }),

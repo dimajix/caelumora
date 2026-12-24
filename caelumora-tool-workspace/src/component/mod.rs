@@ -173,8 +173,8 @@ mod tests {
     use caelumora_domain::component::testing::make_components;
     use caelumora_domain::type_map::TypeKey;
     use caelumora_kernel::component::testing::builder_of;
-    use caelumora_kernel::component::BuildContext;
     use caelumora_kernel::component::ComponentRegistry;
+    use caelumora_kernel::kernel::Acting;
     use caelumora_kernel::workspace::testing::session_with_workspace;
     use caelumora_security::SecurityContext;
     use serde_json::json;
@@ -190,10 +190,8 @@ mod tests {
         let config = make_components(&[("workspace", WORKSPACE_KIND)]);
         let world = session_with_workspace().await;
         // The world runs the kernel alone: the texts of these tools are added.
-        let context = BuildContext::new(
-            SecurityContext::default(),
-            world.kernel.services().clone().with(catalogue()),
-        );
+        let context = Acting::given(SecurityContext::default())
+            .build_context(world.kernel.services().clone().with(catalogue()));
         let facets = [TypeKey::of::<dyn ToolProvider>(), TypeKey::of::<dyn PromptProvider>()];
         let container = builder_of(registry).build(&config, &facets, &context).await.unwrap();
         assert_eq!(container.get_all::<dyn ToolProvider>().unwrap().len(), 1, "its tools");

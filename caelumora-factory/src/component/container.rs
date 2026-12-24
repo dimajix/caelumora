@@ -1,17 +1,13 @@
-//! The graph of a configuration's components as the builder builds it (`Graph`): each component
-//! when it is asked for, the rest in the order of the configuration, and the defaults of the
-//! singles.
+//! The graph of a configuration's components (`Graph`): each component built when it is asked
+//! for, the rest in the order of the configuration, and the defaults of the singles.
 
-use super::{BuildContext, ComponentRegistry};
-use async_trait::async_trait;
-use caelumora_api::component::{
-    BuiltComponent, ComponentContainer, ComponentError, ComponentGraph, ComponentKind,
-    ComponentResult,
+use super::{
+    BuiltComponent, ComponentConfig, ComponentContainer, ComponentDescriptor, ComponentError,
+    ComponentGraph, ComponentKind, ComponentPlan, ComponentResult, Services,
 };
-use caelumora_domain::component::{ComponentConfig, ComponentDescriptor};
-use caelumora_domain::type_map::TypeKey;
+use crate::type_map::TypeKey;
+use async_trait::async_trait;
 use futures::future::BoxFuture;
-use std::any::TypeId;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
@@ -23,42 +19,16 @@ enum State {
     Built(Arc<BuiltComponent>),
 }
 
-/// A component of a graph to be built: its descriptor, `ref`s resolved, the
-/// facets its kind provides, and the `ref` that brought it, if one did.
-#[derive(Debug)]
-pub(super) struct Planned {
-    pub(super) descriptor: ComponentDescriptor,
-    pub(super) provides: Vec<TypeKey>,
-    pub(super) brought_by: Option<ComponentDescriptor>,
-}
-
-impl Planned {
-    /// `cause`, as what went wrong with the component, wrapped with it and with the `ref` that
-    /// brought it, if one did - so that the entry of the configuration it came from is named.
-    pub(super) fn wrapped(&self, cause: ComponentError) -> ComponentError {
-        let failed = ComponentError::of_component(&self.descriptor, cause);
-        match &self.brought_by {
-            Some(reference) => ComponentError::of_component(reference, failed),
-            None => failed,
-        }
-    }
-}
-
 /// A component graph, built on demand: each component when it is asked for,
 /// the rest in the order of the configuration.
 #[derive(Debug)]
-pub(super) struct Graph {
-    registry: Arc<ComponentRegistry>,
-    /// The environment every component is built in: its owner's name and the services.
-    context: BuildContext,
-    /// The facets its owner asks it for (`ComponentContainer::one`,
-    /// `get_all`).
-    asked: Vec<TypeKey>,
-    planned: Vec<Planned>,
+pub struct Graph {
+    /// The services every component is given those of its kind uses of.
+    services: Services,
+    /// What it builds, with the kinds of the registry it was planned against, for an owner that
+    /// asks it for the facets of the plan (`ComponentContainer::one`, `get_all`).
+    plan: ComponentPlan,
     states: Mutex<Vec<State>>,
-    /// The defaults of singles for this graph alone, after the configuration's
-    /// (`ComponentBuilder::build_with_defaults`).
-    own_defaults: HashMap<TypeId, ComponentDescriptor>,
     /// The defaults built for singles no component of the graph provides,
     /// by their ids: a default that provides several singles is built once
     /// and serves all of them.
@@ -66,30 +36,23 @@ pub(super) struct Graph {
 }
 
 impl Graph {
-    /// The container of `planned` - a configuration planned and checked by the `ComponentBuilder` -
-    /// built with the factories of `registry`, each in `context`, for an owner that asks it for
-    /// the facets `asked`, with the defaults `own_defaults` after the configuration's: a
-    /// component asked for by another first, the rest in the order of the configuration.
+    /// The container of `plan`, built with the factories of its registry, each component given of
+    /// `services` those its kind uses, for the owner the plan was made for: a component asked for
+    /// by another first, the rest in the order of the configuration.
     ///
     /// # Errors
     /// Whatever building a component reports, wrapped with its id and kind.
-    pub(super) async fn build(
-        registry: Arc<ComponentRegistry>,
-        context: &BuildContext,
-        asked: &[TypeKey],
-        planned: Vec<Planned>,
-        own_defaults: HashMap<TypeId, ComponentDescriptor>,
+    pub async fn build(
+        services: &Services,
+        plan: ComponentPlan,
     ) -> ComponentResult<ComponentContainer> {
         let graph = Arc::new(Graph {
-            registry,
-            context: context.clone(),
-            asked: asked.to_vec(),
-            states: Mutex::new(planned.iter().map(|_| State::Pending).collect()),
-            planned,
-            own_defaults,
+            services: services.clone(),
+            states: Mutex::new(plan.planned().iter().map(|_| State::Pending).collect()),
+            plan,
             defaults: Mutex::new(HashMap::new()),
         });
-        for index in 0..graph.planned.len() {
+        for index in 0..graph.plan.planned().len() {
             graph.ensure(index, None).await?;
         }
         Ok(ComponentContainer::new(graph))
@@ -105,7 +68,7 @@ impl Graph {
         let graph = Arc::clone(self);
         let asked = asked.map(|(component, facet)| (component.to_string(), facet));
         Box::pin(async move {
-            let planned = &graph.planned[index];
+            let planned = &graph.plan.planned()[index];
             {
                 let mut states =
                     graph.states.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
@@ -131,8 +94,9 @@ impl Graph {
     ) -> ComponentResult<Arc<BuiltComponent>> {
         let failed = |cause| ComponentError::of_component(descriptor, cause);
         let facets = self
-            .registry
-            .dispatch(descriptor.clone(), &self.context.services, Arc::<Graph>::clone(self))
+            .plan
+            .registry()
+            .dispatch(descriptor.clone(), &self.services, Arc::<Graph>::clone(self))
             .map_err(failed)?
             .await
             .map_err(failed)?;
@@ -160,7 +124,7 @@ impl Graph {
         asking: Option<&str>,
     ) -> ComponentResult<Vec<Arc<BuiltComponent>>> {
         let mut found = Vec::new();
-        for (index, planned) in self.planned.iter().enumerate() {
+        for (index, planned) in self.plan.planned().iter().enumerate() {
             if Some(planned.descriptor.id.as_str()) == asking
                 || !planned.provides.iter().any(|f| f.id == facet.id)
             {
@@ -178,12 +142,13 @@ impl Graph {
         facet: TypeKey,
         asking: Option<&str>,
     ) -> ComponentResult<Arc<BuiltComponent>> {
-        if !self.registry.is_single(facet.id) {
+        if !self.plan.registry().is_single(facet.id) {
             return Err(ComponentError::not_single(facet));
         }
         let asked = asking.map(|component| (component, facet));
         let providers: Vec<usize> = self
-            .planned
+            .plan
+            .planned()
             .iter()
             .enumerate()
             .filter(|(_, planned)| planned.provides.iter().any(|f| f.id == facet.id))
@@ -203,13 +168,12 @@ impl Graph {
         facet: TypeKey,
         asked: Option<(&str, TypeKey)>,
     ) -> ComponentResult<Arc<BuiltComponent>> {
-        let descriptor =
-            self.registry.default_for(facet.id, &self.own_defaults).ok_or_else(|| {
-                ComponentError::InvalidConfig(format!(
-                    "no component provides {}, and it has no default",
-                    facet.name()
-                ))
-            })?;
+        let descriptor = self.plan.default_for(facet.id).ok_or_else(|| {
+            ComponentError::InvalidConfig(format!(
+                "no component provides {}, and it has no default",
+                facet.name()
+            ))
+        })?;
         {
             let mut defaults =
                 self.defaults.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
@@ -223,8 +187,12 @@ impl Graph {
                 }
             }
         }
-        let provides =
-            self.registry.kind(&descriptor.kind).map(ComponentKind::provided).unwrap_or_default();
+        let provides = self
+            .plan
+            .registry()
+            .kind(&descriptor.kind)
+            .map(ComponentKind::provided)
+            .unwrap_or_default();
         let provides = provides.to_vec();
         if !provides.iter().any(|f| f.id == facet.id) {
             // A kind registered in code under a name that is wrong, or
@@ -289,7 +257,8 @@ impl ComponentGraph for Graph {
     fn components(&self) -> ComponentConfig {
         ComponentConfig {
             component_nodes: self
-                .planned
+                .plan
+                .planned()
                 .iter()
                 .map(|planned| planned.descriptor.clone())
                 .collect(),
@@ -297,7 +266,7 @@ impl ComponentGraph for Graph {
     }
 
     fn asked(&self) -> &[TypeKey] {
-        &self.asked
+        self.plan.asked()
     }
 }
 
@@ -305,10 +274,17 @@ impl ComponentGraph for Graph {
 mod tests {
     use super::*;
     use crate::component::testing::*;
-    use caelumora_api::component::ComponentFacets;
-    use caelumora_api::component::ComponentKind;
-    use caelumora_domain::component::testing::make_components;
+    use crate::component::ComponentFacets;
+    use crate::component::ComponentRegistry;
     use std::sync::atomic::{AtomicUsize, Ordering};
+
+    /// The graph of `config` of the kinds of `registry`, planned, with no defaults of its own.
+    async fn built(
+        registry: ComponentRegistry,
+        config: &ComponentConfig,
+    ) -> ComponentResult<ComponentContainer> {
+        graph_of(registry, config, &ComponentConfig::default(), ASKED).await
+    }
 
     #[tokio::test]
     async fn components_that_need_each_other_are_refused_naming_both() {
@@ -333,10 +309,8 @@ mod tests {
                 },
             )
             .expect("registered once");
-        let builder = builder_of(registry);
 
-        let error = builder
-            .build(&make_components(&[("hen", "chicken"), ("egg", "egg")]), ASKED, &test_context())
+        let error = built(registry, &make_components(&[("hen", "chicken"), ("egg", "egg")]))
             .await
             .expect_err("they need each other");
 
@@ -359,10 +333,8 @@ mod tests {
                 Ok(ComponentFacets::empty())
             })
             .expect("registered once");
-        let builder = builder_of(registry);
 
-        let error = builder
-            .build(&make_components(&[("liar", "liar")]), ASKED, &test_context())
+        let error = built(registry, &make_components(&[("liar", "liar")]))
             .await
             .expect_err("provides nothing");
 
@@ -376,37 +348,20 @@ mod tests {
     #[tokio::test]
     async fn of_a_single_facet_there_is_the_configured_one_or_the_default_built_when_first_asked_for(
     ) {
-        let (registry, built) = choices();
-        let builder = builder_of(registry);
-
-        let without = builder
-            .build(&make_components(&[("a", "part")]), ASKED, &test_context())
-            .await
-            .unwrap();
-        assert_eq!(built.load(Ordering::SeqCst), 0, "nobody asked for it yet");
+        let (registry, built_declared) = choices();
+        let without = built(registry, &make_components(&[("a", "part")])).await.unwrap();
+        assert_eq!(built_declared.load(Ordering::SeqCst), 0, "nobody asked for it yet");
         assert_eq!(without.one::<dyn Choice>().await.unwrap().id, "declared");
         assert_eq!(without.one::<dyn Choice>().await.unwrap().id, "declared");
-        assert_eq!(built.load(Ordering::SeqCst), 1, "built once");
+        assert_eq!(built_declared.load(Ordering::SeqCst), 1, "built once");
 
-        let with = builder
-            .build(&make_components(&[("mine", "other")]), ASKED, &test_context())
-            .await
-            .unwrap();
+        let (registry, _) = choices();
+        let with = built(registry, &make_components(&[("mine", "other")])).await.unwrap();
         assert_eq!(
             with.one::<dyn Choice>().await.unwrap().id,
             "mine",
             "the configured one replaces the default"
         );
-
-        let two = builder
-            .build(
-                &make_components(&[("mine", "other"), ("yours", "other")]),
-                ASKED,
-                &test_context(),
-            )
-            .await;
-        let message = two.expect_err("there is one").to_string();
-        assert!(message.contains("'mine' and 'yours' both provide Choice"), "{message}");
 
         let not_single =
             without.one::<dyn Named>().await.expect_err("of Named there may be any number");
@@ -417,48 +372,28 @@ mod tests {
     /// configuration's: the one who runs the program has the last word.
     #[tokio::test]
     async fn a_container_s_own_defaults_come_after_the_configuration_s() {
-        let (registry, built) = choices();
-        let unconfigured = builder_of(registry);
-        let own = unconfigured
-            .build_with_defaults(
-                &make_components(&[]),
-                &make_components(&[("its_own", "other")]),
-                ASKED,
-                &test_context(),
-            )
-            .await
-            .unwrap();
+        let its_own = make_components(&[("its_own", "other")]);
+        let (registry, built_declared) = choices();
+        let own = graph_of(registry, &make_components(&[]), &its_own, ASKED).await.unwrap();
         assert_eq!(
             own.one::<dyn Choice>().await.unwrap().id,
             "its_own",
             "in place of the kind declared"
         );
-        assert_eq!(built.load(Ordering::SeqCst), 0, "the kind declared is not built");
+        assert_eq!(built_declared.load(Ordering::SeqCst), 0, "the kind declared is not built");
 
-        let (mut registry, _) = choices();
-        registry.set_defaults(&make_components(&[("configured", "other")])).unwrap();
-        let builder = builder_of(registry);
-        let configured = builder
-            .build_with_defaults(
-                &make_components(&[]),
-                &make_components(&[("its_own", "other")]),
-                ASKED,
-                &test_context(),
-            )
-            .await
-            .unwrap();
+        let configured = || {
+            let (mut registry, _) = choices();
+            registry.set_defaults(&make_components(&[("configured", "other")])).unwrap();
+            registry
+        };
+        let first = graph_of(configured(), &make_components(&[]), &its_own, ASKED).await.unwrap();
         assert_eq!(
-            configured.one::<dyn Choice>().await.unwrap().id,
+            first.one::<dyn Choice>().await.unwrap().id,
             "configured",
             "the configuration's comes first"
         );
-        let mine = builder
-            .build_with_defaults(
-                &make_components(&[("mine", "other")]),
-                &make_components(&[("its_own", "other")]),
-                ASKED,
-                &test_context(),
-            )
+        let mine = graph_of(configured(), &make_components(&[("mine", "other")]), &its_own, ASKED)
             .await
             .unwrap();
         assert_eq!(
@@ -467,14 +402,7 @@ mod tests {
             "what the container configures comes before every default"
         );
 
-        let refused = builder
-            .build_with_defaults(
-                &make_components(&[]),
-                &make_components(&[("x", "part")]),
-                ASKED,
-                &test_context(),
-            )
-            .await;
+        let refused = configured().defaults_of(&make_components(&[("x", "part")]));
         assert!(
             matches!(refused, Err(ComponentError::InvalidConfig(_))),
             "a default must provide a single"
@@ -486,76 +414,65 @@ mod tests {
     /// declared or the container's own.
     #[tokio::test]
     async fn a_default_of_two_singles_is_built_once_for_both() {
-        let mut registry = ComponentRegistry::default();
-        let built = Arc::new(AtomicUsize::new(0));
-        let counted = Arc::clone(&built);
-        registry
-            .register(
-                ComponentKind::new("pair").provides::<dyn Choice>().provides::<dyn Other>(),
-                move |descriptor, _| {
-                    counted.fetch_add(1, Ordering::SeqCst);
-                    let name = Arc::new(Name(descriptor.id.clone()));
-                    let mut facets = ComponentFacets::empty();
-                    facets.insert::<dyn Choice>(Arc::<Name>::clone(&name));
-                    facets.insert::<dyn Other>(name);
-                    Ok(facets)
-                },
-            )
-            .expect("registered once");
-        registry.single::<dyn Choice>(Some("pair")).expect("registered once");
-        registry.single::<dyn Other>(Some("pair")).expect("registered once");
-        let builder = builder_of(registry);
+        let built_pairs = Arc::new(AtomicUsize::new(0));
+        let pairs = || {
+            let mut registry = ComponentRegistry::default();
+            let counted = Arc::clone(&built_pairs);
+            registry
+                .register(
+                    ComponentKind::new("pair").provides::<dyn Choice>().provides::<dyn Other>(),
+                    move |descriptor, _| {
+                        counted.fetch_add(1, Ordering::SeqCst);
+                        let name = Arc::new(Name(descriptor.id.clone()));
+                        let mut facets = ComponentFacets::empty();
+                        facets.insert::<dyn Choice>(Arc::<Name>::clone(&name));
+                        facets.insert::<dyn Other>(name);
+                        Ok(facets)
+                    },
+                )
+                .expect("registered once");
+            registry.single::<dyn Choice>(Some("pair")).expect("registered once");
+            registry.single::<dyn Other>(Some("pair")).expect("registered once");
+            registry
+        };
         let asked = &[TypeKey::of::<dyn Choice>(), TypeKey::of::<dyn Other>()];
 
-        let graph = builder.build(&make_components(&[]), asked, &test_context()).await.unwrap();
-        graph.one::<dyn Choice>().await.unwrap();
-        graph.one::<dyn Other>().await.unwrap();
-        assert_eq!(built.load(Ordering::SeqCst), 1, "one component for both");
-
-        let configured = builder
-            .build_with_defaults(
-                &make_components(&[]),
-                &make_components(&[("model", "pair")]),
-                asked,
-                &test_context(),
-            )
+        let graph = graph_of(pairs(), &make_components(&[]), &ComponentConfig::default(), asked)
             .await
             .unwrap();
+        graph.one::<dyn Choice>().await.unwrap();
+        graph.one::<dyn Other>().await.unwrap();
+        assert_eq!(built_pairs.load(Ordering::SeqCst), 1, "one component for both");
+
+        let own = make_components(&[("model", "pair")]);
+        let configured = graph_of(pairs(), &make_components(&[]), &own, asked).await.unwrap();
         assert_eq!(configured.one::<dyn Choice>().await.unwrap().id, "model");
         assert_eq!(configured.one::<dyn Other>().await.unwrap().id, "model");
-        assert_eq!(built.load(Ordering::SeqCst), 2, "the container's own, once as well");
+        assert_eq!(built_pairs.load(Ordering::SeqCst), 2, "the container's own, once as well");
     }
 
     #[tokio::test]
     async fn a_single_without_a_usable_default_fails_where_it_is_asked_for() {
-        let (mut registry, _) = choices();
-        registry.single::<dyn Named>(None).expect("registered once");
-        let builder = builder_of(registry);
-        let built = builder
-            .build(&make_components(&[]), ASKED, &test_context())
-            .await
-            .expect("nobody asked for it");
-        let message = built.one::<dyn Named>().await.expect_err("there is none").to_string();
+        let without_default = || {
+            let (mut registry, _) = choices();
+            registry.single::<dyn Named>(None).expect("registered once");
+            registry
+        };
+        let registry = without_default();
+        assert_eq!(registry.kind_of::<dyn Named>(&make_components(&[])), None, "no kind to tell");
+        let empty = built(registry, &make_components(&[])).await.expect("nobody asked for it");
+        let message = empty.one::<dyn Named>().await.expect_err("there is none").to_string();
         assert!(
             message.contains("no component provides Named, and it has no default"),
             "{message}"
         );
-        assert_eq!(
-            builder.registry().kind_of::<dyn Named>(&make_components(&[])),
-            None,
-            "no kind to tell"
-        );
-        let provided = builder
-            .build(&make_components(&[("a", "part")]), ASKED, &test_context())
-            .await
-            .unwrap();
+        let provided = built(without_default(), &make_components(&[("a", "part")])).await.unwrap();
         assert_eq!(provided.one::<dyn Named>().await.expect("the container's own").id, "a");
 
         let (mut registry, _) = choices();
         registry.single::<dyn Named>(Some("missing")).expect("registered once");
-        let builder = builder_of(registry);
-        let built = builder.build(&make_components(&[]), ASKED, &test_context()).await.unwrap();
-        let message = built
+        let empty = built(registry, &make_components(&[])).await.unwrap();
+        let message = empty
             .one::<dyn Named>()
             .await
             .expect_err("a default kind that is not registered")

@@ -1,8 +1,6 @@
 //! `ParticipantRuntime`: what the actor of a participant runs with in its channel (issue 69), made
 //! by the kernel of the participant, and asking the kernel in its name.
 
-#[cfg(any(test, feature = "test-support"))]
-use super::ActingKind;
 use super::{Acting, ChannelRuntime, Kernel};
 use crate::session::actor::OutboxManager;
 use crate::session::attachment::AttachmentManager;
@@ -155,7 +153,7 @@ impl ParticipantRuntime {
     /// that gives the work of an actor the rights it needs without making it a participant
     /// (issue 516).
     pub fn acting_as(self, context: SecurityContext) -> Self {
-        Self { acting: Acting(ActingKind::Given(context)), ..self }
+        Self { acting: Acting::given(context), ..self }
     }
 
     /// This runtime, its actor taking part in `thread` as well: for a test of an actor in several

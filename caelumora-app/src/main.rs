@@ -19,6 +19,7 @@ use caelumora_api::library::Library;
 use caelumora_artifacts::library::ArtifactsLibrary;
 use caelumora_artifacts::plugin::ArtifactsPlugin;
 use caelumora_compaction::library::CompactionLibrary;
+use caelumora_components::plugin::ComponentsPlugin;
 use caelumora_content::plugin::ContentPlugin;
 use caelumora_decision::plugin::DecisionPlugin;
 use caelumora_domain::config::AppConfig;
@@ -112,6 +113,7 @@ async fn kernel_of(
         Arc::new(AgentsPlugin),
         Arc::new(ProjectsPlugin),
         Arc::new(TemplatesPlugin),
+        Arc::new(ComponentsPlugin),
         Arc::new(content),
         Arc::new(stores),
         Arc::new(plugin),
@@ -331,7 +333,7 @@ mod tests {
     use caelumora_domain::template::ParticipantTemplate;
     use caelumora_domain::type_map::TypeKey;
     use caelumora_domain::value::text::Description;
-    use caelumora_kernel::component::BuildContext;
+    use caelumora_kernel::kernel::Acting;
     use caelumora_kernel::seed::{self, Seed};
     use caelumora_kernel::session::channel::ChannelLoop;
     use caelumora_microkernel::Binding;
@@ -440,14 +442,15 @@ mod tests {
     async fn every_component_kind_refuses_a_parameter_it_does_not_take() {
         let (kernel, _) = kernel().await;
         let builder = kernel.component_builder();
-        for kind in builder.registry().registered_kinds() {
+        for kind in kernel.component_registry().registered_kinds() {
             let config = ComponentConfig {
                 component_nodes: vec![ComponentDescriptor {
                     params: json!({ "no_kind_takes_this": true }),
                     ..ComponentDescriptor::new("probed", kind)
                 }],
             };
-            let context = BuildContext::new(SecurityContext::default(), Services::empty());
+            let context =
+                Acting::given(SecurityContext::default()).build_context(Services::empty());
             let refused = builder
                 .build(&config, &[], &context)
                 .await
@@ -467,7 +470,7 @@ mod tests {
     async fn no_component_kind_is_named_after_a_facet() {
         let (kernel, _) = kernel().await;
         let facets = ["_tool", "_prompt_provider", "_context_provider", "_command"];
-        for kind in kernel.component_builder().registry().registered_kinds() {
+        for kind in kernel.component_registry().registered_kinds() {
             assert!(
                 !facets.iter().any(|facet| kind.ends_with(facet)),
                 "the kind '{kind}' is named after a facet"
@@ -649,7 +652,8 @@ mod tests {
         let (kernel, _store) = kernel().await;
         kernel.seed(&seed_paths()).await.unwrap();
         // The services a kernel gives them (issue 296).
-        let context = BuildContext::new(SecurityContext::system(), kernel.services().clone());
+        let context =
+            Acting::given(SecurityContext::system()).build_context(kernel.services().clone());
         for personality in seed.personalities.iter().map(|seeded| &seeded.personality) {
             // As the kernel builds them for its actor.
             kernel
@@ -671,7 +675,8 @@ mod tests {
         let seed = example_seed();
         let (kernel, _store) = kernel().await;
         kernel.seed(&seed_paths()).await.unwrap();
-        let context = BuildContext::new(SecurityContext::system(), kernel.services().clone());
+        let context =
+            Acting::given(SecurityContext::system()).build_context(kernel.services().clone());
         for (template, channel) in seed
             .session_templates
             .iter()
@@ -696,7 +701,8 @@ mod tests {
     #[tokio::test]
     async fn the_tools_of_an_mcp_server_are_a_component_of_the_program() {
         let (kernel, _) = kernel().await;
-        let context = BuildContext::new(SecurityContext::system(), kernel.services().clone());
+        let context =
+            Acting::given(SecurityContext::system()).build_context(kernel.services().clone());
         let config = ComponentConfig {
             component_nodes: vec![ComponentDescriptor {
                 params: json!({ "endpoint": { "url": "http://127.0.0.1:1/mcp" } }),

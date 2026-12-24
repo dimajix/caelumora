@@ -126,7 +126,7 @@ mod tests {
     use caelumora_domain::config::{AppConfig, BackendConfig};
     use caelumora_domain::message::MessageEvent;
     use caelumora_domain::type_map::TypeKey;
-    use caelumora_kernel::component::BuildContext;
+    use caelumora_kernel::kernel::Acting;
     use caelumora_kernel::kernel::Kernel;
     use caelumora_security::SecurityContext;
     use futures::stream::StreamExt;
@@ -157,7 +157,8 @@ mod tests {
         };
         let facets =
             [TypeKey::of::<dyn LanguageModelClient>(), TypeKey::of::<dyn ModelProfileProvider>()];
-        let context = BuildContext::new(SecurityContext::default(), kernel.services().clone());
+        let context =
+            Acting::given(SecurityContext::default()).build_context(kernel.services().clone());
         kernel.component_builder().build(&config, &facets, &context).await
     }
 
@@ -270,7 +271,8 @@ mod tests {
         let kernel = offering(&[("only", json!({ "answer": "the one" }))], &[]);
         let facets =
             [TypeKey::of::<dyn LanguageModelClient>(), TypeKey::of::<dyn ModelProfileProvider>()];
-        let context = BuildContext::new(SecurityContext::default(), kernel.services().clone());
+        let context =
+            Acting::given(SecurityContext::default()).build_context(kernel.services().clone());
         let builder = kernel.component_builder();
         let container =
             builder.build(&ComponentConfig::default(), &facets, &context).await.unwrap();

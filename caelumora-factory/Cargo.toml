@@ -5,13 +5,28 @@ edition.workspace = true
 license.workspace = true
 
 # What makes a backend or a component of its configuration, generic in what it makes: the
-# parameters read, the services found by their type, what making fails with. It depends on no
-# crate of Caelumora.
+# parameters read, the services found by their type, the components declared, registered and built
+# as a graph, what making fails with. It depends on no crate of Caelumora.
 [dependencies]
+# What a registration of a library is refused with
+# (`ComponentRegistry::keeps_libraries_to_their_side`).
+anyhow.workspace = true
+async-trait.workspace = true
+futures.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 serde_path_to_error.workspace = true
 thiserror.workspace = true
+# What a component that fails open is logged with (`ComponentImpl::apply_fail_policy`).
+tracing.workspace = true
+
+[features]
+# What the tests of other crates build components with (`component::testing`), and the registrar
+# they register as (`Origin::Test`).
+test-support = []
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt"] }
 
 [lints]
 workspace = true

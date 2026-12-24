@@ -37,6 +37,7 @@ caelumora-groups.workspace = true
 caelumora-agents.workspace = true
 caelumora-projects.workspace = true
 caelumora-templates.workspace = true
+caelumora-components.workspace = true
 caelumora-content.workspace = true
 caelumora-store.workspace = true
 caelumora-store-json.workspace = true
@@ -68,6 +69,7 @@ caelumora-microkernel = { workspace = true, features = ["test-support"] }
 caelumora-store = { workspace = true, features = ["test-support"] }
 caelumora-agent-internal = { workspace = true, features = ["test-support"] }
 caelumora-kernel = { workspace = true, features = ["test-support"] }
+caelumora-factory = { workspace = true, features = ["test-support"] }
 tower.workspace = true
 serde_json.workspace = true
 

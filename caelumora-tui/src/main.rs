@@ -31,6 +31,7 @@ use caelumora_api::library::Library;
 use caelumora_artifacts::library::ArtifactsLibrary;
 use caelumora_artifacts::plugin::ArtifactsPlugin;
 use caelumora_compaction::library::CompactionLibrary;
+use caelumora_components::plugin::ComponentsPlugin;
 use caelumora_content::plugin::ContentPlugin;
 use caelumora_decision::plugin::DecisionPlugin;
 use caelumora_domain::actor::ActorId;
@@ -272,6 +273,7 @@ async fn kernel_of(config: &AppConfig, log: LogTarget) -> Result<Arc<Kernel>> {
         Arc::new(AgentsPlugin),
         Arc::new(ProjectsPlugin),
         Arc::new(TemplatesPlugin),
+        Arc::new(ComponentsPlugin),
         Arc::new(content),
         Arc::new(stores),
         Arc::new(plugin),

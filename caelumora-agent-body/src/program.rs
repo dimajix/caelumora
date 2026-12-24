@@ -119,7 +119,7 @@ mod tests {
     use caelumora_domain::session::SessionId;
     use caelumora_domain::type_map::TypeKey;
     use caelumora_domain::work::Work;
-    use caelumora_kernel::component::BuildContext;
+    use caelumora_kernel::kernel::Acting;
     use caelumora_kernel::testing::TestKernel;
     use caelumora_security::SecurityContext;
 
@@ -135,7 +135,8 @@ mod tests {
         }
         .build();
         let wired = make_components(&[("log", PROGRAM_LOG_KIND)]);
-        let context = BuildContext::new(SecurityContext::default(), kernel.services().clone());
+        let context =
+            Acting::given(SecurityContext::default()).build_context(kernel.services().clone());
         let container = kernel
             .component_builder()
             .build(&wired, &[TypeKey::of::<dyn PromptProvider>()], &context)

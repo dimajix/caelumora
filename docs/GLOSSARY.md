@@ -66,10 +66,11 @@ its entry in the change that makes it. The words for what an agent remembers are
 
 | Term | Meaning | Types | Described in |
 |---|---|---|---|
-| component | What a personality, a session or a channel lists, configured by its kind and parameters; it offers facets. | `ComponentRegistry`, `ComponentContainer` | [COMPONENTS.md](COMPONENTS.md#configuration-registry-and-container) |
+| component | What a personality, a session or a channel lists, configured by its kind and parameters; it offers facets. | `ComponentRegistry`, `ComponentBuilder`, `ComponentContainer` | [COMPONENTS.md](COMPONENTS.md#configuration-registry-and-container) |
 | facet | A trait through which a component takes part in the turn, named `…Provider`. | `ToolProvider`, `PromptProvider` | [COMPONENTS.md](COMPONENTS.md#facets) |
 | wiring | Components are handed to each other by type, in the order they are configured. | | [COMPONENTS.md](COMPONENTS.md#wiring) |
 | component bundle | Component descriptors kept as an entity, which personalities, templates and channels include by name. | `ComponentBundle` | [STORAGE.md](STORAGE.md#component-bundles) |
+| plan of a configuration | A configuration of components resolved and checked against the registry before anything is built: what its entries stand for, a `ref` resolved to the components of its bundle, and what its owner asks for. | `ComponentPlan`, `Bundles` | [COMPONENTS.md](COMPONENTS.md#configuration-registry-and-container) |
 | operation | What an agent can do, described once, with two surfaces: a command and a tool. | `Operation` | [TOOLS.md](TOOLS.md#one-description-of-an-operation) |
 | tool | An operation as a model calls it; its calls are run by the agent's `ToolExecutor`, which is no component. | `ToolProvider`, `ToolExecutor` | [TOOLS.md](TOOLS.md#running-tool-calls) |
 | tool set | The tools of one provider, named after its component. | `ToolSet` | [TOOLS.md](TOOLS.md#tool-sets) |

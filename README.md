@@ -15,6 +15,8 @@ Caelumora is a flexible and extensible multi-agent system framework designed for
 
 The project is organized as a Rust workspace with the following crates:
 
+- **`caelumora-factory`**: What makes a backend or a component of its configuration: their
+  parameters, the backends of a service, and the kinds, registry, plan and graph of components.
 - **`caelumora-domain`**: Core domain entities and data structures.
 - **`caelumora-security`**: Who may do what and what may flow where: the security context, the
   policies and the service `policies` that makes them.
@@ -32,6 +34,8 @@ The project is organized as a Rust workspace with the following crates:
   session's own project among them, and the service `projects` that makes their manager.
 - **`caelumora-templates`**: The service `templates`, which makes the lifecycle of the session
   templates, what sessions are started of.
+- **`caelumora-components`**: The service `components`, which makes the builder of the components
+  of a configuration and the lifecycle of the component bundles a `ref` names.
 - **`caelumora-content`**: Where binary content lies: the storages of content, their backend
   `local`, and the service `content` that makes the storages the configuration names.
 - **`caelumora-entity`**: The machinery every kind of entity is built on: its lifecycle, the

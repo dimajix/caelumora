@@ -1,10 +1,12 @@
-//! What the kernel, its plugins and libraries register as it is built, each under its key once
-//! (issues 521, 635): `Registrations` keeps one sort of it - component kinds, services, sections of
-//! the configuration, backends of a service, ... - with who registered each (`Origin`), and refuses
-//! a second registration under a key that is taken (`RegisteredTwice`), keeping the first, so that
-//! what a program is built of does not depend on the order its plugins and libraries register in.
+//! What is registered of one sort, each under its key once, with who registered it
+//! (`Registrations`, `Origin`).
+//!
+//! A sort is component kinds, services, sections of the configuration or backends of a service. A
+//! second registration under a key that is taken is refused (`RegisteredTwice`) and the first kept,
+//! so that what a program is built of does not depend on the order its plugins and libraries
+//! register in.
 
-use caelumora_api::error::RegisteredTwice;
+use crate::error::RegisteredTwice;
 use std::borrow::Borrow;
 use std::collections::hash_map::{self, Entry};
 use std::collections::HashMap;
@@ -14,7 +16,7 @@ use std::{fmt, iter};
 /// Who registered something (issue 521): the kernel, a plugin or a library - which is trusted for
 /// its honesty alone (issues 516, 656) -, or a test.
 #[derive(Debug, Clone, Copy)]
-pub(crate) enum Origin {
+pub enum Origin {
     Kernel,
     Plugin(&'static str),
     Library(&'static str),
@@ -23,7 +25,8 @@ pub(crate) enum Origin {
 }
 
 impl Origin {
-    pub(crate) fn is_library(self) -> bool {
+    /// Whether a library registered it (`Library`).
+    pub fn is_library(self) -> bool {
         matches!(self, Self::Library(_))
     }
 }
@@ -41,7 +44,7 @@ impl fmt::Display for Origin {
 }
 
 /// What is registered of one sort, each under its key once, with who registered it.
-pub(crate) struct Registrations<K, V> {
+pub struct Registrations<K, V> {
     entries: HashMap<K, (V, Origin)>,
     /// What a key names, for the message of a refusal: "The component kind 'echo'".
     describe: fn(&K) -> String,
@@ -49,7 +52,7 @@ pub(crate) struct Registrations<K, V> {
 
 impl<K: Eq + Hash, V> Registrations<K, V> {
     /// None registered yet; `describe` says what a key names in a refusal.
-    pub(crate) fn new(describe: fn(&K) -> String) -> Self {
+    pub fn new(describe: fn(&K) -> String) -> Self {
         Self { entries: HashMap::new(), describe }
     }
 
@@ -58,12 +61,7 @@ impl<K: Eq + Hash, V> Registrations<K, V> {
     ///
     /// # Errors
     /// `RegisteredTwice`, naming the key and who registered it each time.
-    pub(crate) fn insert(
-        &mut self,
-        key: K,
-        value: V,
-        origin: Origin,
-    ) -> Result<(), RegisteredTwice> {
+    pub fn insert(&mut self, key: K, value: V, origin: Origin) -> Result<(), RegisteredTwice> {
         match self.entries.entry(key) {
             Entry::Occupied(first) => {
                 Err(RegisteredTwice::new((self.describe)(first.key()), first.get().1, origin))
@@ -76,7 +74,7 @@ impl<K: Eq + Hash, V> Registrations<K, V> {
     }
 
     /// What is registered under `key`.
-    pub(crate) fn get<Q>(&self, key: &Q) -> Option<&V>
+    pub fn get<Q>(&self, key: &Q) -> Option<&V>
     where
         K: Borrow<Q>,
         Q: Eq + Hash + ?Sized,
@@ -85,7 +83,7 @@ impl<K: Eq + Hash, V> Registrations<K, V> {
     }
 
     /// Whether something is registered under `key`.
-    pub(crate) fn contains<Q>(&self, key: &Q) -> bool
+    pub fn contains<Q>(&self, key: &Q) -> bool
     where
         K: Borrow<Q>,
         Q: Eq + Hash + ?Sized,
@@ -94,7 +92,7 @@ impl<K: Eq + Hash, V> Registrations<K, V> {
     }
 
     /// Who registered what is registered under `key`.
-    pub(crate) fn origin_of<Q>(&self, key: &Q) -> Option<Origin>
+    pub fn origin_of<Q>(&self, key: &Q) -> Option<Origin>
     where
         K: Borrow<Q>,
         Q: Eq + Hash + ?Sized,
@@ -103,13 +101,18 @@ impl<K: Eq + Hash, V> Registrations<K, V> {
     }
 
     /// Everything registered, with its key and who registered it, in no order.
-    pub(crate) fn iter(&self) -> impl Iterator<Item = (&K, &V, Origin)> {
+    pub fn iter(&self) -> impl Iterator<Item = (&K, &V, Origin)> {
         self.entries.iter().map(|(key, (value, origin))| (key, value, *origin))
     }
 
     /// How many are registered.
-    pub(crate) fn len(&self) -> usize {
+    pub fn len(&self) -> usize {
         self.entries.len()
+    }
+
+    /// Whether none is registered.
+    pub fn is_empty(&self) -> bool {
+        self.entries.is_empty()
     }
 }
 

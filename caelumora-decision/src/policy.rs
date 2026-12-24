@@ -432,7 +432,8 @@ mod tests {
     use caelumora_domain::user::UserId;
     use caelumora_domain::value::name::Name;
     use caelumora_domain::value::text::Introduction;
-    use caelumora_kernel::component::testing::{builder_of, built, descriptor};
+    use caelumora_kernel::component::testing::builder_of;
+    use caelumora_kernel::component::testing::{built, descriptor};
     use caelumora_kernel::session::channel::ChannelLoop;
     use caelumora_kernel::testing::{test_registry, TestKernel};
     use caelumora_model::plugin::ModelPlugin;

@@ -69,10 +69,9 @@ impl SystemPromptComponent {
     /// `position`, classified `classification`.
     ///
     /// # Errors
-    /// `ComponentError::InvalidConfig` if `prompt` is missing, a parameter
-    /// is not what it should be, or it is given into the transcript without a
-    /// `title`; `ComponentError::Prompt` if the form of a titled part cannot
-    /// be had.
+    /// `ComponentError::InvalidConfig` if `prompt` is missing, a parameter is not what it should
+    /// be, or it is given into the transcript without a `title`; `ComponentError::Failed` of a
+    /// `PromptError` if the form of a titled part cannot be had.
     fn of_params(params: &Value, prompts: &PromptTexts) -> Result<Self, ComponentError> {
         let SystemPromptParams { prompt, title, position, classification } =
             SystemPromptParams::read(params)?;
