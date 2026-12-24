@@ -104,7 +104,7 @@ flowchart TD
     agents & components & groups & kernel & locks & projects & subagents & templates & users & workspaces --> entity
     agents & groups & kernel & projects & rest_server & users & workspaces --> events
     agents & kernel & projects & rest_server & workspaces --> groups
-    agents & components & content & decision & entity & events & groups & kernel & model_comfyui & model_ollama & model_systemone & open_terminal & projects & secrets & security & store & store_home & store_json & store_postgres & templates & users & workspaces --> microkernel
+    agents & components & content & decision & entity & events & groups & kernel & model_comfyui & model_ollama & model_systemone & open_terminal & projects & secrets & security & store & store_home & store_json & store_postgres & subagents & templates & users & workspaces --> microkernel
     agents & components & content & decision & entity & events & groups & kernel & model & model_systemone & open_terminal & projects & rest_server & secrets & store & store_json & store_postgres & subagents & templates & users & workspaces --> security
     agents & components & entity & groups & kernel & projects & rest_server & store_home & store_json & store_postgres & templates & users & workspaces --> store
     agents & groups & kernel & projects & rest_server --> users

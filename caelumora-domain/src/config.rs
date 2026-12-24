@@ -1,6 +1,9 @@
 //! What a person writes for the program, and how it is read: the configuration (`AppConfig`) and
 //! its sections, YAML as the program reads it (`parse_yaml`), and the fields of what was written
-//! that the value read from it does not keep (`unread_fields`).
+//! that the value read from it does not keep (`unread_fields`). The sections of what joins the
+//! program are claimed by it (`sections`).
+
+pub mod sections;
 
 pub use caelumora_factory::BackendConfig;
 

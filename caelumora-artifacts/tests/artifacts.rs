@@ -316,6 +316,7 @@ async fn the_tool_is_offered_where_the_channel_uses_a_workspace() {
 #[tokio::test]
 async fn the_tool_is_not_offered_without_a_storage_of_content() {
     let world = World::configured(
+        |_| Vec::new(),
         vec![Arc::new(ArtifactsPlugin)],
         vec![Arc::new(InternalAgents), Arc::new(ArtifactsLibrary)],
         |_| Ok(()),
@@ -636,6 +637,7 @@ async fn the_routes_serve_artifacts_as_the_web_ui_knows_them() {
         config.users.backends = vec![BackendConfig::new("accept_any", params)];
     };
     let world = World::configured(
+        |_| Vec::new(),
         vec![Arc::new(ArtifactsPlugin)],
         libraries,
         |_| Ok(()),

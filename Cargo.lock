@@ -1308,6 +1308,7 @@ dependencies = [
  "caelumora-entity",
  "caelumora-kernel",
  "caelumora-locks",
+ "caelumora-microkernel",
  "caelumora-security",
  "caelumora-store",
  "rand",

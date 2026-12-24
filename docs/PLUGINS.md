@@ -91,15 +91,16 @@ take refused before it is called, and asks the services it is given - the polici
     with its kind it binds to the views of that work (`extend_readers`, `extend_writers`, below),
     and pairs a writer with the kind of change a turn stages for it (`commits`, below);
 *   registers its component kinds (`components()`), as `register_all` does for the kernel's;
-*   adds the texts it gives models to the prompt catalogue (`prompts()`, issue 57), under a
-    namespace of its own, from a file it compiles in - `subagents` from its `src/prompts.yaml`, as a
-    library adds its own (`LibraryBuilder::add_prompts`): the agents' `agent_body` from
+*   adds no texts to the prompt catalogue. The texts given to models come under a namespace of their
+    own, from a file compiled in: a plugin of the microkernel offers its own (`NamespaceTexts`,
+    below), as `subagents` those of its `src/prompts.yaml`, and a library adds its own
+    (`LibraryBuilder::add_prompts`, issue 57). The agents' `agent_body` come from
     `caelumora-agent-body/src/prompts.yaml` and `agent_internal` from
     `caelumora-agent-internal/src/prompts.yaml`; `skills`, `compaction`, `tool_workspace`,
     `artifacts`, `memory`, `notes`, `tool_image`, `tool_attachment`, `tool_web` and `functions` from
-    a `src/prompts.yaml` of their own, `program` from
-    `caelumora-agent-body/src/program_prompts.yaml` -; its component kinds that write for a model
-    use the catalogue as a service (see [AGENT-TURN.md](AGENT-TURN.md#the-prompt-catalogue)). A tool
+    a `src/prompts.yaml` of their own, and `program` from
+    `caelumora-agent-body/src/program_prompts.yaml`. Its component kinds that write for a model use
+    the catalogue as a service (see [AGENT-TURN.md](AGENT-TURN.md#the-prompt-catalogue)). A tool
     that names another plugin's tool writes its name as text: it does not know it as a value;
 *   is handed the storages of content (`content_storages`, issue 282) for what it keeps beyond
     documents - the versions of artifacts -, under a key space of its own;
@@ -163,23 +164,29 @@ that brings backends alone, such as `caelumora-open-terminal` (issue 327) or `ca
 that offers the factories of its backends (`ServiceDecl::given`) to each service they serve
 (`BackendFactories`), and the service, the collector of that extension point, collects them as it is
 made, after its own. So does a plugin that brings component kinds and texts alone, such as
-`caelumora-decision` with the kind of a channel `decision_policy` (issue 403): its service offers
-its kinds (`ComponentFactories`) and its texts (`NamespaceTexts`), which the kernel collects as it
-is made, after its own and before the plugins of the kernel register theirs. A plugin may depend on
-another plugin to bring a backend of that plugin's service, as `caelumora-model-ollama` depends on
-`caelumora-model` (issue 520) and `caelumora-open-terminal` on `caelumora-workspaces`, whose
-processes its storages are built on, or to build a backend on one of that plugin's, as
-`caelumora-store-home` builds its stores on those of `caelumora-store-json`. Where the faces of a
-plugin's service lie is decided by whether the service belongs to the platform, not by which crate
-brings it: the models the platform offers (language, image and decision models) give their faces in
-the kernel's API (`caelumora_api::model`, `image`, `decision`), though a plugin brings them; an
-optional feature, which a program may leave out and still be whole (skills, artifacts, memory,
-notes), gives them in its own crate's API (feature `api`), as `caelumora-skills` does; sub-agents
-give none, being operations of the session. A backend of the stores runs the store suite in its own
-tests (`caelumora_store::suite`, feature `test-support`). A plugin's tests use the world of the
-security suite, `caelumora_kernel::testing`, as a dev-dependency with the feature `test-support`:
-the kernel with the recording ownership policy and three users. That world runs no agent unless a
-library brings them (`World::with(plugins, libraries, …)`).
+`caelumora-decision` with the kind of a channel `decision_policy` (issue 403) and
+`caelumora-subagents` with the session's component `subagents`: its service offers its kinds
+(`ComponentFactories`) and its texts (`NamespaceTexts`), which the kernel collects as it is made,
+after its own and before the plugins of the kernel register theirs. A plugin of the microkernel with
+a section under `plugins` is made with it: it claims it of the program's `Sections` as the program
+makes it (`SubAgentsPlugin::configured`). The program hands the rest to the kernel
+(`KernelPlugin::new`), whose plugins claim theirs as they register, so that a section nobody claims
+is still an error. A service of the platform is handed its part of `AppConfig` instead, as
+`WorkspacesPlugin::new` is. A plugin may depend on another plugin to bring a backend of that
+plugin's service, as `caelumora-model-ollama` depends on `caelumora-model` (issue 520) and
+`caelumora-open-terminal` on `caelumora-workspaces`, whose processes its storages are built on, or
+to build a backend on one of that plugin's, as `caelumora-store-home` builds its stores on those of
+`caelumora-store-json`. Where the faces of a plugin's service lie is decided by whether the service
+belongs to the platform, not by which crate brings it: the models the platform offers (language,
+image and decision models) give their faces in the kernel's API (`caelumora_api::model`, `image`,
+`decision`), though a plugin brings them; an optional feature, which a program may leave out and
+still be whole (skills, artifacts, memory, notes), gives them in its own crate's API (feature
+`api`), as `caelumora-skills` does; sub-agents give none, being operations of the session. A backend
+of the stores runs the store suite in its own tests (`caelumora_store::suite`, feature
+`test-support`). A plugin's tests use the world of the security suite, `caelumora_kernel::testing`,
+as a dev-dependency with the feature `test-support`: the kernel with the recording ownership policy
+and three users. That world runs no agent unless a library brings them
+(`World::with(plugins, libraries, …)`).
 
 ## What a library is
 

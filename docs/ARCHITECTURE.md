@@ -44,7 +44,7 @@ sentence each, are in [MODULES.md](MODULES.md).
 | `caelumora-web-ui` | The browser frontend (React, TypeScript). See [WEB-UI.md](WEB-UI.md). |
 | `caelumora-logging` | The one setup of the `tracing` subscriber, from `AppConfig::logging`. |
 | `caelumora-skills`, `-artifacts`, `-memory`, `-notes` | Plugins with a library beside them, cut into layers by Cargo features: a kind with its manager, views, routes and components. See [SKILLS.md](SKILLS.md), [TOOLS.md](TOOLS.md#artifacts), [MEMORY.md](MEMORY.md). |
-| `caelumora-subagents`, `-decision` | Plugins that bring one component: a session's sub-agents ([COMMANDS.md](COMMANDS.md#sub-agents)), a channel's `decision_policy` ([CHANNELS.md](CHANNELS.md#choosing-by-what-was-said)) with its texts, the second a plugin of the microkernel. |
+| `caelumora-subagents`, `-decision` | Plugins of the microkernel that bring one component: a session's sub-agents ([COMMANDS.md](COMMANDS.md#sub-agents)), a channel's `decision_policy` ([CHANNELS.md](CHANNELS.md#choosing-by-what-was-said)) with its texts. |
 | `caelumora-model`, `-model-ollama`, `-model-comfyui`, `-model-systemone` | The models the platform offers (language, image, decision) as a plugin, and their backends as plugins of the microkernel. See [CONFIGURATION.md](CONFIGURATION.md#the-model). |
 | `caelumora-store-json`, `-store-home`, `-store-postgres`, `-open-terminal` | Plugins of the microkernel that bring backends alone: of the stores ([STORAGE.md](STORAGE.md)), of the storages of content ([STORAGE.md](STORAGE.md#content)) and of the storages of workspaces ([WORKSPACE.md](WORKSPACE.md#storages)). |
 | `caelumora-tool-*`, `-a2a`, `-compaction`, `-functions` | Libraries that bring component kinds alone: tools, external agents, compaction, functions. See [TOOLS.md](TOOLS.md), [AGENT-TURN.md](AGENT-TURN.md#compaction). |
@@ -94,9 +94,9 @@ components, which bind their kinds (`ComponentsPlugin`), the workspaces, which b
 scopes (`WorkspacesPlugin`), the content (`ContentPlugin`), the kernel, which loads its seed as it
 opens and provides what the agents, the components and the workspaces bind (`KernelPlugin`), and
 those of the plugins that bring backends, which provide their factories to the service they serve
-(`BackendFactories`), or kinds and texts to the kernel (`decision`: `ComponentFactories`,
-`NamespaceTexts`). The kernel reaches the frontends alone. Its plugins and libraries register with
-the `KernelBuilder`. What leaves the kernel, and when, is epic
+(`BackendFactories`), or kinds and texts to the kernel (`decision`, `subagents`:
+`ComponentFactories`, `NamespaceTexts`). The kernel reaches the frontends alone. Its plugins and
+libraries register with the `KernelBuilder`. What leaves the kernel, and when, is epic
 [692](../issues/692-epic-a-service-architecture.md).
 
 ## Plugins

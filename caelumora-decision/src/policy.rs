@@ -878,7 +878,7 @@ mod tests {
     async fn without_a_decision_model_it_is_not_built() {
         let kernel = TestKernel {
             plugins: vec![Arc::new(ModelPlugin)],
-            platform: vec![Arc::new(DecisionPlugin)],
+            platform: Box::new(|_| vec![Arc::new(DecisionPlugin)]),
             ..Default::default()
         }
         .build();

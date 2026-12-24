@@ -219,7 +219,7 @@ pub(super) fn kernel_of(config: AppConfig) -> Result<Arc<Kernel>> {
     TestKernel {
         config,
         plugins: vec![Arc::new(ModelPlugin)],
-        platform: vec![Arc::new(TestModels)],
+        platform: Box::new(|_| vec![Arc::new(TestModels)]),
         ..Default::default()
     }
     .try_build()

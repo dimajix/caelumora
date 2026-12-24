@@ -10,7 +10,7 @@ use async_trait::async_trait;
 use caelumora_agents::AgentManager;
 use caelumora_api::command::{CommandError, CommandResult};
 use caelumora_api::component::{
-    ComponentFacets, ComponentKind, FactoryError, FactoryResult, Params,
+    ComponentFacets, ComponentKind, FactoryError, FactoryResult, LibraryComponents, Params,
 };
 use caelumora_api::error::RegisteredTwice;
 use caelumora_api::operation::{arguments, described, tool_text, Operation};
@@ -23,7 +23,6 @@ use caelumora_domain::prompt_catalogue::{context, PromptCatalogue, PromptError, 
 use caelumora_domain::tool::ToolCallResult;
 use caelumora_domain::value::name::Name;
 use caelumora_domain::value::operation_name::OperationName;
-use caelumora_kernel::component::ComponentRegistry;
 use caelumora_kernel::session::command::{
     CallRecord, ChannelCommand, CommandContext, CommandProvider,
 };
@@ -479,10 +478,10 @@ fn commands(
 /// # Errors
 /// `RegisteredTwice` if what it registers is registered already.
 pub(crate) fn register(
-    registry: &mut ComponentRegistry,
+    kinds: &mut LibraryComponents<'_>,
     limits: SubAgentsConfig,
 ) -> Result<(), RegisteredTwice> {
-    registry.register(
+    kinds.register(
         ComponentKind::new(SUBAGENTS_KIND)
             .params::<SubAgentsParams>()
             .uses::<PromptCatalogue>()

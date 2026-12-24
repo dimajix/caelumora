@@ -46,8 +46,8 @@ mod tests {
     /// The kind and the texts the plugin brings reach the kernel, which collects them.
     #[test]
     fn its_kind_and_its_texts_reach_the_kernel() {
-        let kernel =
-            TestKernel { platform: vec![Arc::new(DecisionPlugin)], ..Default::default() }.build();
+        let platform = Box::new(|_: &mut _| vec![Arc::new(DecisionPlugin) as _]);
+        let kernel = TestKernel { platform, ..Default::default() }.build();
         let registry = kernel.component_registry();
         assert!(registry.kind(DECISION_POLICY_KIND).is_some(), "the kind is registered");
         let text = context! { name => "Sassy", introduction => "" };

@@ -44,6 +44,7 @@ use caelumora_domain::agent::{Agent, Personality, PersonalityKind};
 use caelumora_domain::approval::ApprovalRule;
 use caelumora_domain::channel::Channel;
 use caelumora_domain::component::{ComponentBundle, ComponentConfig};
+use caelumora_domain::config::sections::Sections;
 use caelumora_domain::config::{AppConfig, BackendConfig};
 use caelumora_domain::project::Project;
 use caelumora_domain::prompt_catalogue::{
@@ -177,69 +178,6 @@ pub struct KernelBuilder<'w> {
     origin: Origin,
 }
 
-/// The sections of the configuration of one kind of what joins the kernel - the plugins' or the
-/// libraries' (issues 323, 516): each claimed by one of them, and read as it claims it.
-struct Sections {
-    /// The key of the configuration they lie under.
-    key: &'static str,
-    /// What claims them, as messages name it.
-    claimant: &'static str,
-    /// Those not claimed yet.
-    unclaimed: BTreeMap<String, Value>,
-    /// Those claimed, by their keys (`plugins.models`).
-    claimed: Registrations<String, ()>,
-}
-
-impl Sections {
-    fn new(key: &'static str, claimant: &'static str, sections: &BTreeMap<String, Value>) -> Self {
-        let claimed = Registrations::new(|key| format!("The section '{key}' of the configuration"));
-        Self { key, claimant, unclaimed: sections.clone(), claimed }
-    }
-
-    /// Claims the section `name` as `origin`'s and reads it as `C`; left out, it is
-    /// `C::default()`.
-    ///
-    /// # Errors
-    /// `RegisteredTwice` if it was claimed before; if it is not a `C`.
-    fn claim<C: DeserializeOwned + Default>(&mut self, name: &str, origin: Origin) -> Result<C> {
-        let key = self.key;
-        match self.claim_value(name, origin)? {
-            Some(section) => serde_json::from_value(section).with_context(|| {
-                format!("Cannot read the section '{key}.{name}' of the configuration")
-            }),
-            None => Ok(C::default()),
-        }
-    }
-
-    /// Claims the section `name` as `origin`'s, as it stands; `None` if it is left out.
-    ///
-    /// # Errors
-    /// `RegisteredTwice` if it was claimed before.
-    fn claim_value(
-        &mut self,
-        name: &str,
-        origin: Origin,
-    ) -> Result<Option<Value>, RegisteredTwice> {
-        self.claimed.insert(format!("{}.{name}", self.key), (), origin)?;
-        Ok(self.unclaimed.remove(name))
-    }
-
-    /// Whether every section was claimed.
-    ///
-    /// # Errors
-    /// Naming a section none claimed.
-    fn all_claimed(&self) -> Result<()> {
-        if let Some(name) = self.unclaimed.keys().next() {
-            bail!(
-                "The configuration has a section '{}.{name}' that no {} claims",
-                self.key,
-                self.claimant
-            );
-        }
-        Ok(())
-    }
-}
-
 impl fmt::Debug for KernelBuilder<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("KernelBuilder")
@@ -265,14 +203,16 @@ impl<'w> KernelBuilder<'w> {
     /// configured part for a default: the global user commands (`commands`), the components that
     /// replace built-in defaults of facets of which an agent has one (`component_defaults`), what
     /// the system restricts of tool calls (`approvals`), what a message may carry (`attachments`)
-    /// and the sections of the plugins and the libraries. The component kinds agents and sessions
-    /// are built from are the kernel's own (`session::register_all`); a plugin of the microkernel
-    /// brings its own (`ComponentFactories`), as it brings its texts (`NamespaceTexts`), a plugin
-    /// of the kernel adds its own, and a test stand-ins, such as a model of its own, through
-    /// `components`. Their configurations are built by the `ComponentBuilder`, over the registry
-    /// once the kernel is built. Of the backends `wiring` hands the service `kernel`, it makes what
-    /// tells the directories beside the entity store it names, where its type has it, and what the
-    /// services of the plugins are served by (`make_named`).
+    /// and the sections of the libraries. The sections of the plugins are `plugin_sections`, of
+    /// which the plugins of the microkernel took theirs as the program made them. The component
+    /// kinds agents and sessions are built from are the kernel's own (`session::register_all`); a
+    /// plugin of the microkernel brings its own (`ComponentFactories`), as it brings its texts
+    /// (`NamespaceTexts`), a plugin of the kernel adds its own, and a test stand-ins, such as a
+    /// model of its own, through `components`. Their configurations are built by the
+    /// `ComponentBuilder`, over the registry once the kernel is built. Of the backends `wiring`
+    /// hands the service `kernel`, it makes what tells the directories beside the entity store it
+    /// names, where its type has it, and what the services of the plugins are served by
+    /// (`make_named`).
     ///
     /// # Errors
     /// `Undeclared` or `Uncollected` if `wiring` is not of a service that declares it uses these
@@ -282,7 +222,11 @@ impl<'w> KernelBuilder<'w> {
     /// what tells the directories cannot be made; if a plugin of the platform brings a type of
     /// backend registered already.
     #[expect(clippy::too_many_lines, reason = "to be split, longer since rustfmt (issue 490)")]
-    pub fn new(config: &AppConfig, wiring: &'w Wiring<'w>) -> Result<Self> {
+    pub fn new(
+        config: &AppConfig,
+        plugin_sections: Sections,
+        wiring: &'w Wiring<'w>,
+    ) -> Result<Self> {
         let persistence = wiring.get::<Persistence>()?.as_ref().clone();
         let secret_manager = wiring.get::<SecretManager>()?;
         let user_manager = wiring.get::<UserManager>()?;
@@ -391,8 +335,8 @@ impl<'w> KernelBuilder<'w> {
             extensions,
             prompts,
             prompt_variants: config.prompts.clone(),
-            plugin_sections: Sections::new("plugins", "plugin", &config.plugins),
-            library_sections: Sections::new("libraries", "library", &config.libraries),
+            plugin_sections,
+            library_sections: Sections::of_libraries(config),
             seed_sections: Registrations::new(|name| format!("The section '{name}' of the seed")),
             origin: Origin::Kernel,
         })
@@ -573,8 +517,9 @@ impl<'w> KernelBuilder<'w> {
         self.agent_kinds.register(kind, facets, defaults, threads, factory, self.origin)
     }
 
-    /// The texts given to models (issue 57), to add a plugin's with - under its namespace, from the
-    /// file it compiles in. Offered to the component kinds that use it once the kernel is built.
+    /// The texts given to models, to add a library's with (`LibraryBuilder::add_prompts`), under
+    /// its namespace, from the file it compiles in. Offered to the component kinds that use it once
+    /// the kernel is built.
     pub fn prompts(&mut self) -> &mut PromptCatalogue {
         &mut self.prompts
     }
@@ -771,7 +716,7 @@ impl<'w> KernelBuilder<'w> {
     /// # Errors
     /// `RegisteredTwice` if another plugin claimed it; if it is not a `C`.
     pub fn config<C: DeserializeOwned + Default>(&mut self, name: &str) -> Result<C> {
-        self.plugin_sections.claim(name, self.origin)
+        Ok(self.plugin_sections.claim(name, self.claimant())?)
     }
 
     /// Claims the section `name` of the libraries in the configuration (`libraries`), as it stands,
@@ -780,7 +725,16 @@ impl<'w> KernelBuilder<'w> {
     /// # Errors
     /// `RegisteredTwice` if another library claimed it.
     pub(crate) fn library_section(&mut self, name: &str) -> Result<Option<Value>, RegisteredTwice> {
-        self.library_sections.claim_value(name, self.origin)
+        self.library_sections.claim_value(name, self.claimant())
+    }
+
+    /// The name of the plugin or the library that registers now, as it claims its section; the
+    /// kernel's where neither does.
+    fn claimant(&self) -> &'static str {
+        match self.origin {
+            Origin::Plugin(name) | Origin::Library(name) => name,
+            _ => "kernel",
+        }
     }
 
     /// Claims the section `name` of the seed files: `section` seeds what
@@ -876,8 +830,8 @@ impl<'w> KernelBuilder<'w> {
     ///   (`ComponentRegistry::set_defaults`), or a storage of workspaces has a shell and no Tokio
     ///   runtime runs (`ProcessReaper::new`).
     pub fn build(mut self) -> Result<Arc<Kernel>> {
-        self.plugin_sections.all_claimed()?;
-        self.library_sections.all_claimed()?;
+        self.plugin_sections.require_all_claimed()?;
+        self.library_sections.require_all_claimed()?;
         self.require_extensions_bound()?;
         self.libraries_keep_to_their_side()?;
         self.component_registry.set_defaults(&self.component_defaults)?;
@@ -1022,7 +976,9 @@ mod tests {
             format!("content:\n  storage:\n    kept:\n      type: local\n      root: \"{root}\"\n");
         let config = AppConfig::from_yaml(&yaml).unwrap();
         let keeps = Arc::new(KeepsContent::default());
-        kernel_of(config, vec![Arc::clone(&keeps) as Arc<dyn Plugin>], Vec::new()).await.unwrap();
+        kernel_of(config, vec![Arc::clone(&keeps) as Arc<dyn Plugin>], |_| Vec::new())
+            .await
+            .unwrap();
         assert!(keeps.0.load(Ordering::Relaxed), "the storage of content asked as it registered");
     }
 
@@ -1419,7 +1375,7 @@ mod tests {
             dir.path().display()
         ));
         let config = AppConfig::from_yaml(&config).unwrap();
-        let kernel = kernel_of(config.clone(), Vec::new(), Vec::new()).await.unwrap();
+        let kernel = kernel_of(config.clone(), Vec::new(), |_| Vec::new()).await.unwrap();
         let prompts = kernel.prompts();
         assert_eq!(
             prompts.render("kernel.given_up_cause.failed", ()).unwrap(),
@@ -1450,8 +1406,10 @@ mod tests {
 
         fs::write(dir.path().join("gemma4").join("kernel.yaml"), "given_up_cause:\n  gone: away\n")
             .unwrap();
-        let refused =
-            kernel_of(config, Vec::new(), Vec::new()).await.map(|_| ()).expect_err("no such text");
+        let refused = kernel_of(config, Vec::new(), |_| Vec::new())
+            .await
+            .map(|_| ())
+            .expect_err("no such text");
         assert!(format!("{refused:#}").contains("'kernel.given_up_cause.gone'"), "{refused:#}");
     }
 

@@ -37,6 +37,7 @@ use caelumora_decision::plugin::DecisionPlugin;
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::agent::Personality;
 use caelumora_domain::component::ComponentBundle;
+use caelumora_domain::config::sections::{SectionError, Sections};
 use caelumora_domain::config::AppConfig;
 use caelumora_domain::template::SessionTemplate;
 use caelumora_events::bus::EventBus;
@@ -206,16 +207,20 @@ fn plugins() -> Vec<Arc<dyn Plugin>> {
         Arc::new(ArtifactsPlugin),
         Arc::new(MemoryPlugin),
         Arc::new(NotesPlugin),
-        Arc::new(SubAgentsPlugin),
         Arc::new(ModelPlugin),
     ]
 }
 
 /// The plugins of the microkernel that bring what the services collect alone: backends of the
-/// kernel's services and of the models', component kinds and texts.
-fn platform() -> Vec<Arc<dyn microkernel::Plugin>> {
-    vec![
+/// kernel's services and of the models', component kinds and texts. Those with a section claim it
+/// of `sections`.
+///
+/// # Errors
+/// As `Sections::claim`.
+fn platform(sections: &mut Sections) -> Result<Vec<Arc<dyn microkernel::Plugin>>, SectionError> {
+    Ok(vec![
         Arc::new(DecisionPlugin),
+        Arc::new(SubAgentsPlugin::configured(sections)?),
         Arc::new(OpenTerminalPlugin),
         Arc::new(OllamaModelPlugin),
         Arc::new(ComfyUiModelPlugin),
@@ -223,7 +228,7 @@ fn platform() -> Vec<Arc<dyn microkernel::Plugin>> {
         Arc::new(HomeStorePlugin),
         Arc::new(JsonStorePlugin),
         Arc::new(PostgresStorePlugin),
-    ]
+    ])
 }
 
 /// The libraries the terminal builds its kernel with, of the agent side: first the essential ones,
@@ -257,7 +262,8 @@ fn libraries(log: LogTarget) -> Vec<Arc<dyn Library>> {
 /// told where `log` lies (`libraries`): built, its stores opened and its seed loaded.
 ///
 /// # Errors
-/// As `MicrokernelBuilder::build` and `WiredMicrokernel::open`.
+/// If a plugin of the microkernel cannot read its section of `config`; as
+/// `MicrokernelBuilder::build` and `WiredMicrokernel::open`.
 async fn kernel_of(config: &AppConfig, log: LogTarget) -> Result<Arc<Kernel>> {
     let policies = PoliciesPlugin::new(config);
     let secrets = SecretsPlugin::new(config.secrets.clone());
@@ -265,7 +271,9 @@ async fn kernel_of(config: &AppConfig, log: LogTarget) -> Result<Arc<Kernel>> {
     let workspaces = WorkspacesPlugin::new(config.workspaces.clone());
     let content = ContentPlugin::new(config.content.clone());
     let stores = StorePlugin::new(config.persistence.clone());
-    let plugin = KernelPlugin::new(config.clone(), plugins(), libraries(log));
+    let mut sections = Sections::of_plugins(config);
+    let platform = platform(&mut sections)?;
+    let plugin = KernelPlugin::new(config.clone(), sections, plugins(), libraries(log));
     let events: Arc<dyn microkernel::Plugin> = Arc::new(EventsPlugin);
     let kernel: Vec<Arc<dyn microkernel::Plugin>> = vec![
         Arc::new(policies),
@@ -281,7 +289,7 @@ async fn kernel_of(config: &AppConfig, log: LogTarget) -> Result<Arc<Kernel>> {
         Arc::new(stores),
         Arc::new(plugin),
     ];
-    let microkernel = MicrokernelBuilder::new().with_platform([events]).with_platform(platform());
+    let microkernel = MicrokernelBuilder::new().with_platform([events]).with_platform(platform);
     let wired = microkernel.with_platform(kernel).build()?;
     let terminal = FrontendDecl::new("terminal", |wiring| wiring.get::<Kernel>());
     Ok(wired.open().await?.frontend(terminal.uses::<Kernel>())?)

@@ -106,3 +106,20 @@ sessions service, the end of 696.
   whose error names the plugin). A plugin registers its kinds through `LibraryComponents`, as a
   library does, never the whole registry. The registry stays bound by the service `components`
   until it collects the kinds itself.
+- **2026-12-25** — Step 2 done: `caelumora-subagents` is a plugin of the microkernel, made with its
+  section of the configuration. The program makes the sections of the plugins (`Sections`, moved
+  from the kernel's builder into the domain's `config::sections`); a plugin of the microkernel
+  claims its own as the program makes it (`SubAgentsPlugin::configured`), and the program hands the
+  rest to the kernel (`KernelPlugin::new`), whose plugins claim theirs as they register, so that one
+  check still finds a section nobody claims. `Sections` lies in the domain for the transition: the
+  cleanup step moves the one check out of the kernel and removes the `plugin_sections` parameter of
+  `KernelPlugin::new`, and decides there where the check ends up, in the program's composition or in
+  the microkernel, as the prototype has it
+  (`work/2026-12-18-service-architecture/microkernel/src/section.rs`). A section is claimed by the
+  name of its claimant, whose origin its kind gives: a plugin's section is never a library's. The
+  app's `kernel_of` takes the configuration, as the terminal's does. `TestKernel`, `World` and
+  `testing::kernel_of` take the plugins of the microkernel as made of the sections the kernel is
+  handed, as a program makes them. One behaviour changes: an unreadable `plugins.subagents` is
+  refused before the microkernel is built, as "Cannot read the section 'plugins.subagents' …", no
+  longer wrapped as "Cannot register the plugin subagents". That `LibraryBuilder::config` repeats
+  how `Sections::claim` reads a section is left to step 7.

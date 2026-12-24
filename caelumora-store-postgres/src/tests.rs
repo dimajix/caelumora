@@ -843,7 +843,7 @@ async fn a_kernel_keeps_its_entities_and_its_states_in_postgres() {
         database.connection.schema(), database.connection.schema(),
     );
     let config = AppConfig::from_yaml(&yaml).unwrap();
-    let kernel = kernel_of(config, Vec::new(), vec![Arc::new(PostgresStorePlugin)])
+    let kernel = kernel_of(config, Vec::new(), |_| vec![Arc::new(PostgresStorePlugin)])
         .await
         .expect("opened against the test database");
     let pool = database.connection.pool().await.unwrap();

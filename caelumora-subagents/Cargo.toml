@@ -10,6 +10,7 @@ license.workspace = true
 caelumora-domain.workspace = true
 caelumora-api.workspace = true
 caelumora-kernel.workspace = true
+caelumora-microkernel.workspace = true
 caelumora-agents.workspace = true
 caelumora-locks.workspace = true
 caelumora-entity.workspace = true

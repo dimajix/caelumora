@@ -76,6 +76,7 @@ use caelumora_domain::component::ComponentConfig;
 use caelumora_domain::confidentiality::{
     Classification, Clearance, Compartments, Confidentiality, Place, Reading,
 };
+use caelumora_domain::config::sections::Sections;
 use caelumora_domain::config::AppConfig;
 use caelumora_domain::config::{BackendConfig, ContentConfig, WorkspacesConfig};
 use caelumora_domain::event::{EventPublisher, GlobalEvent};
@@ -384,6 +385,10 @@ pub fn attributes_of<'a>(action: &ActionType<'a>) -> Option<&'a SecurityAttribut
 pub type Registering =
     Box<dyn FnOnce(&mut ComponentRegistry) -> Result<(), RegisteredTwice> + Send>;
 
+/// What makes the plugins of the microkernel of a test (`TestKernel::platform`) of the sections of
+/// the plugins of its configuration: those with a section claim it.
+pub type Platform = Box<dyn FnOnce(&mut Sections) -> Vec<Arc<dyn caelumora_microkernel::Plugin>>>;
+
 /// A kernel of a test, built from its parts by the `KernelBuilder`: each part has a default, and a
 /// test names only those it differs in, as `TestKernel { plugins: vec![Arc::new(Notes)],
 /// ..Default::default() }`. It is built as a program builds it, as the service `kernel` of a
@@ -409,8 +414,9 @@ pub struct TestKernel {
     pub components: Registering,
     /// None.
     pub plugins: Vec<Arc<dyn Plugin>>,
-    /// The plugins of the microkernel beside the kernel, such as one that brings backends; none.
-    pub platform: Vec<Arc<dyn caelumora_microkernel::Plugin>>,
+    /// What makes the plugins of the microkernel beside the kernel, such as one that brings
+    /// backends; none.
+    pub platform: Platform,
     /// Agents that answer "ok" (`ScriptedAgents`), registered after the plugins, as a program
     /// registers its libraries (issue 516).
     pub libraries: Vec<Arc<dyn Library>>,
@@ -424,7 +430,7 @@ impl Default for TestKernel {
             config: AppConfig::default(),
             components: Box::new(|_| Ok(())),
             plugins: Vec::new(),
-            platform: Vec::new(),
+            platform: Box::new(|_| Vec::new()),
             libraries: vec![Arc::new(ScriptedAgents(Script::Answers("ok".to_string())))],
         }
     }
@@ -441,8 +447,9 @@ impl TestKernel {
     /// # Errors
     /// As `MicrokernelBuilder::build`, `KernelBuilder::new`, `plugin`, `library` and `build`.
     pub fn try_build(self) -> Result<Arc<Kernel>> {
-        let Self { store, memberships, config, components, plugins, mut platform, libraries } =
-            self;
+        let Self { store, memberships, config, components, plugins, platform, libraries } = self;
+        let mut sections = Sections::of_plugins(&config);
+        let mut platform = platform(&mut sections);
         let built = Arc::new(Mutex::new(None));
         let policies = store.policies().clone();
         let secrets = SecretManager::of_test_vaults(Arc::clone(policies.access_policy()));
@@ -459,6 +466,7 @@ impl TestKernel {
         platform.push(Arc::new(StorePlugin::over(store)));
         platform.push(Arc::new(Parts {
             config,
+            sections,
             components: Arc::new(Mutex::new(Some(components))),
             plugins,
             libraries,
@@ -487,6 +495,8 @@ impl TestKernel {
 /// content, its stores and its platform, which are plugins of their own.
 struct Parts {
     config: AppConfig,
+    /// The sections of the plugins of `config`, as the platform left them.
+    sections: Sections,
     /// Taken as the service `kernel` is made.
     components: Arc<Mutex<Option<Registering>>>,
     plugins: Vec<Arc<dyn Plugin>>,
@@ -501,7 +511,7 @@ impl caelumora_microkernel::Plugin for Parts {
 
     fn register(&self, builder: &mut PluginBuilder<'_>) -> Result<(), WiringError> {
         builder.service(locks(&self.config))?;
-        let config = self.config.clone();
+        let (config, sections) = (self.config.clone(), self.sections.clone());
         let (plugins, libraries) = (self.plugins.clone(), self.libraries.clone());
         let built = Arc::clone(&self.built);
         let components = Arc::clone(&self.components);
@@ -509,7 +519,8 @@ impl caelumora_microkernel::Plugin for Parts {
             let components = components.lock().unwrap().take();
             let components = components.expect("the service kernel is made once");
             let mut provisions = Provided::new();
-            let kernel = KernelBuilder::new(&config, wiring).and_then(|mut builder| {
+            let sections = sections.clone();
+            let kernel = KernelBuilder::new(&config, sections, wiring).and_then(|mut builder| {
                 builder.registering_as(Origin::Test, |builder| components(builder.components()))?;
                 for plugin in &plugins {
                     builder.plugin(plugin.as_ref())?;
@@ -533,15 +544,18 @@ impl caelumora_microkernel::Plugin for Parts {
 }
 
 /// The kernel `config` describes, with `plugins` and without libraries, beside the plugins of the
-/// microkernel `platform`, made and opened as a program does it: by the microkernel.
+/// microkernel `platform` makes of the sections of `config`, made and opened as a program does it:
+/// by the microkernel.
 ///
 /// # Errors
 /// As `MicrokernelBuilder::build` and `WiredMicrokernel::open`.
 pub async fn kernel_of(
     config: AppConfig,
     plugins: Vec<Arc<dyn Plugin>>,
-    mut platform: Vec<Arc<dyn caelumora_microkernel::Plugin>>,
+    platform: impl FnOnce(&mut Sections) -> Vec<Arc<dyn caelumora_microkernel::Plugin>>,
 ) -> Result<Arc<Kernel>> {
+    let mut sections = Sections::of_plugins(&config);
+    let mut platform = platform(&mut sections);
     platform.push(Arc::new(PoliciesPlugin::new(&config)));
     platform.push(Arc::new(SecretsPlugin::new(config.secrets.clone())));
     platform.push(Arc::new(UsersPlugin::new(config.users.clone())));
@@ -553,7 +567,7 @@ pub async fn kernel_of(
     platform.push(Arc::new(WorkspacesPlugin::new(config.workspaces.clone())));
     platform.push(Arc::new(ContentPlugin::new(config.content.clone())));
     platform.push(Arc::new(StorePlugin::new(config.persistence.clone())));
-    platform.push(Arc::new(KernelPlugin::new(config, plugins, Vec::new())));
+    platform.push(Arc::new(KernelPlugin::new(config, sections, plugins, Vec::new())));
     let wired = microkernel_with(platform).build()?;
     let test = FrontendDecl::new("test", |wiring| wiring.get::<Kernel>());
     Ok(wired.open().await?.frontend(test.uses::<Kernel>())?)
@@ -629,12 +643,14 @@ impl World {
         libraries: Vec<Arc<dyn Library>>,
         register: impl FnOnce(&mut ComponentRegistry) -> Result<(), RegisteredTwice> + Send + 'static,
     ) -> Self {
-        Self::configured(plugins, libraries, register, |_| {}).await
+        Self::configured(|_| Vec::new(), plugins, libraries, register, |_| {}).await
     }
 
-    /// The world `with` makes, its configuration changed by `configure` before the kernel is
-    /// built - one without a storage of content, say.
+    /// The world `with` makes, beside the plugins of the microkernel `platform` makes of the
+    /// sections of its configuration, which `configure` changes before the kernel is built: to one
+    /// without a storage of content, say.
     pub async fn configured(
+        platform: impl FnOnce(&mut Sections) -> Vec<Arc<dyn caelumora_microkernel::Plugin>> + 'static,
         plugins: Vec<Arc<dyn Plugin>>,
         libraries: Vec<Arc<dyn Library>>,
         register: impl FnOnce(&mut ComponentRegistry) -> Result<(), RegisteredTwice> + Send + 'static,
@@ -689,7 +705,14 @@ impl World {
             config,
             components: Box::new(register),
             plugins,
-            platform: vec![Arc::new(shared.clone())],
+            platform: Box::new({
+                let shared = shared.clone();
+                move |sections| {
+                    let mut made = platform(sections);
+                    made.push(Arc::new(shared));
+                    made
+                }
+            }),
             libraries,
         }
         .build();

@@ -13,6 +13,7 @@ use caelumora_components::ComponentBuilder;
 use caelumora_content::ContentStorage;
 use caelumora_domain::agent::{Agent, Personality};
 use caelumora_domain::component::ComponentBundle;
+use caelumora_domain::config::sections::Sections;
 use caelumora_domain::config::AppConfig;
 use caelumora_domain::project::Project;
 use caelumora_domain::prompt_catalogue::NamespaceTexts;
@@ -70,18 +71,23 @@ pub struct KernelPlugin {
 /// What the services of a `KernelPlugin` are made of.
 struct Composition {
     config: AppConfig,
+    plugin_sections: Sections,
     plugins: Vec<Arc<dyn Plugin>>,
     libraries: Vec<Arc<dyn Library>>,
 }
 
 impl KernelPlugin {
-    /// The plugin of the kernel `config` describes, with the kernel's `plugins` and `libraries`.
+    /// The plugin of the kernel `config` describes, with the kernel's `plugins` and `libraries`,
+    /// which claim their sections of `plugin_sections`: the sections of the plugins of `config`
+    /// as the plugins of the microkernel left them, having claimed theirs.
     pub fn new(
         config: AppConfig,
+        plugin_sections: Sections,
         plugins: Vec<Arc<dyn Plugin>>,
         libraries: Vec<Arc<dyn Library>>,
     ) -> Self {
-        Self { composition: Arc::new(Composition { config, plugins, libraries }) }
+        let composition = Composition { config, plugin_sections, plugins, libraries };
+        Self { composition: Arc::new(composition) }
     }
 }
 
@@ -146,7 +152,8 @@ fn kernel(composition: &Arc<Composition>) -> ServiceDecl {
     let composition = Arc::clone(composition);
     kernel_service(&plugins, move |wiring| {
         let mut builder =
-            KernelBuilder::new(&composition.config, wiring).map_err(|e| wiring.failed(e))?;
+            KernelBuilder::new(&composition.config, composition.plugin_sections.clone(), wiring)
+                .map_err(|e| wiring.failed(e))?;
         composition.register(&mut builder).map_err(|e| wiring.failed(e))?;
         let provisions = provided(&builder);
         let kernel = builder.build().map_err(|e| wiring.failed(e))?;
@@ -346,7 +353,8 @@ mod tests {
         let workspaces = config.workspaces.clone();
         let content = Arc::new(ContentPlugin::new(config.content.clone()));
         let stores = Arc::new(StorePlugin::new(config.persistence.clone()));
-        let plugin = Arc::new(KernelPlugin::new(config, vec![notes], vec![]));
+        let sections = Sections::of_plugins(&config);
+        let plugin = Arc::new(KernelPlugin::new(config, sections, vec![notes], vec![]));
         let noted = Arc::clone(&log);
         let noting = Arc::new(BackendPlugin::<dyn PersistenceBackend>::new(
             "noting",
@@ -396,7 +404,7 @@ mod tests {
     #[tokio::test]
     async fn a_service_that_cannot_be_made_is_named() {
         let yaml = "persistence:\n  entity_store:\n    type: nowhere\n";
-        let refused = kernel_of(AppConfig::from_yaml(yaml).unwrap(), Vec::new(), Vec::new())
+        let refused = kernel_of(AppConfig::from_yaml(yaml).unwrap(), Vec::new(), |_| Vec::new())
             .await
             .map(drop)
             .unwrap_err();
@@ -415,6 +423,7 @@ mod tests {
         SharedStore::configure(&mut config);
         let stores = Persistence::in_memory(Policies::permitting_all());
         let policies = stores.policies().clone();
+        let sections = Sections::of_plugins(&config);
         let platform: Vec<Arc<dyn caelumora_microkernel::Plugin>> = vec![
             Arc::new(EventsPlugin),
             Arc::new(PoliciesPlugin::over(policies, Binding::default())),
@@ -429,7 +438,7 @@ mod tests {
             Arc::new(ContentPlugin::new(config.content.clone())),
             Arc::new(StorePlugin::over(stores)),
             Arc::<SharedStore>::clone(&shared),
-            Arc::new(KernelPlugin::new(config, Vec::new(), Vec::new())),
+            Arc::new(KernelPlugin::new(config, sections, Vec::new(), Vec::new())),
         ];
         let wired = MicrokernelBuilder::new().with_platform(platform).build().unwrap();
         let frontend = FrontendDecl::new("test", |wiring| wiring.get::<Kernel>());
@@ -459,7 +468,9 @@ mod tests {
             "persistence:\n  entity_store:\n    type: probe\n  state_store:\n    type: probe\n",
         )
         .unwrap();
-        kernel_of(config, Vec::new(), vec![Arc::new(probe)]).await.expect("made with the secrets");
+        kernel_of(config, Vec::new(), |_| vec![Arc::new(probe)])
+            .await
+            .expect("made with the secrets");
     }
 
     /// A backend of the stores that keeps the entities alone, as a database of the entities
@@ -498,13 +509,15 @@ mod tests {
             "persistence:\n  entity_store:\n    type: ledger\n  state_store:\n    type: memory\n",
         )
         .unwrap();
-        kernel_of(beside, Vec::new(), ledger()).await.expect("the states kept in memory");
+        kernel_of(beside, Vec::new(), |_| ledger()).await.expect("the states kept in memory");
         let alone = AppConfig::from_yaml(
             "persistence:\n  entity_store:\n    type: ledger\n  state_store:\n    type: ledger\n",
         )
         .unwrap();
-        let refused =
-            kernel_of(alone, Vec::new(), ledger()).await.map(drop).expect_err("it keeps no states");
+        let refused = kernel_of(alone, Vec::new(), |_| ledger())
+            .await
+            .map(drop)
+            .expect_err("it keeps no states");
         assert!(
             format!("{refused:#}").contains(&format!(
                 "the service {STORES} failed: backend: the ledger keeps no states"
@@ -558,8 +571,8 @@ mod tests {
             vec![Arc::new(hello) as Arc<dyn caelumora_microkernel::Plugin>]
         };
         let greets = |declared| vec![Arc::new(Greets { declared }) as Arc<dyn Plugin>];
-        kernel_of(AppConfig::default(), greets(true), hello()).await.expect("declared");
-        let refused = kernel_of(AppConfig::default(), greets(false), hello())
+        kernel_of(AppConfig::default(), greets(true), |_| hello()).await.expect("declared");
+        let refused = kernel_of(AppConfig::default(), greets(false), |_| hello())
             .await
             .map(drop)
             .expect_err("not declared");

@@ -21,9 +21,11 @@ of its own has no `shell` unless it names it -; what says nothing (`null`) chang
 Every section may be left out and then takes its default. A key the configuration does not know is
 an error when it is read, at the top as within a section. The sections of the plugins lie under
 `plugins`, those of the libraries under `libraries` (`AppConfig::plugins`, `libraries`, issues 323,
-516), each by the name of the one that claims it and reads it when it registers
-(`KernelBuilder::config`, `LibraryBuilder::config`); a section that none claims is an error when the
-kernel is built. Either way a misspelt key does not silently fall back to its default.
+516), each by the name of the one that claims it and reads it: a plugin of the microkernel as the
+program makes it, of the program's sections (`Sections::claim`, `SubAgentsPlugin::configured`), a
+plugin of the kernel and a library as they register (`KernelBuilder::config`,
+`LibraryBuilder::config`); a section that none claims is an error when the kernel is built. Either
+way a misspelt key does not silently fall back to its default.
 
 Only `true` and `false` are booleans; `yes`, `no`, `on`, `off` and `y` are text (YAML 1.2), in the
 configuration as in the seed files. So a value that nothing types until later - the parameters of a

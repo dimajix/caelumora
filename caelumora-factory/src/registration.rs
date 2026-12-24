@@ -44,6 +44,7 @@ impl fmt::Display for Origin {
 }
 
 /// What is registered of one sort, each under its key once, with who registered it.
+#[derive(Clone)]
 pub struct Registrations<K, V> {
     entries: HashMap<K, (V, Origin)>,
     /// What a key names, for the message of a refusal: "The component kind 'echo'".

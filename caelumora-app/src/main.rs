@@ -22,6 +22,7 @@ use caelumora_compaction::library::CompactionLibrary;
 use caelumora_components::plugin::ComponentsPlugin;
 use caelumora_content::plugin::ContentPlugin;
 use caelumora_decision::plugin::DecisionPlugin;
+use caelumora_domain::config::sections::{SectionError, Sections};
 use caelumora_domain::config::AppConfig;
 use caelumora_events::plugin::EventsPlugin;
 use caelumora_functions::library::FunctionsLibrary;
@@ -90,23 +91,26 @@ struct Args {
     config: Option<PathBuf>,
 }
 
-/// The kernel of the program, as `plugin` makes it of the services it is wired with, under the
-/// policies of `policies`, over the vaults of `secrets`, the users of `users`, the groups, the
-/// agents, the projects, the session templates, the components, the workspaces of `workspaces`, the
-/// storages of content of `content` and the stores of `stores`: built, its stores opened and its
-/// seed loaded.
+/// The kernel of the program, as `config` describes it, with the kernel's `plugins` and the
+/// program's libraries, under the policies of `policies`, over the stores of `stores`: built, its
+/// stores opened and its seed loaded.
 ///
 /// # Errors
-/// As `MicrokernelBuilder::build` and `WiredMicrokernel::open`.
+/// If a plugin of the microkernel cannot read its section of `config`; as
+/// `MicrokernelBuilder::build` and `WiredMicrokernel::open`.
 async fn kernel_of(
+    config: &AppConfig,
     policies: PoliciesPlugin,
-    secrets: SecretsPlugin,
-    users: UsersPlugin,
-    workspaces: WorkspacesPlugin,
-    content: ContentPlugin,
     stores: StorePlugin,
-    plugin: KernelPlugin,
+    plugins: Vec<Arc<dyn Plugin>>,
 ) -> Result<Arc<Kernel>> {
+    let mut sections = Sections::of_plugins(config);
+    let platform = platform(&mut sections)?;
+    let secrets = SecretsPlugin::new(config.secrets.clone());
+    let users = UsersPlugin::new(config.users.clone());
+    let workspaces = WorkspacesPlugin::new(config.workspaces.clone());
+    let content = ContentPlugin::new(config.content.clone());
+    let plugin = KernelPlugin::new(config.clone(), sections, plugins, libraries());
     let events: Arc<dyn microkernel::Plugin> = Arc::new(EventsPlugin);
     let kernel: Vec<Arc<dyn microkernel::Plugin>> = vec![
         Arc::new(policies),
@@ -122,7 +126,7 @@ async fn kernel_of(
         Arc::new(stores),
         Arc::new(plugin),
     ];
-    let microkernel = MicrokernelBuilder::new().with_platform([events]).with_platform(platform());
+    let microkernel = MicrokernelBuilder::new().with_platform([events]).with_platform(platform);
     let wired = microkernel.with_platform(kernel).build()?;
     let server = FrontendDecl::new("rest server", |wiring| wiring.get::<Kernel>());
     Ok(wired.open().await?.frontend(server.uses::<Kernel>())?)
@@ -142,13 +146,8 @@ async fn main() -> Result<()> {
 
     let rest_plugins = rest_plugins();
     let policies = PoliciesPlugin::new(&config);
-    let secrets = SecretsPlugin::new(config.secrets.clone());
-    let users = UsersPlugin::new(config.users.clone());
-    let workspaces = WorkspacesPlugin::new(config.workspaces.clone());
-    let content = ContentPlugin::new(config.content.clone());
     let stores = StorePlugin::new(config.persistence.clone());
-    let plugin = KernelPlugin::new(config.clone(), plugins(&rest_plugins), libraries());
-    let kernel = kernel_of(policies, secrets, users, workspaces, content, stores, plugin).await?;
+    let kernel = kernel_of(&config, policies, stores, plugins(&rest_plugins)).await?;
     // Whether the agents of the running sessions exist, and the delegations let go in them,
     // followed as long as the server runs.
     let _followed = SessionFollower::spawn(&kernel);
@@ -262,24 +261,28 @@ fn rest_plugins() -> Vec<Arc<dyn RestPlugin>> {
 
 /// Every plugin of the kernel: `rest_plugins`, then those without routes.
 fn plugins(rest_plugins: &[Arc<dyn RestPlugin>]) -> Vec<Arc<dyn Plugin>> {
-    let without_routes: [Arc<dyn Plugin>; 3] =
-        [Arc::new(MemoryPlugin), Arc::new(SubAgentsPlugin), Arc::new(ModelPlugin)];
+    let without_routes: [Arc<dyn Plugin>; 2] = [Arc::new(MemoryPlugin), Arc::new(ModelPlugin)];
     let with_routes = rest_plugins.iter().map(|plugin| Arc::clone(plugin) as Arc<dyn Plugin>);
     with_routes.chain(without_routes).collect()
 }
 
 /// The plugins of the microkernel that bring what the services collect alone: backends of the
-/// kernel's services and of the models', component kinds and texts.
-fn platform() -> Vec<Arc<dyn microkernel::Plugin>> {
-    vec![
+/// kernel's services and of the models', component kinds and texts. Those with a section claim it
+/// of `sections`.
+///
+/// # Errors
+/// As `Sections::claim`.
+fn platform(sections: &mut Sections) -> Result<Vec<Arc<dyn microkernel::Plugin>>, SectionError> {
+    Ok(vec![
         Arc::new(DecisionPlugin),
+        Arc::new(SubAgentsPlugin::configured(sections)?),
         Arc::new(OpenTerminalPlugin),
         Arc::new(OllamaModelPlugin),
         Arc::new(ComfyUiModelPlugin),
         Arc::new(SystemOneModelPlugin),
         Arc::new(JsonStorePlugin),
         Arc::new(PostgresStorePlugin),
-    ]
+    ])
 }
 
 /// The libraries of the program, of the agent side (issues 252, 325, 326, 329, 428, 464, 516, 518,
@@ -427,18 +430,10 @@ mod tests {
         let confidentiality = Arc::new(ConfidentialityRules::configured(&config));
         let policies = Policies::new(Arc::new(AllowAllPolicy::new()), confidentiality);
         let store = Persistence::in_memory(policies.clone());
-        let (plugins, libraries) = (plugins(&rest_plugins()), libraries());
-        let secrets = SecretsPlugin::new(config.secrets.clone());
-        let users = UsersPlugin::new(config.users.clone());
-        let workspaces = WorkspacesPlugin::new(config.workspaces.clone());
-        let content = ContentPlugin::new(config.content.clone());
-        let plugin = KernelPlugin::new(config, plugins, libraries);
         let stores = StorePlugin::over(store.clone());
         let policies = PoliciesPlugin::over(policies, Binding::default());
-        (
-            kernel_of(policies, secrets, users, workspaces, content, stores, plugin).await.unwrap(),
-            store,
-        )
+        let plugins = plugins(&rest_plugins());
+        (kernel_of(&config, policies, stores, plugins).await.unwrap(), store)
     }
 
     /// Every component kind of the program refuses a parameter it does not
@@ -736,15 +731,9 @@ mod tests {
                 Arc::new(AllowAllPolicy::new()),
                 Arc::new(ConfidentialityRules::configured(&config)),
             );
-            let (plugins, libraries) = (plugins(&rest_plugins()), libraries());
-            let secrets = SecretsPlugin::new(config.secrets.clone());
-            let users = UsersPlugin::new(config.users.clone());
-            let workspaces = WorkspacesPlugin::new(config.workspaces.clone());
-            let content = ContentPlugin::new(config.content.clone());
             let stores = StorePlugin::over(Persistence::in_memory(policies.clone()));
-            let plugin = KernelPlugin::new(config, plugins, libraries);
             let policies = PoliciesPlugin::over(policies, Binding::default());
-            kernel_of(policies, secrets, users, workspaces, content, stores, plugin).await
+            kernel_of(&config, policies, stores, plugins(&rest_plugins())).await
         };
         let example = AppConfig::load(example("config.yaml")).unwrap();
         let kernel = kernel_with(example.workspaces).await.expect("every type is known");

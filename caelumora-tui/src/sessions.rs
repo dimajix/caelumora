@@ -490,6 +490,7 @@ pub(crate) mod testing {
             SharedStore::configure(&mut config);
             platform.push(Arc::new(shared.clone()));
         }
+        let platform = Box::new(move |_: &mut _| platform);
         let kernel = TestKernel {
             config,
             plugins: vec![Arc::new(NotesPlugin)],
