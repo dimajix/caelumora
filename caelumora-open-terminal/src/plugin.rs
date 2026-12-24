@@ -6,8 +6,8 @@ use crate::docker;
 use crate::shared;
 use caelumora_api::error::RegisteredTwice;
 use caelumora_factory::{BackendFactories, Backends};
-use caelumora_kernel::workspace::storage::WorkspaceStorage;
 use caelumora_microkernel::{Plugin, PluginBuilder, Reach, ServiceDecl, WiringError};
+use caelumora_workspaces::storage::WorkspaceStorage;
 use std::sync::Arc;
 
 /// The storages `open_terminal_shared` and, with the feature `docker`,

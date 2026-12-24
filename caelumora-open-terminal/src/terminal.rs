@@ -43,7 +43,7 @@ use caelumora_api::workspace::files::{
 use caelumora_api::workspace::shell::Shell;
 use caelumora_api::workspace::{StorageError, StorageResult};
 use caelumora_domain::workspace::{ProcessState, ProcessStatus, WorkspaceId};
-use caelumora_kernel::workspace::storage::{Process, ProcessKey, Processes};
+use caelumora_workspaces::storage::{Process, ProcessKey, Processes};
 use chrono::{DateTime, Utc};
 use futures::{StreamExt, TryStreamExt};
 use reqwest::multipart::{Form, Part};

@@ -87,13 +87,14 @@ its entry in the change that makes it. The words for what an agent remembers are
 | microkernel | What a program starts by: it makes the services its plugins register of each other and opens them. | `Microkernel`, `Wiring` | [ARCHITECTURE.md](ARCHITECTURE.md#the-microkernel) |
 | service | What a plugin of the microkernel registers: it provides interfaces, each with a reach, and uses others. | `ServiceDecl` | [ARCHITECTURE.md](ARCHITECTURE.md#the-microkernel) |
 | reach | The clients an interface may be handed to: a role and the trust its code is given. | `Reach`, `Role`, `Trust` | [ARCHITECTURE.md](ARCHITECTURE.md#the-microkernel) |
-| needs | An interface a service needs: an extension point, provided by any number of services. | `Wiring::all` | [ARCHITECTURE.md](ARCHITECTURE.md#the-microkernel) |
+| collects | An interface a service collects: an extension point, provided by any number of services. | `Wiring::collected` | [ARCHITECTURE.md](ARCHITECTURE.md#the-microkernel) |
+| binds | An interface a service is handed once its provider is made, which may be made of the service: the one cycle between services. | `Binding`, `Wiring::binding` | [ARCHITECTURE.md](ARCHITECTURE.md#the-microkernel) |
 | frontend | What only the running microkernel builds, declaring what it uses as a service does: the REST server, the terminal. | | [ARCHITECTURE.md](ARCHITECTURE.md#the-microkernel) |
 | kernel | Where everything runs, by subject; built once. | `Kernel`, `KernelBuilder`, `KernelPlugin` | [ARCHITECTURE.md](ARCHITECTURE.md#the-kernels-modules) |
 | plugin | A crate that brings a subject the kernel does not know, registered with the kernel as it is built. | `KernelBuilder` | [PLUGINS.md](PLUGINS.md#what-a-plugin-is) |
 | library | A crate of the agent side, which runs an agent or serves its facets and sees the kernel through its API alone. | `LibraryBuilder`, `ActorRuntime`, `ComponentContext` | [PLUGINS.md](PLUGINS.md#what-a-library-is) |
 | agent side | The libraries and what they are given of the kernel. | `ActorRuntime`, `WorkRuntime` | [ARCHITECTURE.md](ARCHITECTURE.md#principles) |
-| system service | A service of the kernel offered to an agent's work by a reader and a writer: workspace, skills, artifacts, memory, notes. | | [PLUGINS.md](PLUGINS.md#what-a-system-service-offers-an-agents-work) |
+| system service | A service on the kernel's side offered to an agent's work by a reader and a writer: workspace, skills, artifacts, memory, notes. | | [PLUGINS.md](PLUGINS.md#what-a-system-service-offers-an-agents-work) |
 | backend | One of a choice of implementations of a service, named in the configuration by its `type`. | `Backends`, `BackendFactories` | [ARCHITECTURE.md](ARCHITECTURE.md#backends) |
 | view | A read-only view of state, in the reader's name: the views are the one navigation through what is in the system, each step asking its own access question. | `ChannelView`, `SessionView` | [SECURITY.md](SECURITY.md#views) |
 | event bus | What announces the changes of entities to whoever follows them and may read them. | `EventBus` | [EVENTS.md](EVENTS.md#the-event-bus) |

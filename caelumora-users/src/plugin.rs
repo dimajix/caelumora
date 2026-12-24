@@ -43,7 +43,7 @@ impl Plugin for UsersPlugin {
         "users"
     }
 
-    /// Registers the service `users`, which gathers the backends of the users the plugins bring.
+    /// Registers the service `users`, which collects the backends of the users the plugins bring.
     fn register(&self, builder: &mut PluginBuilder<'_>) -> Result<(), WiringError> {
         let config = self.config.clone();
         let service = ServiceDecl::new(USERS, move |wiring| {
@@ -55,7 +55,7 @@ impl Plugin for UsersPlugin {
                 .uses::<EventBus>()
                 .uses::<Policies>()
                 .uses::<SecretManager>()
-                .needs::<dyn BackendFactories<dyn UserBackend>>()
+                .collects::<dyn BackendFactories<dyn UserBackend>>()
                 .provides::<UserManager>(Reach::SERVICES),
         )
     }
@@ -67,13 +67,13 @@ impl Plugin for UsersPlugin {
 /// the users.
 ///
 /// # Errors
-/// As `Wiring::get` and `Wiring::all`; if a type of backend is brought twice, a store of the users
-/// cannot be opened, or a backend cannot be made.
+/// As `Wiring::get` and `Wiring::collected`; if a type of backend is brought twice, a store of the
+/// users cannot be opened, or a backend cannot be made.
 fn configured(wiring: &Wiring<'_>, config: &UsersConfig) -> Result<UserManager, WiringError> {
-    let plugins = wiring.all::<dyn BackendFactories<dyn UserBackend>>()?;
+    let plugins = wiring.collected::<dyn BackendFactories<dyn UserBackend>>()?;
     let mut backends = Backends::new();
     register_backends("the users", &mut backends)
-        .and_then(|()| backends.gather(&plugins))
+        .and_then(|()| backends.collect(&plugins))
         .map_err(|e| wiring.failed(e))?;
     let persistence = wiring.get::<Persistence>()?;
     let users = persistence.entity_store::<User>().map_err(|e| wiring.failed(e))?;
@@ -104,6 +104,7 @@ mod tests {
     use super::*;
     use crate::{AuthError, AuthResult, Credential};
     use async_trait::async_trait;
+    use caelumora_commons::error::describe_chain;
     use caelumora_domain::config::BackendConfig;
     use caelumora_domain::role::{RoleId, Roles};
     use caelumora_domain::user::testing::make_user;
@@ -115,7 +116,6 @@ mod tests {
     use caelumora_store::plugin::StorePlugin;
     use caelumora_store::EntityStores;
     use serde_json::{json, Value};
-    use std::error::Error;
     use std::fs;
     use std::sync::Mutex;
 
@@ -219,21 +219,10 @@ mod tests {
         plugins.extend(brought.iter().map(|name| Arc::new(Brings(name)) as Arc<dyn Plugin>));
         plugins.push(Arc::new(UsersPlugin::new(config)));
         let wired = MicrokernelBuilder::new().with_platform(plugins).build();
-        let wired = wired.map_err(|e| told(&e))?;
-        wired.open().await.map_err(|e| told(&e))?;
+        let wired = wired.map_err(|e| describe_chain(&e))?;
+        wired.open().await.map_err(|e| describe_chain(&e))?;
         let users = used.lock().unwrap().take();
         Ok(users.expect("the users are used once the services are made"))
-    }
-
-    /// `error` and its causes, one after the other.
-    fn told(error: &dyn Error) -> String {
-        let mut told = error.to_string();
-        let mut cause = error.source();
-        while let Some(error) = cause {
-            told = format!("{told}: {error}");
-            cause = error.source();
-        }
-        told
     }
 
     /// The chain of the backends of `kinds` and their parameters, in their order.

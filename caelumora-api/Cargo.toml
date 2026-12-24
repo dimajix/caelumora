@@ -8,6 +8,8 @@ license.workspace = true
 # kernel implements. It depends on the domain and the factory, and on no other crate of
 # Caelumora.
 [dependencies]
+# What a failed request is described with (`describe_request_error`).
+caelumora-commons.workspace = true
 caelumora-domain.workspace = true
 # What makes a component of its configuration, generic in what it makes (`Params`).
 caelumora-factory.workspace = true

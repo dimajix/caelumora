@@ -5,6 +5,7 @@
 //! what its machine publishes of it for them to answer from (`Published`, `PublishedTurn`). How far
 //! the run has come as they ask is its `Life`.
 
+use caelumora_commons::sync::locked;
 use caelumora_domain::actor::ActorState;
 use caelumora_domain::channel::ThreadId;
 use caelumora_domain::turn::Ending;
@@ -192,7 +193,7 @@ impl AgentControl {
     }
 
     fn lock(&self) -> MutexGuard<'_, (Published, Left)> {
-        self.board.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+        locked(&self.board)
     }
 }
 

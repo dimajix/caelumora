@@ -1,70 +1,14 @@
-//! Workspaces and their places.
+//! How the kernel's sessions use workspaces: an agent's work reaches its channel's workspace
+//! through the kernel's extension (`UsableWorkspace`), and the processes nobody may run any longer
+//! are ended (`ProcessReaper`).
 //!
-//! Their lifecycle, made, deleted, restored and purged, each with its place in its storage, is the
-//! `WorkspaceManager`'s. What a workspace is, its name, description, classification and access
-//! list, its `WorkspaceController` changes. Reading the documents is the `WorkspaceView`'s.
-//!
-//! A workspace is used in one of two ways, each asked by its controller
-//! before anything else (issue 251, decisions 10 to 12):
-//!
-//! - *directly*, wherever the caller acts (`WorkspaceController::files`): `GetWorkspace`, and the
-//!   caller cleared for its classification (issue 23);
-//! - *in a channel* of the session it is attached to (`WorkspaceController::files_in`): by a
-//!   current participant of the channel, if the channel uses the workspace and the workspace and
-//!   the channel flow both ways - what a process prints reaches the channel, and what was seen
-//!   there may go into a command.
-//!
-//! A workspace lies in a scope as an agent does (issue 251, decision 13):
-//! what lies in a session's scope is used within that session only
-//! (`Scope::admits`), and is deleted, restored and purged with it
-//! (`scoped`, by the lifecycle the `WorkspaceManager` holds) - its place removed
-//! before it is purged.
-//!
-//! The processes run in workspaces are ended by the `ProcessReaper` (`reaper`) once nobody may run
-//! them any longer (issue 254). An agent's work uses the workspace of its channel through the
-//! kernel's extensions, a reader and a writer (`extension`, issue 516). Where a workspace's place
-//! lies, and how its files and its shell are reached, is its storage's (`storage`).
+//! The extension is a reader and a writer (`extension`); the reaper ends the processes run in
+//! workspaces (`reaper`). The workspaces themselves, their manager, controllers and storages, are
+//! those of `caelumora_workspaces`.
 
-mod controller;
 mod extension;
-mod manager;
 pub(crate) mod reaper;
-mod spec;
-pub mod storage;
 #[cfg(any(test, feature = "test-support"))]
 pub mod testing;
-mod view;
 
-pub use controller::WorkspaceController;
 pub(crate) use extension::{UsableWorkspace, WorkspaceUse};
-pub use manager::WorkspaceManager;
-pub use spec::WorkspaceSpec;
-pub use view::WorkspaceView;
-
-use caelumora_api::workspace::{WorkspaceError, WorkspaceResult};
-use caelumora_domain::confidentiality::Classification;
-use caelumora_security::confidentiality::{ConfidentialityPolicy, ConfidentialityQuestions};
-use caelumora_security::SecurityContext;
-use storage::WorkspaceStorage;
-
-/// Whether `classification` may be given at all, and whether `storage`, configured as
-/// `storage_name`, may hold what is so classified - what is so classified flows into its
-/// destination, asked as putting it there (issue 251) - and whoever `ctx` acts for is cleared for
-/// it, as they would have to be to read a channel so classified: the flow, the
-/// `ConfidentialityPolicy`'s (issue 304).
-///
-/// # Errors
-/// `ClassificationRefused`, `StorageNotCleared` or `NotCleared`.
-pub(crate) fn require_classification(
-    policy: &dyn ConfidentialityPolicy,
-    ctx: &SecurityContext,
-    storage_name: &str,
-    storage: &dyn WorkspaceStorage,
-    classification: &Classification,
-) -> WorkspaceResult<()> {
-    policy.require_classifiable(classification, || WorkspaceError::ClassificationRefused)?;
-    policy.require_storable(ctx, classification, storage.destination(), || {
-        WorkspaceError::StorageNotCleared(storage_name.to_string())
-    })?;
-    policy.require_cleared_for(ctx, classification, || WorkspaceError::NotCleared)
-}

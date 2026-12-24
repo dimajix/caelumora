@@ -11,6 +11,7 @@ caelumora-store.workspace = true
 caelumora-api.workspace = true
 caelumora-factory.workspace = true
 caelumora-microkernel.workspace = true
+caelumora-commons.workspace = true
 async-trait.workspace = true
 futures.workspace = true
 serde.workspace = true

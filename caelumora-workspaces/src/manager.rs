@@ -1,9 +1,9 @@
 //! `WorkspaceManager`: making, deleting, restoring and purging workspaces, stored first, then
 //! announced, each with its place in its storage, and handing out their controllers.
 
-use super::controller::WorkspaceLoader;
-use super::{require_classification, WorkspaceController, WorkspaceSpec};
-use crate::workspace::storage::WorkspaceStorage;
+use crate::controller::WorkspaceLoader;
+use crate::storage::{WorkspacePlaces, WorkspaceStorage};
+use crate::{require_classification, WorkspaceController, WorkspaceSpec};
 use caelumora_api::workspace::{WorkspaceError, WorkspaceResult};
 use caelumora_domain::removal::Removal;
 use caelumora_domain::store::{StoreError, StoreResult, StoreResultExt};
@@ -12,14 +12,16 @@ use caelumora_domain::value::text::Description;
 use caelumora_domain::workspace::{Workspace, WorkspaceId};
 use caelumora_entity::compensation::all_or_nothing;
 use caelumora_entity::controller::SharedControllers;
+use caelumora_entity::dependent::Dependent;
 use caelumora_entity::document::NamedGroups;
 use caelumora_entity::lifecycle::Lifecycle;
 use caelumora_entity::registry::LiveRegistry;
-use caelumora_entity::scoped::found_or_made;
+use caelumora_entity::scoped::{found_or_made, ScopeHolders};
 use caelumora_events::bus::EventBus;
 use caelumora_factory::NamedBackends;
 use caelumora_security::confidentiality::ConfidentialityPolicy;
-use caelumora_security::{Policies, SecurityContext};
+use caelumora_security::{AccessPolicy, Policies, SecurityContext};
+use caelumora_store::EntityStore;
 use std::fmt;
 use std::sync::Arc;
 use tracing::info;
@@ -37,8 +39,7 @@ pub struct WorkspaceManager {
     /// The storages, by name, in which it makes places and which purge them, as dependents of
     /// workspaces (`Dependent`).
     ///
-    /// They are shared with the workspaces' controllers, each of which is given its own, and with
-    /// the `ProcessReaper`.
+    /// They are shared with the workspaces' controllers, each of which is given its own.
     storages: Arc<NamedBackends<dyn WorkspaceStorage>>,
     /// The workspaces' controllers, which follow the changes made of them elsewhere.
     controllers: SharedControllers<WorkspaceController>,
@@ -246,39 +247,118 @@ impl WorkspaceManager {
     }
 }
 
+/// The lifecycle of the workspaces in `store`, announced on `events` and asking `policy`.
+///
+/// It purges a workspace with its place in `storages` first, then with its controller in
+/// `controllers`, which takes in a deletion or a restoring before anyone else learns of it; it puts
+/// a workspace into a scope only while `holders` hold it.
+pub(crate) fn lifecycle_of_workspaces(
+    store: &Arc<dyn EntityStore<Workspace>>,
+    events: &Arc<EventBus>,
+    policy: Arc<dyn AccessPolicy>,
+    controllers: &Arc<LiveRegistry<WorkspaceId, WorkspaceController>>,
+    storages: &Arc<NamedBackends<dyn WorkspaceStorage>>,
+    holders: &Arc<dyn ScopeHolders>,
+) -> Lifecycle<Workspace> {
+    let live: Arc<dyn Dependent<Workspace>> =
+        Arc::<LiveRegistry<WorkspaceId, WorkspaceController>>::clone(controllers);
+    let places: Arc<dyn Dependent<Workspace>> =
+        Arc::new(WorkspacePlaces::new(Arc::clone(storages)));
+    let announcing = Arc::<EventBus>::clone(events);
+    Lifecycle::new(store, announcing, policy).with_dependents(vec![places, live]).guarded(holders)
+}
+
+/// The manager its tests make on their own.
+#[cfg(test)]
+impl WorkspaceManager {
+    /// The manager of the workspaces in `stores`, in `storages`, each put into a scope only while
+    /// `holders` hold it, following `events` and asking `policies`. Of the groups the access lists
+    /// name, everything is permitted.
+    pub fn in_stores(
+        stores: &caelumora_store::EntityStores,
+        events: &Arc<EventBus>,
+        policies: &Policies,
+        storages: &Arc<NamedBackends<dyn WorkspaceStorage>>,
+        holders: &Arc<dyn ScopeHolders>,
+    ) -> Self {
+        use caelumora_groups::GroupManager;
+        let policy = Arc::clone(policies.access_policy());
+        let controllers = Arc::new(LiveRegistry::default());
+        let workspaces = lifecycle_of_workspaces(
+            &stores.workspaces,
+            events,
+            policy,
+            &controllers,
+            storages,
+            holders,
+        );
+        let announcing = Arc::<EventBus>::clone(events);
+        let groups = Arc::new(GroupManager::permitting(stores, announcing));
+        let storages = Arc::clone(storages);
+        Self::new(Arc::new(workspaces), controllers, storages, groups, Arc::clone(events), policies)
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use crate::kernel::Kernel;
-    use crate::testing::{TestKernel, World};
-    use crate::workspace::WorkspaceSpec;
+    use super::*;
+    use crate::storage::register_backends;
     use caelumora_api::error::StorageGone;
-    use caelumora_api::workspace::WorkspaceError;
     use caelumora_domain::actor::ActorId;
+    use caelumora_domain::config::BackendConfig;
     use caelumora_domain::event::{EventPublisher, GlobalEvent};
     use caelumora_domain::scope::Scope;
     use caelumora_domain::security::{AclEntry, Grant, SecurityAttributes, Subject};
-    use caelumora_domain::store::{StoreError, Stored};
+    use caelumora_domain::store::Stored;
     use caelumora_domain::testing::eventually;
     use caelumora_domain::user::UserId;
-    use caelumora_domain::value::name::{Name, ScopedName};
-    use caelumora_domain::workspace::{Workspace, WorkspaceId};
-    use caelumora_security::SecurityContext;
-    use std::collections::BTreeSet;
+    use caelumora_domain::value::name::Name;
+    use caelumora_entity::testing::UniversalHolders;
+    use caelumora_factory::type_map::TypeMap;
+    use caelumora_factory::Backends;
+    use caelumora_store::{EntityStores, Persistence};
+    use serde_json::json;
+    use std::collections::{BTreeMap, BTreeSet};
     use std::fs;
-    use std::sync::Arc;
+    use std::path::Path;
     use std::time::Duration;
 
-    /// Issue 639: a workspace whose storage is no longer configured is not purged, alone as with
-    /// what holds its scope - its place cannot be removed (`StoreError::Backend`) -, and stays
-    /// deleted, its purge begun, for a purge once the storage is back.
+    /// A manager of workspaces in memory, permitting all, with its stores and the bus it follows;
+    /// its one storage, "main", keeps the places of its workspaces in `root`.
+    fn manager(root: &Path) -> (EntityStores, Arc<EventBus>, WorkspaceManager) {
+        let policies = Policies::permitting_all();
+        let stores = EntityStores::open(&Persistence::in_memory(policies.clone())).unwrap();
+        let bus = Arc::new(EventBus::new(&policies));
+        let mut backends = Backends::new();
+        register_backends("the workspaces", &mut backends).unwrap();
+        let main = BackendConfig::new("local", json!({ "root": root }));
+        let configs = BTreeMap::from([("main".to_string(), main)]);
+        let storages = backends.make_named("storage of workspaces", &configs, &TypeMap::empty());
+        let storages = Arc::new(storages.unwrap());
+        let holders: Arc<dyn ScopeHolders> = Arc::new(UniversalHolders);
+        let manager = WorkspaceManager::in_stores(&stores, &bus, &policies, &storages, &holders);
+        (stores, bus, manager)
+    }
+
+    /// A workspace of the name "docs" in the storage named `storage`, stored past the manager.
+    async fn stored_in(stores: &EntityStores, storage: &str) -> Workspace {
+        let owner = ActorId::User(UserId::new());
+        let name = ScopedName::new("docs", Scope::GlobalScope).unwrap();
+        let mut workspace = Workspace::new(name, storage, Default::default(), owner);
+        stores.workspaces.create(&SecurityContext::system(), &mut workspace).await.unwrap();
+        workspace
+    }
+
+    /// A workspace whose storage is no longer configured is not purged, alone as with what holds
+    /// its scope, since its place cannot be removed (`StoreError::Backend`), and stays deleted, its
+    /// purge begun, for a purge once the storage is back.
     #[tokio::test]
     async fn a_workspace_whose_storage_went_stays_deleted_as_it_is_purged() {
-        let kernel = TestKernel::default().build();
-        let workspace = stored_in(&kernel, "gone").await;
+        let root = tempfile::tempdir().unwrap();
+        let (stores, _, workspaces) = manager(root.path());
+        let workspace = stored_in(&stores, "gone").await;
         let system = SecurityContext::system();
-        let stores = kernel.entity_stores();
-        let workspaces = kernel.workspace_manager();
-        assert!(workspaces.delete(&system, workspace.id).await.unwrap());
+        assert!(workspaces.delete(&system, workspace.id).await.unwrap(), "deleted");
 
         let refused = workspaces.purge(&system, workspace.id).await;
         assert!(
@@ -289,20 +369,22 @@ mod tests {
         assert!(left.expect("it stays deleted").entity.record().purging(), "its purge begun");
     }
 
-    /// Issue 639: a workspace whose document cannot be stored - its name taken - leaves no place
-    /// behind: the place made before it is removed again (`all_or_nothing`).
+    /// A workspace whose document cannot be stored, its name taken, leaves no place behind: the
+    /// place made before it is removed again (`all_or_nothing`).
     #[tokio::test]
     async fn a_workspace_not_stored_leaves_no_place() {
-        let world = World::new().await;
-        let hers = World::as_user(world.alice);
-        let workspaces = world.kernel.workspace_manager();
-        let spec = WorkspaceSpec::new("docs", Scope::UserScope { user_id: world.alice }, "main");
+        let root = tempfile::tempdir().unwrap();
+        let (_, _, workspaces) = manager(root.path());
+        let owner = UserId::new();
+        let hers = SecurityContext::new(ActorId::User(owner));
+        let spec = WorkspaceSpec::new("docs", Scope::UserScope { user_id: owner }, "main");
         workspaces.create(&hers, spec.clone()).await.expect("the first of its name");
         let places = || {
-            let entries = fs::read_dir(world.files.path()).unwrap();
+            let entries = fs::read_dir(root.path()).unwrap();
             entries.map(|entry| entry.unwrap().path()).collect::<BTreeSet<_>>()
         };
         let before = places();
+        assert_eq!(before.len(), 1, "the place of the first: {before:?}");
 
         let refused = workspaces.create(&hers, spec).await;
         assert!(
@@ -312,23 +394,14 @@ mod tests {
         assert_eq!(places(), before, "no place left of it");
     }
 
-    /// A workspace of the name "docs" in the storage named `storage`, stored past the manager.
-    async fn stored_in(kernel: &Kernel, storage: &str) -> Workspace {
-        let owner = ActorId::User(UserId::new());
-        let name = ScopedName::new("docs", Scope::GlobalScope).unwrap();
-        let mut workspace = Workspace::new(name, storage, Default::default(), owner);
-        let workspaces = &kernel.entity_stores().workspaces;
-        workspaces.create(&SecurityContext::system(), &mut workspace).await.unwrap();
-        workspace
-    }
-
     /// A workspace has one controller in the instance, however many use it; a change made elsewhere
     /// reaches it as stored, an access list too, which its announcement does not carry.
     #[tokio::test]
     async fn a_workspace_has_one_controller_which_takes_over_what_was_changed_elsewhere() {
-        let kernel = TestKernel::default().build();
-        let (workspaces, system) = (kernel.workspace_manager(), SecurityContext::system());
-        let workspace = stored_in(&kernel, "main").await;
+        let root = tempfile::tempdir().unwrap();
+        let (stores, bus, workspaces) = manager(root.path());
+        let system = SecurityContext::system();
+        let workspace = stored_in(&stores, "main").await;
         let controller = workspaces.controller(&system, workspace.id).await.unwrap();
         let again = workspaces.controller(&system, workspace.id).await.unwrap();
         assert!(Arc::ptr_eq(&controller, &again), "every session gets the same one");
@@ -338,9 +411,9 @@ mod tests {
         changed.name.name = Name::new("notes").unwrap();
         let reader = Subject::Actor(ActorId::User(UserId::new()));
         changed.security_attributes.acl = vec![AclEntry { subject: reader, grant: Grant::Read }];
-        kernel.entity_stores().workspaces.update(&system, &mut changed).await.unwrap();
+        stores.workspaces.update(&system, &mut changed).await.unwrap();
         let announced = GlobalEvent::access_changed::<Workspace>(&workspace.id);
-        kernel.event_bus().publish(announced, SecurityAttributes::systems());
+        bus.publish(announced, SecurityAttributes::systems());
 
         let taken_over = async || {
             let live = controller.load();
@@ -360,9 +433,10 @@ mod tests {
     /// is held; restored, it is handed out again, the same one.
     #[tokio::test]
     async fn a_deleted_workspaces_controller_is_handed_out_to_nobody_at_once() {
-        let kernel = TestKernel::default().build();
-        let (workspaces, system) = (kernel.workspace_manager(), SecurityContext::system());
-        let workspace = stored_in(&kernel, "main").await;
+        let root = tempfile::tempdir().unwrap();
+        let (stores, _, workspaces) = manager(root.path());
+        let system = SecurityContext::system();
+        let workspace = stored_in(&stores, "main").await;
         let held = workspaces.controller(&system, workspace.id).await.unwrap();
 
         assert!(workspaces.delete(&system, workspace.id).await.unwrap(), "deleted");
@@ -379,10 +453,11 @@ mod tests {
     /// unknown.
     #[tokio::test]
     async fn a_workspace_whose_storage_is_gone_has_no_files() {
-        let kernel = TestKernel::default().build();
+        let root = tempfile::tempdir().unwrap();
+        let (stores, _, workspaces) = manager(root.path());
         let system = SecurityContext::system();
-        let workspace = stored_in(&kernel, "removed").await;
-        let controller = kernel.workspace_manager().controller(&system, workspace.id).await;
+        let workspace = stored_in(&stores, "removed").await;
+        let controller = workspaces.controller(&system, workspace.id).await;
 
         let files = controller.unwrap().reader(&system).await;
         assert!(

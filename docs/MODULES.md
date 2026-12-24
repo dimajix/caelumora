@@ -154,9 +154,9 @@ is in [ARCHITECTURE.md](ARCHITECTURE.md#crates). A file whose line is empty has 
 | `caelumora-api/src/session_operations.rs` | The operations of a session (issue 645): the one interface by which whoever issues them lists the session's operations and finds the one a line begins (`SessionOperationsReader`), and has the kernel carry one out (`SessionOperationsWriter`). |
 | `caelumora-api/src/staging.rs` | What a turn stages for a system service, committed by the service (issue 518): the writer the kernel or a plugin binds to the work is handed the changes of its kind (`StagedChange`) when the turn completes (`Committing`), and what committing them fails with (`CommitError`). |
 | `caelumora-api/src/transport.rs` | How an actor hears and speaks in its channel (issue 223): what it receives by (`EventReceiver`) and what it sends through (`EventSender`), whatever carries the envelopes. |
-| `caelumora-api/src/workspace/files.rs` | The files of a workspace as a library is handed them (issue 251): the handle to them (`WorkspaceFiles`), its reading part (`WorkspaceFilesReader`), the paths inside a workspace (`WorkspacePath`) and what a directory lists (`FileEntry`); how they are served is the kernel's (`caelumora_kernel::workspace::storage`). |
+| `caelumora-api/src/workspace/files.rs` | The files of a workspace as a library is handed them (issue 251): the handle to them (`WorkspaceFiles`), its reading part (`WorkspaceFilesReader`), the paths inside a workspace (`WorkspacePath`) and what a directory lists (`FileEntry`); how they are served is the storages' (`caelumora_workspaces::storage`). |
 | `caelumora-api/src/workspace/mod.rs` | The workspace as a library is handed it (issues 251, 516): as an agent's work uses it, cut into a reader - what of the workspace of its session the work may use in its channel it reads, and its files to read (`WorkspaceReader`) - and a writer - its files to change and its shell (`WorkspaceWriter`) -, what using a workspace fails with (`WorkspaceError`), its files (`files`) and its processes (`shell`), and what its storage answers them with (`StorageError`). |
-| `caelumora-api/src/workspace/shell.rs` | The processes of a workspace as a library is handed them (issue 251): its `Shell`, how a command is run - the one way, for a person's `/workspace run` and an agent's `run_command` alike (`run`, issue 645) -, and how running one is called (`RUN_COMMAND`, `run_description`), shown (`SHELL_PRESENTATION`) and answered - by its `ProcessState` with the end of its output (`ProcessState::keeping_last`, by default `MAX_OUTPUT_BYTES`), read back by `process_state`; how it is served is the kernel's (`caelumora_kernel::workspace::storage`). |
+| `caelumora-api/src/workspace/shell.rs` | The processes of a workspace as a library is handed them (issue 251): its `Shell`, how a command is run - the one way, for a person's `/workspace run` and an agent's `run_command` alike (`run`, issue 645) -, and how running one is called (`RUN_COMMAND`, `run_description`), shown (`SHELL_PRESENTATION`) and answered - by its `ProcessState` with the end of its output (`ProcessState::keeping_last`, by default `MAX_OUTPUT_BYTES`), read back by `process_state`; how it is served is the storages' (`caelumora_workspaces::storage`). |
 
 ## caelumora-app
 
@@ -183,6 +183,15 @@ is in [ARCHITECTURE.md](ARCHITECTURE.md#crates). A file whose line is empty has 
 | `caelumora-artifacts/src/view.rs` | Artifacts as a viewer reaches them (issues 271, 23, 316): their own and those shared with them by name, among their artifacts; those published in a channel they read, through the channel; those that lie in a project they read, through the project (issue 467) - the node of an artifact (`ArtifactView`, an `EntityView` of the kernel's views, issue 640), and the plugin's extensions of the kernel's views (`ArtifactViews`), of the channel's view (`ArtifactChannelViews`, issue 328) and of the project's (`ArtifactProjectViews`); they serve the `ArtifactPublisher` an agent's work publishes through (`extension`, issue 516). |
 | `caelumora-artifacts/src/wire.rs` | The wire of artifacts (issue 271): as their owner or a reader of a channel sees them, and how they are kept. |
 | `caelumora-artifacts/tests/artifacts.rs` | Artifacts through the whole kernel (issues 271, 23, 316, 328): the plugin joined to the world of the security suite - the ownership policy, recording what it is asked, and alice, bob and carol (`caelumora_kernel::testing`), whose storage of content "kept" lies beside the workspaces' files. |
+
+## caelumora-commons
+
+| File | Responsibility |
+|---|---|
+| `caelumora-commons/src/error.rs` | An error described with its chain of causes as one line (`describe_chain`). |
+| `caelumora-commons/src/file.rs` | Files on Caelumora's host written whole or not at all (`write_whole`). |
+| `caelumora-commons/src/lib.rs` | Small generic functions that know no subject of Caelumora, each used by several crates. |
+| `caelumora-commons/src/sync.rs` | Locks taken also when a panic poisoned them, the value as the panic left it (`locked`, `read_locked`, `write_locked`, `into_inner`). |
 
 ## caelumora-compaction
 
@@ -214,7 +223,6 @@ is in [ARCHITECTURE.md](ARCHITECTURE.md#crates). A file whose line is empty has 
 |---|---|
 | `caelumora-content/src/lib.rs` | Where binary content lies: the storages of content (`ContentStorage`), which keep bytes under keys and ask nothing, and the service `content` that makes them (`plugin`). |
 | `caelumora-content/src/local.rs` | The `local` storage of content (`LocalContentStorage`): a file per key under a root on Caelumora's host. |
-| `caelumora-content/src/local_file.rs` | Files on Caelumora's host written whole or not at all (`write_whole`). |
 | `caelumora-content/src/plugin.rs` | How the storages of content are joined to a program: as the service `content` of the microkernel, over the backends the plugins bring. |
 
 ## caelumora-decision
@@ -410,7 +418,7 @@ is in [ARCHITECTURE.md](ARCHITECTURE.md#crates). A file whose line is empty has 
 
 | File | Responsibility |
 |---|---|
-| `caelumora-kernel/src/backend.rs` | The backends of the kernel's services, gathered by the service each serves: those the kernel registers as its own, then those the plugins bring, which reach that service alone as an extension point (`BackendFactories`). |
+| `caelumora-kernel/src/backend.rs` | The backends of the kernel's services, collected by the service each serves from the plugins that bring them, which reach that service alone as an extension point (`BackendFactories`). |
 | `caelumora-kernel/src/component/mod.rs` | What a plugin names of components through the kernel (`ComponentRegistry`): the registry it registers its kinds with, and the kinds of a `ref` and of a default. |
 | `caelumora-kernel/src/component/testing.rs` | What tests share to build components (`built`): for the tests of a kind that a library or a plugin registers, a component of it built through a kernel. |
 | `caelumora-kernel/src/dependent.rs` | The dependents of the kernel's kinds, the kernel's own and those of the plugins. |
@@ -536,29 +544,22 @@ is in [ARCHITECTURE.md](ARCHITECTURE.md#crates). A file whose line is empty has 
 | `caelumora-kernel/src/session/view/names.rs` | What the views read of actors, groups and scopes in the system's name: what each is called, as a node shows it - an entry of an access list too -, an agent's document and who deleted it; since what a name makes known is decided by where it stands, not by whether its record may be read. |
 | `caelumora-kernel/src/session/view/participant.rs` | What a participant of a channel is, as its kind makes it: a user, an agent run here, an external agent (issue 179) - or one that no longer exists. |
 | `caelumora-kernel/src/session/view/project.rs` | A project as a viewer reached it (issue 467): one they own, work on or are shared, or the one the results of a session they read go to. |
-| `caelumora-kernel/src/session/view/reach.rs` | The rule of reaching (issues 133, 164, 264, 304): how a viewer reads a channel (`channel_reading`, by a `ReadingBasis`), what may be copied into an agent's place, and what an edge leads to wherever it points - there, gone, or never there (`Reached`); and, no edge, the privacy a session has now, by which an agent's memory of another session is recalled. |
+| `caelumora-kernel/src/session/view/reach.rs` | Where an edge of the views leads (`Reached`): to what is there, to what is gone, or to what was never there. |
 | `caelumora-kernel/src/session/view/reader.rs` | How the views serve the readers of the API (issue 516): each reader is the part of a view an agent's work reads through (`caelumora_api::reader`). |
 | `caelumora-kernel/src/session/view/session.rs` | A session as its viewer reached it: its document, and its loop if it runs. |
 | `caelumora-kernel/src/session/view/template.rs` | A session template as a viewer reached it (`TemplateView`): one they may read. |
 | `caelumora-kernel/src/session/view/testing.rs` | What the views' tests share: viewers, sessions stored with their channels, channels like another, agents, and how what a channel shows is read in them. |
+| `caelumora-kernel/src/session/view/workspace.rs` | A workspace as a viewer reached it (`WorkspaceView`): directly, as its access list lets them, or by an agent in a channel in which the session's workspace may be used. |
 | `caelumora-kernel/src/testing/backend_plugin.rs` | A plugin of the microkernel of the kernel's tests, that brings the backends of one service. |
 | `caelumora-kernel/src/testing/checks.rs` | What the policy of the security suite was asked while an action ran (issue 633): its checks, in order, each with the context it was asked in and the answer - the questions in order (`Checks::lines`), the permissions the action needs (`Checks::permissions`), and the order every action keeps, checked over all of them (`Checks::assert_in_order`). |
 | `caelumora-kernel/src/testing/mod.rs` | The world the security suite runs in (issue 198), for the suite and for the tests of a plugin (issue 323), behind the feature `test-support`: the kernel with the ownership policy, recording every question it is asked (`Recorder`), and three users - alice and bob on the staff, carol a stranger to everything of theirs. |
 | `caelumora-kernel/src/testing/scripted_agent.rs` | An agent whose answers are scripted: an actor of a kind of agent, registered in place of those of the agents' libraries (`ScriptedAgents`), with nothing of an agent's logic - no model, no tools, no turn - for the tests of what a channel, a session and the views do with an agent among their participants. |
 | `caelumora-kernel/src/testing/stand_in.rs` | An actor that stands in a channel or before a moderator and does nothing (issue 372): for the tests of what a channel or a moderator does with its participants - whom it finds, wakes or cancels - where who they are does not matter and no agent has to be stored: with turns of its own and taking in its threads, as an agent (`StandIn::new`), without turns (`StandIn::without_turns`), or without turns and taking in the whole channel, as a person's frontend (`StandIn::watching`). |
 | `caelumora-kernel/src/testing/unasked_language_model.rs` | The model a test's agents talk to unless the test gives them another (`UnaskedLanguageModel`, issue 520): the kernel offers no model of its own - the models are a plugin's -, but an agent has one. |
-| `caelumora-kernel/src/workspace/controller.rs` | `WorkspaceController`: the one writer of a live workspace in this instance, with its storage. |
 | `caelumora-kernel/src/workspace/extension.rs` | How the kernel serves the workspace an agent's work uses (issue 516): an extension of the kernel's, its reader and its writer (`caelumora_api::workspace`) bound to the session of every piece of work as the work reads it, and the workspace's controller asking in the work's context at every use of its files or its shell (`WorkspaceController::files_in`, `shell_in`). |
-| `caelumora-kernel/src/workspace/manager.rs` | `WorkspaceManager`: making, deleting, restoring and purging workspaces, stored first, then announced, each with its place in its storage, and handing out their controllers. |
-| `caelumora-kernel/src/workspace/mod.rs` | Workspaces and their places. |
+| `caelumora-kernel/src/workspace/mod.rs` | How the kernel's sessions use workspaces: an agent's work reaches its channel's workspace through the kernel's extension (`UsableWorkspace`), and the processes nobody may run any longer are ended (`ProcessReaper`). |
 | `caelumora-kernel/src/workspace/reaper.rs` | The `ProcessReaper` (issues 254, 344): ends the processes of the storages that nobody may run any longer, and those of a stopped session's channels. |
-| `caelumora-kernel/src/workspace/spec.rs` | `WorkspaceSpec`: what a new workspace should be, as it was asked. |
-| `caelumora-kernel/src/workspace/storage/local.rs` | The `local` storage (issue 251, part A): a directory per workspace under a root on Caelumora's host, read and written by Caelumora itself - or, as the storage `directory` (issue 554), every workspace in the one directory a program of one person was started in. |
-| `caelumora-kernel/src/workspace/storage/local_shell.rs` | The shell of the `local` storage (issue 251): commands run with `bash -c` in the workspace's directory on Caelumora's host, as its user - so it is opt-in (`shell` of the storage) and meant for development, tests, and a program of one person, whose commands are its user's. |
-| `caelumora-kernel/src/workspace/storage/mod.rs` | How a workspace is reached (issue 251, part A): every workspace lies in a storage (`WorkspaceStorage`), which makes and removes the place of a workspace there and hands out its `WorkspaceFiles` - the one handle through which its files are read and written, writing no file larger than its storage takes (`max_file_bytes`, a parameter of the storage). |
-| `caelumora-kernel/src/workspace/storage/processes.rs` | The processes of the workspaces of one storage (issue 254): each by its workspace, the scope it was started with and its id. |
 | `caelumora-kernel/src/workspace/testing.rs` | What tests that reach a workspace share: a running session whose channel "main" an agent takes part in, with a workspace attached that its storage gives a shell; and the workspace's files and shell in a channel, as a frontend reaches them. |
-| `caelumora-kernel/src/workspace/view.rs` | A workspace as a viewer reached it (issue 253): directly, as its access list lets them wherever they act (issue 23), or - an agent - in a channel in which the session's workspace may be used (issue 251, decision 10). |
 | `caelumora-kernel/tests/security_suite.rs` | The security suite (issue 198): users with different permissions doing different things, through the whole kernel - the stores checking with the ownership policy, the `SessionRegister`, running channels and the views - as a frontend would. |
 
 ## caelumora-locks
@@ -605,9 +606,9 @@ is in [ARCHITECTURE.md](ARCHITECTURE.md#crates). A file whose line is empty has 
 | `caelumora-microkernel/src/plugin.rs` | What a plugin registers: its services, each as it is declared. |
 | `caelumora-microkernel/src/reach.rs` | Whom an interface may be handed to: how far code is trusted, the roles of each trust, and the reach over both. |
 | `caelumora-microkernel/src/wiring.rs` | How the interfaces of the services reach those that use them: who provides which, in which order the services are made, and what each is handed as it is made. |
-| `caelumora-microkernel/tests/binding.rs` | How an interface is bound: handed to the service that binds it once its provider is made, which may be made of that service, and to nobody else. |
+| `caelumora-microkernel/tests/binding.rs` | How an interface is bound: handed to each service that binds it once its provider is made, which may be made of that service. |
 | `caelumora-microkernel/tests/common/mod.rs` | What the tests of the microkernel share: a plugin that registers the services a test gives it, and programs of such plugins. |
-| `caelumora-microkernel/tests/extension.rs` | How an extension point is gathered: from every service that provides it, by the one that needs it, and by nobody else. |
+| `caelumora-microkernel/tests/extension.rs` | How an extension point is collected: from every service that provides it, by the one that collects it, and by nobody else. |
 | `caelumora-microkernel/tests/opening.rs` | What the services open: after all are made, in their order, until one fails. |
 | `caelumora-microkernel/tests/wiring.rs` | How services are made of each other: in which order, and what is refused. |
 
@@ -759,7 +760,7 @@ is in [ARCHITECTURE.md](ARCHITECTURE.md#crates). A file whose line is empty has 
 | `caelumora-security/src/access.rs` | The `AccessPolicy`, and what every policy offers by it: the questions asked from outside an entity (`AccessQuestions`) and the way an operation enforces its own permission (`Enforcement`). |
 | `caelumora-security/src/action.rs` | What the `AccessPolicy` is asked about (issue 323): the actions, among them the verbs on stored entities. |
 | `caelumora-security/src/admission.rs` | Which entities a context is admitted to by their security attributes alone (issue 332): the policy's rule for a verb on entities, in a form a store can apply to a whole list as well as to one entity. |
-| `caelumora-security/src/confidentiality.rs` | The flow decisions (issues 133, 304): whether information may go where an act takes it, and whether someone is cleared for it (`ConfidentialityPolicy`, asked as `ConfidentialityQuestions`), and the rules Caelumora applies (`ConfidentialityRules`). |
+| `caelumora-security/src/confidentiality.rs` | The flow decisions (`ConfidentialityPolicy`): whether information may go where an act takes it, and whether someone is cleared for it. |
 | `caelumora-security/src/context.rs` | In whose name something is done (issues 255, 341): the `SecurityContext` every act is asked in. |
 | `caelumora-security/src/lib.rs` | Who may do what, and what may flow where (issues 11, 23, 304, 517): in whose name something is done, what is asked, and who decides. |
 | `caelumora-security/src/memberships.rs` | `Memberships`: what a policy is told of the groups an access list names. |
@@ -838,7 +839,7 @@ is in [ARCHITECTURE.md](ARCHITECTURE.md#crates). A file whose line is empty has 
 | `caelumora-store/src/history.rs` | A history as a store keeps it (issue 379): its chain, which is the truth and only appended to, and beside it what it folds as it is written (`HistoryFold`: the items as they stand and who took part when and where), folded anew from the chain at any time. |
 | `caelumora-store/src/lib.rs` | The stores (issues 93, 323, 517): the entities of every kind behind one checked interface (`EntityStore`), opened from a backend (`Persistence`), and the state, the histories and the transcripts of what runs (`StateStore`). |
 | `caelumora-store/src/memberships.rs` | What the policy learns of actors from the store (issues 23, 286): the group an access list names, with who belongs to it. |
-| `caelumora-store/src/memory.rs` | The backend in memory (issue 446): the documents of every kind and the states by their core (issue 657), for tests and throwaway setups, gone when the process ends. |
+| `caelumora-store/src/memory.rs` | The backend in memory: the documents of every kind and the states by their core, for tests and throwaway setups, gone when the process ends. |
 | `caelumora-store/src/plugin.rs` | How the stores are joined to a program: as the service `stores` of the microkernel, over the backends the plugins bring. |
 | `caelumora-store/src/states.rs` | How a state is put and read by what it declares (issue 657), the same for every backend, over the core of the `StateStore`: a put gathers what each part added and what the chains fold of their new nodes, writes it with the document in one `write`, and marks the state and its parts stored once that returned; a get replays the journal onto the snapshot (`get_document`) and loads every part as far as the state holds it, a chain with what its fold keeps of it. |
 | `caelumora-store/src/suite.rs` | The behaviour every store implementation owes (issue 93): one suite that every backend runs - the `MemoryStore` here, the `JsonFileStore` in `caelumora-store-json` (issue 446), with the feature `test-support` -, so that they can't drift apart. |
@@ -993,3 +994,17 @@ is in [ARCHITECTURE.md](ARCHITECTURE.md#crates). A file whose line is empty has 
 | `caelumora-users/src/lib.rs` | Users: the sources of their identities, the verification of their credentials, their controllers, and the service `users` that makes their manager (`plugin`). |
 | `caelumora-users/src/manager.rs` | `UserManager`: the ordered chain of `UserBackend`s and the one writer of user records. |
 | `caelumora-users/src/plugin.rs` | How the users are joined to a program: as the service `users` of the microkernel, over the backends the plugins bring. |
+
+## caelumora-workspaces
+
+| File | Responsibility |
+|---|---|
+| `caelumora-workspaces/src/controller.rs` | `WorkspaceController`: the one writer of a live workspace in this instance, with its storage. |
+| `caelumora-workspaces/src/lib.rs` | Workspaces, the places where files lie and processes run, as entities; and the service `workspaces` that makes their manager (`plugin`). |
+| `caelumora-workspaces/src/manager.rs` | `WorkspaceManager`: making, deleting, restoring and purging workspaces, stored first, then announced, each with its place in its storage, and handing out their controllers. |
+| `caelumora-workspaces/src/plugin.rs` | How the workspaces are joined to a program: as the service `workspaces` of the microkernel, which makes their manager over the storages the configuration names. |
+| `caelumora-workspaces/src/spec.rs` | `WorkspaceSpec`: what a new workspace should be, as it was asked. |
+| `caelumora-workspaces/src/storage/local.rs` | The `local` storage (issue 251, part A): a directory per workspace under a root on Caelumora's host, read and written by Caelumora itself - or, as the storage `directory` (issue 554), every workspace in the one directory a program of one person was started in. |
+| `caelumora-workspaces/src/storage/local_shell.rs` | The shell of the `local` storage (issue 251): commands run with `bash -c` in the workspace's directory on Caelumora's host, as its user - so it is opt-in (`shell` of the storage) and meant for development, tests, and a program of one person, whose commands are its user's. |
+| `caelumora-workspaces/src/storage/mod.rs` | How a workspace is reached (issue 251, part A): every workspace lies in a storage (`WorkspaceStorage`), which makes and removes the place of a workspace there and hands out its `WorkspaceFiles` - the one handle through which its files are read and written, writing no file larger than its storage takes (`max_file_bytes`, a parameter of the storage). |
+| `caelumora-workspaces/src/storage/processes.rs` | The processes of the workspaces of one storage: each by its workspace, the scope it was started with and its id. |

@@ -19,7 +19,7 @@ use caelumora_api::workspace::files::{
 };
 use caelumora_api::workspace::shell::Shell;
 use caelumora_api::workspace::{StorageError, StorageResult};
-use caelumora_content::local_file::{write_whole, WriteFailure};
+use caelumora_commons::file::{write_whole, WriteFailure};
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::workspace::WorkspaceId;
 use caelumora_factory::Backends;
@@ -76,7 +76,7 @@ impl Params for LocalStorageConfig {
 struct DirectoryStorageConfig {
     /// Where the links that name the workspaces lie: a directory of this storage's own.
     root: PathBuf,
-    /// The directory every workspace made from now on lies in, as it is when the kernel is built:
+    /// The directory every workspace made from now on lies in, as it is when the storage is made:
     /// a workspace made before keeps the one its link names.
     dir: PathBuf,
     /// Whether agents run commands there, as its user, on Caelumora's host.
@@ -152,7 +152,7 @@ enum Placement {
 }
 
 #[derive(Debug)]
-pub(crate) struct LocalStorage {
+struct LocalStorage {
     root: PathBuf,
     placement: Placement,
     /// What a process of its shells is given of the environment.
@@ -170,7 +170,7 @@ impl LocalStorage {
     /// The storage whose workspaces lie under `root`, with a shell if `shell`, its processes
     /// running for `max_run` at most and its files of `max_file_bytes` at most; what may be put
     /// into it at most `destination`, or `public` with a shell and no bound without one.
-    pub(crate) fn new(
+    fn new(
         root: PathBuf,
         shell: bool,
         max_run: Duration,
@@ -483,10 +483,10 @@ mod tests {
     use std::slice;
     use tempfile::TempDir;
 
-    /// The storages of workspaces the kernel brings.
+    /// The storages of workspaces this crate brings.
     fn own() -> Backends<dyn WorkspaceStorage> {
         let mut backends = Backends::new();
-        register_backends("the kernel", &mut backends).unwrap();
+        register_backends("the workspaces", &mut backends).unwrap();
         backends
     }
 

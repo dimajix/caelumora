@@ -51,7 +51,6 @@ use crate::session::testing::SharedStore;
 use crate::session::view::{ChannelView, SessionView, Viewer};
 use crate::session::{self, SessionError, SessionLoop, SessionSpec};
 use crate::testing::checks::{Asking, Check};
-use crate::workspace::WorkspaceController;
 use anyhow::{Error, Result};
 use async_trait::async_trait;
 use bytes::Bytes;
@@ -129,6 +128,8 @@ use caelumora_store::testing::record_users;
 use caelumora_store::{EntityStore, Persistence};
 use caelumora_templates::plugin::TemplatesPlugin;
 use caelumora_users::plugin::UsersPlugin;
+use caelumora_workspaces::plugin::WorkspacesPlugin;
+use caelumora_workspaces::WorkspaceController;
 use futures::stream;
 use futures::StreamExt;
 use serde_json::json;
@@ -452,6 +453,7 @@ impl TestKernel {
         platform.push(Arc::new(ProjectsPlugin));
         platform.push(Arc::new(TemplatesPlugin));
         platform.push(Arc::new(ComponentsPlugin));
+        platform.push(Arc::new(WorkspacesPlugin::new(config.workspaces.clone())));
         platform.push(Arc::new(ContentPlugin::new(config.content.clone())));
         platform.push(Arc::new(StorePlugin::over(store)));
         platform.push(Arc::new(Parts {
@@ -547,6 +549,7 @@ pub async fn kernel_of(
     platform.push(Arc::new(ProjectsPlugin));
     platform.push(Arc::new(TemplatesPlugin));
     platform.push(Arc::new(ComponentsPlugin));
+    platform.push(Arc::new(WorkspacesPlugin::new(config.workspaces.clone())));
     platform.push(Arc::new(ContentPlugin::new(config.content.clone())));
     platform.push(Arc::new(StorePlugin::new(config.persistence.clone())));
     platform.push(Arc::new(KernelPlugin::new(config, plugins, Vec::new())));

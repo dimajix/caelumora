@@ -13,6 +13,7 @@ use anyhow::{anyhow, Result};
 use async_trait::async_trait;
 use caelumora_api::actor::Answering;
 use caelumora_api::logging::envelope_span;
+use caelumora_commons::sync::locked;
 use caelumora_domain::actor::{
     ActorEvent, ActorId, Envelope, Rejection, RequestReason, RetryTarget, SentBy,
 };
@@ -28,7 +29,7 @@ use caelumora_security::{
 };
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::convert::Infallible;
-use std::sync::{self, Arc, Weak};
+use std::sync::{Arc, Weak};
 use tokio::sync::mpsc;
 use tokio::sync::mpsc::Sender;
 use tokio::sync::oneshot;
@@ -74,7 +75,7 @@ impl ChannelLoop {
     /// # Errors
     /// If it ran already: it runs once.
     pub async fn run(&self) -> Result<Infallible> {
-        let taken = self.requests_rx.lock().unwrap_or_else(sync::PoisonError::into_inner).take();
+        let taken = locked(&self.requests_rx).take();
         let mut requests_rx = taken.ok_or_else(|| anyhow!("Channel {} ran already", self.id))?;
         info!("Channel {}/{} is starting", self.channel.name(), self.id);
         let _end = EndOfRun(self);

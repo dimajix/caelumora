@@ -31,6 +31,7 @@ use caelumora_api::actor::Actor;
 use caelumora_api::component::{ComponentFacets, ComponentKind};
 use caelumora_api::component::{ComponentImpl, FactoryError, FactoryResult, Params};
 use caelumora_api::error::RegisteredTwice;
+use caelumora_commons::sync::locked;
 use caelumora_domain::actor::{
     ActorDescription, ActorEvent, ActorId, ActorState, Envelope, RequestReason,
 };
@@ -184,13 +185,13 @@ impl PolicyModerator {
     /// The actors, locked only while they are read or changed, never while
     /// the policy is asked.
     fn actors(&self) -> MutexGuard<'_, ModeratorActors> {
-        self.actors.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+        locked(&self.actors)
     }
 
     /// The messages heard, locked only while they are read or changed,
     /// never while the policy is asked.
     fn heard(&self) -> MutexGuard<'_, VecDeque<Message>> {
-        self.heard.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+        locked(&self.heard)
     }
 
     /// Keeps those of `messages` there is something to hear of

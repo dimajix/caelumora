@@ -12,20 +12,19 @@ pub enum WiringError {
     /// The client asked for an interface it did not declare it uses.
     #[error("{client} did not declare that it uses {interface}")]
     Undeclared { client: String, interface: &'static str },
-    /// The client gathered an extension point it did not declare it needs.
-    #[error("{client} did not declare that it needs {interface}")]
-    Unneeded { client: String, interface: &'static str },
+    /// The client asked for an extension point it did not declare it collects.
+    #[error("{client} did not declare that it collects {interface}")]
+    Uncollected { client: String, interface: &'static str },
     /// The client asked for a binding it did not declare it binds.
     #[error("{client} did not declare that it binds {interface}")]
     Unbound { client: String, interface: &'static str },
-    /// The client uses an extension point or a binding, or needs or binds it too, which its holder
-    /// alone is handed.
-    #[error("{client} may not reach {interface}, held by {holder}")]
-    NotTheHolder { client: String, interface: &'static str, holder: String },
+    /// The client uses, collects or binds an extension point, which its collector alone is handed.
+    #[error("{client} may not reach {interface}, collected by {collector}")]
+    NotTheCollector { client: String, interface: &'static str, collector: String },
     /// No service provides the interface.
     #[error("no service provides {interface}, which {client} asks for")]
     Missing { client: String, interface: &'static str },
-    /// The first is made of the second, by a use or a need, which cannot be made without the
+    /// The first is made of the second, by a use or a collection, which cannot be made without the
     /// first.
     #[error("{first} is made of {second}, which cannot be made without it")]
     Cycle { first: String, second: String },

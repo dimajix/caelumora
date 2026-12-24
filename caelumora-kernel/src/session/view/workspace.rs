@@ -1,10 +1,10 @@
-//! A workspace as a viewer reached it (issue 253): directly, as its access list lets them wherever
-//! they act (issue 23), or - an agent - in a channel in which the session's workspace may be used
-//! (issue 251, decision 10). It is read alone: what is done with its files - reading them, changing
-//! them, running commands, publishing one - its controller does, asking afresh
-//! (`WorkspaceController`, issues 296, 344).
+//! A workspace as a viewer reached it (`WorkspaceView`): directly, as its access list lets them, or
+//! by an agent in a channel in which the session's workspace may be used.
+//!
+//! It is read alone: what is done with its files, such as reading them, changing them, running
+//! commands or publishing one, its controller does, asking afresh (`WorkspaceController`).
 
-use crate::session::view::{EntityView, Views};
+use super::{EntityView, Views};
 use async_trait::async_trait;
 use caelumora_api::reader::ViewResult;
 use caelumora_domain::confidentiality::Classification;
@@ -15,6 +15,7 @@ use caelumora_domain::workspace::{Workspace, WorkspaceId};
 use caelumora_security::{AccessQuestions, Verb, WRITE};
 use caelumora_store::EntityStore;
 
+/// The node of a workspace the viewer may read.
 #[derive(Clone)]
 pub struct WorkspaceView {
     views: Views,
@@ -43,6 +44,7 @@ impl EntityView for WorkspaceView {
 }
 
 impl WorkspaceView {
+    /// Its id.
     pub fn id(&self) -> WorkspaceId {
         self.workspace.id
     }
@@ -62,6 +64,7 @@ impl WorkspaceView {
         self.workspace.description.as_ref()
     }
 
+    /// How it is classified.
     pub fn classification(&self) -> &Classification {
         &self.workspace.classification
     }
@@ -89,6 +92,7 @@ impl WorkspaceView {
             .await
     }
 
+    /// What it is, as the viewer reads it.
     pub async fn snapshot(&self) -> WorkspaceSnapshot {
         let can_change = self.may_change().await;
         let access = match can_change {

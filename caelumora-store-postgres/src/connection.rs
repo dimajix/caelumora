@@ -3,6 +3,7 @@
 
 use crate::PostgresStoreConfig;
 use crate::{DEFAULT_MAX_CONNECTIONS, DEFAULT_SCHEMA};
+use caelumora_commons::sync::locked;
 use caelumora_domain::store::{StoreError, StoreResult};
 use caelumora_domain::value::secret_ref::SecretRef;
 use caelumora_secrets::SecretManager;
@@ -14,7 +15,7 @@ use sqlx::{AssertSqlSafe, Postgres, Transaction};
 use std::collections::HashMap;
 use std::fmt::{self, Debug};
 use std::str::FromStr;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex};
 use tokio::sync::OnceCell;
 use tracing::info;
 
@@ -157,7 +158,7 @@ impl Connections {
         secrets: &Arc<SecretManager>,
     ) -> Arc<Connection> {
         let schema = config.schema.as_deref().unwrap_or(DEFAULT_SCHEMA);
-        let mut made = self.made.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut made = locked(&self.made);
         let connection =
             made.entry((config.url_secret.clone(), schema.to_string())).or_insert_with(|| {
                 let max_connections = config.max_connections.unwrap_or(DEFAULT_MAX_CONNECTIONS);

@@ -5,8 +5,9 @@
 //! the process, so that what is read compares and matches as the constant
 //! does - and a name no code here defines is one nothing waits for.
 
+use caelumora_commons::sync::locked;
 use std::collections::HashSet;
-use std::sync::{Mutex, OnceLock, PoisonError};
+use std::sync::{Mutex, OnceLock};
 
 /// The names read so far.
 static NAMES: OnceLock<Mutex<HashSet<&'static str>>> = OnceLock::new();
@@ -15,8 +16,7 @@ static NAMES: OnceLock<Mutex<HashSet<&'static str>>> = OnceLock::new();
 /// now on. A set of names that grows only with names never read before -
 /// the kinds and changes the instances of a deployment define.
 pub(crate) fn intern(name: &str) -> &'static str {
-    let mut names =
-        NAMES.get_or_init(Mutex::default).lock().unwrap_or_else(PoisonError::into_inner);
+    let mut names = locked(NAMES.get_or_init(Mutex::default));
     if let Some(kept) = names.get(name) {
         return kept;
     }

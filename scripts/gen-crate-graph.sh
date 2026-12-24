@@ -8,14 +8,14 @@
 #
 #   gen-crate-graph.sh [--check] [document]
 #
-# The programs are the crates with a binary. They are left out of the graph, as their arrows would
-# reach every crate; the table names what each depends on directly, said against the graph, and
-# where it takes a crate with other features than its default ones, or only with a feature of its
-# own. The libraries, the crates that stand on both levels and the plugins of `scripts/crates.sh`
-# are drawn as boxes: an arrow from a box stands for the arrows from each crate in it, drawn so
-# where every one of them has it. An optional dependency is dashed and named by the feature that
-# brings it. The crates and the arrows are written in the order of their names, the crates in a box
-# in that of `scripts/crates.sh`.
+# The programs, the crates with a binary, and `commons` of `scripts/crates.sh`, which every crate
+# may link, are left out of the graph, as their arrows would reach every crate. The table names what
+# each program depends on directly, said against the graph, and where it takes a crate with other
+# features than its default ones, or only with a feature of its own. The libraries, the crates that
+# stand on both levels and the plugins of `scripts/crates.sh` are drawn as boxes: an arrow from a
+# box stands for the arrows from each crate in it, drawn so where every one of them has it. An
+# optional dependency is dashed and named by the feature that brings it. The crates and the arrows
+# are written in the order of their names, the crates in a box in that of `scripts/crates.sh`.
 #
 # The document is read from `document`, by default docs/CRATES.md, which is written; the pre-commit
 # hook in .githooks passes a copy of the document as it is staged. With --check nothing is written:
@@ -44,11 +44,12 @@ groups=$(jq -n --arg both "$both_levels" --arg plugins "$plugins" --arg librarie
 # What both parts read of the metadata: the programs, and the crates of the graph with their names.
 common='
     [.packages[] | select(any(.targets[].kind[]; . == "bin")) | .name] as $programs
-    | ([.packages[] | select(.name | IN($programs[]) | not)] | sort_by(.name)) as $crates
+    | ([.packages[] | select(.name | IN($programs[], $commons) | not)] | sort_by(.name)) as $crates
     | [$crates[].name] as $names
 '
 
-graph=$(printf '%s' "$metadata" | jq -r --argjson groups "$groups" "$common"'
+graph=$(printf '%s' "$metadata" | jq -r --arg commons "$commons" --argjson groups "$groups" \
+    "$common"'
     | def node: sub("^caelumora-"; "") | gsub("-"; "_");
     [$crates[] | . as $crate | .dependencies[]
         | select(.kind == null and (.name | IN($names[]))) | . as $dependency
@@ -91,7 +92,7 @@ graph=$(printf '%s' "$metadata" | jq -r --argjson groups "$groups" "$common"'
       "```"
 ')
 
-programs=$(printf '%s' "$metadata" | jq -r "$common"'
+programs=$(printf '%s' "$metadata" | jq -r --arg commons "$commons" "$common"'
     | def words: if length < 2 then join("") else (.[:-1] | join(", ")) + " and " + .[-1] end;
       def code: map("`" + . + "`");
       def taken: (if .uses_default_features | not then

@@ -447,7 +447,7 @@ mod tests {
     use caelumora_kernel::session::view::Viewer;
     use caelumora_kernel::session::SessionLoop;
     use caelumora_kernel::testing::{participant_runtime_in, permissions, World};
-    use caelumora_kernel::workspace::WorkspaceSpec;
+    use caelumora_workspaces::WorkspaceSpec;
     use futures::stream;
     use std::fs;
     use std::sync::Arc;

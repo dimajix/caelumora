@@ -59,7 +59,7 @@ impl Plugin for SecretsPlugin {
         "secrets"
     }
 
-    /// Registers the service `secrets`, which gathers the backends of the secrets the plugins
+    /// Registers the service `secrets`, which collects the backends of the secrets the plugins
     /// bring.
     fn register(&self, builder: &mut PluginBuilder<'_>) -> Result<(), WiringError> {
         let service = match &self.vaults {
@@ -76,8 +76,8 @@ impl Plugin for SecretsPlugin {
                 .provides::<SecretManager>(Reach::SERVICES)
             }
         };
-        // Given secrets, too, hold the backends the plugins bring, which they leave unused.
-        builder.service(service.needs::<dyn BackendFactories<dyn SecretBackend>>())
+        // Given secrets, too, collect the backends the plugins bring, which they leave unused.
+        builder.service(service.collects::<dyn BackendFactories<dyn SecretBackend>>())
     }
 }
 
@@ -86,13 +86,13 @@ impl Plugin for SecretsPlugin {
 /// backend given the policies.
 ///
 /// # Errors
-/// As `Wiring::get` and `Wiring::all`; if a type of backend is brought twice, a vault cannot be
-/// made, or the vaults cannot be used together.
+/// As `Wiring::get` and `Wiring::collected`; if a type of backend is brought twice, a vault cannot
+/// be made, or the vaults cannot be used together.
 fn configured(wiring: &Wiring<'_>, config: &SecretsConfig) -> Result<SecretManager, WiringError> {
-    let plugins = wiring.all::<dyn BackendFactories<dyn SecretBackend>>()?;
+    let plugins = wiring.collected::<dyn BackendFactories<dyn SecretBackend>>()?;
     let mut backends = Backends::new();
     register_backends("the secrets", &mut backends)
-        .and_then(|()| backends.gather(&plugins))
+        .and_then(|()| backends.collect(&plugins))
         .map_err(|e| wiring.failed(e))?;
     let policies = wiring.get::<Policies>()?;
     let services = TypeMap::empty()
@@ -123,6 +123,7 @@ fn register_backends(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use caelumora_commons::error::describe_chain;
     use caelumora_domain::config::{BackendConfig, VaultConfig};
     use caelumora_domain::secret::{SecretError, SecretResult};
     use caelumora_domain::security::testing::user;
@@ -134,7 +135,6 @@ mod tests {
     use serde::Deserialize;
     use serde_json::{json, Value};
     use std::env::{remove_var, set_var};
-    use std::error::Error;
     use std::fs;
     use std::sync::Mutex;
 
@@ -241,21 +241,10 @@ mod tests {
         plugins.extend(brings);
         plugins.push(Arc::new(secrets));
         let wired = MicrokernelBuilder::new().with_platform(plugins).build();
-        let wired = wired.map_err(|e| told(&e))?;
-        wired.open().await.map_err(|e| told(&e))?;
+        let wired = wired.map_err(|e| describe_chain(&e))?;
+        wired.open().await.map_err(|e| describe_chain(&e))?;
         let secrets = used.lock().unwrap().take();
         Ok(secrets.expect("the secrets are used once the services are made"))
-    }
-
-    /// `error` and its causes, one after the other.
-    fn told(error: &dyn Error) -> String {
-        let mut told = error.to_string();
-        let mut cause = error.source();
-        while let Some(error) = cause {
-            told = format!("{told}: {error}");
-            cause = error.source();
-        }
-        told
     }
 
     /// The plugin of the vaults `vaults`, each of its name and the backend of its type and

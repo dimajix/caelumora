@@ -1,16 +1,14 @@
 //! `WorkspaceController`: the one writer of a live workspace in this instance, with its storage.
 
-use crate::session::view::{channel_reading, ReadingBasis};
-use crate::workspace::reaper::scope_of;
-use crate::workspace::require_classification;
-use crate::workspace::storage::WorkspaceStorage;
+use crate::require_classification;
+use crate::storage::WorkspaceStorage;
 use async_trait::async_trait;
 use caelumora_api::error::StorageGone;
 use caelumora_api::workspace::files::{WorkspaceFiles, WorkspaceFilesReader};
 use caelumora_api::workspace::shell::Shell;
 use caelumora_api::workspace::{WorkspaceError, WorkspaceResult};
 use caelumora_domain::actor::ActorId;
-use caelumora_domain::channel::Channel;
+use caelumora_domain::channel::{Channel, ChannelId};
 use caelumora_domain::confidentiality::{Classification, Place, Reading};
 use caelumora_domain::privacy::SessionPrivacy;
 use caelumora_domain::scope::Scope;
@@ -22,9 +20,21 @@ use caelumora_entity::controller::{ControllerLoader, SharedController};
 use caelumora_entity::document::{LiveDocument, NamedGroups};
 use caelumora_entity::lifecycle::Lifecycle;
 use caelumora_factory::NamedBackends;
+use caelumora_security::confidentiality::{channel_reading, ReadingBasis};
 use caelumora_security::{AccessQuestions, Policies, SecurityContext, Verb, WRITE};
 use std::sync::Arc;
 use tracing::warn;
+use uuid::Uuid;
+
+/// The scope of the shell a workspace has in channel `id`: a process is its channel's.
+pub fn scope_of(id: ChannelId) -> String {
+    id.to_string()
+}
+
+/// The channel the scope `scope` is the scope of; `None` for one that is no channel's.
+pub fn channel_of(scope: &str) -> Option<ChannelId> {
+    scope.parse::<Uuid>().ok().map(ChannelId::from)
+}
 
 /// The live workspace in this instance (issue 344), shared by everything that uses it - a workspace
 /// of its owner's or the global scope may be attached to several sessions, and is used directly
@@ -226,7 +236,7 @@ impl WorkspaceController {
 
     /// The workspace, if whoever `ctx` acts for may use it in `channel` of `session` for what
     /// `need` asks: if they may read the session (`GetSession`) and the channel as a whole
-    /// (`session::view::channel_reading`), it is usable there (`usable_in`), and, to change its
+    /// (`confidentiality::channel_reading`), it is usable there (`usable_in`), and, to change its
     /// files, its list lets them (`WriteWorkspace`). An agent reads the channel from the one it
     /// acts in, a user by their roles; who reads only what of it was released acts nowhere in it.
     ///

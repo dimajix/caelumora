@@ -3,6 +3,7 @@
 
 use crate::locks::{carry_out, ProcedureId, Table};
 use crate::{Procedure, ProcedureError, SessionLeases};
+use caelumora_commons::sync::locked;
 use std::any;
 use std::sync;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -68,7 +69,7 @@ impl ProcedureExecutor {
         }
         let (answer, answered) = oneshot::channel();
         {
-            let admitting = self.admitting.lock().unwrap_or_else(sync::PoisonError::into_inner);
+            let admitting = locked(&self.admitting);
             if !*admitting {
                 return Err(ProcedureError::ShuttingDown.into());
             }
@@ -93,7 +94,7 @@ impl ProcedureExecutor {
         last: P,
         within: Duration,
     ) -> Option<Result<P::Output, P::Error>> {
-        *self.admitting.lock().unwrap_or_else(sync::PoisonError::into_inner) = false;
+        *locked(&self.admitting) = false;
         self.tasks.close();
         let id = self.next_id();
         let ending = async {

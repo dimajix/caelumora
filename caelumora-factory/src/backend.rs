@@ -107,15 +107,15 @@ impl<T: ?Sized + 'static> Backends<T> {
         }
     }
 
-    /// Registers what each of `gathered` brings, each as the plugin it names, in their order.
+    /// Registers what each of `collected` brings, each as the plugin it names, in their order.
     ///
     /// # Errors
     /// `RegisteredTwice` if one brings a type registered already: the first is kept.
-    pub fn gather(
+    pub fn collect(
         &mut self,
-        gathered: &[(&str, Arc<dyn BackendFactories<T>>)],
+        collected: &[(&str, Arc<dyn BackendFactories<T>>)],
     ) -> Result<(), RegisteredTwice> {
-        for (plugin, factories) in gathered {
+        for (plugin, factories) in collected {
             factories.register(&format!("the plugin {plugin}"), self)?;
         }
         Ok(())
@@ -211,7 +211,7 @@ impl<T: ?Sized + 'static> Backends<T> {
 }
 
 /// The factories of backends of the service served by `T` that a plugin brings: what it provides
-/// to that service, which gathers them (`Backends::gather`).
+/// to that service, which collects them (`Backends::collect`).
 pub trait BackendFactories<T: ?Sized>: Send + Sync {
     /// Registers each with `backends`, as `origin`.
     ///
@@ -417,22 +417,22 @@ mod tests {
     }
 
     #[test]
-    fn what_plugins_bring_is_gathered_as_theirs_in_their_order() {
-        let gathered = |plugins: &[(&'static str, &'static str)]| {
-            let gathered: Vec<_> = plugins
+    fn what_plugins_bring_is_collected_as_theirs_in_their_order() {
+        let collected = |plugins: &[(&'static str, &'static str)]| {
+            let collected: Vec<_> = plugins
                 .iter()
                 .map(|&(plugin, greeting)| {
                     (plugin, Arc::new(Greets(greeting)) as Arc<dyn BackendFactories<dyn Greeter>>)
                 })
                 .collect();
             let mut backends = Backends::new();
-            backends.gather(&gathered).map(|()| backends)
+            backends.collect(&collected).map(|()| backends)
         };
-        let backends = gathered(&[("first", "hello")]).unwrap();
+        let backends = collected(&[("first", "hello")]).unwrap();
         let config = BackendConfig::new("local", json!({}));
         let made = backends.make_one("greeter", "front", &config, &TypeMap::empty());
         assert_eq!(made.unwrap().greet(), "hello", "the plugin's");
-        let refused = gathered(&[("first", "hello"), ("second", "again")]).map(drop);
+        let refused = collected(&[("first", "hello"), ("second", "again")]).map(drop);
         assert_eq!(
             refused.expect_err("the first plugin's").to_string(),
             "The backend 'local' of Greeter is registered by the plugin first and again by the \

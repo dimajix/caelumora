@@ -2,10 +2,11 @@
 //! model call gives a model every image of its context again, which is read from a storage once.
 
 use bytes::Bytes;
+use caelumora_commons::sync::locked;
 use caelumora_domain::content::ContentRef;
 use caelumora_domain::digest::Digest;
 use std::collections::HashMap;
-use std::sync::{Mutex, PoisonError};
+use std::sync::Mutex;
 
 /// The content of attachments by their storage, key and digest - the digest too, so that a
 /// reference to other bytes than those held is never answered with them -, held within a budget of
@@ -36,7 +37,7 @@ impl ContentCache {
 
     /// The content `attachment` refers to, if held - used now.
     pub fn get(&self, attachment: &ContentRef) -> Option<Bytes> {
-        let mut held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut held = locked(&self.held);
         held.uses += 1;
         let now = held.uses;
         let (content, used) = held.entries.get_mut(&at(attachment))?;
@@ -51,7 +52,7 @@ impl ContentCache {
         if size > self.budget {
             return;
         }
-        let mut held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut held = locked(&self.held);
         held.uses += 1;
         let now = held.uses;
         if let Some((replaced, _)) = held.entries.insert(at(attachment), (content, now)) {
@@ -72,7 +73,7 @@ impl ContentCache {
 
     /// Lets go of everything held under keys beginning with `prefix`, in any storage.
     pub fn forget_under(&self, prefix: &str) {
-        let mut held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut held = locked(&self.held);
         let mut freed = 0;
         held.entries.retain(|(_, key, _), (content, _)| {
             let keep = !key.starts_with(prefix);

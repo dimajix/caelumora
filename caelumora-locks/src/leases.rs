@@ -3,11 +3,12 @@
 //! shared by whoever needs it - a session's run, and every procedure that locks it.
 
 use crate::ProcedureError;
+use caelumora_commons::sync::locked;
 use caelumora_domain::session::SessionId;
 use caelumora_domain::store::StoreResult;
 use std::collections::HashMap;
 use std::fmt::{self, Debug};
-use std::sync::{Arc, Mutex, PoisonError, Weak};
+use std::sync::{Arc, Mutex, Weak};
 
 /// Leases sessions against the other processes that share the stores: a session runs in one
 /// process, and no other starts, deletes, restores or purges it meanwhile.
@@ -76,7 +77,7 @@ impl SessionLeases {
     /// that cannot be asked.
     pub fn lease(&self, id: SessionId) -> Result<Option<Arc<SessionLease>>, ProcedureError> {
         let Some(locks) = &self.locks else { return Ok(None) };
-        let mut held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut held = locked(&self.held);
         held.retain(|_, lease| lease.strong_count() > 0);
         if let Some(lease) = held.get(&id).and_then(Weak::upgrade) {
             return Ok(Some(lease));
@@ -95,7 +96,7 @@ impl SessionLeases {
     /// Releases `leases`, under the lock that `lease` finds them by, so that a lease let go by its
     /// last keeper is gone - its file closed, say - before anyone here takes it anew.
     pub fn release(&self, leases: impl IntoIterator<Item = Arc<SessionLease>>) {
-        let held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
+        let held = locked(&self.held);
         leases.into_iter().for_each(drop);
         drop(held);
     }

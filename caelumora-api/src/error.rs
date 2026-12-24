@@ -6,17 +6,17 @@
 //! is taken (`RegisteredTwice`). Some errors are written to be read by users: they name the
 //! component, the endpoint or the entity that failed, and nothing that must not be disclosed.
 //! Others, like a store backend failure, may carry file paths or other internals and belong in the
-//! log only (`user_message`). An error's chain of causes is described as one line
-//! (`describe_chain`), a failed request's without the URL its client writes into it
-//! (`describe_request_error`).
+//! log only (`user_message`). A failed request's chain of causes is described as one line without
+//! the URL its client writes into it (`describe_request_error`).
 
-pub use caelumora_factory::{describe_chain, RegisteredTwice, StorageGone};
+pub use caelumora_factory::{RegisteredTwice, StorageGone};
 
 use crate::command::CommandError;
 use crate::component::ComponentError;
 use crate::model::ModelError;
 use crate::reader::ViewError;
 use crate::workspace::{StorageError, WorkspaceError};
+use caelumora_commons::error::describe_chain;
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::content::ContentId;
 use caelumora_domain::prompt_catalogue::PromptError;

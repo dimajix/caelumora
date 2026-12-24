@@ -6,6 +6,7 @@ use crate::session::moderator::{ResponderPolicy, Undecided};
 use async_trait::async_trait;
 use caelumora_api::component::{ComponentFacets, ComponentKind};
 use caelumora_api::error::RegisteredTwice;
+use caelumora_commons::sync::locked;
 use caelumora_domain::actor::{ActorDescription, ActorId, Envelope};
 use caelumora_domain::message::Message;
 use caelumora_security::SecurityContext;
@@ -28,8 +29,7 @@ impl ResponderPolicy for RoundRobinPolicy {
         _messages: &[Message],
         candidates: Vec<ActorDescription>,
     ) -> Result<Vec<ActorId>, Undecided> {
-        let mut next_agent_index =
-            self.next_agent_index.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let mut next_agent_index = locked(&self.next_agent_index);
         let mut candidates: Vec<ActorId> =
             candidates.into_iter().map(|candidate| candidate.id).collect();
         if candidates.is_empty() {

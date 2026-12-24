@@ -34,7 +34,6 @@ use crate::lock::KernelExecutor;
 use crate::session::channel::ChannelLoop;
 use crate::session::command::CommandExecutor;
 use crate::session::view::{Viewer, Views};
-use crate::workspace::{WorkspaceController, WorkspaceManager};
 use anyhow::{anyhow, Result};
 use arc_swap::ArcSwapOption;
 use caelumora_api::component::ComponentError;
@@ -58,6 +57,7 @@ use caelumora_events::bus::{EventBus, EventSubscription, Following, Subscription
 use caelumora_locks::{ProcedureError, Uncovered};
 use caelumora_security::confidentiality::{ConfidentialityPolicy, ConfidentialityQuestions};
 use caelumora_security::{Policies, SecurityContext};
+use caelumora_workspaces::{WorkspaceController, WorkspaceManager};
 use dashmap::DashMap;
 use std::convert::Infallible;
 use std::sync::Arc;

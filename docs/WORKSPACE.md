@@ -22,14 +22,17 @@ used within it alone, and deleted, restored and purged with it, its files too - 
 storage `directory`, which are the person's own and stay -; one in its owner's scope or the global
 one outlives every session that uses it.
 
-The `WorkspaceManager` makes, deletes, restores and purges workspaces, and is the only code that
-makes and removes their places in the storages; what a workspace is - its name, description,
-classification and access list - its `WorkspaceController` changes (see
-[STORAGE.md](STORAGE.md#controllers)). It also finds one by its name or makes it (`find_or_create`),
-for a template and for the terminal program: one made by another meanwhile is looked up once more,
-and one of that name in another storage is neither reused nor replaced (`InAnotherStorage`). A
-workspace is made with its place in the storage and purged with it, the place first, so that a place
-that cannot be removed leaves the document for the next purge.
+The `WorkspaceManager` of the service `workspaces` (`caelumora-workspaces`, `WorkspacesPlugin`)
+makes, deletes, restores and purges workspaces, and is the only code that makes and removes their
+places in the storages. The service makes it over the lifecycle of workspaces and the storages the
+configuration names, and provides the manager, the lifecycle and the storages to the services, of
+which the kernel takes them. What a workspace is - its name, description, classification and access
+list - its `WorkspaceController` changes (see [STORAGE.md](STORAGE.md#controllers)). The manager
+also finds one by its name or makes it (`find_or_create`), for a template and for the terminal
+program: one made by another meanwhile is looked up once more, and one of that name in another
+storage is neither reused nor replaced (`InAnotherStorage`). A workspace is made with its place in
+the storage and purged with it, the place first, so that a place that cannot be removed leaves the
+document for the next purge.
 
 ## In a session
 
@@ -99,15 +102,15 @@ storage's key is resolved through its vault in the system's name, since the stor
 operator's, to be sent to the storage's origin.
 
 A storage is a backend (issue 324, see [CONFIGURATION.md](CONFIGURATION.md#backends)): it is made by
-the factory registered for its `type`, which reads and checks its parameters. The kernel brings
-`local` and `directory`, registered by `storage::register_backends` beside their code in
-`caelumora-kernel/src/workspace/storage/`, which tests, development and the terminal program need.
+the factory registered for its `type`, which reads and checks its parameters. The service
+`workspaces` brings `local` and `directory`, registered by `storage::register_backends` beside their
+code in `caelumora-workspaces/src/storage/`, which tests, development and the terminal program need.
 The two Open Terminal storages are the plugin `caelumora-open-terminal` (issue 327), which the
 programs list; the Docker one, with `bollard`, is behind its feature `docker`, on by default, so
 that a deployment with one shared instance builds without it. Another sandbox - a pod, a remote
 machine - is added the same way, by a plugin that registers a `WorkspaceStorage` of its own.
 
-What a storage has to offer is the public API of `caelumora_kernel::workspace::storage`, with the
+What a storage has to offer is the public API of `caelumora_workspaces::storage`, with the
 handles of `caelumora_api::workspace` it hands out:
 
 *   a `WorkspaceStorage`: making and removing the place of a workspace, its `WorkspaceFiles` for
@@ -117,7 +120,7 @@ handles of `caelumora_api::workspace` it hands out:
 *   the `WorkspaceFiles` it hands out, a `WorkspaceFilesReader` besides, on `WorkspacePath`s, with
     files as `ByteStream`s and its failures as `StorageError`s;
 *   the processes of its storage, kept in `Processes` by what its shells keep of each (`Process`),
-    so that they are listed and forgotten as the kernel's are;
+    so that they are listed and forgotten as those of `local` are;
 *   its parameter `max_run_secs`, read with `default_max_run_secs` and checked with
     `check_max_run_secs` in the `Params::check` of its parameters, so that every storage bounds its
     processes alike.
@@ -146,7 +149,7 @@ it does not keep a process in it.
 
 A storage may have a `Shell`, which the storage hands out itself, not its `WorkspaceFiles`:
 processes started in the workspace, followed by what they print and killed with everything they
-started. A shell is made for one scope - for the kernel, the channel - and sees only the processes
+started. A shell is made for one scope, that of a channel, and sees only the processes
 started under it. A storage knows the processes it started, so that none is started past it, and
 ends one when told, without asking anything. Agents start commands with their tool, people with
 `/workspace run` (see [COMMANDS.md](COMMANDS.md#a-command-run-in-the-workspace)), both through the
@@ -160,17 +163,17 @@ the channel leaves its process to the participants who remain. Whoever ends a pr
 shell bound to the channel (`WorkspaceController::shell_in`), so that who may end a process is who
 could have started it there.
 
-A process nobody ends is ended by the kernel:
+A process nobody ends is ended by its storage or by the kernel, which runs the sessions:
 
-*   once it ran for its storage's `max_run_secs`;
-*   once its session is stopped, or its workspace purged - removing a place ends the processes in it
-    first;
-*   once nobody may run it any longer where it was started. The `ProcessReaper`, woken by the events
-    that can change who may use a workspace in a channel and besides every minute, asks for each
-    process whether some current participant of its channel could start it there, of the session
-    and the channel as they are stored. It resolves the participants as a starting channel does
-    (`ActorDirectory`): a deleted agent counts no longer, nor one that cannot be run, such
-    as an agent whose personality is gone. It asks in each one's context with the kernel as
+*   by its storage once it ran for the storage's `max_run_secs`, or once its workspace is purged,
+    since removing a place ends the processes in it first;
+*   by the kernel once its session is stopped;
+*   by the kernel once nobody may run it any longer where it was started. The `ProcessReaper`, woken
+    by the events that can change who may use a workspace in a channel and besides every minute,
+    asks for each process whether some current participant of its channel could start it there, of
+    the session and the channel as they are stored. It resolves the participants as a starting
+    channel does (`ActorDirectory`): a deleted agent counts no longer, nor one that cannot be run,
+    such as an agent whose personality is gone. It asks in each one's context with the kernel as
     initiator. A process whose question cannot be answered for now, the store failing, is kept. It
     also ends the processes of a stopped session.
 

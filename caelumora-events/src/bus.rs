@@ -1,6 +1,7 @@
 //! The event bus: what happens to entities, delivered to each subscriber that follows it and may
 //! read it, in the order it was published.
 
+use caelumora_commons::sync::locked;
 use caelumora_domain::agent::{Agent, AgentId};
 use caelumora_domain::channel::{Channel, Participant};
 use caelumora_domain::confidentiality::Classification;
@@ -11,7 +12,7 @@ use caelumora_domain::session::SessionId;
 use caelumora_domain::user::{User, UserId, UserProfile};
 use caelumora_security::confidentiality::may_reach_each;
 use caelumora_security::{ActionType, Policies, SecurityContext};
-use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 #[cfg(any(test, feature = "test-support"))]
 use tokio::sync::broadcast::error::{RecvError, TryRecvError};
@@ -171,7 +172,7 @@ impl Dispatcher {
     /// The subscriptions, held only while they are read or changed, never
     /// while the policy is asked.
     fn subscribers(&self) -> MutexGuard<'_, Vec<Subscriber>> {
-        self.subscribers.lock().unwrap_or_else(PoisonError::into_inner)
+        locked(&self.subscribers)
     }
 
     /// Has the subscription that sends with `tx` receive the events of

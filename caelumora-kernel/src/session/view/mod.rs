@@ -50,6 +50,7 @@ mod session;
 mod template;
 #[cfg(test)]
 pub(crate) mod testing;
+mod workspace;
 
 pub use agent::AgentView;
 pub use channel::{ChannelView, ParticipantView};
@@ -58,9 +59,9 @@ pub use entity::EntityView;
 pub use group::GroupView;
 pub use project::ProjectView;
 pub use reach::Reached;
-pub(crate) use reach::{channel_reading, ReadingBasis};
 pub use session::SessionView;
 pub use template::TemplateView;
+pub use workspace::WorkspaceView;
 
 use crate::component::ComponentRegistry;
 use crate::kernel::Kernel;
@@ -68,7 +69,6 @@ use crate::session::actor::OutboxManager;
 use crate::session::attachment::AttachmentManager;
 use crate::session::channel::{ActorDirectory, ChannelStates, Participation, UserChannelStates};
 use crate::session::{Found, SessionLoop, SessionRegister};
-use crate::workspace::WorkspaceManager;
 use caelumora_api::component::Services;
 use caelumora_api::reader::{ViewError, ViewResult};
 use caelumora_domain::agent::Personality;
@@ -87,6 +87,7 @@ use caelumora_security::{AccessPolicy, AccessQuestions, Policies, SecurityContex
 use caelumora_store::history::HistoryStore;
 use caelumora_store::transcript::TranscriptStore;
 use caelumora_store::{Deleted, EntityStore, EntityStores, StateStore};
+use caelumora_workspaces::WorkspaceManager;
 use std::fmt;
 use std::fmt::Debug;
 use std::iter;

@@ -20,7 +20,7 @@
 //! A storage is a backend (issue 324): it is made by the factory registered for its type - `local`
 //! and `directory` here (`register_backends`), others by a plugin, such as the Open Terminal
 //! storages of `caelumora-open-terminal` (issue 327) -, from its parameters, which that factory
-//! reads and checks. What a storage outside the kernel has to offer is this module's public API: a
+//! reads and checks. What a storage outside this crate has to offer is this module's public API: a
 //! `WorkspaceStorage` with its `WorkspaceFiles`, `WorkspaceFilesReader` and `Shell` - the handles
 //! it hands out, which are the API's (`caelumora_api::workspace`, issue 516) -, the processes of
 //! its storage kept in `Processes`, and its `max_run_secs` and `max_file_bytes` checked as
@@ -140,7 +140,7 @@ pub fn check_max_run_secs(secs: u64) -> FactoryResult<()> {
     Ok(())
 }
 
-/// Registers the storages of workspaces the kernel brings with `backends`: `local` and
+/// Registers the storages of workspaces this crate brings with `backends`: `local` and
 /// `directory`.
 ///
 /// # Errors
@@ -153,7 +153,7 @@ pub(crate) fn register_backends(
 }
 
 /// The places of the workspaces, in the storages of workspaces by their names. A type of its own
-/// so that the kernel may implement `Dependent` for them: the storages by their names are the
+/// so that this crate may implement `Dependent` for them: the storages by their names are the
 /// factory's, and a workspace is the domain's.
 pub(crate) struct WorkspacePlaces {
     storages: Arc<NamedBackends<dyn WorkspaceStorage>>,

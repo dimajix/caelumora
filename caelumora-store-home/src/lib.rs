@@ -15,6 +15,7 @@ pub use definitions::{
     DefinitionFiles, DefinitionProblem, DefinitionProblemKind, FileFormat, Identity,
 };
 
+use caelumora_commons::sync::write_locked;
 use caelumora_domain::session::SessionId;
 use caelumora_domain::store::{EntityKind, StoreResult, Stored};
 use caelumora_locks::{SessionLease, SessionLocks};
@@ -31,7 +32,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::fs::{self, TryLockError};
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, PoisonError, RwLock};
+use std::sync::{Arc, RwLock};
 
 /// The name of the backends of this crate, of the stores (`HomeStore`) and of the content
 /// (`HomeContent`), as a configuration names them.
@@ -126,7 +127,7 @@ impl PersistenceBackend for HomeStore {
         kind: EntityKind,
         document_of: DocumentOf,
     ) -> StoreResult<Arc<dyn DocumentStorage>> {
-        let mut all = self.documents.write().unwrap_or_else(PoisonError::into_inner);
+        let mut all = write_locked(&self.documents);
         if let Some(storage) = all.get(&kind) {
             return Ok(Arc::<FileDocuments>::clone(storage));
         }

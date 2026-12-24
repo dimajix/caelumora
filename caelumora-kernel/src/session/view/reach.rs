@@ -1,19 +1,19 @@
-//! The rule of reaching (issues 133, 164, 264, 304): how a viewer reads a channel
-//! (`channel_reading`, by a `ReadingBasis`), what may be copied into an agent's place, and what an
-//! edge leads to wherever it points - there, gone, or never there (`Reached`); and, no edge, the
-//! privacy a session has now, by which an agent's memory of another session is recalled.
+//! Where an edge of the views leads (`Reached`): to what is there, to what is gone, or to what was
+//! never there.
+//!
+//! The views also find here what may be copied into an agent's place, and the privacy a session
+//! has now, by which an agent's memory of another session is recalled.
 
 use super::{ChannelView, SessionView, Views};
 use caelumora_api::reader::{ViewError, ViewResult};
-use caelumora_domain::channel::{Channel, ChannelId};
-use caelumora_domain::confidentiality::{Place, Reading};
+use caelumora_domain::channel::ChannelId;
+use caelumora_domain::confidentiality::Place;
 use caelumora_domain::privacy::SessionPrivacy;
 use caelumora_domain::removal::Removal;
-use caelumora_domain::security::SecurityAttributes;
 use caelumora_domain::session::{Session, SessionId};
 use caelumora_domain::store::StoreResultExt;
 use caelumora_security::confidentiality::ConfidentialityQuestions;
-use caelumora_security::{AccessQuestions, Policies, SecurityContext, Verb};
+use caelumora_security::{AccessQuestions, SecurityContext, Verb};
 use caelumora_store::Deleted;
 use std::fmt::Debug;
 use std::sync::Arc;
@@ -130,54 +130,6 @@ impl Views {
     }
 }
 
-/// How someone reads a channel (issue 133): an agent from its own place -
-/// its channel, the classification it reads at, its session's privacy -,
-/// a user by what the roles of their context clear them for.
-#[derive(Debug, Clone, Copy)]
-pub(crate) enum ReadingBasis<'a> {
-    From(&'a Place),
-    Cleared,
-}
-
-impl<'a> ReadingBasis<'a> {
-    /// Reading from `from`, for whoever reads from a place as an agent does, and by clearance
-    /// otherwise: the one rule by which the basis of a reading is chosen.
-    pub fn of(from: Option<&'a Place>) -> Self {
-        from.map_or(Self::Cleared, Self::From)
-    }
-}
-
-/// How `context` may read the channel with `channel` attributes, which lies `at` its place (issues
-/// 133, 264, 296, 304, 655): not at all if it may not read it (`GetChannel`, the `AccessPolicy`'s).
-/// Beyond that, as the `ConfidentialityPolicy` decides, by one rule for every reader: whoever reads
-/// within a bound that admits the channel's classification reads it as a whole, and otherwise in
-/// part, what of it the bound admits (`Reading`, issue 421) - a release holds for every reader.
-/// The basis chooses the bound: an agent reading from its place reads what may be copied into that
-/// place, a user what they are cleared for. What the views reach a channel by, and - read as a
-/// whole - what an operation in a channel asks before it acts there (`reaches`).
-pub(crate) async fn channel_reading(
-    policies: &Policies,
-    context: &SecurityContext,
-    channel: &SecurityAttributes,
-    at: &Place,
-    basis: ReadingBasis<'_>,
-) -> Option<Reading> {
-    if !policies.access_policy().may::<Channel>(context, Verb::Get, channel).await {
-        return None;
-    }
-    let confidentiality = policies.confidentiality();
-    let bound = match basis {
-        ReadingBasis::From(from) => {
-            confidentiality.copyable_information(context, at.channel, &at.session, from)
-        }
-        ReadingBasis::Cleared => confidentiality.cleared_reading(context),
-    };
-    Some(match bound.admits(&at.classification, confidentiality.compartments()) {
-        true => Reading::Whole,
-        false => bound,
-    })
-}
-
 /// Where an edge leads (issue 164): to what is there, to what was there and
 /// was deleted - by whom and when - or, as far as the viewer may know, to
 /// nothing that ever was.
@@ -212,6 +164,7 @@ mod tests {
     use caelumora_domain::channel::testing::main_channel;
     use caelumora_domain::channel::{Channel, ChannelState, Participant};
     use caelumora_domain::confidentiality::Classification;
+    use caelumora_domain::confidentiality::Reading;
     use caelumora_domain::history::{Audience, HistoryPage, Recorded};
     use caelumora_domain::message::testing::make_message;
     use caelumora_domain::message::MessageRole;

@@ -3,7 +3,7 @@
 //! (`run`, issue 645) -, and how running one is called (`RUN_COMMAND`, `run_description`), shown
 //! (`SHELL_PRESENTATION`) and answered - by its `ProcessState` with the end of its output
 //! (`ProcessState::keeping_last`, by default `MAX_OUTPUT_BYTES`), read back by `process_state`; how
-//! it is served is the kernel's (`caelumora_kernel::workspace::storage`).
+//! it is served is the storages' (`caelumora_workspaces::storage`).
 
 use super::{StorageError, StorageResult};
 use crate::end_on_drop::EndOnDrop;

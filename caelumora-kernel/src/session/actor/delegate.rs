@@ -6,6 +6,7 @@ use anyhow::Result;
 use async_trait::async_trait;
 use caelumora_api::actor::{Actor, Answering};
 use caelumora_api::transport::{EventReceiver, EventSender};
+use caelumora_commons::sync::locked;
 use caelumora_domain::actor::{ActorEvent, ActorId, Envelope, EventContext};
 use caelumora_domain::channel::{
     Brief, BriefStage, ChannelId, Delegation, GivenBack, Outcome, ThreadId,
@@ -114,7 +115,7 @@ impl DelegateActor {
     }
 
     fn delegation(&self) -> sync::MutexGuard<'_, Delegation> {
-        self.delegation.lock().unwrap_or_else(sync::PoisonError::into_inner)
+        locked(&self.delegation)
     }
 
     /// The open brief, if one is.

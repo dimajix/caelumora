@@ -319,12 +319,10 @@ impl AgentManager {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use async_trait::async_trait;
     use caelumora_domain::actor::ActorId;
     use caelumora_domain::agent::testing::make_personality;
     use caelumora_domain::event::{EventPublisher, GlobalEvent};
     use caelumora_domain::role::RoleId;
-    use caelumora_domain::scope::Scope;
     use caelumora_domain::security::SecurityAttributes;
     use caelumora_domain::session::{Session, SessionId};
     use caelumora_domain::testing::eventually;
@@ -332,21 +330,12 @@ mod tests {
     use caelumora_domain::user::{User, UserId, UserUpdateEvent};
     use caelumora_domain::value::name::Name;
     use caelumora_entity::controller::SharedController;
+    use caelumora_entity::testing::UniversalHolders;
     use caelumora_security::OwnershipPolicy;
     use caelumora_store::testing::stored_agent;
     use caelumora_store::{EntityStores, Persistence};
     use std::time::Duration;
     use tokio::time;
-
-    /// Holders that hold every scope: what lies in a scope is not what these tests are about.
-    struct UniversalHolders;
-
-    #[async_trait]
-    impl ScopeHolders for UniversalHolders {
-        async fn require_held(&self, _: &SecurityContext, _: &Scope) -> StoreResult<()> {
-            Ok(())
-        }
-    }
 
     /// A manager of agents in the stores of `policies`, with those stores and the bus it follows.
     fn manager_checked_by(policies: &Policies) -> (EntityStores, Arc<EventBus>, AgentManager) {

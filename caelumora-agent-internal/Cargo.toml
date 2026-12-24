@@ -9,6 +9,7 @@ caelumora-domain.workspace = true
 caelumora-api.workspace = true
 caelumora-agent-body.workspace = true
 caelumora-kernel = { workspace = true, optional = true }
+caelumora-workspaces = { workspace = true, optional = true }
 anyhow.workspace = true
 thiserror.workspace = true
 uuid = { workspace = true, features = ["serde"] }
@@ -27,6 +28,7 @@ tracing.workspace = true
 test-support = [
     "dep:caelumora-kernel",
     "caelumora-kernel/test-support",
+    "dep:caelumora-workspaces",
     "caelumora-domain/test-support",
     "caelumora-agent-body/test-support",
 ]

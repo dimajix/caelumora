@@ -1,6 +1,6 @@
 # 726 — The workspaces into a service of their own
 
-**Status:** open
+**Status:** done
 **Type:** refactoring
 **Priority:** medium
 **Area:** Code structure
@@ -65,3 +65,31 @@ the kernel, and nothing keeps the workspaces' own code from asking the sessions'
 
 - **2026-12-24** — Opened as the workspaces' step of
   [696](696-the-subjects-into-crates-of-their-own.md), after the components' (724).
+- **2026-12-24** — Steps 1 and 2 done: the rule of reading a channel lies in
+  `caelumora_security::confidentiality` (`channel_reading`, `ReadingBasis`), so that the
+  controller asks no session's code, and `WorkspaceView` among the kernel's views.
+- **2026-12-24** — The maintainer decided a crate of small generic functions, `caelumora-commons`:
+  it links no crate of Caelumora and takes a function only once two crates use it. Its first is
+  `file::write_whole`, out of the content's crate, which the workspaces' local storage writes by.
+- **2026-12-24** — The service `workspaces` binds the holders of scopes as `agents` does, which
+  the microkernel refused. The maintainer decided that any number of services bind an interface
+  and any service or frontend uses it, as its reach admits; an extension point keeps one
+  collector. And that what a service needed as an extension point it collects: `needs` became
+  `collects`, `Wiring::all` `Wiring::collected`, `Unneeded` `Uncollected`, `NotTheHolder`
+  `NotTheCollector`, `Backends::gather` `collect`. The components' `needs`, a facet several
+  components may need, is a concept of its own and keeps its name.
+- **2026-12-24** — Step 3 done: `caelumora-workspaces` holds the manager, the controllers, the
+  specs and the storages, and the service `workspaces` (`WorkspacesPlugin`); the kernel takes the
+  manager, the lifecycle and the storages from the wiring. The extension, the reaper, the procedure
+  of attaching a workspace and the helpers of tests that need a kernel stay in the kernel until
+  the sessions' step. The built-in storages are registered by the workspaces, which a refusal of a
+  type brought twice now names.
+- **2026-12-24** — Step 4 done: the documents say where the workspaces lie. Left: step 5, the
+  poison-tolerant locking and `describe_chain` into `caelumora-commons`.
+- **2026-12-24** — Step 5 done: `caelumora-commons` takes a lock also when a panic poisoned it
+  (`sync`: `locked`, `read_locked`, `write_locked`, `into_inner`) and describes an error with its
+  causes (`error::describe_chain`, before in the factory, re-exported by the API). Every crate that
+  took a poisoned lock in a way of its own, and the five plugin tests that described an error by a
+  copy of their own, use them. Decided with it: every crate may link `caelumora-commons`, which
+  links none, and no rule of what a crate may link counts it (`scripts/check-library-deps.sh`); the
+  graph of docs/CRATES.md leaves it out. Done.

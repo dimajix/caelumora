@@ -1,9 +1,6 @@
 //! What making, registering and finding a backend or a component fails with (`FactoryError`), as
 //! far as it is not the made thing's own.
-//!
-//! An error's chain of causes is described as one line (`describe_chain`).
 
-use std::error::Error;
 use std::fmt;
 
 /// Why a backend or a component could not be made of its configuration.
@@ -45,20 +42,4 @@ impl RegisteredTwice {
     pub fn new(what: String, first: impl fmt::Display, again: impl fmt::Display) -> Self {
         Self { what, first: first.to_string(), again: again.to_string() }
     }
-}
-
-/// The full chain of an error's causes as one line, e.g. "error sending
-/// request: connection refused", for errors whose own `Display` stops at
-/// the outermost layer.
-pub fn describe_chain(error: &(dyn Error + 'static)) -> String {
-    let mut parts: Vec<String> = Vec::new();
-    let mut current: Option<&(dyn Error + 'static)> = Some(error);
-    while let Some(e) = current {
-        let text = e.to_string();
-        if !parts.iter().any(|p| p.contains(&text)) {
-            parts.push(text);
-        }
-        current = e.source();
-    }
-    parts.join(": ")
 }

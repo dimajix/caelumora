@@ -4,6 +4,7 @@
 
 use crate::agent_channel::AgentChannel;
 use caelumora_api::runtime::ActorRuntime;
+use caelumora_commons::sync::locked;
 use caelumora_domain::actor::{ActorEvent, Envelope};
 use caelumora_domain::chain::Position;
 use caelumora_domain::channel::ThreadId;
@@ -101,7 +102,7 @@ impl Threads {
     }
 
     fn lock_followed(&self) -> sync::MutexGuard<'_, BTreeSet<ThreadId>> {
-        self.followed.lock().unwrap_or_else(sync::PoisonError::into_inner)
+        locked(&self.followed)
     }
 }
 

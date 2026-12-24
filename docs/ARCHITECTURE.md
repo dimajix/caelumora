@@ -20,6 +20,7 @@ sentence each, are in [MODULES.md](MODULES.md).
 | `caelumora-secrets` | The secrets of a process: its vaults (`Vault`), each over a backend (`SecretBackend`), and the `SecretManager`, which asks the access policy whether a vault may be used (`USE`) before it reads it; the service `secrets`, which makes the vaults the configuration names (`SecretsPlugin`), over the environment, files and the backends the plugins bring. See [SECURITY.md](SECURITY.md#secrets). |
 | `caelumora-store` | The stores behind one checked interface (`EntityStore`, the state, history and transcript stores), opened from a backend; the store in memory and the suite every backend runs. See [STORAGE.md](STORAGE.md). |
 | `caelumora-entity` | The machinery every kind of entity is built on: its `Lifecycle` with what goes with a document, the writing of its document (`LiveDocument`, `StoredDocument`, `Writing`), the `LiveRegistry` and the shared controllers of a kind (`SharedControllers`). It knows no kind: what it needs of one it asks through a trait the kind's owner answers. The kernel and the plugins build their kinds on it; a library does not link it. |
+| `caelumora-commons` | Small generic functions that know no subject of Caelumora, each used by several crates: an error described with its causes (`error`), files on Caelumora's host written whole or not at all (`file`), locks taken also when a panic poisoned them (`sync`). It links no crate of the workspace, and every crate may link it. |
 | `caelumora-microkernel` | Makes the services of a program of each other, by type and by reach, and opens them. It knows no subject and links no crate of the workspace. See [The microkernel](#the-microkernel). |
 | `caelumora-events` | The event bus: changes of entities, announced to whoever follows them and may read them. See [EVENTS.md](EVENTS.md). |
 | `caelumora-locks` | What keeps procedures apart: the trait `Procedure`, the `ProcedureExecutor`, which carries one out while it holds the objects it locks, the proof of a key held that a step takes (`Locked`), and the leases of sessions against the other processes (`SessionLeases`, `SessionLocks`). It holds no subject: the objects it locks and the sessions it leases are named by the domain (`Key`, `SessionId`). See [Managers and controllers](#managers-and-controllers). |
@@ -29,8 +30,9 @@ sentence each, are in [MODULES.md](MODULES.md).
 | `caelumora-projects` | The projects, which hold the results of sessions, as entities: the `ProjectManager`, which makes shared ones, their controllers (`ProjectController`), which change them and lift a session's own into a shared one, and a session's own project as the session's dependent part (`OwnProject`); the service `projects`, which makes their manager over the lifecycle of projects with the groups of their members (`ProjectsPlugin`). Deleting, restoring and purging a project with its sessions are the kernel's procedures. See [PROJECTS.md](PROJECTS.md). |
 | `caelumora-templates` | The service `templates` of the session templates, which makes their lifecycle (`TemplatesPlugin`); the entity is the domain's, which builds a `Session` of it, and the kernel's views read it (`TemplateView`). Making a session of one is the kernel's procedure. |
 | `caelumora-components` | The service `components`, which makes the `ComponentBuilder` and the lifecycle of the component bundles (`ComponentsPlugin`). The builder binds the registry of the kinds the kernel registers, resolves the `ref`s of a configuration in the store of the bundles and asks the `SecretManager` whether its credentials may be used; the factory plans and builds the graph. See [COMPONENTS.md](COMPONENTS.md). |
+| `caelumora-workspaces` | The workspaces, the places where files lie and processes run, as entities: the `WorkspaceManager`, which makes, deletes, restores and purges them each with its place, their controllers (`WorkspaceController`), and their storages (`WorkspaceStorage`) with the backends `local` and `directory`; the service `workspaces`, which makes their manager over their lifecycle and the storages the configuration names, and binds the holders of scopes from the kernel (`WorkspacesPlugin`). How sessions use them, and the reaper of their processes, are the kernel's. See [WORKSPACE.md](WORKSPACE.md). |
 | `caelumora-content` | Where binary content lies: the storages of content (`ContentStorage`), which keep bytes under keys and ask nothing, with the backend `local` (`LocalContentStorage`); the service `content`, which makes the storages the configuration names over the backends the plugins bring (`ContentPlugin`). See [STORAGE.md](STORAGE.md#content). |
-| `caelumora-kernel` | Where everything runs, [by subject](#the-kernels-modules): sessions with their channels and the actors in them, workspaces, the procedures of projects, and beneath them the registry of the components' kinds and the binding of the procedures to the kernel. Its centre is the `Kernel`, built once by the `KernelBuilder`. |
+| `caelumora-kernel` | Where everything runs, [by subject](#the-kernels-modules): sessions with their channels and the actors in them, how they use workspaces, the procedures of projects, and beneath them the registry of the components' kinds and the binding of the procedures to the kernel. Its centre is the `Kernel`, built once by the `KernelBuilder`. |
 | `caelumora-api` | What a library is given and declares: `ActorRuntime`, `WorkRuntime`, the readers, the components, `LibraryBuilder`, the facets of the models, and the errors they answer in. It depends on the domain and the factory alone. |
 | `caelumora-agent-body` | What every agent is in a channel, of either kind: its body, how it takes in what it hears, the one owner of its state in a channel (`AgentChannel`), the facets of its prompt and its message stages, and the prompt parts any agent may be given. Its library (`AgentBodyLibrary`) and those of the kinds are essential; without them the program is a chat between users. |
 | `caelumora-agent-internal` | The kind of agent whose model runs here: its actor, the turn, its tools and activities, and the built-in components only it is given (`InternalAgentLibrary`). |
@@ -49,10 +51,11 @@ sentence each, are in [MODULES.md](MODULES.md).
 
 ### The kernel's modules
 
-The kernel is cut by subject: `workspace` and `session` each hold what their kinds have of a
-manager, controllers, views and procedures, and `project` the procedures of projects. What belongs
-to a session lies in `session`: its channels, the actors, the moderators, the commands, the
-attachments and the views from which everything else is reached.
+The kernel is cut by subject: `session` holds what sessions have of a manager, controllers, views
+and procedures, `workspace` how sessions use workspaces and the reaper of their processes, and
+`project` the procedures of projects. What belongs to a session lies in `session`: its channels, the
+actors, the moderators, the commands, the attachments and the views from which everything else is
+reached.
 
 Beneath the subjects lie `lock`, which binds the executor of the procedures to the kernel, and
 `component`. Through `component` a plugin names the registry of the components' kinds, which is the
@@ -67,17 +70,18 @@ subjects and is called by none. `kernel` builds it all and is what the rest is r
 A program starts by the **microkernel**: it lists its plugins of the microkernel, each of which
 registers **services**. A service declares the interfaces it provides, each with the **reach** of
 the clients it may be handed to (a role, `Service` or `Frontend`, and the trust its code is given),
-and those it uses. An interface a service **needs** is an extension point: any number of services
-provide it, and it is handed to that service alone, its holder (`Wiring::all`). An interface a
-service **binds** is handed to it alone too, as a `Binding` bound once its one provider is made. Its
-provider may be made of the service: the one cycle between services there may be, declared. Until
-its provider is made, the binding is bound to nothing. The crate of an interface implements it for
-its binding, answering while it is unbound so that nothing is granted or left behind (the
-memberships in `caelumora-security`, the dependents and the holders of scopes in
-`caelumora-entity`). `build` refuses a use or a binding no service provides, one whose reach does
-not admit its client, an extension point or a binding another service uses, needs or binds too, and
+and those it uses. An interface a service **collects** is an extension point: any number of services
+provide it, and it is handed to that service alone, its collector (`Wiring::collected`). Every other
+interface has one provider and is handed to any number of services and frontends, as its reach
+admits. One a service **binds** is handed to it as a `Binding`, bound once the provider is made,
+which may be made of the service: the one cycle between services there may be, declared. Any number
+of services may bind one interface. Until its provider is made, the binding is bound to nothing. The
+crate of an interface implements it for its binding, answering while it is unbound so that nothing
+is granted or left behind (the memberships in `caelumora-security`, the dependents and the holders
+of scopes in `caelumora-entity`). `build` refuses a use or a binding no service provides, one whose
+reach does not admit its client, an extension point another service uses, collects or binds too, and
 services that use each other, before any is made; then it makes each after those it uses and the
-providers of what it needs, without waiting, and refuses a factory that asks for what it did not
+providers of what it collects, without waiting, and refuses a factory that asks for what it did not
 declare. `open` opens what the services open (`Opens`), in the same order, and only the running
 `Microkernel` builds a **frontend**, which declares what it uses as a service does.
 
@@ -86,8 +90,9 @@ the event bus (`EventsPlugin`), the locks, the secrets (`SecretsPlugin`), the st
 their backends (`StorePlugin`), the users (`UsersPlugin`), the groups, which provide the memberships
 (`GroupsPlugin`), the agents, which bind the dependents of agents and the holders of scopes
 (`AgentsPlugin`), the projects (`ProjectsPlugin`), the session templates (`TemplatesPlugin`), the
-components, which bind the kinds of components (`ComponentsPlugin`), the content (`ContentPlugin`),
-the kernel, which loads its seed as it opens and provides what the agents and the components bind
+components, which bind the kinds of components (`ComponentsPlugin`), the workspaces, which bind the
+holders of scopes (`WorkspacesPlugin`), the content (`ContentPlugin`), the kernel, which loads its
+seed as it opens and provides what the agents, the components and the workspaces bind
 (`KernelPlugin`), and those of the plugins that bring backends of them, which provide their
 factories to the service they serve (`BackendFactories`). The kernel reaches the frontends alone.
 Its plugins and libraries register with the `KernelBuilder`. Which crate leaves the kernel as a

@@ -15,6 +15,7 @@ pub use documents::{lock_file, DocumentFormat, FileDocuments, JsonFormat};
 pub use layout::{entries_in, id_named, DocumentLayout, StateLayout};
 pub use states::{JsonStates, DEFAULT_JOURNAL_FLOOR};
 
+use caelumora_commons::sync::write_locked;
 use caelumora_domain::store::{EntityKind, StoreError, StoreResult};
 use caelumora_store::documents::{DocumentOf, DocumentStorage};
 use caelumora_store::{PersistenceBackend, StateStore};
@@ -26,7 +27,7 @@ use std::ffi::OsString;
 use std::fmt::{Debug, Display};
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, PoisonError, RwLock};
+use std::sync::{Arc, RwLock};
 use tokio::fs;
 use tracing::info;
 use uuid::Uuid;
@@ -149,7 +150,7 @@ impl PersistenceBackend for JsonFileStore {
         kind: EntityKind,
         document_of: DocumentOf,
     ) -> StoreResult<Arc<dyn DocumentStorage>> {
-        let mut all = self.documents.write().unwrap_or_else(PoisonError::into_inner);
+        let mut all = write_locked(&self.documents);
         if let Some(storage) = all.get(&kind) {
             return Ok(Arc::<FileDocuments>::clone(storage));
         }

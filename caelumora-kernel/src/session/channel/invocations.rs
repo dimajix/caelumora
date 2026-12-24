@@ -3,13 +3,14 @@
 //! operation and with what arguments -, rather than take the agent side's word for it.
 
 use super::ChannelLoop;
+use caelumora_commons::sync::locked;
 use caelumora_domain::actor::{ActorId, EventId};
 use caelumora_domain::operation::OperationDescription;
 use caelumora_domain::tool::ToolCall;
 use caelumora_domain::user::UserId;
 use serde_json::Value;
 use std::collections::VecDeque;
-use std::sync::{self, PoisonError};
+use std::sync;
 
 /// The most requests kept as admitted (`AdmittedInvocations`): one is taken as the agent's call of
 /// it is admitted, which follows at once - unless the agent is busy meanwhile.
@@ -49,7 +50,7 @@ impl AdmittedInvocations {
     /// Keeps `admitted`, in place of what was kept of its request before: a request admitted as it
     /// was sent is admitted again where the agent reads it back from the history.
     pub fn admit(&self, admitted: AdmittedInvocation) {
-        let mut held = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut held = locked(&self.0);
         held.retain(|kept| kept.request != admitted.request);
         if held.len() >= ADMITTED_INVOCATIONS {
             held.pop_front();
@@ -60,7 +61,7 @@ impl AdmittedInvocations {
     /// Takes the one kept that `call` was made of (`AdmittedInvocation::is_made`); whether there
     /// was one.
     fn take(&self, request: EventId, by: UserId, agent: ActorId, call: &ToolCall) -> bool {
-        let mut held = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut held = locked(&self.0);
         let found = held.iter().position(|kept| kept.is_made(request, by, agent, call));
         found.and_then(|at| held.remove(at)).is_some()
     }

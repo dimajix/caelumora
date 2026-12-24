@@ -5,15 +5,19 @@
 //!
 //! - `Announced`, an event publisher that records what is announced, in order;
 //! - `changes_of`, the changes of one entity among what was announced;
-//! - `Lifecycle::permitting`, a lifecycle whose policy permits all.
+//! - `Lifecycle::permitting`, a lifecycle whose policy permits all;
+//! - `UniversalHolders`, holders of scopes that hold every scope.
 #![expect(clippy::unwrap_used, reason = "test code: what fails here fails the test that runs it")]
 
 use crate::lifecycle::Lifecycle;
+use crate::scoped::ScopeHolders;
+use async_trait::async_trait;
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::event::{EntityChange, EventPublisher, GlobalEvent};
+use caelumora_domain::scope::Scope;
 use caelumora_domain::security::SecurityAttributes;
-use caelumora_domain::store::{Address, Stored};
-use caelumora_security::AllowAllPolicy;
+use caelumora_domain::store::{Address, StoreResult, Stored};
+use caelumora_security::{AllowAllPolicy, SecurityContext};
 use caelumora_store::EntityStore;
 use std::mem;
 use std::sync::{Arc, Mutex};
@@ -61,5 +65,16 @@ impl<T: Stored> Lifecycle<T> {
     /// Its policy permits all, asked by `require_creatable` and by its controllers' documents.
     pub fn permitting(store: &Arc<dyn EntityStore<T>>, events: Arc<dyn EventPublisher>) -> Self {
         Lifecycle::new(store, events, Arc::new(AllowAllPolicy::new()))
+    }
+}
+
+/// Holders that hold every scope, for the tests of a kind whose scopes are not what they are about.
+#[derive(Debug)]
+pub struct UniversalHolders;
+
+#[async_trait]
+impl ScopeHolders for UniversalHolders {
+    async fn require_held(&self, _: &SecurityContext, _: &Scope) -> StoreResult<()> {
+        Ok(())
     }
 }

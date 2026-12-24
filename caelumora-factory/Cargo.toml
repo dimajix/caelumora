@@ -12,6 +12,7 @@ license.workspace = true
 # (`ComponentRegistry::keeps_libraries_to_their_side`).
 anyhow.workspace = true
 async-trait.workspace = true
+caelumora-commons.workspace = true
 futures.workspace = true
 serde.workspace = true
 serde_json.workspace = true

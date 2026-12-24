@@ -19,6 +19,7 @@ serde_json.workspace = true
 test-support = []
 
 [dev-dependencies]
+caelumora-commons.workspace = true
 tokio = { workspace = true, features = ["macros", "rt", "sync"] }
 tempfile.workspace = true
 caelumora-domain = { workspace = true, features = ["test-support"] }

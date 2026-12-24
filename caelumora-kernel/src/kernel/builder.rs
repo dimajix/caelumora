@@ -9,7 +9,7 @@
 use super::directories::WorkDirectories;
 use super::extension::Extensions;
 use super::Kernel;
-use crate::backend::{brought, gathered};
+use crate::backend::brought;
 use crate::component::ComponentRegistry;
 use crate::dependent::{KeepsBehind, SessionChannels, States};
 use crate::library::ForLibrary;
@@ -26,8 +26,7 @@ use crate::session::command::{CommandExecutor, SessionOperations};
 use crate::session::view::SessionView;
 use crate::session::{self, SessionManager, SessionRegister};
 use crate::workspace::reaper::ProcessReaper;
-use crate::workspace::storage::{self, WorkspacePlaces, WorkspaceStorage};
-use crate::workspace::{UsableWorkspace, WorkspaceController, WorkspaceManager, WorkspaceUse};
+use crate::workspace::{UsableWorkspace, WorkspaceUse};
 use anyhow::{bail, Context, Result};
 use caelumora_agents::AgentManager;
 use caelumora_api::actor::{AgentFactory, Threads};
@@ -56,11 +55,10 @@ use caelumora_domain::store::{NoEntity, StoreResult, Stored};
 use caelumora_domain::template::SessionTemplate;
 use caelumora_domain::turn::StagedChange;
 use caelumora_domain::type_map::{ErasedArc, TypeKey};
-use caelumora_domain::workspace::{Workspace, WorkspaceId};
+use caelumora_domain::workspace::Workspace;
 use caelumora_entity::dependent::Dependent;
 use caelumora_entity::document::NamedGroups;
 use caelumora_entity::lifecycle::Lifecycle;
-use caelumora_entity::registry::LiveRegistry;
 use caelumora_entity::scoped::{HeldKind, ScopeHolders, ScopedEntities};
 use caelumora_events::bus::EventBus;
 use caelumora_factory::NamedBackends;
@@ -75,6 +73,8 @@ use caelumora_security::{AccessPolicy, Policies};
 use caelumora_store::directories::StoreDirectories;
 use caelumora_store::{EntityStore, EntityStores, Persistence};
 use caelumora_users::UserManager;
+use caelumora_workspaces::storage::WorkspaceStorage;
+use caelumora_workspaces::WorkspaceManager;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 use std::any::TypeId;
@@ -86,7 +86,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Weak};
 
 /// What builds the `Kernel`: the kernel's services and managers, made first, their backends
-/// gathered from the kernel and the plugins of the platform, what the plugins register with it
+/// collected from the plugins of the platform, what the plugins register with it
 /// (`Plugin::register`), and what the libraries register through a `LibraryBuilder`
 /// (`Library::register`). A plugin registers its component kinds, the stores of its kinds, the
 /// services it provides, the members of a scope, its dependents of agents and its sections of the
@@ -116,7 +116,8 @@ pub struct KernelBuilder<'w> {
     /// The storages of content, which their owners are made with, such as a plugin's manager.
     content_storages: Arc<NamedBackends<dyn ContentStorage>>,
     /// The wiring of the service `kernel`, which hands it the backends of a plugin's service the
-    /// plugins bring (`make_named`), as a plugin declared it needs them (`Plugin::wired`).
+    /// plugins bring (`make_named`), as a plugin declared that the kernel collects them
+    /// (`Plugin::wired`).
     wiring: &'w Wiring<'w>,
     /// The services the backends may ask for.
     backend_services: Services,
@@ -149,8 +150,8 @@ pub struct KernelBuilder<'w> {
     /// is the service `agents`', which binds those of agents (`provided`). Each purges them with
     /// each entity.
     plugin_dependents: Vec<ErasedArc>,
-    /// The lifecycle of workspaces, made with the builder, which the `WorkspaceManager` holds and
-    /// which goes with the holders of the scopes workspaces lie in (`held_kinds`).
+    /// The lifecycle of workspaces, which the `WorkspaceManager` holds and which goes with the
+    /// holders of the scopes workspaces lie in (`held_kinds`).
     workspace_lifecycle: Arc<Lifecycle<Workspace>>,
     /// The lifecycles of the plugins' kinds that lie in scopes (`scoped_lifecycle`), gone through
     /// with their holders after the kernel's.
@@ -255,29 +256,28 @@ impl<'w> KernelBuilder<'w> {
     /// `GroupManager` with the `ParticipantGroups`, the `EventBus`, the `ProcedureExecutor`, the
     /// `AgentManager` with the lifecycles of agents and personalities, the `ProjectManager` with
     /// the lifecycle of projects, the lifecycle of session templates, the `ComponentBuilder` with
-    /// the lifecycle of component bundles, the `SessionLeases` and the storages of content. The
-    /// kernel checks by the policies of its stores, and by no others. The procedures and the
-    /// sessions that run here share the leases.
+    /// the lifecycle of component bundles, the `WorkspaceManager` with the lifecycle and the
+    /// storages of workspaces, the `SessionLeases` and the storages of content. The kernel checks
+    /// by the policies of its stores, and by no others. The procedures and the sessions that run
+    /// here share the leases.
     ///
     /// Of `config`, the kernel takes what it runs by itself, so that a binary cannot drop a
     /// configured part for a default: the global user commands (`commands`), the components that
     /// replace built-in defaults of facets of which an agent has one (`component_defaults`), what
-    /// the system restricts of tool calls (`approvals`), the storages workspaces are made in
-    /// (`workspaces`), what a message may carry (`attachments`) and the sections of the plugins and
-    /// the libraries. The component kinds agents and sessions are built from are the kernel's own
-    /// (`session::register_all`); a plugin adds its own, and a test stand-ins, such as a model of
-    /// its own, through `components`. Their configurations are built by the `ComponentBuilder`,
-    /// over the registry once the kernel is built. Of the backends `wiring` hands the service
-    /// `kernel`, beside its own, it makes the storages of workspaces `config` names, what tells the
-    /// directories beside the entity store it names, where its type has it, and what the services
-    /// of the plugins are served by (`make_named`).
+    /// the system restricts of tool calls (`approvals`), what a message may carry (`attachments`)
+    /// and the sections of the plugins and the libraries. The component kinds agents and sessions
+    /// are built from are the kernel's own (`session::register_all`); a plugin adds its own, and a
+    /// test stand-ins, such as a model of its own, through `components`. Their configurations are
+    /// built by the `ComponentBuilder`, over the registry once the kernel is built. Of the backends
+    /// `wiring` hands the service `kernel`, it makes what tells the directories beside the entity
+    /// store it names, where its type has it, and what the services of the plugins are served by
+    /// (`make_named`).
     ///
     /// # Errors
-    /// `Undeclared` or `Unneeded` if `wiring` is not of a service that declares it uses these
-    /// services and needs the factories of the backends it makes, as the service `kernel` does; if
-    /// a store of the kernel's kinds cannot be opened, or a storage of workspaces, or what tells
-    /// the directories cannot be made; if a plugin of the platform brings a type of backend
-    /// registered already.
+    /// `Undeclared` or `Uncollected` if `wiring` is not of a service that declares it uses these
+    /// services and collects the factories of the backends it makes, as the service `kernel` does;
+    /// if a store of the kernel's kinds cannot be opened, or what tells the directories cannot be
+    /// made; if a plugin of the platform brings a type of backend registered already.
     #[expect(clippy::too_many_lines, reason = "to be split, longer since rustfmt (issue 490)")]
     pub fn new(config: &AppConfig, wiring: &'w Wiring<'w>) -> Result<Self> {
         let persistence = wiring.get::<Persistence>()?.as_ref().clone();
@@ -293,6 +293,9 @@ impl<'w> KernelBuilder<'w> {
         let template_lifecycle = wiring.get::<Lifecycle<SessionTemplate>>()?;
         let component_builder = wiring.get::<ComponentBuilder>()?;
         let bundle_lifecycle = wiring.get::<Lifecycle<ComponentBundle>>()?;
+        let workspaces = wiring.get::<WorkspaceManager>()?;
+        let workspace_lifecycle = wiring.get::<Lifecycle<Workspace>>()?;
+        let storages = wiring.get::<NamedBackends<dyn WorkspaceStorage>>()?;
         let event_bus = wiring.get::<EventBus>()?;
         let procedures = wiring.get::<ProcedureExecutor>()?;
         let leases = wiring.get::<SessionLeases>()?;
@@ -320,34 +323,6 @@ impl<'w> KernelBuilder<'w> {
                 )
             })
             .transpose()?;
-        let storages = gathered(wiring, storage::register_backends)?;
-        let storages = Arc::new(storages.make_named(
-            "storage of workspaces",
-            &config.workspaces.storage,
-            &backend_services,
-        )?);
-        let places: Arc<dyn Dependent<Workspace>> =
-            Arc::new(WorkspacePlaces::new(Arc::clone(&storages)));
-        let workspace_controllers = Arc::new(LiveRegistry::default());
-        let live: Arc<dyn Dependent<Workspace>> =
-            Arc::<LiveRegistry<WorkspaceId, WorkspaceController>>::clone(&workspace_controllers);
-        let workspace_lifecycle = Arc::new(
-            Lifecycle::new(
-                &entity_stores.workspaces,
-                Arc::<EventBus>::clone(&event_bus),
-                Arc::clone(&access_policy),
-            )
-            .with_dependents(vec![places, live])
-            .guarded(&scope_holders),
-        );
-        let workspaces = Arc::new(WorkspaceManager::new(
-            Arc::clone(&workspace_lifecycle),
-            workspace_controllers,
-            Arc::clone(&storages),
-            Arc::<GroupManager>::clone(&groups),
-            Arc::clone(&event_bus),
-            &policies,
-        ));
         let content_storages = wiring.get::<NamedBackends<dyn ContentStorage>>()?;
         let attachments = Arc::new(AttachmentManager::new(
             Arc::clone(&confidentiality),
@@ -556,7 +531,7 @@ impl<'w> KernelBuilder<'w> {
     /// The backends of `T` that `configs`, a plugin's section, names, by their names, made by the
     /// factories the plugins bring for `T`, as the kernel makes its own: for a plugin whose service
     /// is served by backends other plugins bring, such as the models. The plugin declares that the
-    /// kernel needs them (`Plugin::wired`). `what` names one of them in messages.
+    /// kernel collects them (`Plugin::wired`). `what` names one of them in messages.
     ///
     /// # Errors
     /// If the plugin did not declare it, if two plugins bring a type, or `BackendError` naming the
@@ -1031,32 +1006,18 @@ mod tests {
         }
     }
 
+    /// The storages of content the configuration names are there as the plugins register, for the
+    /// owners of what is kept there to be made with.
     #[tokio::test]
-    async fn the_backends_the_configuration_names_are_made_when_the_kernel_is_built() {
+    async fn the_storages_of_content_are_there_as_the_plugins_register() {
         let dir = tempfile::tempdir().unwrap();
-        let yaml = format!("secrets:\n  vaults: {{}}\nworkspaces:\n  storage:\n    main:\n      type: local\n      root: \"{0}\"\ncontent:\n  storage:\n    kept:\n      type: local\n      root: \"{0}\"\n", dir.path().display());
+        let root = dir.path().display();
+        let yaml =
+            format!("content:\n  storage:\n    kept:\n      type: local\n      root: \"{root}\"\n");
         let config = AppConfig::from_yaml(&yaml).unwrap();
         let keeps = Arc::new(KeepsContent::default());
-        let kernel = kernel_of(config, vec![Arc::clone(&keeps) as Arc<dyn Plugin>], Vec::new())
-            .await
-            .unwrap();
+        kernel_of(config, vec![Arc::clone(&keeps) as Arc<dyn Plugin>], Vec::new()).await.unwrap();
         assert!(keeps.0.load(Ordering::Relaxed), "the storage of content asked as it registered");
-        assert_eq!(kernel.workspace_manager().storages().collect::<Vec<_>>(), [("main", false)]);
-
-        for (yaml, names) in [
-            (
-                "workspaces:\n  storage:\n    main:\n      type: nfs\n",
-                ["the storage of workspaces 'main' (nfs)", "known are: directory, local"],
-            ),
-            ("workspaces:\n  storage:\n    dev:\n      type: local\n      root: x\n      max_run_secs: 0\n", ["'dev'", "max_run_secs"]),
-        ] {
-            let refused = kernel_of(AppConfig::from_yaml(yaml).unwrap(), Vec::new(), Vec::new())
-                .await
-                .map(|_| ())
-                .expect_err(yaml);
-            let message = format!("{refused:#}");
-            assert!(names.iter().all(|name| message.contains(name)), "{yaml:?} gave: {message}");
-        }
     }
 
     /// The processes of a storage with a shell are ended by a task, which needs a runtime.

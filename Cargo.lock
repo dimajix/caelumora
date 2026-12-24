@@ -403,6 +403,7 @@ dependencies = [
  "bytes",
  "caelumora-agent-external",
  "caelumora-api",
+ "caelumora-commons",
  "caelumora-domain",
  "caelumora-secrets",
  "caelumora-security",
@@ -424,6 +425,7 @@ dependencies = [
  "async-trait",
  "caelumora-agent-body",
  "caelumora-api",
+ "caelumora-commons",
  "caelumora-domain",
  "caelumora-kernel",
  "caelumora-security",
@@ -447,6 +449,7 @@ dependencies = [
  "caelumora-agent-body",
  "caelumora-agent-external",
  "caelumora-api",
+ "caelumora-commons",
  "caelumora-domain",
  "caelumora-kernel",
  "caelumora-secrets",
@@ -476,6 +479,7 @@ dependencies = [
  "caelumora-projects",
  "caelumora-security",
  "caelumora-store",
+ "caelumora-workspaces",
  "chrono",
  "futures",
  "serde",
@@ -516,6 +520,7 @@ dependencies = [
  "arc-swap",
  "async-trait",
  "bytes",
+ "caelumora-commons",
  "caelumora-domain",
  "caelumora-factory",
  "chrono",
@@ -577,6 +582,7 @@ dependencies = [
  "caelumora-tool-web",
  "caelumora-tool-workspace",
  "caelumora-users",
+ "caelumora-workspaces",
  "clap",
  "mime_guess",
  "rust-embed",
@@ -610,6 +616,7 @@ dependencies = [
  "caelumora-rest-server",
  "caelumora-security",
  "caelumora-store",
+ "caelumora-workspaces",
  "chrono",
  "futures",
  "serde",
@@ -619,6 +626,17 @@ dependencies = [
  "tokio",
  "tower",
  "tracing",
+ "uuid",
+]
+
+[[package]]
+name = "caelumora-commons"
+version = "0.1.0"
+dependencies = [
+ "bytes",
+ "futures",
+ "tempfile",
+ "tokio",
  "uuid",
 ]
 
@@ -670,6 +688,7 @@ dependencies = [
  "async-trait",
  "bytes",
  "caelumora-api",
+ "caelumora-commons",
  "caelumora-domain",
  "caelumora-factory",
  "caelumora-microkernel",
@@ -682,7 +701,6 @@ dependencies = [
  "tokio",
  "tokio-util",
  "tracing",
- "uuid",
 ]
 
 [[package]]
@@ -711,6 +729,7 @@ dependencies = [
  "async-trait",
  "bitflags",
  "bytes",
+ "caelumora-commons",
  "caelumora-factory",
  "chrono",
  "chrono-tz",
@@ -750,6 +769,7 @@ name = "caelumora-events"
 version = "0.1.0"
 dependencies = [
  "async-trait",
+ "caelumora-commons",
  "caelumora-domain",
  "caelumora-microkernel",
  "caelumora-security",
@@ -763,6 +783,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "async-trait",
+ "caelumora-commons",
  "futures",
  "serde",
  "serde_json",
@@ -817,6 +838,7 @@ dependencies = [
  "bytes",
  "caelumora-agents",
  "caelumora-api",
+ "caelumora-commons",
  "caelumora-components",
  "caelumora-content",
  "caelumora-domain",
@@ -833,15 +855,13 @@ dependencies = [
  "caelumora-store",
  "caelumora-templates",
  "caelumora-users",
+ "caelumora-workspaces",
  "chrono",
  "dashmap",
  "futures",
- "nix 0.32.0",
  "rand",
- "reqwest",
  "serde",
  "serde_json",
- "serde_path_to_error",
  "tempfile",
  "thiserror",
  "tokio",
@@ -856,6 +876,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "async-trait",
+ "caelumora-commons",
  "caelumora-domain",
  "caelumora-entity",
  "thiserror",
@@ -964,6 +985,7 @@ dependencies = [
  "base64 0.23.1",
  "bytes",
  "caelumora-api",
+ "caelumora-commons",
  "caelumora-domain",
  "caelumora-factory",
  "caelumora-microkernel",
@@ -1035,12 +1057,13 @@ dependencies = [
  "bollard",
  "bytes",
  "caelumora-api",
+ "caelumora-commons",
  "caelumora-domain",
  "caelumora-factory",
- "caelumora-kernel",
  "caelumora-microkernel",
  "caelumora-secrets",
  "caelumora-security",
+ "caelumora-workspaces",
  "chrono",
  "futures",
  "nix 0.32.0",
@@ -1105,6 +1128,7 @@ dependencies = [
  "caelumora-security",
  "caelumora-store",
  "caelumora-users",
+ "caelumora-workspaces",
  "chrono",
  "futures",
  "jsonwebtoken",
@@ -1126,6 +1150,7 @@ name = "caelumora-secrets"
 version = "0.1.0"
 dependencies = [
  "async-trait",
+ "caelumora-commons",
  "caelumora-domain",
  "caelumora-factory",
  "caelumora-microkernel",
@@ -1141,6 +1166,7 @@ name = "caelumora-security"
 version = "0.1.0"
 dependencies = [
  "async-trait",
+ "caelumora-commons",
  "caelumora-domain",
  "caelumora-microkernel",
  "serde_json",
@@ -1182,6 +1208,7 @@ name = "caelumora-store"
 version = "0.1.0"
 dependencies = [
  "async-trait",
+ "caelumora-commons",
  "caelumora-domain",
  "caelumora-factory",
  "caelumora-microkernel",
@@ -1202,6 +1229,7 @@ dependencies = [
  "async-trait",
  "bytes",
  "caelumora-api",
+ "caelumora-commons",
  "caelumora-content",
  "caelumora-domain",
  "caelumora-factory",
@@ -1226,6 +1254,7 @@ version = "0.1.0"
 dependencies = [
  "async-trait",
  "caelumora-api",
+ "caelumora-commons",
  "caelumora-domain",
  "caelumora-factory",
  "caelumora-microkernel",
@@ -1247,6 +1276,7 @@ version = "0.1.0"
 dependencies = [
  "async-trait",
  "caelumora-api",
+ "caelumora-commons",
  "caelumora-domain",
  "caelumora-factory",
  "caelumora-kernel",
@@ -1316,6 +1346,7 @@ dependencies = [
  "caelumora-api",
  "caelumora-domain",
  "caelumora-kernel",
+ "caelumora-workspaces",
  "futures",
  "serde",
  "serde_json",
@@ -1427,6 +1458,7 @@ dependencies = [
  "caelumora-kernel",
  "caelumora-security",
  "caelumora-store",
+ "caelumora-workspaces",
  "futures",
  "regex",
  "serde",
@@ -1450,6 +1482,7 @@ dependencies = [
  "caelumora-agents",
  "caelumora-api",
  "caelumora-artifacts",
+ "caelumora-commons",
  "caelumora-compaction",
  "caelumora-components",
  "caelumora-content",
@@ -1485,6 +1518,7 @@ dependencies = [
  "caelumora-tool-web",
  "caelumora-tool-workspace",
  "caelumora-users",
+ "caelumora-workspaces",
  "chrono",
  "clap",
  "crossterm",
@@ -1510,6 +1544,7 @@ dependencies = [
  "arc-swap",
  "argon2",
  "async-trait",
+ "caelumora-commons",
  "caelumora-domain",
  "caelumora-entity",
  "caelumora-events",
@@ -1525,6 +1560,35 @@ dependencies = [
  "thiserror",
  "tokio",
  "tracing",
+]
+
+[[package]]
+name = "caelumora-workspaces"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "bytes",
+ "caelumora-api",
+ "caelumora-commons",
+ "caelumora-domain",
+ "caelumora-entity",
+ "caelumora-events",
+ "caelumora-factory",
+ "caelumora-groups",
+ "caelumora-microkernel",
+ "caelumora-secrets",
+ "caelumora-security",
+ "caelumora-store",
+ "caelumora-users",
+ "futures",
+ "nix 0.32.0",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tokio-util",
+ "tracing",
+ "uuid",
 ]
 
 [[package]]

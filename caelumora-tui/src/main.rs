@@ -81,6 +81,7 @@ use caelumora_tool_web::library::WebToolLibrary;
 use caelumora_tool_workspace::library::WorkspaceToolLibrary;
 use caelumora_users::plugin::UsersPlugin;
 use caelumora_users::{Credential, UserController};
+use caelumora_workspaces::plugin::WorkspacesPlugin;
 use clap::{Parser, Subcommand, ValueEnum};
 use futures::future::select_all;
 use here::{place_of, HERE};
@@ -261,6 +262,7 @@ async fn kernel_of(config: &AppConfig, log: LogTarget) -> Result<Arc<Kernel>> {
     let policies = PoliciesPlugin::new(config);
     let secrets = SecretsPlugin::new(config.secrets.clone());
     let users = UsersPlugin::new(config.users.clone());
+    let workspaces = WorkspacesPlugin::new(config.workspaces.clone());
     let content = ContentPlugin::new(config.content.clone());
     let stores = StorePlugin::new(config.persistence.clone());
     let plugin = KernelPlugin::new(config.clone(), plugins(), libraries(log));
@@ -274,6 +276,7 @@ async fn kernel_of(config: &AppConfig, log: LogTarget) -> Result<Arc<Kernel>> {
         Arc::new(ProjectsPlugin),
         Arc::new(TemplatesPlugin),
         Arc::new(ComponentsPlugin),
+        Arc::new(workspaces),
         Arc::new(content),
         Arc::new(stores),
         Arc::new(plugin),

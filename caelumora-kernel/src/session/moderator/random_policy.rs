@@ -6,6 +6,7 @@ use crate::session::moderator::{ResponderPolicy, Undecided};
 use async_trait::async_trait;
 use caelumora_api::component::{ComponentFacets, ComponentKind};
 use caelumora_api::error::RegisteredTwice;
+use caelumora_commons::sync::locked;
 use caelumora_domain::actor::{ActorDescription, ActorId, Envelope};
 use caelumora_domain::message::Message;
 use caelumora_security::SecurityContext;
@@ -42,7 +43,7 @@ impl ResponderPolicy for RandomPolicy {
         _messages: &[Message],
         candidates: Vec<ActorDescription>,
     ) -> Result<Vec<ActorId>, Undecided> {
-        let mut rng = self.rng.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let mut rng = locked(&self.rng);
         Ok(candidates.choose(&mut *rng).map(|candidate| candidate.id).into_iter().collect())
     }
 }

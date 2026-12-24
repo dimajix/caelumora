@@ -7,6 +7,7 @@ license.workspace = true
 [dependencies]
 caelumora-domain.workspace = true
 caelumora-entity.workspace = true
+caelumora-commons.workspace = true
 async-trait.workspace = true
 thiserror.workspace = true
 tokio = { workspace = true, features = ["rt", "sync", "time"] }

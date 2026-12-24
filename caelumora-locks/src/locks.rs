@@ -12,6 +12,7 @@
 //! is in the table only while it is held or waited for.
 
 use crate::{Procedure, ProcedureError, SessionLease, SessionLeases};
+use caelumora_commons::sync::locked;
 use caelumora_domain::lock::Key;
 use caelumora_domain::session::SessionId;
 use caelumora_entity::compensation::{all_or_nothing, CompensationLog};
@@ -82,7 +83,7 @@ pub(crate) struct Table {
 
 impl Table {
     fn entries(&self) -> sync::MutexGuard<'_, HashMap<Key, Entry>> {
-        self.entries.lock().unwrap_or_else(sync::PoisonError::into_inner)
+        locked(&self.entries)
     }
 
     /// Locks `key` for `locker` as `mode` asks, if it admits it now; whether it did. One it holds

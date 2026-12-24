@@ -227,7 +227,6 @@ mod tests {
     use crate::session::testing::*;
     use crate::session::SessionError;
     use crate::testing::World;
-    use crate::workspace::WorkspaceSpec;
     use caelumora_domain::actor::ActorId;
     use caelumora_domain::config::{AppConfig, BackendConfig, WorkspacesConfig};
     use caelumora_domain::group::GroupId;
@@ -242,6 +241,7 @@ mod tests {
     use caelumora_locks::testing::TestLocks;
     use caelumora_locks::Uncovered;
     use caelumora_security::SecurityContext;
+    use caelumora_workspaces::WorkspaceSpec;
     use serde_json::json;
     use std::sync::atomic::Ordering;
     use std::sync::Arc;

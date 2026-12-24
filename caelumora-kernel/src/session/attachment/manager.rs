@@ -10,6 +10,7 @@ use caelumora_api::component::{ComponentError, ComponentResult};
 use caelumora_api::content::ByteStream;
 use caelumora_api::error::ContentError;
 use caelumora_api::error::{AttachmentError, AttachmentResult};
+use caelumora_commons::sync::locked;
 use caelumora_content::{keep_digested, ContentStorage};
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::channel::{Channel, ChannelId};
@@ -29,7 +30,7 @@ use caelumora_security::SecurityContext;
 use futures::{stream, StreamExt};
 use std::collections::{HashMap, HashSet};
 use std::fmt;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::time::Instant;
 use tracing::{debug, warn};
@@ -227,7 +228,7 @@ impl AttachmentManager {
                 }
             }
         }
-        let mut remembered = self.kept.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut remembered = locked(&self.kept);
         for content in &kept {
             let pending =
                 Pending { by, channel: channel.id, at: Instant::now(), content: content.clone() };
@@ -288,7 +289,7 @@ impl AttachmentManager {
         channel: ChannelId,
         id: ContentId,
     ) -> Option<ContentRef> {
-        let remembered = self.kept.lock().unwrap_or_else(PoisonError::into_inner);
+        let remembered = locked(&self.kept);
         let kept =
             remembered.get(&id).filter(|kept| kept.is_for(by, channel, self.unclaimed_expire))?;
         Some(kept.content.clone())
@@ -380,7 +381,7 @@ impl AttachmentManager {
         ids: &[ContentId],
         kept: &[ContentRef],
     ) -> AttachmentResult<Vec<ContentRef>> {
-        let uploads = self.uploads.lock().unwrap_or_else(PoisonError::into_inner);
+        let uploads = locked(&self.uploads);
         ids.iter()
             .map(|id| {
                 let uploaded = uploads
@@ -410,7 +411,7 @@ impl AttachmentManager {
         attachments: &[ContentRef],
         kept: &[ContentRef],
     ) -> bool {
-        let mut uploads = self.uploads.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut uploads = locked(&self.uploads);
         let mut seen = HashSet::new();
         let carried = attachments.len() <= self.max_per_message
             && attachments.iter().all(|content| {
@@ -493,10 +494,7 @@ impl AttachmentManager {
     /// Lets `content`, kept for a message `by` will say in `channel`, wait for that message.
     fn wait(&self, by: ActorId, channel: ChannelId, content: ContentRef) {
         let upload = Pending { by, channel, at: Instant::now(), content };
-        self.uploads
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .insert(upload.content.id, upload);
+        locked(&self.uploads).insert(upload.content.id, upload);
     }
 
     /// Puts their content on the attachments of `messages` - of the transcript of an agent in
@@ -563,12 +561,9 @@ impl AttachmentManager {
     /// and forgets the files remembered as long, whose content stays. Logged where removing fails:
     /// the content lies in its channel's key space until the channel is purged.
     async fn forget_expired(&self) {
-        self.kept
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .retain(|_, kept| kept.at.elapsed() <= self.unclaimed_expire);
+        locked(&self.kept).retain(|_, kept| kept.at.elapsed() <= self.unclaimed_expire);
         let expired: Vec<ContentRef> = {
-            let mut uploads = self.uploads.lock().unwrap_or_else(PoisonError::into_inner);
+            let mut uploads = locked(&self.uploads);
             let ids: Vec<ContentId> = uploads
                 .iter()
                 .filter(|(_, upload)| upload.at.elapsed() > self.unclaimed_expire)
@@ -597,14 +592,8 @@ impl Dependent<Channel> for AttachmentManager {
     /// As `StoreError::Backend`, a storage that cannot remove them.
     async fn purge(&self, channel: &Channel) -> StoreResult<()> {
         let prefix = channel_key(channel.id);
-        self.uploads
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .retain(|_, upload| upload.channel != channel.id);
-        self.kept
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .retain(|_, kept| kept.channel != channel.id);
+        locked(&self.uploads).retain(|_, upload| upload.channel != channel.id);
+        locked(&self.kept).retain(|_, kept| kept.channel != channel.id);
         self.cache.forget_under(&format!("{prefix}/"));
         for (_, storage) in self.storages.iter() {
             storage.remove_under(&prefix).await.map_err(|e| {

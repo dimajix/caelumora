@@ -7,6 +7,7 @@ license.workspace = true
 [dependencies]
 # The configuration of a backend and the values by their type (`BackendConfig`, `type_map`).
 caelumora-factory.workspace = true
+caelumora-commons.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 # Only parsing is needed; the snippet rendering it brings is switched off

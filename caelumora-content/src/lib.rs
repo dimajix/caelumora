@@ -12,7 +12,6 @@
 //! handed to their owners by name (`NamedBackends`).
 
 mod local;
-pub mod local_file;
 pub mod plugin;
 
 pub use local::LocalContentStorage;
@@ -20,11 +19,12 @@ pub use local::LocalContentStorage;
 use async_trait::async_trait;
 use caelumora_api::content::ByteStream;
 use caelumora_api::error::ContentError;
+use caelumora_commons::sync::{into_inner, locked};
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::digest::{ContentDigest, Digest};
 use futures::StreamExt;
 use std::fmt;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex};
 use tracing::warn;
 
 /// What a storage of content answers.
@@ -79,14 +79,12 @@ pub async fn keep_digested(
     let digesting = Arc::clone(&digest);
     let content: ByteStream = Box::pin(content.inspect(move |chunk| {
         if let Ok(chunk) = chunk {
-            digesting.lock().unwrap_or_else(PoisonError::into_inner).update(chunk);
+            locked(&digesting).update(chunk);
         }
     }));
     let kept = storage.put(key, content, limit).await?;
     match Arc::try_unwrap(digest) {
-        Ok(digest) if kept == size => {
-            Ok(digest.into_inner().unwrap_or_else(PoisonError::into_inner).finish())
-        }
+        Ok(digest) if kept == size => Ok(into_inner(digest).finish()),
         _ => {
             if let Err(e) = storage.delete(key).await {
                 warn!("What was kept of content not as large as said stays: {e}");
