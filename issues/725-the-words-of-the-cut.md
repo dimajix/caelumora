@@ -1,0 +1,88 @@
+# 725 — The words of the cut: trust, role, plugin and library
+
+**Status:** open
+**Type:** refactoring
+**Priority:** medium
+**Area:** Code structure
+**Epic:** [692](692-epic-a-service-architecture.md)
+**Summary:** The glossary, the architecture and the crate graph still say plugin for what registers with the kernel and library for the agent side, and know no trust, so that the words mix how far code is trusted, what role it has and how a crate is bound in, and the graph shows no boundary of trust.
+
+## The problem
+
+The design of the service architecture (`work/2026-12-18-service-architecture.md`, section 4)
+decided on 2026-12-18 how far code is trusted, what a client is and how a crate is bound in, as
+three axes. The documents and parts of the code still speak the words from before the microkernel:
+
+- [GLOSSARY.md](../docs/GLOSSARY.md) says a plugin is "registered with the kernel as it is built",
+  a library "a crate of the agent side". The design says a plugin is listed in one trust and
+  registers what it brings there, and a library registers nothing.
+- [CRATES.md](../docs/CRATES.md) draws the crates in the boxes "Plugins", "Libraries" and "Plugin
+  and library" (`scripts/crates.sh`): it shows how a crate is bound in, not which trust it lies in,
+  and none of the boundaries the compiler is to hold.
+- The design names the trust "circle", which the glossary already gives a thread (`Circle`); the
+  code names it `Trust` (`caelumora_microkernel::Trust`).
+- Two words name two concepts each: `wiring` is the glossary's for components handed to each other
+  by type and the microkernel's `Wiring`; `Plugin` is the kernel's trait and the microkernel's.
+  `Library` and `LibraryBuilder` name what is a plugin of the agent side. The factory's `Origin`
+  (who registered something, issue [724](724-the-components-into-a-service-of-their-own.md)) has
+  the variants `Kernel`, `Plugin` and `Library`, and shares its name with the domain's
+  `value::origin::Origin`.
+
+This is point 8 of epic 692, "The words of the cut".
+
+## Why it matters
+
+A reader learns the architecture from the glossary and the crate graph. As they stand, they teach
+the two levels of before the microkernel, and a boundary of trust that is held by crates is drawn
+nowhere. A new crate is placed by the words it is described in.
+
+## Considerations
+
+Decided with the maintainer on 2026-12-24:
+
+- **Trust**, not circle, names how far code is trusted: the word the code has, free of the
+  thread's `Circle`.
+- **Library** names a crate of no particular role or trust, which others link and call and which
+  registers nothing: the domain, the entity machinery, the factory.
+
+The words, as proposed (to be settled in the work, each with its glossary entry):
+
+| Word | What it is | Today |
+|---|---|---|
+| Trust | how far code is trusted - what it may link, build and name: microkernel, platform, agent side, outside; held by the compiler, by crates | design: circle; code: `Trust` |
+| Role | what a client is within its trust: service, procedure, frontend, component; held by the wiring | the code has `Service` and `Frontend` |
+| Reach | the clients, each a trust and a role, an interface may be handed to | holds |
+| Microkernel | gives all code its trust and role, wires by type, knows no subject | holds |
+| Service | one subject with a private implementation and interfaces; decides in the caller's name | holds |
+| Interface | what a service offers one kind of client, with its reach | missing |
+| Plugin | a crate the program lists in one trust, which registers there what it brings: services, component kinds, or both | glossary: registered with the kernel; two traits `Plugin` |
+| Library | a crate of no particular role or trust, which registers nothing | glossary: a crate of the agent side; `Library` is a plugin of the agent side |
+| Component | a client built per owner, offering facets, of the trust of its plugin | holds mostly |
+| Frontend | what carries the program to its users, built only by the running microkernel | holds |
+| Backend | one of a choice of implementations of a service, chosen by the configuration | holds |
+| Program | the composition root, which lists the plugins by trust; of no trust itself | missing |
+| Kernel | the service `kernel` left until issue 696 is done | glossary: where everything runs |
+
+- **The crate graph by trust.** CRATES.md draws a box for each trust - microkernel, platform, agent
+  side, outside with `caelumora-rest-api` as its wire -, within it the roles (services, frontends,
+  backends, components), beside them the libraries; the programs stay in their table. The crates on
+  both sides (`caelumora-skills`, `-artifacts`, `-memory`, `-notes`) stand between them until each
+  is cut into a plugin of each side, as the design says. Which trust and role a crate has is data
+  of the workspace, read by the graph and by the check of the dependencies alike: the table
+  `[workspace.metadata.reach]` of epic 692's point 6, or `scripts/crates.sh` until then.
+- **Collisions.** The glossary's `wiring` of components gets a word of its own; the factory's
+  `Origin` becomes `Registrar`, its variants in the new words; the kernel's `Plugin` and `Library`
+  traits and `LibraryBuilder` are renamed where the plugins become plugins of the microkernel.
+- The renames in the code are steps of their own; the words and the graph come first.
+
+## Done when
+
+- GLOSSARY.md and ARCHITECTURE.md say each word of the table once, as decided, and no document says
+  plugin or library in the old sense.
+- CRATES.md draws the crates by trust and role, from data the check of the dependencies reads too.
+- No word names two concepts: `wiring`, `Plugin`, `Library`, `Origin`.
+
+## History
+
+- 2026-12-24 — Opened as point 8 of epic 692, with the decisions of *Considerations*: trust in
+  place of circle, and library as a crate of no particular role or trust.
