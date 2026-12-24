@@ -10,6 +10,7 @@ caelumora-security.workspace = true
 caelumora-secrets.workspace = true
 caelumora-factory.workspace = true
 caelumora-microkernel.workspace = true
+caelumora-commons.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 uuid.workspace = true

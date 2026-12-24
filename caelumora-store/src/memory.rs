@@ -1,5 +1,8 @@
-//! The backend in memory (issue 446): the documents of every kind and the states by their core
-//! (issue 657), for tests and throwaway setups, gone when the process ends.
+//! The backend in memory: the documents of every kind and the states by their core, for tests and
+//! throwaway setups, gone when the process ends.
+//!
+//! Its locks are taken also when a writer panicked: what can fail under a write lock runs before
+//! its map changes, so none is left half changed.
 
 use crate::documents::{Document, DocumentOf, DocumentStorage};
 use crate::states::{fold_anew, new_nodes};
@@ -7,6 +10,7 @@ use crate::{
     FoldedDocument, JournaledDocument, PersistenceBackend, Presence, StateStore, StateWrite,
 };
 use async_trait::async_trait;
+use caelumora_commons::sync::{read_locked, write_locked};
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::chain::{Node, Order, Position};
 use caelumora_domain::channel::ChannelId;
@@ -95,9 +99,9 @@ impl PersistenceBackend for MemoryStore {
         kind: EntityKind,
         _document_of: DocumentOf,
     ) -> StoreResult<Arc<dyn DocumentStorage>> {
-        let storage = write_lock(&self.documents, |all| {
-            Arc::clone(all.entry(kind).or_insert_with(|| Arc::new(MemoryDocuments::new(kind))))
-        });
+        let mut all = write_locked(&self.documents);
+        let storage = all.entry(kind).or_insert_with(|| Arc::new(MemoryDocuments::new(kind)));
+        let storage = Arc::clone(storage);
         Ok(storage)
     }
 
@@ -106,30 +110,7 @@ impl PersistenceBackend for MemoryStore {
     }
 }
 
-// A poisoned lock is used anyway: the locks are held only by the closures
-// passed here, none of which can leave a map half-changed.
-fn read_lock<T, F, R>(lock: &RwLock<T>, f: F) -> R
-where
-    F: FnOnce(&T) -> R,
-{
-    match lock.read() {
-        Ok(guard) => f(&guard),
-        Err(poisoned) => f(poisoned.get_ref()),
-    }
-}
-
-fn write_lock<T, F, R>(lock: &RwLock<T>, f: F) -> R
-where
-    F: FnOnce(&mut T) -> R,
-{
-    match lock.write() {
-        Ok(mut guard) => f(&mut guard),
-        Err(mut poisoned) => f(poisoned.get_mut()),
-    }
-}
-
-/// The documents of one kind in memory (issue 446), each kept as it was
-/// told, by its id.
+/// The documents of one kind in memory, each kept as it was told, by its id.
 #[derive(Debug)]
 struct MemoryDocuments {
     kind: EntityKind,
@@ -179,7 +160,7 @@ impl MemoryDocuments {
 #[async_trait]
 impl DocumentStorage for MemoryDocuments {
     async fn get(&self, id: Uuid) -> StoreResult<Option<Value>> {
-        Ok(read_lock(&self.documents, |all| all.get(&id).map(|document| document.body.clone())))
+        Ok(read_locked(&self.documents).get(&id).map(|document| document.body.clone()))
     }
 
     /// Narrowed by the admission as far as told without the groups
@@ -193,67 +174,59 @@ impl DocumentStorage for MemoryDocuments {
         after: Option<Uuid>,
         limit: usize,
     ) -> StoreResult<Vec<(Uuid, Value)>> {
-        Ok(read_lock(&self.documents, |all| {
-            let meeting = all
-                .values()
-                .filter(|document| {
-                    presence.holds_mark(document.removal_id)
-                        && filter.is_none_or(|filter| filter.matches(&document.body))
-                })
-                .filter(|document| {
-                    admission
-                        .is_none_or(|admission| admission.may_admit(&document.security_attributes))
-                })
-                .map(|document| (document.id, document))
-                .collect();
-            ordered_after(meeting, after)
-                .take(limit)
-                .map(|(id, document)| (id, document.body.clone()))
-                .collect()
-        }))
+        let all = read_locked(&self.documents);
+        let meeting = all
+            .values()
+            .filter(|document| {
+                presence.holds_mark(document.removal_id)
+                    && filter.is_none_or(|filter| filter.matches(&document.body))
+            })
+            .filter(|document| {
+                admission.is_none_or(|admission| admission.may_admit(&document.security_attributes))
+            })
+            .map(|document| (document.id, document))
+            .collect();
+        Ok(ordered_after(meeting, after)
+            .take(limit)
+            .map(|(id, document)| (id, document.body.clone()))
+            .collect())
     }
 
     async fn named(&self, name: &ScopedName) -> StoreResult<Option<Value>> {
-        Ok(read_lock(&self.documents, |all| {
-            all.values()
-                .find(|document| {
-                    document.removal_id.is_none() && document.name.as_ref() == Some(name)
-                })
-                .map(|document| document.body.clone())
-        }))
+        Ok(read_locked(&self.documents)
+            .values()
+            .find(|document| document.removal_id.is_none() && document.name.as_ref() == Some(name))
+            .map(|document| document.body.clone()))
     }
 
     async fn insert(&self, document: Document) -> StoreResult<()> {
-        write_lock(&self.documents, |all| {
-            if all.contains_key(&document.id) {
-                return Err(StoreError::Conflict(format!(
-                    "{} {} already exists",
-                    self.kind, document.id
-                )));
-            }
-            self.name_free(all, &document)?;
-            all.insert(document.id, document);
-            Ok(())
-        })
+        let mut all = write_locked(&self.documents);
+        if all.contains_key(&document.id) {
+            return Err(StoreError::Conflict(format!(
+                "{} {} already exists",
+                self.kind, document.id
+            )));
+        }
+        self.name_free(&all, &document)?;
+        all.insert(document.id, document);
+        Ok(())
     }
 
     async fn replace(&self, document: Document, read: Revision) -> StoreResult<()> {
-        write_lock(&self.documents, |all| {
-            self.at_revision(all, document.id, read)?;
-            self.name_free(all, &document)?;
-            all.insert(document.id, document);
-            Ok(())
-        })
+        let mut all = write_locked(&self.documents);
+        self.at_revision(&all, document.id, read)?;
+        self.name_free(&all, &document)?;
+        all.insert(document.id, document);
+        Ok(())
     }
 
     async fn remove(&self, id: Uuid, read: Revision) -> StoreResult<bool> {
-        write_lock(&self.documents, |all| {
-            if !all.contains_key(&id) {
-                return Ok(false);
-            }
-            self.at_revision(all, id, read)?;
-            Ok(all.remove(&id).is_some())
-        })
+        let mut all = write_locked(&self.documents);
+        if !all.contains_key(&id) {
+            return Ok(false);
+        }
+        self.at_revision(&all, id, read)?;
+        Ok(all.remove(&id).is_some())
     }
 }
 
@@ -265,48 +238,46 @@ impl StateStore for MemoryStore {
         kind: StateKind,
         key: StateKey,
     ) -> StoreResult<Option<JournaledDocument>> {
-        Ok(read_lock(&self.states, |states| {
-            let kept = states.documents.get(&(kind, key))?;
-            Some(JournaledDocument { snapshot: kept.document.clone(), journal: Vec::new() })
-        }))
+        let states = read_locked(&self.states);
+        let Some(kept) = states.documents.get(&(kind, key)) else { return Ok(None) };
+        Ok(Some(JournaledDocument { snapshot: kept.document.clone(), journal: Vec::new() }))
     }
 
     /// Every chain's nodes checked to fit before anything is written.
     async fn write(&self, kind: StateKind, key: StateKey, write: StateWrite) -> StoreResult<()> {
-        write_lock(&self.states, |states| {
-            let mut chains = Vec::new();
-            for (name, added) in write.chains {
-                let chain = PartKey::new(kind, key, name);
-                let end = states.chains.get(&chain).map_or(0, |kept| kept.nodes.len());
-                let end = Position::START.after(end as u64);
-                let new = new_nodes(chain, end, added.nodes)?;
-                chains.push((chain, new, added.head));
+        let mut states = write_locked(&self.states);
+        let mut chains = Vec::new();
+        for (name, added) in write.chains {
+            let chain = PartKey::new(kind, key, name);
+            let end = states.chains.get(&chain).map_or(0, |kept| kept.nodes.len());
+            let end = Position::START.after(end as u64);
+            let new = new_nodes(chain, end, added.nodes)?;
+            chains.push((chain, new, added.head));
+        }
+        for (chain, new, head) in chains {
+            let kept = states.chains.entry(chain).or_default();
+            for (node, about) in new {
+                kept.nodes.push(node);
+                kept.about.push(about);
             }
-            for (chain, new, head) in chains {
-                let kept = states.chains.entry(chain).or_default();
-                for (node, about) in new {
-                    kept.nodes.push(node);
-                    kept.about.push(about);
-                }
-                kept.head = head;
+            kept.head = head;
+        }
+        for (name, values) in write.kept {
+            let kept = states.kept.entry(PartKey::new(kind, key, name)).or_default();
+            for (digest, value) in values {
+                kept.entry(digest).or_insert(value);
             }
-            for (name, values) in write.kept {
-                let kept = states.kept.entry(PartKey::new(kind, key, name)).or_default();
-                for (digest, value) in values {
-                    kept.entry(digest).or_insert(value);
-                }
+        }
+        for (name, folded) in write.folded {
+            let kept = states.folded.entry(PartKey::new(kind, key, name)).or_default();
+            for FoldedItem { at, about, item } in folded.items {
+                kept.items.insert(at, (about, item));
             }
-            for (name, folded) in write.folded {
-                let kept = states.folded.entry(PartKey::new(kind, key, name)).or_default();
-                for FoldedItem { at, about, item } in folded.items {
-                    kept.items.insert(at, (about, item));
-                }
-                kept.document = Some(folded.document);
-            }
-            let document = KeptDocument { document: write.document, under_way: write.under_way };
-            states.documents.insert((kind, key), document);
-            Ok(())
-        })
+            kept.document = Some(folded.document);
+        }
+        let document = KeptDocument { document: write.document, under_way: write.under_way };
+        states.documents.insert((kind, key), document);
+        Ok(())
     }
 
     fn chain(&self, chain: PartKey) -> Box<dyn ChainReader + '_> {
@@ -318,12 +289,10 @@ impl StateStore for MemoryStore {
         part: PartKey,
         digests: &[Digest],
     ) -> StoreResult<BTreeMap<Digest, Value>> {
-        Ok(read_lock(&self.states, |states| {
-            let Some(kept) = states.kept.get(&part) else { return BTreeMap::new() };
-            let found =
-                digests.iter().filter_map(|digest| Some((*digest, kept.get(digest)?.clone())));
-            found.collect()
-        }))
+        let states = read_locked(&self.states);
+        let Some(kept) = states.kept.get(&part) else { return Ok(BTreeMap::new()) };
+        let found = digests.iter().filter_map(|digest| Some((*digest, kept.get(digest)?.clone())));
+        Ok(found.collect())
     }
 
     async fn items(
@@ -331,13 +300,12 @@ impl StateStore for MemoryStore {
         chain: PartKey,
         about: Option<&[MessageId]>,
     ) -> StoreResult<Vec<(Position, Value)>> {
-        Ok(read_lock(&self.states, |states| {
-            let Some(kept) = states.folded.get(&chain) else { return Vec::new() };
-            let asked = kept.items.iter().filter(|(_, (of, _))| {
-                about.is_none_or(|about| of.is_some_and(|of| about.contains(&of)))
-            });
-            asked.map(|(at, (_, item))| (*at, item.clone())).collect()
-        }))
+        let states = read_locked(&self.states);
+        let Some(kept) = states.folded.get(&chain) else { return Ok(Vec::new()) };
+        let asked = kept.items.iter().filter(|(_, (of, _))| {
+            about.is_none_or(|about| of.is_some_and(|of| about.contains(&of)))
+        });
+        Ok(asked.map(|(at, (_, item))| (*at, item.clone())).collect())
     }
 
     /// Judges `filter` on every item.
@@ -348,50 +316,45 @@ impl StateStore for MemoryStore {
         filter: Option<&Filter<FieldPath>>,
         limit: usize,
     ) -> StoreResult<Vec<(Position, Value)>> {
-        Ok(read_lock(&self.states, |states| {
-            let kept = states.folded.get(&chain);
-            let Some(kept) = kept.filter(|_| range.start < range.end) else { return Vec::new() };
-            let newest = kept.items.range(range).rev();
-            let meeting = newest.filter(|(_, (_, item))| filter.is_none_or(|f| f.matches(item)));
-            meeting.take(limit).map(|(at, (_, item))| (*at, item.clone())).collect()
-        }))
+        let states = read_locked(&self.states);
+        let kept = states.folded.get(&chain);
+        let Some(kept) = kept.filter(|_| range.start < range.end) else { return Ok(Vec::new()) };
+        let newest = kept.items.range(range).rev();
+        let meeting = newest.filter(|(_, (_, item))| filter.is_none_or(|f| f.matches(item)));
+        Ok(meeting.take(limit).map(|(at, (_, item))| (*at, item.clone())).collect())
     }
 
     async fn folded(&self, chain: PartKey) -> StoreResult<Option<FoldedDocument>> {
-        Ok(read_lock(&self.states, |states| {
-            states.folded.get(&chain).and_then(|kept| kept.document.clone())
-        }))
+        Ok(read_locked(&self.states).folded.get(&chain).and_then(|kept| kept.document.clone()))
     }
 
     /// Under the one lock, the nodes read and what is folded of them written.
     async fn refold(&self, chain: PartKey, fold: &dyn Fold) -> StoreResult<()> {
-        write_lock(&self.states, |states| {
-            let nodes = states.chains.get(&chain).map_or(&[][..], |kept| &kept.nodes);
-            let anew = fold_anew(chain, fold, nodes)?;
-            let items = anew.items.into_iter().map(|kept| (kept.at, (kept.about, kept.item)));
-            let kept = KeptFolded { items: items.collect(), document: Some(anew.document) };
-            states.folded.insert(chain, kept);
-            Ok(())
-        })
+        let mut states = write_locked(&self.states);
+        let nodes = states.chains.get(&chain).map_or(&[][..], |kept| &kept.nodes);
+        let anew = fold_anew(chain, fold, nodes)?;
+        let items = anew.items.into_iter().map(|kept| (kept.at, (kept.about, kept.item)));
+        let kept = KeptFolded { items: items.collect(), document: Some(anew.document) };
+        states.folded.insert(chain, kept);
+        Ok(())
     }
 
     /// The documents kept are the index: each knows whether it has work under way.
     async fn under_way(&self, kind: StateKind) -> StoreResult<Vec<ChannelId>> {
-        let channels: HashSet<ChannelId> = read_lock(&self.states, |states| {
-            let of_kind = states.documents.iter().filter(|((of, _), _)| *of == kind);
-            let under_way = of_kind.filter(|(_, kept)| kept.under_way);
-            under_way.map(|((_, key), _)| key.channel()).collect()
-        });
+        let states = read_locked(&self.states);
+        let of_kind = states.documents.iter().filter(|((of, _), _)| *of == kind);
+        let under_way = of_kind.filter(|(_, kept)| kept.under_way);
+        let channels: HashSet<ChannelId> = under_way.map(|((_, key), _)| key.channel()).collect();
         Ok(channels.into_iter().collect())
     }
 
     async fn delete_channel(&self, channel: ChannelId) -> StoreResult<()> {
-        write_lock(&self.states, |states| states.delete(|key| key.channel() == channel));
+        write_locked(&self.states).delete(|key| key.channel() == channel);
         Ok(())
     }
 
     async fn delete_held_by(&self, holder: ActorId) -> StoreResult<()> {
-        write_lock(&self.states, |states| states.delete(|key| key.holder() == Some(holder)));
+        write_locked(&self.states).delete(|key| key.holder() == Some(holder));
         Ok(())
     }
 }
@@ -405,7 +368,7 @@ struct MemoryChain<'a> {
 impl MemoryChain<'_> {
     /// What `read` reads of the chain kept; `empty` if none is.
     fn read<R>(&self, empty: R, read: impl FnOnce(&KeptNodes) -> R) -> R {
-        read_lock(self.states, |states| states.chains.get(&self.part).map_or(empty, read))
+        read_locked(self.states).chains.get(&self.part).map_or(empty, read)
     }
 }
 

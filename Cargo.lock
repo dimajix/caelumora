@@ -403,6 +403,7 @@ dependencies = [
  "bytes",
  "caelumora-agent-external",
  "caelumora-api",
+ "caelumora-commons",
  "caelumora-domain",
  "caelumora-secrets",
  "caelumora-security",
@@ -424,6 +425,7 @@ dependencies = [
  "async-trait",
  "caelumora-agent-body",
  "caelumora-api",
+ "caelumora-commons",
  "caelumora-domain",
  "caelumora-kernel",
  "caelumora-security",
@@ -447,6 +449,7 @@ dependencies = [
  "caelumora-agent-body",
  "caelumora-agent-external",
  "caelumora-api",
+ "caelumora-commons",
  "caelumora-domain",
  "caelumora-kernel",
  "caelumora-secrets",
@@ -517,6 +520,7 @@ dependencies = [
  "arc-swap",
  "async-trait",
  "bytes",
+ "caelumora-commons",
  "caelumora-domain",
  "caelumora-factory",
  "chrono",
@@ -725,6 +729,7 @@ dependencies = [
  "async-trait",
  "bitflags",
  "bytes",
+ "caelumora-commons",
  "caelumora-factory",
  "chrono",
  "chrono-tz",
@@ -764,6 +769,7 @@ name = "caelumora-events"
 version = "0.1.0"
 dependencies = [
  "async-trait",
+ "caelumora-commons",
  "caelumora-domain",
  "caelumora-microkernel",
  "caelumora-security",
@@ -777,6 +783,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "async-trait",
+ "caelumora-commons",
  "futures",
  "serde",
  "serde_json",
@@ -831,6 +838,7 @@ dependencies = [
  "bytes",
  "caelumora-agents",
  "caelumora-api",
+ "caelumora-commons",
  "caelumora-components",
  "caelumora-content",
  "caelumora-domain",
@@ -868,6 +876,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "async-trait",
+ "caelumora-commons",
  "caelumora-domain",
  "caelumora-entity",
  "thiserror",
@@ -976,6 +985,7 @@ dependencies = [
  "base64 0.23.1",
  "bytes",
  "caelumora-api",
+ "caelumora-commons",
  "caelumora-domain",
  "caelumora-factory",
  "caelumora-microkernel",
@@ -1047,6 +1057,7 @@ dependencies = [
  "bollard",
  "bytes",
  "caelumora-api",
+ "caelumora-commons",
  "caelumora-domain",
  "caelumora-factory",
  "caelumora-microkernel",
@@ -1139,6 +1150,7 @@ name = "caelumora-secrets"
 version = "0.1.0"
 dependencies = [
  "async-trait",
+ "caelumora-commons",
  "caelumora-domain",
  "caelumora-factory",
  "caelumora-microkernel",
@@ -1154,6 +1166,7 @@ name = "caelumora-security"
 version = "0.1.0"
 dependencies = [
  "async-trait",
+ "caelumora-commons",
  "caelumora-domain",
  "caelumora-microkernel",
  "serde_json",
@@ -1195,6 +1208,7 @@ name = "caelumora-store"
 version = "0.1.0"
 dependencies = [
  "async-trait",
+ "caelumora-commons",
  "caelumora-domain",
  "caelumora-factory",
  "caelumora-microkernel",
@@ -1215,6 +1229,7 @@ dependencies = [
  "async-trait",
  "bytes",
  "caelumora-api",
+ "caelumora-commons",
  "caelumora-content",
  "caelumora-domain",
  "caelumora-factory",
@@ -1239,6 +1254,7 @@ version = "0.1.0"
 dependencies = [
  "async-trait",
  "caelumora-api",
+ "caelumora-commons",
  "caelumora-domain",
  "caelumora-factory",
  "caelumora-microkernel",
@@ -1260,6 +1276,7 @@ version = "0.1.0"
 dependencies = [
  "async-trait",
  "caelumora-api",
+ "caelumora-commons",
  "caelumora-domain",
  "caelumora-factory",
  "caelumora-kernel",
@@ -1465,6 +1482,7 @@ dependencies = [
  "caelumora-agents",
  "caelumora-api",
  "caelumora-artifacts",
+ "caelumora-commons",
  "caelumora-compaction",
  "caelumora-components",
  "caelumora-content",
@@ -1526,6 +1544,7 @@ dependencies = [
  "arc-swap",
  "argon2",
  "async-trait",
+ "caelumora-commons",
  "caelumora-domain",
  "caelumora-entity",
  "caelumora-events",

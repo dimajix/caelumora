@@ -25,6 +25,7 @@ use crate::history::{Histories, HistoryStore};
 use crate::memory::MemoryStore;
 use crate::transcript::{TranscriptStore, Transcripts};
 use async_trait::async_trait;
+use caelumora_commons::sync::locked;
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::agent::{Agent, Personality};
 use caelumora_domain::chain::Position;
@@ -54,7 +55,7 @@ use std::future::Future;
 use std::ops::Range;
 use std::ptr;
 use std::sync::Arc;
-use std::sync::{Mutex, PoisonError};
+use std::sync::Mutex;
 
 /// Which of a kind's entities an operation of a store is about (issue 459): those there, or those
 /// deleted - kept marked so that it can be told later that they were there, who deleted them and
@@ -494,7 +495,7 @@ impl Persistence {
     pub fn entity_store<T: Stored>(&self) -> StoreResult<Arc<dyn EntityStore<T>>> {
         let kind = TypeKey::of::<T>();
         {
-            let mut kinds = self.kinds.lock().unwrap_or_else(PoisonError::into_inner);
+            let mut kinds = locked(&self.kinds);
             let named = *kinds.entry(T::KIND).or_insert(kind);
             if named.id != kind.id {
                 return Err(StoreError::Conflict(format!(

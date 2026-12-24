@@ -1,16 +1,19 @@
-//! The processes of the workspaces of one storage (issue 254): each by its workspace, the scope it
-//! was started with and its id. A storage's shells enter a process as they start it, so that none
-//! is started past it, and the storage lists those that may still run - for the kernel, which ends
-//! what may no longer run where it was started. What a shell keeps of a process besides is its own
-//! (`P`).
+//! The processes of the workspaces of one storage: each by its workspace, the scope it was started
+//! with and its id. A storage's shells enter a process as they start it, so that none is started
+//! past it, and the storage lists those that may still run - for the kernel, which ends what may no
+//! longer run where it was started. What a shell keeps of a process besides is its own (`P`).
 //!
 //! A process is kept while it may run and for `KEPT_AFTER_END` after it ended, so that its output
 //! can still be asked for - as Open Terminal keeps its processes.
+//!
+//! The lock of `Processes`, never held across an await, is taken also when a holder panicked:
+//! nothing under it is left half changed.
 //!
 //! `Processes` and `Process` are public, so that a storage outside this crate keeps its processes
 //! as the storages here do.
 
 use caelumora_api::workspace::{StorageError, StorageResult};
+use caelumora_commons::sync::locked;
 use caelumora_domain::workspace::WorkspaceId;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -21,12 +24,6 @@ pub(super) const KEPT_AFTER_END: Duration = Duration::from_secs(300);
 
 /// A process, as its storage knows it: its workspace, the scope it was started with, its id.
 pub type ProcessKey = (WorkspaceId, String, String);
-
-/// A lock of these few, never held across an await, taken also if a holder
-/// panicked: nothing under it is left half changed.
-pub(super) fn locked<T>(lock: &Mutex<T>) -> MutexGuard<'_, T> {
-    lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
-}
 
 /// A process as a shell keeps it: when it ended, as far as it knows.
 pub trait Process {

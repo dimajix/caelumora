@@ -1,6 +1,6 @@
 # 726 — The workspaces into a service of their own
 
-**Status:** open
+**Status:** done
 **Type:** refactoring
 **Priority:** medium
 **Area:** Code structure
@@ -86,3 +86,10 @@ the kernel, and nothing keeps the workspaces' own code from asking the sessions'
   type brought twice now names.
 - **2026-12-24** — Step 4 done: the documents say where the workspaces lie. Left: step 5, the
   poison-tolerant locking and `describe_chain` into `caelumora-commons`.
+- **2026-12-24** — Step 5 done: `caelumora-commons` takes a lock also when a panic poisoned it
+  (`sync`: `locked`, `read_locked`, `write_locked`, `into_inner`) and describes an error with its
+  causes (`error::describe_chain`, before in the factory, re-exported by the API). Every crate that
+  took a poisoned lock in a way of its own, and the five plugin tests that described an error by a
+  copy of their own, use them. Decided with it: every crate may link `caelumora-commons`, which
+  links none, and no rule of what a crate may link counts it (`scripts/check-library-deps.sh`); the
+  graph of docs/CRATES.md leaves it out. Done.

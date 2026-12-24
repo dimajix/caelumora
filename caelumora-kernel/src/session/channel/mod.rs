@@ -58,6 +58,7 @@ use arc_swap::ArcSwap;
 use caelumora_agents::AgentManager;
 use caelumora_api::actor::Actor;
 use caelumora_api::component::{ComponentError, ComponentImpl};
+use caelumora_commons::sync::locked;
 use caelumora_components::component_unavailable;
 use caelumora_domain::actor::ActorId;
 #[cfg(any(test, feature = "test-support"))]
@@ -649,7 +650,7 @@ impl ChannelLoop {
     /// `run` takes its requests by, so that it crosses neither `run` starting nor another such
     /// change, and hands `run` what is left. What `run` answers once it carried it out.
     fn change_runs(&self, change: ChannelLoopChange) -> Answer {
-        let requests = self.requests_rx.lock().unwrap_or_else(sync::PoisonError::into_inner);
+        let requests = locked(&self.requests_rx);
         let left = match requests.is_some() {
             true => self.before_run(change),
             false => Some(change),
@@ -713,13 +714,13 @@ impl ChannelLoop {
 
     /// Whether `run` has started - running, or ended -, having taken the requests (issue 593).
     fn has_run(&self) -> bool {
-        self.requests_rx.lock().unwrap_or_else(sync::PoisonError::into_inner).is_none()
+        locked(&self.requests_rx).is_none()
     }
 
     /// Drops the requests of a channel that will never run, as it is taken out of its session
     /// before it started: whoever waits for an answer of it is answered with nothing (issue 593).
     pub(crate) fn never_to_run(&self) {
-        drop(self.requests_rx.lock().unwrap_or_else(sync::PoisonError::into_inner).take());
+        drop(locked(&self.requests_rx).take());
     }
 
     /// Hands `change` to `run`, which carries the changes out one after the other, those handed to

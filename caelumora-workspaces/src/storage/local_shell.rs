@@ -10,16 +10,19 @@
 //!   program of one person whose commands are its user's. Its `PWD` is the workspace's directory
 //!   either way, so that `pwd` tells where it runs, not where Caelumora was started.
 //! - What it prints is kept up to `KEPT_OUTPUT`, the oldest dropped first, and the process as long
-//!   as its storage keeps processes (`processes::KEPT_AFTER_END`).
+//!   as its storage keeps processes (`processes::KEPT_AFTER_END`). The lock of its output, never
+//!   held across an await, is taken also when a holder panicked: nothing under it is left half
+//!   changed.
 //! - Processes are kept by the storage, not by a call, so that one outlives the call that started
 //!   it - for at most the storage's `max_run`, after which it is killed (issue 254); a process
 //!   still running when Caelumora ends is not killed by it.
 
-use super::processes::{locked, Process, Processes};
+use super::processes::{Process, Processes};
 use super::ProcessKey;
 use async_trait::async_trait;
 use caelumora_api::workspace::shell::Shell;
 use caelumora_api::workspace::{StorageError, StorageResult};
+use caelumora_commons::sync::locked;
 use caelumora_domain::workspace::WorkspaceId;
 use caelumora_domain::workspace::{ProcessState, ProcessStatus};
 use nix::sys::signal::{killpg, Signal};

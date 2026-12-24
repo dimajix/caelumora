@@ -4,7 +4,7 @@
 use super::{ChannelEntry, ChannelRun, Listed, SessionError, SessionLoop, Unavailable};
 use crate::session::channel::{build_channel, ChannelError, ChannelLoop, Ending};
 use anyhow::{Error, Result};
-use caelumora_api::error::describe_chain;
+use caelumora_commons::error::describe_chain;
 use caelumora_components::component_unavailable;
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::agent::AgentId;

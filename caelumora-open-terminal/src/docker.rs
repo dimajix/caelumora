@@ -35,6 +35,7 @@ use caelumora_api::error::RegisteredTwice;
 use caelumora_api::workspace::files::WorkspaceFiles;
 use caelumora_api::workspace::shell::Shell;
 use caelumora_api::workspace::{StorageError, StorageResult};
+use caelumora_commons::sync::locked;
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::remote::RemoteEndpoint;
 use caelumora_domain::workspace::WorkspaceId;
@@ -275,7 +276,7 @@ impl Inner {
     }
 
     fn slot(&self, id: WorkspaceId) -> Slot {
-        let mut slots = self.slots.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let mut slots = locked(&self.slots);
         Arc::clone(slots.entry(id).or_default())
     }
 
@@ -492,13 +493,8 @@ impl Inner {
     /// Stops the containers unused for `idle_stop`, and the running ones of
     /// the storage no workspace in use here holds.
     async fn reap(&self) {
-        let slots: Vec<(WorkspaceId, Slot)> = self
-            .slots
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .iter()
-            .map(|(id, slot)| (*id, Arc::clone(slot)))
-            .collect();
+        let slots: Vec<(WorkspaceId, Slot)> =
+            locked(&self.slots).iter().map(|(id, slot)| (*id, Arc::clone(slot))).collect();
         for (id, slot) in &slots {
             // One being started or used right now is not idle.
             let Ok(mut held) = slot.try_lock() else { continue };
@@ -591,7 +587,7 @@ impl WorkspaceStorage for DockerStorage {
         }
         self.inner.processes.forget(id);
         drop(held);
-        self.inner.slots.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).remove(&id);
+        locked(&self.inner.slots).remove(&id);
         Ok(())
     }
 
@@ -619,13 +615,7 @@ impl WorkspaceStorage for DockerStorage {
     }
 
     async fn end_process(&self, (workspace, scope, id): &ProcessKey) -> StorageResult<()> {
-        let slot = self
-            .inner
-            .slots
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .get(workspace)
-            .map(Arc::clone);
+        let slot = locked(&self.inner.slots).get(workspace).map(Arc::clone);
         let client = match slot {
             Some(slot) => slot.lock().await.clone(),
             None => None,

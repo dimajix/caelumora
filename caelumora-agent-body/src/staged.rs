@@ -1,8 +1,8 @@
 //! What a turn taken over staged for system services, committed in the turn's name once its answer
 //! is out (`StagedCommit`).
 
-use caelumora_api::error::describe_chain;
 use caelumora_api::runtime::WorkRuntime;
+use caelumora_commons::error::describe_chain;
 use caelumora_domain::agent::AgentId;
 use caelumora_domain::message::MessageId;
 use caelumora_domain::turn::StagedChanges;

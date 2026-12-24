@@ -14,6 +14,7 @@
 use anyhow::Result;
 use async_trait::async_trait;
 use caelumora_api::transport::{EventPick, EventReceiver};
+use caelumora_commons::sync::locked;
 use caelumora_domain::actor::{ActorId, Envelope, Pick, Picked};
 use caelumora_domain::chain::Position;
 use caelumora_domain::history::{Heard, Takes};
@@ -72,7 +73,7 @@ struct Shared {
 
 impl Shared {
     fn queue(&self) -> MutexGuard<'_, Queue> {
-        self.queue.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+        locked(&self.queue)
     }
 }
 

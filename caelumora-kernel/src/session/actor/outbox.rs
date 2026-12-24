@@ -2,10 +2,11 @@
 //! happens in a channel through, which whoever follows the channel keeps while the channel is
 //! stopped, and which the actor of the next run shows to again.
 
+use caelumora_commons::sync::locked;
 use caelumora_domain::actor::{ActorId, Envelope};
 use caelumora_domain::channel::ChannelId;
 use std::collections::HashMap;
-use std::sync::{Mutex, PoisonError};
+use std::sync::Mutex;
 use tokio::sync::broadcast;
 use tokio::sync::broadcast::WeakSender;
 
@@ -49,7 +50,7 @@ impl OutboxManager {
     /// The outbox of `actor` in `channel`: the same for every run of it and
     /// everyone following it, as long as one of them holds it.
     pub(crate) fn outbox(&self, channel: ChannelId, actor: ActorId) -> broadcast::Sender<Shown> {
-        let mut outboxes = self.outboxes.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut outboxes = locked(&self.outboxes);
         if let Some(outbox) = outboxes.get(&(channel, actor)).and_then(WeakSender::upgrade) {
             return outbox;
         }

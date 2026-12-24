@@ -53,6 +53,7 @@ caelumora-tool-attachment.workspace = true
 caelumora-tool-web.workspace = true
 caelumora-functions.workspace = true
 caelumora-compaction.workspace = true
+caelumora-commons.workspace = true
 clap.workspace = true
 tokio = { workspace = true, features = ["full"] }
 tokio-util = { workspace = true, features = ["rt"] }

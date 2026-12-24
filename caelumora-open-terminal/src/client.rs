@@ -6,6 +6,7 @@
 
 use caelumora_api::error::describe_request_error;
 use caelumora_api::workspace::{StorageError, StorageResult};
+use caelumora_commons::sync::locked;
 use caelumora_domain::remote::RemoteEndpoint;
 use caelumora_secrets::SecretManager;
 use caelumora_security::SecurityContext;
@@ -75,7 +76,7 @@ impl Client {
     /// How long no request was sent.
     #[cfg(feature = "docker")]
     pub(crate) fn idle_for(&self) -> Duration {
-        self.used.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).elapsed()
+        locked(&self.used).elapsed()
     }
 
     /// The URL of `segments` below the endpoint, with `query`.
@@ -109,7 +110,7 @@ impl Client {
         wait: Duration,
         build: impl FnOnce(RequestBuilder) -> RequestBuilder,
     ) -> StorageResult<Response> {
-        *self.used.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Instant::now();
+        *locked(&self.used) = Instant::now();
         let url = self.url(segments, query)?;
         let key = match &self.key {
             // The storage is the operator's, configured as the server's

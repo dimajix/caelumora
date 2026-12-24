@@ -14,6 +14,7 @@ use crate::asking::{Asking, Posed};
 use crate::printed::{Printed, Said, Saying, Sender};
 use crate::typeable::Typeable;
 use async_trait::async_trait;
+use caelumora_commons::sync::locked;
 use caelumora_domain::approval::Approval;
 use caelumora_domain::inquiry::Asked;
 use caelumora_domain::question::Questions;
@@ -26,7 +27,7 @@ use rustyline::history::DefaultHistory;
 use rustyline::validate::Validator;
 use rustyline::{CompletionType, Config, Context, Editor, ExternalPrinter, Helper};
 use std::sync::mpsc as std_mpsc;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex};
 use std::thread;
 use tokio::sync::mpsc;
 use tracing::warn;
@@ -183,7 +184,7 @@ impl Completing {
 
     /// Completes from `typeable` from now on.
     fn offer(&self, typeable: Arc<Typeable>) {
-        *self.typeable.lock().unwrap_or_else(PoisonError::into_inner) = typeable;
+        *locked(&self.typeable) = typeable;
     }
 }
 
@@ -197,7 +198,7 @@ impl Completer for Completing {
         pos: usize,
         _ctx: &Context<'_>,
     ) -> rustyline::Result<(usize, Vec<String>)> {
-        let typeable = Arc::clone(&self.typeable.lock().unwrap_or_else(PoisonError::into_inner));
+        let typeable = Arc::clone(&locked(&self.typeable));
         let completion = typeable.complete(line, pos);
         Ok((completion.start, completion.candidates))
     }

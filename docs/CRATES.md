@@ -9,8 +9,9 @@ tested in.
 ## The graph
 
 An arrow points from a crate to one it depends on. A dashed arrow is a dependency that is optional,
-named by the feature that brings it. An arrow from a box stands for an arrow from each crate in it,
-drawn so where every one of them has it.
+named by the feature that brings it. `caelumora-commons`, which every crate may link, is left out.
+An arrow from a box stands for an arrow from each crate in it, drawn so where every one of them has
+it.
 
 <!-- gen-crate-graph.sh: graph -->
 ```mermaid
@@ -53,7 +54,6 @@ flowchart TD
 
     agents["caelumora-agents"]
     api["caelumora-api"]
-    commons["caelumora-commons"]
     components["caelumora-components"]
     content["caelumora-content"]
     domain["caelumora-domain"]
@@ -111,7 +111,6 @@ flowchart TD
     api & components & content & domain & kernel & model_comfyui & model_ollama & model_systemone & open_terminal & secrets & store & store_home & store_json & store_postgres & users & workspaces --> factory
     components & content & kernel & model_systemone & open_terminal & rest_server & store & store_postgres & users & workspaces --> secrets
     content & decision & kernel & model & model_comfyui & model_ollama & model_systemone & open_terminal & rest_server & store_home & store_json & store_postgres & subagents & workspaces --> api
-    content & workspaces --> commons
     kernel & rest_server & subagents --> agents
     kernel --> components
     kernel & store_home --> content
@@ -132,8 +131,8 @@ those it takes with other features than their default ones.
 <!-- gen-crate-graph.sh: programs -->
 | Program | Depends on |
 |---|---|
-| `caelumora-app` | every crate of the graph but `caelumora-commons`, `caelumora-entity`, `caelumora-factory`, `caelumora-locks`, `caelumora-rest-api` and `caelumora-store-home` |
-| `caelumora-tui` | every crate of the graph but `caelumora-commons`, `caelumora-entity`, `caelumora-factory`, `caelumora-locks`, `caelumora-rest-api` and `caelumora-rest-server`; `caelumora-artifacts`, `caelumora-memory`, `caelumora-notes` and `caelumora-skills` with `kernel` and `library` alone |
+| `caelumora-app` | every crate of the graph but `caelumora-entity`, `caelumora-factory`, `caelumora-locks`, `caelumora-rest-api` and `caelumora-store-home` |
+| `caelumora-tui` | every crate of the graph but `caelumora-entity`, `caelumora-factory`, `caelumora-locks`, `caelumora-rest-api` and `caelumora-rest-server`; `caelumora-artifacts`, `caelumora-memory`, `caelumora-notes` and `caelumora-skills` with `kernel` and `library` alone |
 <!-- gen-crate-graph.sh: end -->
 
 Until issue [522](../issues/522-two-crates-named-model.md), `caelumora-domain` was named
@@ -168,8 +167,10 @@ The graph is not only what has grown, but holds rules of the design:
 *   `caelumora-microkernel`, `caelumora-factory` and `caelumora-commons` link no crate of the
     workspace: the first wires services by type, the second makes a backend or a component of its
     configuration, the third holds small generic functions, and none knows a subject.
-    `scripts/check-library-deps.sh` checks it. A function goes into `caelumora-commons` only once
-    two crates use it, each module holding one concept.
+    `scripts/check-library-deps.sh` checks it.
+*   Every crate may link `caelumora-commons`: no rule of this list counts a link to it, and
+    `scripts/check-library-deps.sh` leaves it out. A function goes into it only once two crates use
+    it, each module holding one concept.
 *   A plugin of the kernel links the kernel, which it extends (see [PLUGINS.md](PLUGINS.md)). A
     plugin of the microkernel alone, as `caelumora-events`, `caelumora-security` (`PoliciesPlugin`),
     `caelumora-secrets` (`SecretsPlugin`), `caelumora-store` (`StorePlugin`), `caelumora-users`

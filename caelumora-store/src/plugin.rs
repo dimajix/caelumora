@@ -134,6 +134,7 @@ impl Opens for Backing {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use caelumora_commons::error::describe_chain;
     use caelumora_domain::user::testing::make_user;
     use caelumora_domain::user::User;
     use caelumora_microkernel::MicrokernelBuilder;
@@ -198,21 +199,10 @@ mod tests {
         let platform = Platform { policies: policies.clone(), used: Arc::clone(&used) };
         let plugins: Vec<Arc<dyn Plugin>> = vec![Arc::new(platform), Arc::new(stores)];
         let wired = MicrokernelBuilder::new().with_platform(plugins).build();
-        let wired = wired.map_err(|e| told(&e))?;
-        wired.open().await.map_err(|e| told(&e))?;
+        let wired = wired.map_err(|e| describe_chain(&e))?;
+        wired.open().await.map_err(|e| describe_chain(&e))?;
         let persistence = used.lock().unwrap().take();
         Ok(persistence.expect("the stores are used once the services are made"))
-    }
-
-    /// `error` and its causes, one after the other.
-    fn told(error: &dyn Error) -> String {
-        let mut told = error.to_string();
-        let mut cause = error.source();
-        while let Some(error) = cause {
-            told = format!("{told}: {error}");
-            cause = error.source();
-        }
-        told
     }
 
     /// The stores of `entity_store` and the memory for the states.

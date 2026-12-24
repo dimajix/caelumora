@@ -132,7 +132,6 @@ pub fn caelumora_api::end_on_drop::EndOnDrop::drop(&mut self)
 pub mod caelumora_api::error
 pub use caelumora_api::error::RegisteredTwice
 pub use caelumora_api::error::StorageGone
-pub use caelumora_api::error::describe_chain
 pub enum caelumora_api::error::AttachmentError
 pub caelumora_api::error::AttachmentError::Altered(caelumora_domain::content::ContentId)
 pub caelumora_api::error::AttachmentError::ClassificationRefused

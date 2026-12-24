@@ -23,7 +23,7 @@ use crate::session::{
 };
 use anyhow::Result;
 use async_trait::async_trait;
-use caelumora_api::error::describe_chain;
+use caelumora_commons::error::describe_chain;
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::channel::{Channel, ChannelId, HistoryAccess, Participant, ThreadId};
 use caelumora_domain::confidentiality::Classification;

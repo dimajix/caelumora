@@ -41,6 +41,7 @@ use caelumora_api::actor::{Actor, Turns};
 use caelumora_api::command::CommandError;
 use caelumora_api::component::ComponentImpl;
 use caelumora_api::transport::{EventReceiver, EventSender};
+use caelumora_commons::sync::into_inner;
 use caelumora_domain::actor::{ActorEvent, ActorId, ActorState, Envelope, EventContext, EventId};
 use caelumora_domain::agent::{AgentChannelState, AgentId, Personality};
 use caelumora_domain::approval::{ApprovalStrategy, Approver};
@@ -968,6 +969,6 @@ impl Procedure for Holding {
         _: &Locks<'_>,
         _: &mut CompensationLog,
     ) -> Result<(), Error> {
-        self.change.into_inner().unwrap_or_else(sync::PoisonError::into_inner).await
+        into_inner(self.change).await
     }
 }

@@ -22,7 +22,7 @@ pub mod type_map;
 pub use backend::{
     BackendConfig, BackendError, BackendFactories, Backends, NamedBackends, Unchosen,
 };
-pub use error::{describe_chain, FactoryError, FactoryResult, RegisteredTwice, StorageGone};
+pub use error::{FactoryError, FactoryResult, RegisteredTwice, StorageGone};
 pub use params::{NoParams, Params};
 pub use registration::{Origin, Registrations};
 pub use service::service_of;

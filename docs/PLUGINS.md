@@ -346,15 +346,17 @@ plugin or a library depends on:
     session hands out (`SessionLoop::procedures`), and answering an error type of the plugin's own
     (`SubAgentError`), into which it translates what the executor fails with
     (`From<ProcedureError>`) - the sub-agents' start (`Starting`, issues 558, 690).
-*   **If it talks to a remote system:** its errors described as the kernel's are -
-    `caelumora_api::error::describe_request_error`, `describe_chain` (issue 326) -, what it reads of
-    its remote side kept for a time (`caelumora_api::cache::ExpiringCache`), and the `Secrets` its
-    credential is read of (`RemoteEndpoint::bearer_token`): the work's, from its `Situation`
-    (`secrets`), or handed to an `ExternalAgent` with every call (issue 516). A credential is read
-    for the URL of the request it goes with, which its vault's origins have to hold (issue 310) -
-    where that is not the endpoint's, as an A2A agent's card may name another, for that URL -; and
-    its kind declares the endpoint its parameters name (`ComponentKind::extracts`), so that the
-    credential is asked where its configuration is written and built.
+*   **If it talks to a remote system:** the description of a failed request
+    (`caelumora_api::error::describe_request_error`, issue 326), what it reads of its remote side
+    kept for a time (`caelumora_api::cache::ExpiringCache`), and the `Secrets` its credential is
+    read of (`RemoteEndpoint::bearer_token`): the work's, from its `Situation` (`secrets`), or
+    handed to an `ExternalAgent` with every call (issue 516). Another error is described with its
+    causes by `caelumora_commons::error::describe_chain`, of the crate every crate may link. A
+    credential is read for the URL of the request it goes with, which its vault's origins have to
+    hold (issue 310). Where that URL is not the endpoint's, as an A2A agent's card may name another,
+    the credential is read for that URL. Its kind declares the endpoint its parameters name
+    (`ComponentKind::extracts`), so that the credential is asked where its configuration is written
+    and built.
 *   **The domain's types** of what it handles: `OperationDescription`, `RemoteEndpoint`,
     `Classification`, ...
 

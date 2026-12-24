@@ -1,12 +1,13 @@
 //! The inquiries shown to a user that are open, as their actor keeps them (issues 165, 594, 603,
 //! 648): what waits for them, and what they may answer and in which thread.
 
+use caelumora_commons::sync::locked;
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::agent::AgentId;
 use caelumora_domain::channel::ThreadId;
 use caelumora_domain::inquiry::{Inquiry, InquiryId};
 use caelumora_domain::question::{QuestionError, Response};
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::{Mutex, MutexGuard};
 
 /// The inquiries shown to a user that are open, in the order they were first put, until who decides
 /// them ends them - the approver the approvals it asks of the users, the agents their questions -,
@@ -145,7 +146,7 @@ impl OpenInquiries {
 
     /// The open inquiries, to read or change.
     fn lock(&self) -> MutexGuard<'_, Vec<OpenInquiry>> {
-        self.open.lock().unwrap_or_else(PoisonError::into_inner)
+        locked(&self.open)
     }
 }
 

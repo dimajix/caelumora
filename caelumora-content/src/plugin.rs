@@ -91,6 +91,7 @@ fn register_backends(
 mod tests {
     use super::*;
     use crate::LocalContentStorage;
+    use caelumora_commons::error::describe_chain;
     use caelumora_domain::config::BackendConfig;
     use caelumora_factory::{FactoryError, Params};
     use caelumora_microkernel::MicrokernelBuilder;
@@ -98,7 +99,6 @@ mod tests {
     use caelumora_security::AccessPolicy;
     use serde::Deserialize;
     use serde_json::{json, Value};
-    use std::error::Error;
     use std::path::PathBuf;
     use std::sync::Mutex;
 
@@ -200,21 +200,10 @@ mod tests {
         plugins.extend(brought.iter().map(|name| Arc::new(Brings(name)) as Arc<dyn Plugin>));
         plugins.push(Arc::new(content));
         let wired = MicrokernelBuilder::new().with_platform(plugins).build();
-        let wired = wired.map_err(|e| told(&e))?;
-        wired.open().await.map_err(|e| told(&e))?;
+        let wired = wired.map_err(|e| describe_chain(&e))?;
+        wired.open().await.map_err(|e| describe_chain(&e))?;
         let storages = used.lock().unwrap().take();
         Ok(storages.expect("the storages are used once the services are made"))
-    }
-
-    /// `error` and its causes, one after the other.
-    fn told(error: &dyn Error) -> String {
-        let mut told = error.to_string();
-        let mut cause = error.source();
-        while let Some(error) = cause {
-            told = format!("{told}: {error}");
-            cause = error.source();
-        }
-        told
     }
 
     /// The storages the configuration names are made of the content's own backend, `local`, and of

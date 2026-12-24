@@ -15,6 +15,7 @@ use caelumora_api::session_operations::{
     InvokedIn, SessionOperationsReader, SessionOperationsWriter,
 };
 use caelumora_api::transport::{EventReceiver, EventSender, TransportError};
+use caelumora_commons::sync::locked;
 use caelumora_domain::actor::{
     ActorDescription, ActorEvent, ActorId, Envelope, RetryTarget, SpanId,
 };
@@ -41,7 +42,7 @@ use chrono::{DateTime, Utc};
 use open_inquiries::OpenInquiries;
 use std::future;
 use std::sync;
-use std::sync::{Arc, PoisonError};
+use std::sync::Arc;
 use tokio::runtime::Handle;
 use tokio::sync::broadcast::error::RecvError;
 #[cfg(any(test, feature = "test-support"))]
@@ -640,7 +641,7 @@ impl UserActor {
     /// Begins the run and shows it - unless the actor was ended before it
     /// ran. Returns whether it began.
     fn begin_run(&self) -> bool {
-        let mut run = self.run.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut run = locked(&self.run);
         if *run != Run::Before {
             return false;
         }
@@ -653,7 +654,7 @@ impl UserActor {
     /// while it runs shows its end once its task has, after everything it
     /// showed; one ended before it ran, at once.
     fn end_run(&self, from: Run) {
-        let mut run = self.run.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut run = locked(&self.run);
         if *run == from {
             *run = Run::Over;
             self.show(Shown::Ended);

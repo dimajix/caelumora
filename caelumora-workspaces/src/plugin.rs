@@ -137,6 +137,7 @@ mod tests {
     use caelumora_api::workspace::files::WorkspaceFiles;
     use caelumora_api::workspace::shell::Shell;
     use caelumora_api::workspace::StorageResult;
+    use caelumora_commons::error::describe_chain;
     use caelumora_domain::actor::ActorId;
     use caelumora_domain::confidentiality::Classification;
     use caelumora_domain::config::{AppConfig, BackendConfig};
@@ -156,7 +157,6 @@ mod tests {
     use caelumora_store::plugin::StorePlugin;
     use caelumora_users::plugin::UsersPlugin;
     use serde_json::{json, Value};
-    use std::error::Error;
     use std::sync::{Mutex, OnceLock};
 
     /// What the service provides, as a service that uses it is handed it.
@@ -329,19 +329,8 @@ mod tests {
         ];
         platform.extend(brought.into_iter().map(|brings| Arc::new(brings) as Arc<dyn Plugin>));
         let wired = MicrokernelBuilder::new().with_platform(platform).build();
-        let wired = wired.map_err(|e| told(&e))?;
-        wired.open().await.map_err(|e| told(&e))
-    }
-
-    /// `error` and its causes, one after the other.
-    fn told(error: &dyn Error) -> String {
-        let mut told = error.to_string();
-        let mut cause = error.source();
-        while let Some(error) = cause {
-            told = format!("{told}: {error}");
-            cause = error.source();
-        }
-        told
+        let wired = wired.map_err(|e| describe_chain(&e))?;
+        wired.open().await.map_err(|e| describe_chain(&e))
     }
 
     /// The storages the configuration names are made of the workspaces' own backends and of those

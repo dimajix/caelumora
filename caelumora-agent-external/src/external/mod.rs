@@ -177,6 +177,7 @@ pub mod testing {
     use super::*;
     use caelumora_api::component::{ComponentFacets, ComponentKind};
     use caelumora_api::model::ModelProfileProvider;
+    use caelumora_commons::sync::locked;
     use caelumora_domain::context::ModelProfile;
     use caelumora_domain::value::secret_ref::SecretRef;
     use caelumora_kernel::component::ComponentRegistry;
@@ -211,10 +212,7 @@ pub mod testing {
                     if kind == SecretRef::KIND && *verb == USE
             );
             if using {
-                self.0
-                    .lock()
-                    .unwrap_or_else(|poisoned| poisoned.into_inner())
-                    .push(context.clone());
+                locked(&self.0).push(context.clone());
             }
             true
         }
@@ -275,7 +273,7 @@ pub mod testing {
             let _ = secrets
                 .resolve(&SecretRef::new(CALLED_AS).unwrap(), "https://remote.example")
                 .await;
-            self.calls.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).push(call);
+            locked(&self.calls).push(call);
         }
 
         /// `stream`, begun once its gate gives it a permit, if it has one (`gated`).
@@ -294,7 +292,7 @@ pub mod testing {
         fn next(
             script: &Mutex<VecDeque<Vec<ExternalAgentResult<ExternalEvent>>>>,
         ) -> ExternalStream {
-            let next = script.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).pop_front();
+            let next = locked(script).pop_front();
             let events = next.unwrap_or_default();
             if events.iter().any(Result::is_err) {
                 return Box::pin(stream::iter(events));
@@ -333,8 +331,8 @@ pub mod testing {
         /// In whose name it was called, for every call: the call and the context its secrets were
         /// bound to - as `read` saw it, the policy of its runtime.
         pub(crate) fn called_as(&self) -> Vec<(&'static str, SecurityContext)> {
-            let calls = self.calls.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-            let read = self.read.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+            let calls = locked(&self.calls);
+            let read = locked(&self.read.0);
             assert_eq!(calls.len(), read.len(), "one read of its secrets per call, under `read`");
             calls.iter().copied().zip(read.iter().cloned()).collect()
         }
@@ -349,8 +347,7 @@ pub mod testing {
             message: OutboundMessage,
         ) -> ExternalAgentResult<ExternalStream> {
             self.called("send", &*secrets).await;
-            let mut unreachable =
-                self.unreachable.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+            let mut unreachable = locked(&self.unreachable);
             if *unreachable > 0 {
                 *unreachable -= 1;
                 return Err(ExternalAgentError::Connection {
@@ -359,10 +356,7 @@ pub mod testing {
                 });
             }
             drop(unreachable);
-            self.sent
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner())
-                .push((conversation.cloned(), message));
+            locked(&self.sent).push((conversation.cloned(), message));
             Ok(self.opened(Self::next(&self.answers)))
         }
 
@@ -372,8 +366,7 @@ pub mod testing {
             _: &TaskId,
         ) -> ExternalAgentResult<ExternalStream> {
             self.called("resume", &*secrets).await;
-            let mut failures =
-                self.resume_failures.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+            let mut failures = locked(&self.resume_failures);
             match failures.pop_front() {
                 Some(failure) => Err(failure),
                 None => Ok(self.opened(Self::next(&self.resumed))),
@@ -386,10 +379,7 @@ pub mod testing {
             task: &TaskId,
         ) -> ExternalAgentResult<()> {
             self.called("cancel", &*secrets).await;
-            self.cancelled
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner())
-                .push(task.clone());
+            locked(&self.cancelled).push(task.clone());
             Ok(())
         }
 

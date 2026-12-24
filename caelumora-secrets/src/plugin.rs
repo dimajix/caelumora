@@ -123,6 +123,7 @@ fn register_backends(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use caelumora_commons::error::describe_chain;
     use caelumora_domain::config::{BackendConfig, VaultConfig};
     use caelumora_domain::secret::{SecretError, SecretResult};
     use caelumora_domain::security::testing::user;
@@ -134,7 +135,6 @@ mod tests {
     use serde::Deserialize;
     use serde_json::{json, Value};
     use std::env::{remove_var, set_var};
-    use std::error::Error;
     use std::fs;
     use std::sync::Mutex;
 
@@ -241,21 +241,10 @@ mod tests {
         plugins.extend(brings);
         plugins.push(Arc::new(secrets));
         let wired = MicrokernelBuilder::new().with_platform(plugins).build();
-        let wired = wired.map_err(|e| told(&e))?;
-        wired.open().await.map_err(|e| told(&e))?;
+        let wired = wired.map_err(|e| describe_chain(&e))?;
+        wired.open().await.map_err(|e| describe_chain(&e))?;
         let secrets = used.lock().unwrap().take();
         Ok(secrets.expect("the secrets are used once the services are made"))
-    }
-
-    /// `error` and its causes, one after the other.
-    fn told(error: &dyn Error) -> String {
-        let mut told = error.to_string();
-        let mut cause = error.source();
-        while let Some(error) = cause {
-            told = format!("{told}: {error}");
-            cause = error.source();
-        }
-        told
     }
 
     /// The plugin of the vaults `vaults`, each of its name and the backend of its type and

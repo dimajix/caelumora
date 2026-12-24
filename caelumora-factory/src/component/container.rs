@@ -7,6 +7,7 @@ use super::{
 };
 use crate::type_map::TypeKey;
 use async_trait::async_trait;
+use caelumora_commons::sync::locked;
 use futures::future::BoxFuture;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -70,8 +71,7 @@ impl Graph {
         Box::pin(async move {
             let planned = &graph.plan.planned()[index];
             {
-                let mut states =
-                    graph.states.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+                let mut states = locked(&graph.states);
                 match &states[index] {
                     State::Built(node) => return Ok(Arc::clone(node)),
                     State::Building => return Err(cycle(asked, &planned.descriptor.id)),
@@ -79,8 +79,7 @@ impl Graph {
                 }
             }
             let node = graph.construct(&planned.descriptor, &planned.provides).await?;
-            graph.states.lock().unwrap_or_else(|poisoned| poisoned.into_inner())[index] =
-                State::Built(Arc::clone(&node));
+            locked(&graph.states)[index] = State::Built(Arc::clone(&node));
             Ok(node)
         })
     }
@@ -175,8 +174,7 @@ impl Graph {
             ))
         })?;
         {
-            let mut defaults =
-                self.defaults.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+            let mut defaults = locked(&self.defaults);
             match defaults.get(&descriptor.id) {
                 Some(State::Built(node)) => return Ok(Arc::clone(node)),
                 Some(State::Building) => {
@@ -205,10 +203,7 @@ impl Graph {
             )));
         }
         let node = self.construct(&descriptor, &provides).await?;
-        self.defaults
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .insert(descriptor.id.clone(), State::Built(Arc::clone(&node)));
+        locked(&self.defaults).insert(descriptor.id.clone(), State::Built(Arc::clone(&node)));
         Ok(node)
     }
 }
@@ -244,7 +239,7 @@ impl ComponentGraph for Graph {
     }
 
     fn built(&self) -> Vec<Arc<BuiltComponent>> {
-        let states = self.states.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let states = locked(&self.states);
         states
             .iter()
             .filter_map(|state| match state {

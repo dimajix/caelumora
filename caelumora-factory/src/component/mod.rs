@@ -31,11 +31,12 @@ pub use container::Graph;
 pub use plan::{Bundles, ComponentPlan, Planned};
 pub use registry::{ComponentRegistry, BUNDLE_REF_KIND, COMPONENT_DEFAULT_KIND};
 
-use crate::error::{describe_chain, FactoryError, RegisteredTwice};
+use crate::error::{FactoryError, RegisteredTwice};
 use crate::params::{NoParams, Params};
 use crate::service::service_of;
 use crate::type_map::{TypeKey, TypeMap};
 use async_trait::async_trait;
+use caelumora_commons::error::describe_chain;
 use futures::future::BoxFuture;
 use serde_json::Value;
 use std::error::Error;

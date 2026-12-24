@@ -26,6 +26,7 @@ mod tests;
 use crate::connection::Connection;
 use crate::documents::PgDocuments;
 use async_trait::async_trait;
+use caelumora_commons::sync::{read_locked, write_locked};
 use caelumora_domain::group::Group;
 use caelumora_domain::store::{EntityKind, StoreResult, Stored};
 use caelumora_domain::value::secret_ref::SecretRef;
@@ -33,7 +34,7 @@ use caelumora_store::documents::{DocumentOf, DocumentStorage};
 use caelumora_store::{PersistenceBackend, StateStore};
 use serde::Deserialize;
 use std::collections::HashMap;
-use std::sync::{Arc, PoisonError, RwLock};
+use std::sync::{Arc, RwLock};
 
 /// The parameters of the backend `postgres`: the name of the secret that
 /// holds the URL of the database (`postgres://user:password@host/db`), the
@@ -100,7 +101,7 @@ impl PersistenceBackend for PostgresStore {
         kind: EntityKind,
         _document_of: DocumentOf,
     ) -> StoreResult<Arc<dyn DocumentStorage>> {
-        let mut all = self.documents.write().unwrap_or_else(PoisonError::into_inner);
+        let mut all = write_locked(&self.documents);
         Ok(self.storage(&mut all, kind)?)
     }
 
@@ -113,13 +114,8 @@ impl PersistenceBackend for PostgresStore {
     /// start.
     async fn open(&self) -> StoreResult<()> {
         self.connection.pool().await?;
-        let opened: Vec<Arc<PgDocuments>> = self
-            .documents
-            .read()
-            .unwrap_or_else(PoisonError::into_inner)
-            .values()
-            .cloned()
-            .collect();
+        let opened: Vec<Arc<PgDocuments>> =
+            read_locked(&self.documents).values().cloned().collect();
         for documents in opened {
             documents.ready().await?;
         }

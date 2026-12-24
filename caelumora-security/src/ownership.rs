@@ -7,13 +7,14 @@ use crate::{
     SecurityContext, Verb, RECLASSIFY,
 };
 use async_trait::async_trait;
+use caelumora_commons::sync::locked;
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::group::{Group, GroupId};
 use caelumora_domain::security::{Grant, SecurityAttributes};
 use caelumora_domain::store::EntityKind;
 use std::collections::HashMap;
 use std::fmt::Debug;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard};
 
 /// The ownership policy (issues 11, 23): what is yours you may do
 /// everything with, what an access list grants you you may read and use,
@@ -302,7 +303,7 @@ impl<'a> ReadOnce<'a> {
     /// The groups read so far; held only between the reads, never across
     /// one.
     fn read(&self) -> MutexGuard<'_, HashMap<GroupId, Option<Group>>> {
-        self.read.lock().unwrap_or_else(PoisonError::into_inner)
+        locked(&self.read)
     }
 }
 

@@ -188,8 +188,10 @@ is in [ARCHITECTURE.md](ARCHITECTURE.md#crates). A file whose line is empty has 
 
 | File | Responsibility |
 |---|---|
+| `caelumora-commons/src/error.rs` | An error described with its chain of causes as one line (`describe_chain`). |
 | `caelumora-commons/src/file.rs` | Files on Caelumora's host written whole or not at all (`write_whole`). |
 | `caelumora-commons/src/lib.rs` | Small generic functions that know no subject of Caelumora, each used by several crates. |
+| `caelumora-commons/src/sync.rs` | Locks taken also when a panic poisoned them, the value as the panic left it (`locked`, `read_locked`, `write_locked`, `into_inner`). |
 
 ## caelumora-compaction
 
@@ -837,7 +839,7 @@ is in [ARCHITECTURE.md](ARCHITECTURE.md#crates). A file whose line is empty has 
 | `caelumora-store/src/history.rs` | A history as a store keeps it (issue 379): its chain, which is the truth and only appended to, and beside it what it folds as it is written (`HistoryFold`: the items as they stand and who took part when and where), folded anew from the chain at any time. |
 | `caelumora-store/src/lib.rs` | The stores (issues 93, 323, 517): the entities of every kind behind one checked interface (`EntityStore`), opened from a backend (`Persistence`), and the state, the histories and the transcripts of what runs (`StateStore`). |
 | `caelumora-store/src/memberships.rs` | What the policy learns of actors from the store (issues 23, 286): the group an access list names, with who belongs to it. |
-| `caelumora-store/src/memory.rs` | The backend in memory (issue 446): the documents of every kind and the states by their core (issue 657), for tests and throwaway setups, gone when the process ends. |
+| `caelumora-store/src/memory.rs` | The backend in memory: the documents of every kind and the states by their core, for tests and throwaway setups, gone when the process ends. |
 | `caelumora-store/src/plugin.rs` | How the stores are joined to a program: as the service `stores` of the microkernel, over the backends the plugins bring. |
 | `caelumora-store/src/states.rs` | How a state is put and read by what it declares (issue 657), the same for every backend, over the core of the `StateStore`: a put gathers what each part added and what the chains fold of their new nodes, writes it with the document in one `write`, and marks the state and its parts stored once that returned; a get replays the journal onto the snapshot (`get_document`) and loads every part as far as the state holds it, a chain with what its fold keeps of it. |
 | `caelumora-store/src/suite.rs` | The behaviour every store implementation owes (issue 93): one suite that every backend runs - the `MemoryStore` here, the `JsonFileStore` in `caelumora-store-json` (issue 446), with the feature `test-support` -, so that they can't drift apart. |
@@ -1005,4 +1007,4 @@ is in [ARCHITECTURE.md](ARCHITECTURE.md#crates). A file whose line is empty has 
 | `caelumora-workspaces/src/storage/local.rs` | The `local` storage (issue 251, part A): a directory per workspace under a root on Caelumora's host, read and written by Caelumora itself - or, as the storage `directory` (issue 554), every workspace in the one directory a program of one person was started in. |
 | `caelumora-workspaces/src/storage/local_shell.rs` | The shell of the `local` storage (issue 251): commands run with `bash -c` in the workspace's directory on Caelumora's host, as its user - so it is opt-in (`shell` of the storage) and meant for development, tests, and a program of one person, whose commands are its user's. |
 | `caelumora-workspaces/src/storage/mod.rs` | How a workspace is reached (issue 251, part A): every workspace lies in a storage (`WorkspaceStorage`), which makes and removes the place of a workspace there and hands out its `WorkspaceFiles` - the one handle through which its files are read and written, writing no file larger than its storage takes (`max_file_bytes`, a parameter of the storage). |
-| `caelumora-workspaces/src/storage/processes.rs` | The processes of the workspaces of one storage (issue 254): each by its workspace, the scope it was started with and its id. |
+| `caelumora-workspaces/src/storage/processes.rs` | The processes of the workspaces of one storage: each by its workspace, the scope it was started with and its id. |

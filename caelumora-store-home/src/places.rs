@@ -3,6 +3,7 @@
 //! can lie in, and what is found is remembered.
 
 use async_trait::async_trait;
+use caelumora_commons::sync::locked;
 use caelumora_domain::channel::Channel;
 use caelumora_domain::group::Group;
 use caelumora_domain::project::Project;
@@ -17,7 +18,7 @@ use futures::stream::{self, BoxStream};
 use futures::{Stream, StreamExt, TryStreamExt};
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, PoisonError};
+use std::sync::Mutex;
 use tokio::fs;
 use uuid::Uuid;
 
@@ -187,7 +188,7 @@ impl Places {
     /// If a directory cannot be looked into.
     pub(crate) async fn find(&self, shelf: &Shelf, id: Uuid) -> StoreResult<Option<PathBuf>> {
         let key = (shelf.clone(), id);
-        let known = self.found.lock().unwrap_or_else(PoisonError::into_inner).get(&key).cloned();
+        let known = locked(&self.found).get(&key).cloned();
         if let Some(path) = known {
             if exists(&path).await? {
                 return Ok(Some(path));
@@ -196,7 +197,7 @@ impl Places {
         for holder in self.holders().await? {
             let path = holder.join(&shelf.family).join(id.to_string()).join(&shelf.file);
             if exists(&path).await? {
-                self.found.lock().unwrap_or_else(PoisonError::into_inner).insert(key, path.clone());
+                locked(&self.found).insert(key, path.clone());
                 return Ok(Some(path));
             }
         }
