@@ -21,14 +21,12 @@ tracing.workspace = true
 
 [dev-dependencies]
 caelumora-domain = { workspace = true, features = ["test-support"] }
-caelumora-security = { workspace = true, features = ["test-support"] }
-caelumora-store = { workspace = true, features = ["test-support"] }
 caelumora-entity = { workspace = true, features = ["test-support"] }
 caelumora-users = { workspace = true, features = ["test-support"] }
 caelumora-groups = { workspace = true, features = ["test-support"] }
 caelumora-events = { workspace = true, features = ["test-support"] }
 caelumora-secrets.workspace = true
-tokio = { workspace = true, features = ["macros", "rt", "sync", "time"] }
+tokio = { workspace = true, features = ["macros", "rt"] }
 
 [lints]
 workspace = true

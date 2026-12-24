@@ -13,6 +13,7 @@ use caelumora_content::ContentStorage;
 use caelumora_domain::agent::{Agent, Personality};
 use caelumora_domain::config::AppConfig;
 use caelumora_domain::project::Project;
+use caelumora_domain::template::SessionTemplate;
 use caelumora_entity::dependent::Dependent;
 use caelumora_entity::lifecycle::Lifecycle;
 use caelumora_entity::scoped::ScopeHolders;
@@ -49,10 +50,11 @@ const LOCKS: &str = "locks";
 /// The kernel uses the stores (`Persistence`), the secrets (`SecretManager`), the users
 /// (`UserManager`), the groups (`GroupManager`, `ParticipantGroups`), the agents (`AgentManager`
 /// and the lifecycles of agents and personalities), the projects (`ProjectManager` and the
-/// lifecycle of projects), the storages of content (`NamedBackends<dyn ContentStorage>`) and the
-/// `EventBus` beside them, which the plugins of the stores, of the secrets, of the users, of the
-/// groups, of the agents, of the projects, of the content and of the bus provide; it checks by
-/// the policies its stores check by.
+/// lifecycle of projects), the lifecycle of session templates, the storages of content
+/// (`NamedBackends<dyn ContentStorage>`) and the `EventBus` beside them, which the plugins of the
+/// stores, of the secrets, of the users, of the groups, of the agents, of the projects, of the
+/// templates, of the content and of the bus provide; it checks by the policies its stores check
+/// by.
 pub struct KernelPlugin {
     composition: Arc<Composition>,
 }
@@ -165,6 +167,7 @@ pub(crate) fn kernel_service(
         .uses::<Lifecycle<Personality>>()
         .uses::<ProjectManager>()
         .uses::<Lifecycle<Project>>()
+        .uses::<Lifecycle<SessionTemplate>>()
         .uses::<EventBus>()
         .uses::<ProcedureExecutor>()
         .uses::<SessionLeases>()
@@ -234,6 +237,7 @@ mod tests {
     use caelumora_store::memory::MemoryStore;
     use caelumora_store::plugin::{StorePlugin, STORES};
     use caelumora_store::{PersistenceBackend, StateStore};
+    use caelumora_templates::plugin::TemplatesPlugin;
     use caelumora_users::plugin::UsersPlugin;
     use serde_json::json;
     use serde_json::Value;
@@ -344,6 +348,7 @@ mod tests {
             groups,
             Arc::new(AgentsPlugin),
             Arc::new(ProjectsPlugin),
+            Arc::new(TemplatesPlugin),
             content,
             stores,
             plugin,
@@ -396,6 +401,7 @@ mod tests {
             Arc::new(GroupsPlugin),
             Arc::new(AgentsPlugin),
             Arc::new(ProjectsPlugin),
+            Arc::new(TemplatesPlugin),
             Arc::new(ContentPlugin::new(config.content.clone())),
             Arc::new(StorePlugin::over(stores)),
             Arc::<SharedStore>::clone(&shared),

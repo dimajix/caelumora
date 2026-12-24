@@ -659,6 +659,28 @@ mod tests {
         state.kernel.stop_session(&SecurityContext::system(), session_id).await.unwrap();
     }
 
+    /// The session templates a user may read are listed by their names, not in the order the
+    /// store keeps them in, by their ids.
+    #[tokio::test]
+    async fn the_templates_a_user_may_read_are_listed_by_their_names() {
+        let state = state();
+        let system = SecurityContext::system();
+        for (id, name) in [(1, "review"), (2, "pairing")] {
+            let id = Uuid::from_u128(id).into();
+            let mut template = SessionTemplate { id, ..make_template(name) };
+            let templates = &state.kernel.entity_stores().session_templates;
+            templates.create(&system, &mut template).await.unwrap();
+        }
+        let api = api(Arc::clone(&state), &[]);
+        let cookie = login(&api, "alice").await;
+
+        let (status, listed) = send(&api, &cookie, Method::GET, "/templates", None).await;
+
+        let names: Vec<_> = listed.as_array().unwrap().iter().map(|t| t["name"].clone()).collect();
+        let expected = (StatusCode::OK, vec![json!("pairing"), json!("review")]);
+        assert_eq!((status, names), expected, "listed by their names");
+    }
+
     /// Issue 467: a session asked for in a shared project is made in its own and put into that
     /// one; one that cannot be put there is not made.
     #[tokio::test]

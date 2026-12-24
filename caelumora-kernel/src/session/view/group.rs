@@ -12,6 +12,7 @@ use caelumora_domain::snapshot::GroupSnapshot;
 use caelumora_security::{AccessQuestions, Verb};
 use caelumora_store::EntityStore;
 
+/// The node of a group the viewer may read.
 #[derive(Clone)]
 pub struct GroupView {
     views: Views,

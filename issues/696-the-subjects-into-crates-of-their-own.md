@@ -145,3 +145,7 @@ microkernel checks hold for the kernel's own subjects.
 - **2026-12-23** — The projects are a service of their own, `caelumora-projects` (issue
   [722](722-the-projects-into-a-service-of-their-own.md)); the procedures of projects stay in the
   kernel until the sessions' step, which lets them move into the crate (722).
+- **2026-12-24** — The session templates are a service of their own, `caelumora-templates` (issue
+  [723](723-the-templates-into-a-service-of-their-own.md)), which provides their lifecycle; the
+  frontends read them by the kernel's views, and making a session of one stays the kernel's
+  procedure until the orchestrator's step.

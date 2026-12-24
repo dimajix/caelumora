@@ -1,6 +1,6 @@
 # 723 — The templates into a service of their own
 
-**Status:** open
+**Status:** done
 **Type:** refactoring
 **Priority:** medium
 **Area:** Code structure
@@ -60,3 +60,17 @@ service, and a second service that needs them reaches them through the kernel.
 
 - **2026-12-23** — Opened as the templates' step of
   [696](696-the-subjects-into-crates-of-their-own.md), after the projects' (722).
+- **2026-12-24** — The maintainer decided on the plan: the service comes now and provides the
+  lifecycle alone. The seed's step (696) gives it the section `session_templates`, and the client
+  API (692, step 6) its views. `EntityStores::session_templates` stays for the views, the seed, the
+  procedure and the tests.
+- **2026-12-24** — Unlike *Done when*, neither the frontends nor the procedure read templates by the
+  service. Until the views are cut (692, step 6), the frontends read them by a node of the kernel's
+  views (`TemplateView`), as the agents and projects. The procedure that makes a session of one
+  reads it by the store, as a procedure may, until the orchestrator's step.
+- **2026-12-24** — Done in three steps:
+  - the REST server and the terminal list the templates by the views (`TemplateView`), not by the
+    store the kernel hands out;
+  - the session templates are the service `templates` of `caelumora-templates`
+    (`TemplatesPlugin`), which provides their lifecycle, and the kernel is handed it by the wiring;
+  - the documents name the crate.

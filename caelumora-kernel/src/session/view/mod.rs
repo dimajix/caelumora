@@ -21,12 +21,12 @@
 //! session, reached through its situation (`Situation::session`); a
 //! frontend's root is [`Kernel::views`](crate::kernel::Kernel::views).
 //!
-//! What is read as it is stored - agents, workspaces, projects, groups, a plugin's skills and
-//! artifacts - is one node of a stored entity, navigated alike for every kind (`entity`, issue
-//! 640); sessions, channels and participants, which a running loop holds, are navigated by hand.
-//! What a node calls an actor, a group or a scope it reads in the directory of names (`names`),
-//! and how a channel is reached - and what an edge leads to - it decides by the rule of reaching
-//! (`reach`); this module holds the root.
+//! What is read as it is stored - agents, workspaces, projects, groups, session templates, a
+//! plugin's skills and artifacts - is one node of a stored entity, navigated alike for every kind
+//! (`entity`); sessions, channels and participants, which a running loop holds, are navigated by
+//! hand. What a node calls an actor, a group or a scope it reads in the directory of names
+//! (`names`), and how a channel is reached - and what an edge leads to - it decides by the rule of
+//! reaching (`reach`); this module holds the root.
 //!
 //! The agent side is handed readers of the views (`reader`, issue 516): what of them an agent's
 //! work reads - never a view, through which it would reach the policies, the managers and the
@@ -47,6 +47,7 @@ mod project;
 mod reach;
 mod reader;
 mod session;
+mod template;
 #[cfg(test)]
 pub(crate) mod testing;
 
@@ -59,6 +60,7 @@ pub use project::ProjectView;
 pub use reach::Reached;
 pub(crate) use reach::{channel_reading, ReadingBasis};
 pub use session::SessionView;
+pub use template::TemplateView;
 
 use crate::component::ComponentRegistry;
 use crate::kernel::Kernel;

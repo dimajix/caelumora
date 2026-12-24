@@ -12,7 +12,7 @@ use caelumora_domain::channel::ThreadId;
 use caelumora_domain::message::Message;
 use caelumora_domain::operation::ParameterKind;
 use caelumora_domain::project::ProjectId;
-use caelumora_domain::query::{Filter, Query};
+use caelumora_domain::query::Filter;
 use caelumora_domain::session::SessionId;
 use caelumora_domain::store::StoreResultExt;
 use caelumora_domain::template::SessionTemplate;
@@ -24,7 +24,7 @@ use caelumora_kernel::lock::KernelExecutor;
 use caelumora_kernel::procedure::template::Create;
 use caelumora_kernel::session::procedure::{Delete, Open, Stop};
 use caelumora_kernel::session::view::ProjectView;
-use caelumora_kernel::session::view::{ChannelView, SessionView, Views};
+use caelumora_kernel::session::view::{ChannelView, EntityView, SessionView, TemplateView, Views};
 use caelumora_kernel::session::{SessionError, SessionLoop, SessionSpec};
 use chrono::{DateTime, Local, Utc};
 use std::cmp::Reverse;
@@ -225,10 +225,9 @@ impl Sessions {
     /// # Errors
     /// If they cannot be read.
     async fn templates(&self) -> SessionsResult<Vec<SessionTemplate>> {
-        let stores = self.kernel.entity_stores();
-        let templates = stores.session_templates.list(self.views.context(), &Query::all()).await;
+        let templates = self.views.entities::<TemplateView>().await;
         let unreadable = |e| SessionsError::failed("The session templates cannot be read", e);
-        Ok(templates.map_err(unreadable)?.items)
+        Ok(templates.map_err(unreadable)?.into_iter().map(|t| t.entity().clone()).collect())
     }
 
     /// The session of the directory whose id begins with `prefix` (`beginning_with`), as

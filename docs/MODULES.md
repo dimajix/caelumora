@@ -519,7 +519,7 @@ is in [ARCHITECTURE.md](ARCHITECTURE.md#crates). A file whose line is empty has 
 | `caelumora-kernel/src/session/view/agent.rs` | An agent as a viewer reached it on its own, not as a participant of a channel (issues 164, 227): one they may read (`GetAgent`), with what they may do with it and the channels it takes part in that they may read. |
 | `caelumora-kernel/src/session/view/channel.rs` | A channel as its viewer reached it, and its participants. |
 | `caelumora-kernel/src/session/view/context.rs` | What an agent saw in a channel (issue 41): its state there, as stored, for a viewer who may read its context (`ReadContextAgent`). |
-| `caelumora-kernel/src/session/view/entity.rs` | The node of one stored entity and the navigation to it, alike for every kind that is read as it is stored - agents, workspaces, projects, groups, a plugin's skills and artifacts (issue 640): reached by its id, listed, listed by a condition, and listed as deleted, each asked of the kind's store in the viewer's name. |
+| `caelumora-kernel/src/session/view/entity.rs` | The node of one stored entity and the navigation to it, alike for every kind that is read as it is stored - agents, workspaces, projects, groups, session templates, a plugin's skills and artifacts: reached by its id, listed, listed by a condition, and listed as deleted, each asked of the kind's store in the viewer's name. |
 | `caelumora-kernel/src/session/view/group.rs` | A group as a viewer reaches it (issue 286): a team its owner keeps or someone belongs to, or the participants of a session or channel they read. |
 | `caelumora-kernel/src/session/view/mod.rs` | Views: the sessions, their channels and their participants, as one viewer navigates them (issue 163). |
 | `caelumora-kernel/src/session/view/names.rs` | What the views read of actors, groups and scopes in the system's name: what each is called, as a node shows it - an entry of an access list too -, an agent's document and who deleted it; since what a name makes known is decided by where it stands, not by whether its record may be read. |
@@ -528,6 +528,7 @@ is in [ARCHITECTURE.md](ARCHITECTURE.md#crates). A file whose line is empty has 
 | `caelumora-kernel/src/session/view/reach.rs` | The rule of reaching (issues 133, 164, 264, 304): how a viewer reads a channel (`channel_reading`, by a `ReadingBasis`), what may be copied into an agent's place, and what an edge leads to wherever it points - there, gone, or never there (`Reached`); and, no edge, the privacy a session has now, by which an agent's memory of another session is recalled. |
 | `caelumora-kernel/src/session/view/reader.rs` | How the views serve the readers of the API (issue 516): each reader is the part of a view an agent's work reads through (`caelumora_api::reader`). |
 | `caelumora-kernel/src/session/view/session.rs` | A session as its viewer reached it: its document, and its loop if it runs. |
+| `caelumora-kernel/src/session/view/template.rs` | A session template as a viewer reached it (`TemplateView`): one they may read. |
 | `caelumora-kernel/src/session/view/testing.rs` | What the views' tests share: viewers, sessions stored with their channels, channels like another, agents, and how what a channel shows is read in them. |
 | `caelumora-kernel/src/testing/backend_plugin.rs` | A plugin of the microkernel of the kernel's tests, that brings the backends of one service. |
 | `caelumora-kernel/src/testing/checks.rs` | What the policy of the security suite was asked while an action ran (issue 633): its checks, in order, each with the context it was asked in and the answer - the questions in order (`Checks::lines`), the permissions the action needs (`Checks::permissions`), and the order every action keeps, checked over all of them (`Checks::assert_in_order`). |
@@ -843,6 +844,13 @@ is in [ARCHITECTURE.md](ARCHITECTURE.md#crates). A file whose line is empty has 
 | `caelumora-subagents/src/names.rs` | The names of sub-agents (issue 558): an adjective and the handle of the personality - `curious-researcher`, `steady-reviewer` -, never one their channel has had, among its participants or its former ones, so that its history never shows two sub-agents under one name. |
 | `caelumora-subagents/src/plugin.rs` | How sub-agents are joined to the kernel (issues 558, 690): their texts, and the session's component `subagents`, whose commands start, ask and end them within the limits of the plugin's section of the configuration (`SubAgentsConfig`, issue 597). |
 | `caelumora-subagents/tests/subagents.rs` | Sub-agents through the whole kernel (issues 558, 690): the plugin joined to the world of the security suite (`caelumora_kernel::testing`), its operations a session's - an agent's model starting a sub-agent through `session_operations`, given back what it answered, asking it again and ending it; a person doing the same by command. |
+
+## caelumora-templates
+
+| File | Responsibility |
+|---|---|
+| `caelumora-templates/src/lib.rs` | The session templates, what sessions are started of, as entities kept in their scopes; and the service `templates` that makes their lifecycle (`plugin`). |
+| `caelumora-templates/src/plugin.rs` | How the session templates are joined to a program: as the service `templates` of the microkernel, which makes their lifecycle. |
 
 ## caelumora-tool-attachment
 

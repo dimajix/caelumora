@@ -30,6 +30,8 @@ The project is organized as a Rust workspace with the following crates:
   service `agents` that makes their manager.
 - **`caelumora-projects`**: The projects, which hold the results of sessions, as entities, a
   session's own project among them, and the service `projects` that makes their manager.
+- **`caelumora-templates`**: The service `templates`, which makes the lifecycle of the session
+  templates, what sessions are started of.
 - **`caelumora-content`**: Where binary content lies: the storages of content, their backend
   `local`, and the service `content` that makes the storages the configuration names.
 - **`caelumora-entity`**: The machinery every kind of entity is built on: its lifecycle, the

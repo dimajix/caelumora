@@ -31,14 +31,14 @@ steps and registers the libraries after (see [What a library is](#what-a-library
     `caelumora-model` needs those of the models (`BackendFactories`).
 2.  The policies (`PoliciesPlugin`), the locks, the secrets (`SecretsPlugin`), the stores
     (`StorePlugin`), the users (`UsersPlugin`), the groups (`GroupsPlugin`), the agents
-    (`AgentsPlugin`), the projects (`ProjectsPlugin`) and the content (`ContentPlugin`) are made,
-    then the kernel's services, managers and component kinds (`KernelBuilder::new`), with the
-    backends the configuration names; then each plugin registers the rest of what it brings
-    (`register`). Once the libraries registered too, `build` makes the kernel, and with it what goes
-    with what the plugins registered: the lifecycle of channels with the dependents the plugins add
-    to it (`Dependent`), and the lifecycles of the kinds that lie in scopes. The kernel provides the
-    dependents the plugins add to agents to the service `agents`, which binds them for its lifecycle
-    of agents.
+    (`AgentsPlugin`), the projects (`ProjectsPlugin`), the session templates (`TemplatesPlugin`) and
+    the content (`ContentPlugin`) are made, then the kernel's services, managers and component kinds
+    (`KernelBuilder::new`), with the backends the configuration names; then each plugin registers
+    the rest of what it brings (`register`). Once the libraries registered too, `build` makes the
+    kernel, and with it what goes with what the plugins registered: the lifecycle of channels with
+    the dependents the plugins add to it (`Dependent`), and the `ScopedEntities` over the lifecycles
+    of the kinds that lie in scopes. The kernel provides the dependents the plugins add to agents to
+    the service `agents`, which binds them for its lifecycle of agents.
 
 What the kernel, a plugin or a library registers - a backend of a service, a component kind or a
 single, a service, an extension and what commits a kind of staged change, a section of the

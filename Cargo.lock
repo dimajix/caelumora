@@ -567,6 +567,7 @@ dependencies = [
  "caelumora-store-json",
  "caelumora-store-postgres",
  "caelumora-subagents",
+ "caelumora-templates",
  "caelumora-tool-attachment",
  "caelumora-tool-image",
  "caelumora-tool-mcp",
@@ -801,6 +802,7 @@ dependencies = [
  "caelumora-secrets",
  "caelumora-security",
  "caelumora-store",
+ "caelumora-templates",
  "caelumora-users",
  "chrono",
  "dashmap",
@@ -1258,6 +1260,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "caelumora-templates"
+version = "0.1.0"
+dependencies = [
+ "caelumora-domain",
+ "caelumora-entity",
+ "caelumora-events",
+ "caelumora-groups",
+ "caelumora-microkernel",
+ "caelumora-secrets",
+ "caelumora-security",
+ "caelumora-store",
+ "caelumora-users",
+ "tokio",
+]
+
+[[package]]
 name = "caelumora-tool-attachment"
 version = "0.1.0"
 dependencies = [
@@ -1429,6 +1447,7 @@ dependencies = [
  "caelumora-store-json",
  "caelumora-store-postgres",
  "caelumora-subagents",
+ "caelumora-templates",
  "caelumora-tool-attachment",
  "caelumora-tool-image",
  "caelumora-tool-mcp",
