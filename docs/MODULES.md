@@ -536,7 +536,7 @@ is in [ARCHITECTURE.md](ARCHITECTURE.md#crates). A file whose line is empty has 
 | `caelumora-kernel/src/session/view/names.rs` | What the views read of actors, groups and scopes in the system's name: what each is called, as a node shows it - an entry of an access list too -, an agent's document and who deleted it; since what a name makes known is decided by where it stands, not by whether its record may be read. |
 | `caelumora-kernel/src/session/view/participant.rs` | What a participant of a channel is, as its kind makes it: a user, an agent run here, an external agent (issue 179) - or one that no longer exists. |
 | `caelumora-kernel/src/session/view/project.rs` | A project as a viewer reached it (issue 467): one they own, work on or are shared, or the one the results of a session they read go to. |
-| `caelumora-kernel/src/session/view/reach.rs` | The rule of reaching (issues 133, 164, 264, 304): how a viewer reads a channel (`channel_reading`, by a `ReadingBasis`), what may be copied into an agent's place, and what an edge leads to wherever it points - there, gone, or never there (`Reached`); and, no edge, the privacy a session has now, by which an agent's memory of another session is recalled. |
+| `caelumora-kernel/src/session/view/reach.rs` | Where an edge of the views leads (`Reached`): to what is there, to what is gone, or to what was never there. |
 | `caelumora-kernel/src/session/view/reader.rs` | How the views serve the readers of the API (issue 516): each reader is the part of a view an agent's work reads through (`caelumora_api::reader`). |
 | `caelumora-kernel/src/session/view/session.rs` | A session as its viewer reached it: its document, and its loop if it runs. |
 | `caelumora-kernel/src/session/view/template.rs` | A session template as a viewer reached it (`TemplateView`): one they may read. |
@@ -759,7 +759,7 @@ is in [ARCHITECTURE.md](ARCHITECTURE.md#crates). A file whose line is empty has 
 | `caelumora-security/src/access.rs` | The `AccessPolicy`, and what every policy offers by it: the questions asked from outside an entity (`AccessQuestions`) and the way an operation enforces its own permission (`Enforcement`). |
 | `caelumora-security/src/action.rs` | What the `AccessPolicy` is asked about (issue 323): the actions, among them the verbs on stored entities. |
 | `caelumora-security/src/admission.rs` | Which entities a context is admitted to by their security attributes alone (issue 332): the policy's rule for a verb on entities, in a form a store can apply to a whole list as well as to one entity. |
-| `caelumora-security/src/confidentiality.rs` | The flow decisions (issues 133, 304): whether information may go where an act takes it, and whether someone is cleared for it (`ConfidentialityPolicy`, asked as `ConfidentialityQuestions`), and the rules Caelumora applies (`ConfidentialityRules`). |
+| `caelumora-security/src/confidentiality.rs` | The flow decisions (`ConfidentialityPolicy`): whether information may go where an act takes it, and whether someone is cleared for it. |
 | `caelumora-security/src/context.rs` | In whose name something is done (issues 255, 341): the `SecurityContext` every act is asked in. |
 | `caelumora-security/src/lib.rs` | Who may do what, and what may flow where (issues 11, 23, 304, 517): in whose name something is done, what is asked, and who decides. |
 | `caelumora-security/src/memberships.rs` | `Memberships`: what a policy is told of the groups an access list names. |

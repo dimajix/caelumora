@@ -3,7 +3,6 @@
 
 use super::{ChannelEntry, ChannelRun, Listed, SessionError, SessionLoop, Unavailable};
 use crate::session::channel::{build_channel, ChannelError, ChannelLoop, Ending};
-use crate::session::view::{channel_reading, ReadingBasis};
 use anyhow::{Error, Result};
 use caelumora_api::error::describe_chain;
 use caelumora_components::component_unavailable;
@@ -15,6 +14,7 @@ use caelumora_domain::event::{Announcing, GlobalEvent};
 use caelumora_domain::privacy::SessionPrivacy;
 use caelumora_domain::session::Session;
 use caelumora_domain::value::name::Name;
+use caelumora_security::confidentiality::{channel_reading, ReadingBasis};
 use caelumora_security::{Policies, SecurityContext};
 use futures::future;
 use std::collections::HashSet;

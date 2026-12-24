@@ -1,17 +1,20 @@
-//! The flow decisions (issues 133, 304): whether information may go where an act takes it, and
-//! whether someone is cleared for it (`ConfidentialityPolicy`, asked as
-//! `ConfidentialityQuestions`), and the rules Caelumora applies (`ConfidentialityRules`). What a
-//! classification is, and the one flow rule over classifications, are the domain's
-//! (`caelumora_domain::confidentiality`).
+//! The flow decisions (`ConfidentialityPolicy`): whether information may go where an act takes it,
+//! and whether someone is cleared for it.
+//!
+//! They are asked as `ConfidentialityQuestions`, and `ConfidentialityRules` are the rules Caelumora
+//! applies. Two questions ask both policies: whether someone reaches what is classified
+//! (`may_reach`), and how they read a channel (`channel_reading`). What a classification is, and
+//! the one flow rule over classifications, are the domain's (`caelumora_domain::confidentiality`).
 
 use crate::privacy::PrivacyPolicy;
-use crate::{ActionType, Policies, SecurityContext};
+use crate::{AccessQuestions, ActionType, Policies, SecurityContext, Verb};
 use caelumora_domain::actor::ActorId;
-use caelumora_domain::channel::ChannelId;
+use caelumora_domain::channel::{Channel, ChannelId};
 use caelumora_domain::confidentiality::{Classification, Clearances, Compartments, Place, Reading};
 use caelumora_domain::config::AppConfig;
 use caelumora_domain::privacy::SessionPrivacy;
 use caelumora_domain::role::{RoleId, Roles};
+use caelumora_domain::security::SecurityAttributes;
 use std::fmt;
 
 /// The flow decisions (issues 133, 304): whether information may go where
@@ -304,6 +307,53 @@ pub async fn may_reach_each(
         .collect()
 }
 
+/// How someone reads a channel: an agent from its own place, which is its channel, the
+/// classification it reads at and its session's privacy; a user by what the roles of their context
+/// clear them for.
+#[derive(Debug, Clone, Copy)]
+pub enum ReadingBasis<'a> {
+    From(&'a Place),
+    Cleared,
+}
+
+impl<'a> ReadingBasis<'a> {
+    /// Reading from `from`, for whoever reads from a place as an agent does, and by clearance
+    /// otherwise: the one rule by which the basis of a reading is chosen.
+    pub fn of(from: Option<&'a Place>) -> Self {
+        from.map_or(Self::Cleared, Self::From)
+    }
+}
+
+/// How `context` may read the channel with `channel` attributes, which lies `at` its place: not at
+/// all if it may not read it (`GetChannel`, the `AccessPolicy`'s). Beyond that, as the
+/// `ConfidentialityPolicy` decides, by one rule for every reader: whoever reads within a bound that
+/// admits the channel's classification reads it as a whole, and otherwise in part, what of it the
+/// bound admits (`Reading`). A release holds for every reader. The basis chooses the bound: an
+/// agent reading from its place reads what may be copied into that place, a user what they are
+/// cleared for.
+pub async fn channel_reading(
+    policies: &Policies,
+    context: &SecurityContext,
+    channel: &SecurityAttributes,
+    at: &Place,
+    basis: ReadingBasis<'_>,
+) -> Option<Reading> {
+    if !policies.access_policy().may::<Channel>(context, Verb::Get, channel).await {
+        return None;
+    }
+    let confidentiality = policies.confidentiality();
+    let bound = match basis {
+        ReadingBasis::From(from) => {
+            confidentiality.copyable_information(context, at.channel, &at.session, from)
+        }
+        ReadingBasis::Cleared => confidentiality.cleared_reading(context),
+    };
+    Some(match bound.admits(&at.classification, confidentiality.compartments()) {
+        true => Reading::Whole,
+        false => bound,
+    })
+}
+
 /// Whether `context` is cleared for one of `classifications`, or they are none: the second half of
 /// `may_reach`.
 fn cleared_for_one_of(
@@ -501,6 +551,47 @@ mod tests {
                 && cleared(&rules, &[], &Classification::general(Public)),
             "with roles, nobody else but for what is public"
         );
+    }
+
+    /// A channel is not read by one who may not get it; one who may reads it as a whole within a
+    /// bound that admits its classification, and in part otherwise. A user's bound is what they are
+    /// cleared for, an agent's what may be copied into the place it reads from: its own channel it
+    /// reads whole.
+    #[tokio::test]
+    async fn a_channel_is_read_whole_within_its_reader_s_bound_and_in_part_beyond_it() {
+        let hr = RoleId::new();
+        let clearance = Clearance { level: Confidential, compartment: Some(compartment("hr")) };
+        let roles = Roles::new([(hr, "hr".to_string(), vec![clearance])]).unwrap();
+        let rules = ConfidentialityRules::new(organisation()).with_roles(roles);
+        let policies = Policies::new(Arc::new(OwnershipPolicy::new()), Arc::new(rules));
+        let owner = ActorId::User(UserId::new());
+        let attributes = SecurityAttributes::owned_by(owner);
+        let at = place(SessionId::new(), Confidential, &["hr"]);
+        let cleared = SecurityContext::new(owner).with_roles(vec![hr], None);
+        let uncleared = SecurityContext::new(owner);
+        let read = async |context: &SecurityContext, basis: ReadingBasis<'_>| {
+            channel_reading(&policies, context, &attributes, &at, basis).await
+        };
+
+        let not_got = read(&someone(), ReadingBasis::Cleared).await;
+        assert_eq!(not_got, None, "who may not get the channel reads nothing of it");
+        let within = read(&cleared, ReadingBasis::Cleared).await;
+        assert_eq!(within, Some(Reading::Whole), "cleared for it, a user reads it whole");
+        let beyond = read(&uncleared, ReadingBasis::Cleared).await;
+        assert!(
+            beyond.as_ref().is_some_and(|reading| *reading != Reading::Whole),
+            "not cleared for it, a user reads it in part: {beyond:?}"
+        );
+        let from_itself = read(&uncleared, ReadingBasis::From(&at)).await;
+        assert_eq!(from_itself, Some(Reading::Whole), "from its own channel, it reads it whole");
+    }
+
+    /// The basis of a reading is the place read from, where there is one, and else the clearance.
+    #[test]
+    fn a_reading_is_based_on_the_place_read_from_or_else_on_the_clearance() {
+        let at = place(SessionId::new(), Internal, &[]);
+        assert!(matches!(ReadingBasis::of(Some(&at)), ReadingBasis::From(_)), "from the place");
+        assert!(matches!(ReadingBasis::of(None), ReadingBasis::Cleared), "by the clearance");
     }
 
     /// Issue 503: asked of several contexts at once, each reaches as it does

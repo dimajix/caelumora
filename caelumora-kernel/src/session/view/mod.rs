@@ -58,7 +58,6 @@ pub use entity::EntityView;
 pub use group::GroupView;
 pub use project::ProjectView;
 pub use reach::Reached;
-pub(crate) use reach::{channel_reading, ReadingBasis};
 pub use session::SessionView;
 pub use template::TemplateView;
 

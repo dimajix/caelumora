@@ -1,7 +1,6 @@
 //! A session as its viewer reached it: its document, and its loop if it
 //! runs.
 
-use super::{channel_reading, ReadingBasis};
 use super::{ChannelView, Views};
 use crate::session::channel::ChannelError;
 use crate::session::view::AgentView;
@@ -29,6 +28,7 @@ use caelumora_domain::value::language::Language;
 use caelumora_domain::value::name::{Name, NameMatch, ScopedName};
 use caelumora_domain::value::text::{Briefing, Summary};
 use caelumora_domain::value::time_zone::TimeZone;
+use caelumora_security::confidentiality::{channel_reading, ReadingBasis};
 use caelumora_security::{AccessQuestions, ActionType, SecurityContext, Verb};
 use chrono::{DateTime, Utc};
 use std::slice;

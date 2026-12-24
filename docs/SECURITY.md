@@ -310,10 +310,10 @@ asked by the one `CheckedStore` over a backend's storage - no backend asks a pol
     (issue [316](../issues/316-store-checks-artifact-without-versions.md)).
 *   **The clearance** is asked next of what is classified - a channel, a workspace, a skill, an
     artifact (`Stored::classification`, issue 322): who is not cleared for it does not find it
-    either, for every access below, the deleted included. What the views read in the system's
-    name they reach themselves: a channel from the reader's place
-    (`session::view::channel_reading`) - an agent, or a person, may read in part one they are not
-    cleared for as a whole - what of it was released to them (issue 655) -, and act nowhere in it.
+    either, for every access below, the deleted included. What the views read in the system's name
+    they reach themselves: a channel from the reader's place (`confidentiality::channel_reading`) -
+    an agent, or a person, may read in part one they are not cleared for as a whole - what of it was
+    released to them (issue 655) -, and act nowhere in it.
 *   **Lists** are filtered by what the caller reaches: what they may read and are cleared for. What
     a list returns is the store's to decide; a view does not filter it again.
 *   **Changes and deletions** are checked against the attributes *as stored*, never against those of
@@ -855,8 +855,8 @@ not a command, which is its owner's, the manager's, nor a running session or cha
 session register holds; a plugin's command is handed what it acts on by its context
 (`CommandContext::session_loop`, `channel_loop`). An act never relies on a node: it checks its own
 permission when it acts. Where it acts in a channel, it asks first whether the caller may read the
-channel, as the views reach one: `session::view::channel_reading`, the one place that decides how a
-channel is read.
+channel, as the views reach one: `confidentiality::channel_reading`, the one place that decides how
+a channel is read.
 
 The agent side reads through **readers** (`SessionReader`, `ChannelReader`, `ParticipantReader`,
 issue [516](../issues/516-the-runtime-trusts-the-agents-linked-into-it.md)): the part of the views

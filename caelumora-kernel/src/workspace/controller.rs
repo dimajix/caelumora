@@ -1,6 +1,5 @@
 //! `WorkspaceController`: the one writer of a live workspace in this instance, with its storage.
 
-use crate::session::view::{channel_reading, ReadingBasis};
 use crate::workspace::reaper::scope_of;
 use crate::workspace::require_classification;
 use crate::workspace::storage::WorkspaceStorage;
@@ -22,6 +21,7 @@ use caelumora_entity::controller::{ControllerLoader, SharedController};
 use caelumora_entity::document::{LiveDocument, NamedGroups};
 use caelumora_entity::lifecycle::Lifecycle;
 use caelumora_factory::NamedBackends;
+use caelumora_security::confidentiality::{channel_reading, ReadingBasis};
 use caelumora_security::{AccessQuestions, Policies, SecurityContext, Verb, WRITE};
 use std::sync::Arc;
 use tracing::warn;
@@ -226,7 +226,7 @@ impl WorkspaceController {
 
     /// The workspace, if whoever `ctx` acts for may use it in `channel` of `session` for what
     /// `need` asks: if they may read the session (`GetSession`) and the channel as a whole
-    /// (`session::view::channel_reading`), it is usable there (`usable_in`), and, to change its
+    /// (`confidentiality::channel_reading`), it is usable there (`usable_in`), and, to change its
     /// files, its list lets them (`WriteWorkspace`). An agent reads the channel from the one it
     /// acts in, a user by their roles; who reads only what of it was released acts nowhere in it.
     ///
