@@ -156,3 +156,17 @@ it stays with epic 632.
   they wait for the APIs of step 6.
 - **2026-12-23** — Corrected: the frontends declare what they use already (`FrontendDecl`), the
   kernel alone; step 6 has them declare the subjects' APIs in its place.
+- **2026-12-24** — Point 8 opened as issue [725](725-the-words-of-the-cut.md), with trust in
+  place of circle and library as a crate of no particular role or trust.
+- **2026-12-24** — Decided with the maintainer, on whether the microkernel lowers the complexity
+  or raises it: the cut into crates by subject and trust is a gain on its own, the wiring by type
+  is proven at the end. Two rules for the way there:
+  - **A last step, the consolidation**, after 697: what the transition left is merged, measured by
+    the mechanisms that wire by type, the methods of the `KernelBuilder` (40 on this day), the
+    bindings, and the places that list the platform (the app's and the test world's two). The
+    two containers become one mechanism on the factory's engine where they differ only in it,
+    keeping the services' and the components' lifetime and trust apart.
+  - **A binding names its cycle.** A `Binding` breaks a cycle of services that ask each other; its
+    doc comment says which cycle and what would dissolve it, so that the cycle is questioned
+    again, not kept by habit. The registry of the components' service (724) dissolves once the
+    plugins register their kinds through an extension point of the microkernel.
