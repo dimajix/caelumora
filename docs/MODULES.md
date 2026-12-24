@@ -611,7 +611,7 @@ is in [ARCHITECTURE.md](ARCHITECTURE.md#crates). A file whose line is empty has 
 | `caelumora-microkernel/src/plugin.rs` | What a plugin registers: its services, each as it is declared. |
 | `caelumora-microkernel/src/reach.rs` | Whom an interface may be handed to: how far code is trusted, the roles of each trust, and the reach over both. |
 | `caelumora-microkernel/src/wiring.rs` | How the interfaces of the services reach those that use them: who provides which, in which order the services are made, and what each is handed as it is made. |
-| `caelumora-microkernel/tests/binding.rs` | How an interface is bound: handed to the service that binds it once its provider is made, which may be made of that service, and to nobody else. |
+| `caelumora-microkernel/tests/binding.rs` | How an interface is bound: handed to each service that binds it once its provider is made, which may be made of that service. |
 | `caelumora-microkernel/tests/common/mod.rs` | What the tests of the microkernel share: a plugin that registers the services a test gives it, and programs of such plugins. |
 | `caelumora-microkernel/tests/extension.rs` | How an extension point is gathered: from every service that provides it, by the one that needs it, and by nobody else. |
 | `caelumora-microkernel/tests/opening.rs` | What the services open: after all are made, in their order, until one fails. |

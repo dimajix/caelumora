@@ -79,9 +79,9 @@ impl ServiceDecl {
         self
     }
 
-    /// Declares an interface of another service it binds: handed to it alone once its provider is
-    /// made (`Wiring::binding`), whether before or after it, so that the two may each use what the
-    /// other provides.
+    /// Declares an interface of another service it binds: handed to it once its provider is made
+    /// (`Wiring::binding`), whether before or after it, so that the two may each use what the other
+    /// provides.
     pub fn binds<I: ?Sized + 'static>(mut self) -> Self {
         self.binds.push(Interface::of::<I>());
         self

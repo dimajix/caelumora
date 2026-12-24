@@ -70,14 +70,15 @@ A program starts by the **microkernel**: it lists its plugins of the microkernel
 registers **services**. A service declares the interfaces it provides, each with the **reach** of
 the clients it may be handed to (a role, `Service` or `Frontend`, and the trust its code is given),
 and those it uses. An interface a service **needs** is an extension point: any number of services
-provide it, and it is handed to that service alone, its holder (`Wiring::all`). An interface a
-service **binds** is handed to it alone too, as a `Binding` bound once its one provider is made. Its
-provider may be made of the service: the one cycle between services there may be, declared. Until
-its provider is made, the binding is bound to nothing. The crate of an interface implements it for
-its binding, answering while it is unbound so that nothing is granted or left behind (the
-memberships in `caelumora-security`, the dependents and the holders of scopes in
-`caelumora-entity`). `build` refuses a use or a binding no service provides, one whose reach does
-not admit its client, an extension point or a binding another service uses, needs or binds too, and
+provide it, and it is handed to that service alone, its holder (`Wiring::all`). Every other
+interface has one provider and is handed to any number of services and frontends, as its reach
+admits. One a service **binds** is handed to it as a `Binding`, bound once the provider is made,
+which may be made of the service: the one cycle between services there may be, declared. Any number
+of services may bind one interface. Until its provider is made, the binding is bound to nothing. The
+crate of an interface implements it for its binding, answering while it is unbound so that nothing
+is granted or left behind (the memberships in `caelumora-security`, the dependents and the holders
+of scopes in `caelumora-entity`). `build` refuses a use or a binding no service provides, one whose
+reach does not admit its client, an extension point another service uses, needs or binds too, and
 services that use each other, before any is made; then it makes each after those it uses and the
 providers of what it needs, without waiting, and refuses a factory that asks for what it did not
 declare. `open` opens what the services open (`Opens`), in the same order, and only the running

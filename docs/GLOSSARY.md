@@ -88,6 +88,7 @@ its entry in the change that makes it. The words for what an agent remembers are
 | service | What a plugin of the microkernel registers: it provides interfaces, each with a reach, and uses others. | `ServiceDecl` | [ARCHITECTURE.md](ARCHITECTURE.md#the-microkernel) |
 | reach | The clients an interface may be handed to: a role and the trust its code is given. | `Reach`, `Role`, `Trust` | [ARCHITECTURE.md](ARCHITECTURE.md#the-microkernel) |
 | needs | An interface a service needs: an extension point, provided by any number of services. | `Wiring::all` | [ARCHITECTURE.md](ARCHITECTURE.md#the-microkernel) |
+| binds | An interface a service is handed once its provider is made, which may be made of the service: the one cycle between services. | `Binding`, `Wiring::binding` | [ARCHITECTURE.md](ARCHITECTURE.md#the-microkernel) |
 | frontend | What only the running microkernel builds, declaring what it uses as a service does: the REST server, the terminal. | | [ARCHITECTURE.md](ARCHITECTURE.md#the-microkernel) |
 | kernel | Where everything runs, by subject; built once. | `Kernel`, `KernelBuilder`, `KernelPlugin` | [ARCHITECTURE.md](ARCHITECTURE.md#the-kernels-modules) |
 | plugin | A crate that brings a subject the kernel does not know, registered with the kernel as it is built. | `KernelBuilder` | [PLUGINS.md](PLUGINS.md#what-a-plugin-is) |

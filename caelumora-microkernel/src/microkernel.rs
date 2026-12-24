@@ -38,8 +38,8 @@ impl MicrokernelBuilder {
     /// - what a plugin's `register` answers;
     /// - `RegisteredTwice` for a service registered twice, or an interface two services provide
     ///   that no service needs;
-    /// - `NotTheHolder` for an extension point a second service needs or a service uses, or an
-    ///   interface bound that another service binds, needs or uses;
+    /// - `NotTheHolder` for an extension point a second service needs, another binds, or any
+    ///   service uses;
     /// - `Missing` or `Unreachable` for an interface used or bound that no service provides, or
     ///   whose reach does not admit the service;
     /// - `Unreachable` for a provider of an extension point whose reach does not admit its holder;

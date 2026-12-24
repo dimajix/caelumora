@@ -1,12 +1,12 @@
-//! How an interface is bound: handed to the service that binds it once its provider is made, which
-//! may be made of that service, and to nobody else.
+//! How an interface is bound: handed to each service that binds it once its provider is made, which
+//! may be made of that service.
 
 #![expect(clippy::expect_used, reason = "test code: the helpers of an integration test")]
 
 mod common;
 
 use caelumora_microkernel::{
-    Binding, FrontendDecl, Plugin, Provided, Reach, Role, ServiceDecl, Trust, WiringError,
+    Binding, FrontendDecl, Plugin, Provided, Reach, Role, ServiceDecl, Trust, Wiring, WiringError,
 };
 use common::{built, refused, Brings, FRONTENDS};
 use std::sync::Arc;
@@ -16,6 +16,9 @@ trait Roster: Send + Sync {
     /// Whether `name` is on the list.
     fn lists(&self, name: &str) -> bool;
 }
+
+/// Reaches the services and the frontends.
+const BOTH: Reach = Reach::of(Trust::Platform, &[Role::Service, Role::Frontend]);
 
 /// A list of names.
 struct List(&'static [&'static str]);
@@ -49,7 +52,7 @@ fn gate() -> ServiceDecl {
         Ok(Provided::new().with(Arc::new(Gate { roster, bound_as_made })))
     })
     .binds::<dyn Roster>()
-    .provides::<Gate>(Reach::of(Trust::Platform, &[Role::Service, Role::Frontend]))
+    .provides::<Gate>(BOTH)
 }
 
 /// The service `list`, made of the gate, which binds the roster it provides. It keeps nothing of
@@ -76,7 +79,7 @@ async fn gate_of(services: fn() -> Vec<ServiceDecl>) -> Arc<Gate> {
 }
 
 #[tokio::test]
-async fn a_binding_is_bound_once_its_provider_is_made_of_its_holder() {
+async fn a_binding_is_bound_once_its_provider_is_made_after_it() {
     let gate = gate_of(|| vec![gate(), list()]).await;
     assert!(!gate.bound_as_made, "the list is made after the gate, of it");
     assert!(gate.admits("alice"), "bound once the list is made");
@@ -93,7 +96,7 @@ impl Roster for Plain {
 }
 
 #[tokio::test]
-async fn a_binding_whose_provider_is_made_first_is_bound_as_its_holder_is_made() {
+async fn a_binding_whose_provider_is_made_first_is_bound_at_once() {
     let gate = gate_of(|| {
         let plain =
             ServiceDecl::given("plain").offers::<dyn Roster>(Arc::new(Plain), Reach::SERVICES);
@@ -111,27 +114,63 @@ fn house(beside: Declared) -> Vec<Arc<dyn Plugin>> {
     vec![Arc::new(Brings("house", move || vec![gate(), list(), beside()]))]
 }
 
+/// A second gate, which binds the roster too.
+struct Porch(Binding<dyn Roster>);
+
+/// What a service that uses the roster found on it.
+struct Hall {
+    lists_alice: bool,
+}
+
+/// The service `porch`, which binds the roster as the gate does.
+fn porch() -> ServiceDecl {
+    let made = |wiring: &Wiring<'_>| Ok(Provided::new().with(Arc::new(Porch(wiring.binding()?))));
+    ServiceDecl::new("porch", made).binds::<dyn Roster>().provides::<Porch>(BOTH)
+}
+
+#[tokio::test]
+async fn a_second_service_binds_an_interface_bound() {
+    let plugins: Vec<Arc<dyn Plugin>> =
+        vec![Arc::new(Brings("house", || vec![gate(), porch(), list()]))];
+    let microkernel = built(plugins).expect("wired").open().await.expect("opened");
+    let porch = FrontendDecl::new("visitor", |wiring| wiring.get::<Porch>()).uses::<Porch>();
+    let porch = microkernel.frontend(porch).expect("the porch reaches the frontends");
+    assert!(porch.0.get().is_some_and(|roster| roster.lists("alice")), "bound after it was made");
+}
+
+#[tokio::test]
+async fn a_service_uses_an_interface_bound() {
+    let microkernel = built(house(|| {
+        let hall = |wiring: &Wiring<'_>| {
+            let lists_alice = wiring.get::<dyn Roster>()?.lists("alice");
+            Ok(Provided::new().with(Arc::new(Hall { lists_alice })))
+        };
+        ServiceDecl::new("hall", hall).uses::<dyn Roster>().provides::<Hall>(BOTH)
+    }))
+    .expect("wired")
+    .open()
+    .await
+    .expect("opened");
+    let hall = FrontendDecl::new("visitor", |wiring| wiring.get::<Hall>()).uses::<Hall>();
+    let hall = microkernel.frontend(hall).expect("the hall reaches the frontends");
+    assert!(hall.lists_alice, "made after the list it uses");
+}
+
 /// The factories would panic: what is declared is refused first.
 #[test]
-fn a_binding_is_handed_to_its_holder_alone() {
-    let others: [(Declared, &str); 3] = [
-        (|| ServiceDecl::new("porch", |_| panic!("made")).uses::<dyn Roster>(), "uses"),
-        (|| ServiceDecl::new("porch", |_| panic!("made")).binds::<dyn Roster>(), "binds"),
-        (|| ServiceDecl::new("porch", |_| panic!("made")).needs::<dyn Roster>(), "needs"),
-    ];
-    for (other, which) in others {
-        let error = refused(house(other));
-        assert!(
-            matches!(&error, WiringError::NotTheHolder { client, interface, holder }
-            if client == "the service porch" && holder == "the service gate"
-                && interface.contains("Roster")),
-            "one that {which} it: {error}"
-        );
-    }
+fn an_extension_point_is_bound_by_no_service_but_its_holder() {
+    let porch: Declared = || ServiceDecl::new("porch", |_| panic!("made")).needs::<dyn Roster>();
+    let error = refused(house(porch));
+    assert!(
+        matches!(&error, WiringError::NotTheHolder { client, interface, holder }
+        if client == "the service gate" && holder == "the service porch"
+            && interface.contains("Roster")),
+        "the porch needs what the gate binds: {error}"
+    );
 }
 
 #[test]
-fn a_binding_has_one_provider_that_reaches_its_holder() {
+fn a_binding_has_one_provider_that_reaches_the_service_binding_it() {
     let plugins: Vec<Arc<dyn Plugin>> = vec![Arc::new(Brings("house", || vec![gate()]))];
     let error = refused(plugins);
     assert!(
@@ -156,7 +195,7 @@ fn a_binding_has_one_provider_that_reaches_its_holder() {
     let error = refused(plugins);
     assert!(
         matches!(&error, WiringError::Unreachable { client, .. } if client == "the service gate"),
-        "its reach keeps it from the holder: {error}"
+        "its reach keeps it from the gate: {error}"
     );
 }
 
@@ -176,7 +215,7 @@ fn a_binding_not_declared_is_refused() {
 }
 
 #[tokio::test]
-async fn a_frontend_reaches_no_binding() {
+async fn a_frontend_reaches_an_interface_bound_as_its_reach_admits() {
     let plugins: Vec<Arc<dyn Plugin>> = vec![Arc::new(Brings("house", || {
         let plain = ServiceDecl::given("plain").offers::<dyn Roster>(Arc::new(Plain), FRONTENDS);
         let gate = ServiceDecl::new("gate", |_| Ok(Provided::new())).binds::<dyn Roster>();
@@ -186,6 +225,7 @@ async fn a_frontend_reaches_no_binding() {
     let error = error.map(drop).expect_err("its reach keeps the plain roster from the gate");
     assert!(matches!(error, WiringError::Unreachable { .. }), "{error}");
 
+    let roster = || FrontendDecl::new("visitor", |wiring| wiring.get::<dyn Roster>());
     let microkernel = built(house(|| {
         ServiceDecl::given("plain").offers::<Plain>(Arc::new(Plain), Reach::SERVICES)
     }))
@@ -193,13 +233,20 @@ async fn a_frontend_reaches_no_binding() {
     .open()
     .await
     .expect("opened");
-    let roster = FrontendDecl::new("visitor", |wiring| wiring.get::<dyn Roster>());
-    let error = microkernel.frontend(roster.uses::<dyn Roster>()).map(drop).expect_err("bound");
+    let error = microkernel.frontend(roster().uses::<dyn Roster>()).map(drop).unwrap_err();
     assert!(
-        matches!(&error, WiringError::NotTheHolder { client, holder, .. }
-        if client == "the frontend visitor" && holder == "the service gate"),
-        "{error}"
+        matches!(&error, WiringError::Unreachable { client, .. }
+        if client == "the frontend visitor"),
+        "the list reaches the services alone: {error}"
     );
+
+    let plugins: Vec<Arc<dyn Plugin>> = vec![Arc::new(Brings("house", || {
+        let plain = ServiceDecl::given("plain").offers::<dyn Roster>(Arc::new(Plain), BOTH);
+        vec![gate(), plain]
+    }))];
+    let microkernel = built(plugins).expect("wired").open().await.expect("opened");
+    let roster = microkernel.frontend(roster().uses::<dyn Roster>()).expect("reached");
+    assert!(roster.lists("carol"), "the roster the gate is bound to");
 }
 
 /// The factories would panic: what is declared is refused first.

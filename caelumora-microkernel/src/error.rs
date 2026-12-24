@@ -18,8 +18,7 @@ pub enum WiringError {
     /// The client asked for a binding it did not declare it binds.
     #[error("{client} did not declare that it binds {interface}")]
     Unbound { client: String, interface: &'static str },
-    /// The client uses an extension point or a binding, or needs or binds it too, which its holder
-    /// alone is handed.
+    /// The client uses, needs or binds an extension point, which its holder alone is handed.
     #[error("{client} may not reach {interface}, held by {holder}")]
     NotTheHolder { client: String, interface: &'static str, holder: String },
     /// No service provides the interface.

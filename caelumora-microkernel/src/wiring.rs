@@ -2,9 +2,11 @@
 //! order the services are made, and what each is handed as it is made.
 //!
 //! An interface a service needs is an extension point. Any number of services provide it, and it
-//! is handed to that service alone, its holder. Every other interface has one provider. An
-//! interface a service binds is handed to it alone, too, but only once its provider is made, so
-//! that the two need not be made one before the other (`Binding`).
+//! is handed to that service alone, its holder. Every other interface has one provider, and is
+//! handed to every service and frontend that uses it and every service that binds it, as its
+//! reach admits. One a service binds is
+//! handed to it only once its provider is made, so that the two need not be made one before the
+//! other (`Binding`).
 
 use crate::error::WiringError;
 use crate::opening::Opens;
@@ -163,12 +165,12 @@ impl Wiring<'_> {
     }
 }
 
-/// An interface of another service, handed to its holder once its provider is made.
+/// An interface of another service, handed to a service that binds it once its provider is made.
 ///
 /// The two services are made in either order, so that each may use what the other provides. Until
 /// its provider is made, it is bound to nothing. It holds what it is bound to as a use does; a
-/// provider that holds its holder, directly or by what it is made of, makes a cycle of `Arc`s that
-/// is never freed, and holds that part weakly.
+/// provider that holds a service that binds it, directly or by what it is made of, makes a cycle of
+/// `Arc`s that is never freed, and holds that part weakly.
 pub struct Binding<I: ?Sized> {
     slot: Arc<OnceLock<Erased>>,
     interface: PhantomData<fn() -> Arc<I>>,
@@ -312,11 +314,10 @@ impl Provider {
     }
 }
 
-/// Who provides which interface, and who holds which extension point and which binding, as the
-/// services declared it.
+/// Who provides which interface, and who holds which extension point, as the services declared it.
 pub(crate) struct Providers {
     providers: HashMap<TypeId, Vec<Provider>>,
-    /// The name of the service that needs each extension point, or binds each interface bound.
+    /// The name of the service that needs each extension point.
     holders: HashMap<TypeId, String>,
 }
 
@@ -324,21 +325,20 @@ impl Providers {
     /// What `services` declare they provide, need and bind.
     ///
     /// # Errors
-    /// `NotTheHolder` for an extension point or a binding a second of them needs or binds;
+    /// `NotTheHolder` for an extension point a second of them needs or another binds;
     /// `RegisteredTwice` for an interface two of them provide that none needs.
     pub fn of(services: &[Service]) -> Result<Self, WiringError> {
         let mut holders: HashMap<TypeId, String> = HashMap::new();
-        let held = services.iter().flat_map(|service| {
-            let needed = service.needs.iter().map(move |interface| (service, interface));
-            needed.chain(service.binds.iter().map(move |interface| (service, interface)))
-        });
-        for (service, interface) in held {
-            if let Some(holder) = holders.get(&interface.id).filter(|h| **h != service.name) {
-                let (client, holder) = (service.name.clone(), holder.clone());
-                let interface = interface.name;
-                return Err(WiringError::NotTheHolder { client, interface, holder });
+        for service in services {
+            for interface in &service.needs {
+                require_no_other_holder(&holders, service, interface)?;
+                holders.insert(interface.id, service.name.clone());
             }
-            holders.insert(interface.id, service.name.clone());
+        }
+        for service in services {
+            for interface in &service.binds {
+                require_no_other_holder(&holders, service, interface)?;
+            }
         }
         let needed = services.iter().flat_map(|service| &service.needs);
         let gathered: Vec<TypeId> = needed.map(|interface| interface.id).collect();
@@ -365,7 +365,7 @@ impl Providers {
     /// The place of the service that provides `interface` to `client`, named `name`.
     ///
     /// # Errors
-    /// `NotTheHolder` if it is an extension point or bound; as `provider` otherwise.
+    /// `NotTheHolder` if it is an extension point; as `provider` otherwise.
     pub fn admit(
         &self,
         interface: Interface,
@@ -432,6 +432,25 @@ impl Providers {
             order.place(index)?;
         }
         Ok(order.placed)
+    }
+}
+
+/// Requires that no service but `service`, which needs or binds `interface`, holds it as an
+/// extension point: what is gathered for one holder is handed to it alone.
+///
+/// # Errors
+/// `NotTheHolder` if it is.
+fn require_no_other_holder(
+    holders: &HashMap<TypeId, String>,
+    service: &Service,
+    interface: &Interface,
+) -> Result<(), WiringError> {
+    match holders.get(&interface.id).filter(|holder| **holder != service.name) {
+        Some(holder) => {
+            let (client, holder) = (service.name.clone(), holder.clone());
+            Err(WiringError::NotTheHolder { client, interface: interface.name, holder })
+        }
+        None => Ok(()),
     }
 }
 
