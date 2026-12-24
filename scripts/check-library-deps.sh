@@ -18,9 +18,10 @@ cd "$(git rev-parse --show-toplevel)"
 forbidden='caelumora-kernel caelumora-security caelumora-store'
 
 # The names of the crates `cargo tree` finds under the package it is given, but `commons`: `$@` its
-# arguments.
+# arguments. It fails if `cargo tree` fails. Its callers run it on the left of `||`, where `set -e`
+# does not hold, and end the script themselves.
 dependencies() {
-    tree=$(cargo tree --quiet -e normal --prefix none --format '{p}' "$@")
+    tree=$(cargo tree --quiet -e normal --prefix none --format '{p}' "$@") || return 1
     printf '%s\n' "$tree" | cut -d' ' -f1 | grep -vx "$commons" | sort -u
 }
 
@@ -38,26 +39,30 @@ refuse() {
 
 failed=0
 for library in $libraries; do
-    refuse "$library" "$(dependencies -p "$library")"
+    found=$(dependencies -p "$library") || exit 1
+    refuse "$library" "$found"
 done
 for crate in $both_levels; do
-    refuse "the library side of $crate" \
-        "$(dependencies -p "$crate" --no-default-features --features library)"
+    found=$(dependencies -p "$crate" --no-default-features --features library) || exit 1
+    refuse "the library side of $crate" "$found"
 done
-if dependencies -p caelumora-domain | grep -vx 'caelumora-domain\|caelumora-factory' \
+found=$(dependencies -p caelumora-domain) || exit 1
+if printf '%s\n' "$found" | grep -vx 'caelumora-domain\|caelumora-factory' \
     | grep -q '^caelumora-'; then
     echo "check-library-deps.sh: caelumora-domain depends on a crate of Caelumora" \
         "but the factory" >&2
     failed=1
 fi
 allowed='caelumora-api\|caelumora-domain\|caelumora-factory'
-if dependencies -p caelumora-api | grep -vx "$allowed" | grep -q '^caelumora-'; then
+found=$(dependencies -p caelumora-api) || exit 1
+if printf '%s\n' "$found" | grep -vx "$allowed" | grep -q '^caelumora-'; then
     echo "check-library-deps.sh: caelumora-api depends on a crate of Caelumora but the domain" \
         "and the factory" >&2
     failed=1
 fi
 for crate in caelumora-microkernel caelumora-factory "$commons"; do
-    if dependencies -p "$crate" | grep -vx "$crate" | grep -q '^caelumora-'; then
+    found=$(dependencies -p "$crate") || exit 1
+    if printf '%s\n' "$found" | grep -vx "$crate" | grep -q '^caelumora-'; then
         echo "check-library-deps.sh: $crate depends on a crate of Caelumora" >&2
         failed=1
     fi
