@@ -153,3 +153,7 @@ microkernel checks hold for the kernel's own subjects.
   [724](724-the-components-into-a-service-of-their-own.md)), which builds the containers of
   configurations and provides the lifecycle of the bundles; their engine lies in
   `caelumora-factory`, and the kernel registers the kinds and provides the registry.
+- **2026-12-24** — The workspaces are a service of their own, `caelumora-workspaces` (issue
+  [726](726-the-workspaces-into-a-service-of-their-own.md)), which provides their manager,
+  lifecycle and storages; how the sessions use them, the extension and the reaper of processes,
+  stays in the kernel until the sessions' step.

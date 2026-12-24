@@ -170,3 +170,8 @@ it stays with epic 632.
     doc comment says which cycle and what would dissolve it, so that the cycle is questioned
     again, not kept by habit. The registry of the components' service (724) dissolves once the
     plugins register their kinds through an extension point of the microkernel.
+- **2026-12-24** — Decided with the maintainer in 726: an interface bound is handed to any
+  number of services that bind it, and used by any service or frontend, as its reach admits; only
+  an extension point has one service, its collector. What a service needed as an extension point
+  it collects (`ServiceDecl::collects`, `Wiring::collected`), so that the word says what sets it
+  apart from a use and a binding.

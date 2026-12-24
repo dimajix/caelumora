@@ -32,15 +32,16 @@ steps and registers the libraries after (see [What a library is](#what-a-library
 2.  The policies (`PoliciesPlugin`), the locks, the secrets (`SecretsPlugin`), the stores
     (`StorePlugin`), the users (`UsersPlugin`), the groups (`GroupsPlugin`), the agents
     (`AgentsPlugin`), the projects (`ProjectsPlugin`), the session templates (`TemplatesPlugin`),
-    the components (`ComponentsPlugin`) and the content (`ContentPlugin`) are made, then the
-    kernel's services, managers and component kinds (`KernelBuilder::new`), with the backends the
-    configuration names; then each plugin registers the rest of what it brings (`register`). Once
-    the libraries registered too, `build` makes the kernel, and with it what goes with what the
-    plugins registered: the lifecycle of channels with the dependents the plugins add to it
-    (`Dependent`), and the `ScopedEntities` over the lifecycles of the kinds that lie in scopes. The
-    kernel provides the dependents the plugins add to agents to the service `agents`, which binds
-    them for its lifecycle of agents, and the registry of the kinds of components to the service
-    `components`, which binds it for its builder.
+    the components (`ComponentsPlugin`), the workspaces (`WorkspacesPlugin`) and the content
+    (`ContentPlugin`) are made, then the kernel's services, managers and component kinds
+    (`KernelBuilder::new`), with the backends the configuration names; then each plugin registers
+    the rest of what it brings (`register`). Once the libraries registered too, `build` makes the
+    kernel, and with it what goes with what the plugins registered: the lifecycle of channels with
+    the dependents the plugins add to it (`Dependent`), and the `ScopedEntities` over the lifecycles
+    of the kinds that lie in scopes. The kernel provides the dependents the plugins add to agents to
+    the service `agents`, which binds them for its lifecycle of agents, the registry of the kinds of
+    components to the service `components`, which binds it for its builder, and the holders of its
+    scopes to the services `agents` and `workspaces`, which bind them for their lifecycles.
 
 What the kernel, a plugin or a library registers - a backend of a service, a component kind or a
 single, a service, an extension and what commits a kind of staged change, a section of the
@@ -163,18 +164,20 @@ kind in `register`. One that brings backends alone, such as `caelumora-open-term
 that offers the factories of its backends (`ServiceDecl::given`) to each service they serve
 (`BackendFactories`), and the service, the collector of that extension point, collects them as it is
 made, after its own. A plugin may depend on another plugin to bring a backend of that plugin's
-service, as `caelumora-model-ollama` depends on `caelumora-model` (issue 520), or to build a backend
-on one of that plugin's, as it depends on the kernel to bring one of the kernel's. Where the faces
-of a plugin's service lie is decided by whether the service belongs to the platform, not by which
-crate brings it: the models the platform offers (language, image and decision models) give their
-faces in the kernel's API (`caelumora_api::model`, `image`, `decision`), though a plugin brings
-them; an optional feature, which a program may leave out and still be whole (skills, artifacts,
-memory, notes), gives them in its own crate's API (feature `api`), as `caelumora-skills` does;
-sub-agents give none, being operations of the session. A backend of the stores runs the store suite
-in its own tests (`caelumora_store::suite`, feature `test-support`). A plugin's tests use the world
-of the security suite, `caelumora_kernel::testing`, as a dev-dependency with the feature
-`test-support`: the kernel with the recording ownership policy and three users. That world runs no
-agent unless a library brings them (`World::with(plugins, libraries, …)`).
+service, as `caelumora-model-ollama` depends on `caelumora-model` (issue 520) and
+`caelumora-open-terminal` on `caelumora-workspaces`, whose processes its storages are built on, or
+to build a backend on one of that plugin's, as `caelumora-store-home` builds its stores on those of
+`caelumora-store-json`. Where the faces of a plugin's service lie is decided by whether the service
+belongs to the platform, not by which crate brings it: the models the platform offers (language,
+image and decision models) give their faces in the kernel's API (`caelumora_api::model`, `image`,
+`decision`), though a plugin brings them; an optional feature, which a program may leave out and
+still be whole (skills, artifacts, memory, notes), gives them in its own crate's API (feature
+`api`), as `caelumora-skills` does; sub-agents give none, being operations of the session. A backend
+of the stores runs the store suite in its own tests (`caelumora_store::suite`, feature
+`test-support`). A plugin's tests use the world of the security suite, `caelumora_kernel::testing`,
+as a dev-dependency with the feature `test-support`: the kernel with the recording ownership policy
+and three users. That world runs no agent unless a library brings them
+(`World::with(plugins, libraries, …)`).
 
 ## What a library is
 
@@ -247,13 +250,13 @@ credentials only the secrets the kernel lets it read.
 
 ## What a system service offers an agent's work
 
-A service with a manager of its own that extends the kernel - skills, artifacts, an agent's notes
-and its memory, which plugins bring; the workspace, which the kernel brings itself - is a **system
-service** (issue
-[516](../issues/516-the-runtime-trusts-the-agents-linked-into-it.md)): it runs on the kernel's side,
-its manager decides and keeps, asking the kernel's policies about its kind with verbs of its own
-(the skills' `USE`), never rules of its own, and its views serve the frontends. What an agent's work
-does with its kind it offers as **extensions**, by one pattern:
+A service with a manager of its own that extends the kernel is a **system service** (issue
+[516](../issues/516-the-runtime-trusts-the-agents-linked-into-it.md)): skills, artifacts, an agent's
+notes and its memory, which plugins bring, and the workspace, whose reader and writer the kernel's
+extension offers. It runs on the kernel's side, its manager decides and keeps, asking the kernel's
+policies about its kind with verbs of its own (the skills' `USE`), never rules of its own, and its
+views serve the frontends. What an agent's work does with its kind it offers as **extensions**, by
+one pattern:
 
 *   **Two faces.** What the work reads by is a **reader** (`SkillReader`), handed out where it reads
     (`Situation::reader`); what it acts by is a **writer** (`SkillWriter`, `ArtifactPublisher`),
