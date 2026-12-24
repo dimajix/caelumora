@@ -5,12 +5,12 @@
 //! a local workspace are.
 
 use super::{ContentResult, ContentStorage};
-use crate::local_file::{write_whole, WriteFailure};
 use async_trait::async_trait;
 use caelumora_api::component::Params;
 use caelumora_api::content::ByteStream;
 use caelumora_api::error::ContentError;
 use caelumora_api::error::RegisteredTwice;
+use caelumora_commons::file::{write_whole, WriteFailure};
 use caelumora_domain::confidentiality::Classification;
 use caelumora_factory::Backends;
 use serde::Deserialize;

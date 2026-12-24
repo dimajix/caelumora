@@ -4,11 +4,10 @@
 # that stands on both levels, built with its feature `library` alone - links `caelumora-api`, the
 # domain and other libraries, never `caelumora-kernel`, `caelumora-security` or `caelumora-store`;
 # the domain links no crate of Caelumora but the factory, `caelumora-api` none but the domain and
-# the factory, and `caelumora-microkernel` and `caelumora-factory`, which know no subject, none at
-# all. Only normal dependencies count (`cargo tree -e normal`): a library's tests may build the
-# kernel's world. Every crate found is
-# named on stderr, with what it links, and the script fails if there is one, or if `cargo tree`
-# fails.
+# the factory, and `caelumora-microkernel`, `caelumora-factory` and `caelumora-commons`, which know
+# no subject, none at all. Only normal dependencies count (`cargo tree -e normal`): a library's
+# tests may build the kernel's world. Every crate found is named on stderr, with what it links, and
+# the script fails if there is one, or if `cargo tree` fails.
 #
 #   check-library-deps.sh
 set -eu
@@ -55,7 +54,7 @@ if dependencies -p caelumora-api | grep -vx "$allowed" | grep -q '^caelumora-'; 
         "and the factory" >&2
     failed=1
 fi
-for crate in caelumora-microkernel caelumora-factory; do
+for crate in caelumora-microkernel caelumora-factory caelumora-commons; do
     if dependencies -p "$crate" | grep -vx "$crate" | grep -q '^caelumora-'; then
         echo "check-library-deps.sh: $crate depends on a crate of Caelumora" >&2
         failed=1

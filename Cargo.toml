@@ -10,6 +10,7 @@ members = [
     "caelumora-projects",
     "caelumora-templates",
     "caelumora-components",
+    "caelumora-commons",
     "caelumora-content",
     "caelumora-store",
     "caelumora-entity",
@@ -138,6 +139,7 @@ caelumora-agents = { path = "caelumora-agents" }
 caelumora-projects = { path = "caelumora-projects" }
 caelumora-templates = { path = "caelumora-templates" }
 caelumora-components = { path = "caelumora-components" }
+caelumora-commons = { path = "caelumora-commons" }
 caelumora-content = { path = "caelumora-content" }
 caelumora-store = { path = "caelumora-store" }
 caelumora-entity = { path = "caelumora-entity" }

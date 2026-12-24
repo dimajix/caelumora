@@ -19,7 +19,7 @@ use caelumora_api::workspace::files::{
 };
 use caelumora_api::workspace::shell::Shell;
 use caelumora_api::workspace::{StorageError, StorageResult};
-use caelumora_content::local_file::{write_whole, WriteFailure};
+use caelumora_commons::file::{write_whole, WriteFailure};
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::workspace::WorkspaceId;
 use caelumora_factory::Backends;

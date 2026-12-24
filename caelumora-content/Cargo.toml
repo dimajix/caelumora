@@ -5,6 +5,7 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+caelumora-commons.workspace = true
 caelumora-api.workspace = true
 caelumora-domain.workspace = true
 caelumora-factory.workspace = true
@@ -14,10 +15,9 @@ caelumora-security.workspace = true
 async-trait.workspace = true
 futures.workspace = true
 serde.workspace = true
-tokio = { workspace = true, features = ["fs", "io-util"] }
+tokio = { workspace = true, features = ["fs"] }
 tokio-util = { workspace = true, features = ["io"] }
 tracing.workspace = true
-uuid = { workspace = true, features = ["v4"] }
 
 [dev-dependencies]
 caelumora-secrets = { workspace = true, features = ["test-support"] }

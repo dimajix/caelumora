@@ -53,6 +53,7 @@ flowchart TD
 
     agents["caelumora-agents"]
     api["caelumora-api"]
+    commons["caelumora-commons"]
     components["caelumora-components"]
     content["caelumora-content"]
     domain["caelumora-domain"]
@@ -108,6 +109,7 @@ flowchart TD
     api & components & content & domain & kernel & model_comfyui & model_ollama & model_systemone & open_terminal & secrets & store & store_home & store_json & store_postgres & users --> factory
     components & content & kernel & model_systemone & open_terminal & rest_server & store & store_postgres & users --> secrets
     content & decision & kernel & model & model_comfyui & model_ollama & model_systemone & open_terminal & rest_server & store_home & store_json & store_postgres & subagents --> api
+    content & kernel --> commons
     kernel & rest_server & subagents --> agents
     kernel --> components
     kernel & store_home --> content
@@ -127,8 +129,8 @@ those it takes with other features than their default ones.
 <!-- gen-crate-graph.sh: programs -->
 | Program | Depends on |
 |---|---|
-| `caelumora-app` | every crate of the graph but `caelumora-entity`, `caelumora-factory`, `caelumora-locks`, `caelumora-rest-api` and `caelumora-store-home` |
-| `caelumora-tui` | every crate of the graph but `caelumora-entity`, `caelumora-factory`, `caelumora-locks`, `caelumora-rest-api` and `caelumora-rest-server`; `caelumora-artifacts`, `caelumora-memory`, `caelumora-notes` and `caelumora-skills` with `kernel` and `library` alone |
+| `caelumora-app` | every crate of the graph but `caelumora-commons`, `caelumora-entity`, `caelumora-factory`, `caelumora-locks`, `caelumora-rest-api` and `caelumora-store-home` |
+| `caelumora-tui` | every crate of the graph but `caelumora-commons`, `caelumora-entity`, `caelumora-factory`, `caelumora-locks`, `caelumora-rest-api` and `caelumora-rest-server`; `caelumora-artifacts`, `caelumora-memory`, `caelumora-notes` and `caelumora-skills` with `kernel` and `library` alone |
 <!-- gen-crate-graph.sh: end -->
 
 Until issue [522](../issues/522-two-crates-named-model.md), `caelumora-domain` was named
@@ -159,9 +161,11 @@ The graph is not only what has grown, but holds rules of the design:
     a library at once - without their features, and with `library` alone. The agents' crates
     (`caelumora-agent-body`, `-internal`, `-external`) link the kernel only with `test-support`, the
     feature their tests and those of other libraries build the kernel's world with.
-*   `caelumora-microkernel` and `caelumora-factory` link no crate of the workspace: the one wires
-    services by type, the other makes a backend or a component of its configuration, and neither
-    knows a subject. `scripts/check-library-deps.sh` checks it.
+*   `caelumora-microkernel`, `caelumora-factory` and `caelumora-commons` link no crate of the
+    workspace: the first wires services by type, the second makes a backend or a component of its
+    configuration, the third holds small generic functions, and none knows a subject.
+    `scripts/check-library-deps.sh` checks it. A function goes into `caelumora-commons` only once
+    two crates use it, each module holding one concept.
 *   A plugin of the kernel links the kernel, which it extends (see [PLUGINS.md](PLUGINS.md)). A
     plugin of the microkernel alone, as `caelumora-events`, `caelumora-security` (`PoliciesPlugin`),
     `caelumora-secrets` (`SecretsPlugin`), `caelumora-store` (`StorePlugin`), `caelumora-users`

@@ -32,8 +32,9 @@
 # - A library links nothing that decides (issues 516, 517): whenever a Cargo manifest or
 #   `scripts/crates.sh` is part of a commit, `scripts/check-library-deps.sh` must find neither a
 #   library nor the library side of a crate that stands on both levels with `caelumora-kernel`,
-#   `caelumora-security` or `caelumora-store` among its normal dependencies, nor `caelumora-api`
-#   with a crate of Caelumora but the domain, nor `caelumora-microkernel` with any.
+#   `caelumora-security` or `caelumora-store` among its normal dependencies, nor the domain with a
+#   crate of Caelumora but the factory, nor `caelumora-api` with one but the domain and the
+#   factory, nor `caelumora-microkernel`, `caelumora-factory` or `caelumora-commons` with any.
 # - The crates that stand on both levels stay cut (issue 516): whenever Rust code, a Cargo manifest
 #   or `scripts/crates.sh` is part of a commit, the crates of `scripts/crates.sh` that stand on
 #   both levels must build without features - what a client reads -, with the feature `library`

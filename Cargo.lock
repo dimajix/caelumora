@@ -623,6 +623,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "caelumora-commons"
+version = "0.1.0"
+dependencies = [
+ "bytes",
+ "futures",
+ "tempfile",
+ "tokio",
+ "uuid",
+]
+
+[[package]]
 name = "caelumora-compaction"
 version = "0.1.0"
 dependencies = [
@@ -670,6 +681,7 @@ dependencies = [
  "async-trait",
  "bytes",
  "caelumora-api",
+ "caelumora-commons",
  "caelumora-domain",
  "caelumora-factory",
  "caelumora-microkernel",
@@ -682,7 +694,6 @@ dependencies = [
  "tokio",
  "tokio-util",
  "tracing",
- "uuid",
 ]
 
 [[package]]
@@ -817,6 +828,7 @@ dependencies = [
  "bytes",
  "caelumora-agents",
  "caelumora-api",
+ "caelumora-commons",
  "caelumora-components",
  "caelumora-content",
  "caelumora-domain",

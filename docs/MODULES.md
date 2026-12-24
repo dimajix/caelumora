@@ -184,6 +184,13 @@ is in [ARCHITECTURE.md](ARCHITECTURE.md#crates). A file whose line is empty has 
 | `caelumora-artifacts/src/wire.rs` | The wire of artifacts (issue 271): as their owner or a reader of a channel sees them, and how they are kept. |
 | `caelumora-artifacts/tests/artifacts.rs` | Artifacts through the whole kernel (issues 271, 23, 316, 328): the plugin joined to the world of the security suite - the ownership policy, recording what it is asked, and alice, bob and carol (`caelumora_kernel::testing`), whose storage of content "kept" lies beside the workspaces' files. |
 
+## caelumora-commons
+
+| File | Responsibility |
+|---|---|
+| `caelumora-commons/src/file.rs` | Files on Caelumora's host written whole or not at all (`write_whole`). |
+| `caelumora-commons/src/lib.rs` | Small generic functions that know no subject of Caelumora, each used by several crates. |
+
 ## caelumora-compaction
 
 | File | Responsibility |
@@ -214,7 +221,6 @@ is in [ARCHITECTURE.md](ARCHITECTURE.md#crates). A file whose line is empty has 
 |---|---|
 | `caelumora-content/src/lib.rs` | Where binary content lies: the storages of content (`ContentStorage`), which keep bytes under keys and ask nothing, and the service `content` that makes them (`plugin`). |
 | `caelumora-content/src/local.rs` | The `local` storage of content (`LocalContentStorage`): a file per key under a root on Caelumora's host. |
-| `caelumora-content/src/local_file.rs` | Files on Caelumora's host written whole or not at all (`write_whole`). |
 | `caelumora-content/src/plugin.rs` | How the storages of content are joined to a program: as the service `content` of the microkernel, over the backends the plugins bring. |
 
 ## caelumora-decision

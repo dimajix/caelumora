@@ -12,7 +12,6 @@
 //! handed to their owners by name (`NamedBackends`).
 
 mod local;
-pub mod local_file;
 pub mod plugin;
 
 pub use local::LocalContentStorage;

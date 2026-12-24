@@ -17,6 +17,8 @@ The project is organized as a Rust workspace with the following crates:
 
 - **`caelumora-factory`**: What makes a backend or a component of its configuration: their
   parameters, the backends of a service, and the kinds, registry, plan and graph of components.
+- **`caelumora-commons`**: Small generic functions that know no subject of Caelumora, each used
+  by several crates.
 - **`caelumora-domain`**: Core domain entities and data structures.
 - **`caelumora-security`**: Who may do what and what may flow where: the security context, the
   policies and the service `policies` that makes them.
