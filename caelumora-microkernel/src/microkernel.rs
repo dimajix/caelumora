@@ -37,13 +37,14 @@ impl MicrokernelBuilder {
     ///
     /// - what a plugin's `register` answers;
     /// - `RegisteredTwice` for a service registered twice, or an interface two services provide
-    ///   that no service needs;
-    /// - `NotTheHolder` for an extension point a second service needs, another binds, or any
+    ///   that no service collects;
+    /// - `NotTheCollector` for an extension point a second service collects, another binds, or any
     ///   service uses;
     /// - `Missing` or `Unreachable` for an interface used or bound that no service provides, or
     ///   whose reach does not admit the service;
-    /// - `Unreachable` for a provider of an extension point whose reach does not admit its holder;
-    /// - `Cycle` for services each made of the other, such as a provider that uses its holder;
+    /// - `Unreachable` for a provider of an extension point whose reach does not admit its
+    ///   collector;
+    /// - `Cycle` for services each made of the other, such as a provider that uses its collector;
     /// - `NotProvided` for an interface declared and not made, or what the factory answers.
     pub fn build(self) -> Result<WiredMicrokernel, WiringError> {
         let mut services = Vec::new();
@@ -93,7 +94,7 @@ impl Microkernel {
     /// Builds a frontend of the interfaces it declared it uses.
     ///
     /// # Errors
-    /// `NotTheHolder`, `Missing` or `Unreachable` for one of them, before the factory runs; what
+    /// `NotTheCollector`, `Missing` or `Unreachable` for one of them, before the factory runs; what
     /// the factory answers.
     pub fn frontend<F>(&self, decl: FrontendDecl<F>) -> Result<F, WiringError> {
         let FrontendDecl { name, uses, factory } = decl;

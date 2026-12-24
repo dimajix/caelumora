@@ -43,7 +43,7 @@ impl Plugin for UsersPlugin {
         "users"
     }
 
-    /// Registers the service `users`, which gathers the backends of the users the plugins bring.
+    /// Registers the service `users`, which collects the backends of the users the plugins bring.
     fn register(&self, builder: &mut PluginBuilder<'_>) -> Result<(), WiringError> {
         let config = self.config.clone();
         let service = ServiceDecl::new(USERS, move |wiring| {
@@ -55,7 +55,7 @@ impl Plugin for UsersPlugin {
                 .uses::<EventBus>()
                 .uses::<Policies>()
                 .uses::<SecretManager>()
-                .needs::<dyn BackendFactories<dyn UserBackend>>()
+                .collects::<dyn BackendFactories<dyn UserBackend>>()
                 .provides::<UserManager>(Reach::SERVICES),
         )
     }
@@ -67,13 +67,13 @@ impl Plugin for UsersPlugin {
 /// the users.
 ///
 /// # Errors
-/// As `Wiring::get` and `Wiring::all`; if a type of backend is brought twice, a store of the users
-/// cannot be opened, or a backend cannot be made.
+/// As `Wiring::get` and `Wiring::collected`; if a type of backend is brought twice, a store of the
+/// users cannot be opened, or a backend cannot be made.
 fn configured(wiring: &Wiring<'_>, config: &UsersConfig) -> Result<UserManager, WiringError> {
-    let plugins = wiring.all::<dyn BackendFactories<dyn UserBackend>>()?;
+    let plugins = wiring.collected::<dyn BackendFactories<dyn UserBackend>>()?;
     let mut backends = Backends::new();
     register_backends("the users", &mut backends)
-        .and_then(|()| backends.gather(&plugins))
+        .and_then(|()| backends.collect(&plugins))
         .map_err(|e| wiring.failed(e))?;
     let persistence = wiring.get::<Persistence>()?;
     let users = persistence.entity_store::<User>().map_err(|e| wiring.failed(e))?;

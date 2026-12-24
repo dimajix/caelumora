@@ -158,14 +158,14 @@ async fn a_service_uses_an_interface_bound() {
 
 /// The factories would panic: what is declared is refused first.
 #[test]
-fn an_extension_point_is_bound_by_no_service_but_its_holder() {
-    let porch: Declared = || ServiceDecl::new("porch", |_| panic!("made")).needs::<dyn Roster>();
+fn an_extension_point_is_bound_by_no_service_but_its_collector() {
+    let porch: Declared = || ServiceDecl::new("porch", |_| panic!("made")).collects::<dyn Roster>();
     let error = refused(house(porch));
     assert!(
-        matches!(&error, WiringError::NotTheHolder { client, interface, holder }
-        if client == "the service gate" && holder == "the service porch"
+        matches!(&error, WiringError::NotTheCollector { client, interface, collector }
+        if client == "the service gate" && collector == "the service porch"
             && interface.contains("Roster")),
-        "the porch needs what the gate binds: {error}"
+        "the porch collects what the gate binds: {error}"
     );
 }
 
@@ -251,12 +251,12 @@ async fn a_frontend_reaches_an_interface_bound_as_its_reach_admits() {
 
 /// The factories would panic: what is declared is refused first.
 #[test]
-fn a_binding_needed_too_has_one_provider() {
+fn a_binding_collected_too_has_one_provider() {
     let error = refused(vec![Arc::new(Brings("house", || {
         let gate = ServiceDecl::new("gate", |_| panic!("made"));
         let plain =
             ServiceDecl::given("plain").offers::<dyn Roster>(Arc::new(Plain), Reach::SERVICES);
-        vec![gate.needs::<dyn Roster>().binds::<dyn Roster>(), list(), plain]
+        vec![gate.collects::<dyn Roster>().binds::<dyn Roster>(), list(), plain]
     }))]);
     assert!(
         matches!(&error, WiringError::RegisteredTwice { first, again, .. }

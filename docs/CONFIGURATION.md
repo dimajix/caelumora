@@ -54,11 +54,11 @@ there are.
 How backends are made:
 
 *   A factory is registered for a type in the backends of the service it serves
-    (`caelumora_factory::Backends`), which that service gathers as it is made: the service's own
+    (`caelumora_factory::Backends`), which that service collects as it is made: the service's own
     first, then those the plugins of the microkernel bring to it (`BackendFactories`), in the order
-    the program lists them. A type is registered once per service; nothing registered is
-    replaced. A new backend is a crate linked into the program, no edit of the kernel. A factory
-    fails with `FactoryError`, which the backends answer as a `BackendError` naming the backend.
+    the program lists them. A type is registered once per service; nothing registered is replaced. A
+    new backend is a crate linked into the program, no edit of the kernel. A factory fails with
+    `FactoryError`, which the backends answer as a `BackendError` naming the backend.
 *   The backends are made once, as the services are made (`KernelPlugin`, `SecretsPlugin`,
     `StorePlugin`, `UsersPlugin`, `ContentPlugin`), in this order: what holds the sessions against
     the other processes, which needs nothing; the vaults of secrets, which need only the policies;

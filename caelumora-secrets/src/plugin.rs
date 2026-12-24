@@ -59,7 +59,7 @@ impl Plugin for SecretsPlugin {
         "secrets"
     }
 
-    /// Registers the service `secrets`, which gathers the backends of the secrets the plugins
+    /// Registers the service `secrets`, which collects the backends of the secrets the plugins
     /// bring.
     fn register(&self, builder: &mut PluginBuilder<'_>) -> Result<(), WiringError> {
         let service = match &self.vaults {
@@ -76,8 +76,8 @@ impl Plugin for SecretsPlugin {
                 .provides::<SecretManager>(Reach::SERVICES)
             }
         };
-        // Given secrets, too, hold the backends the plugins bring, which they leave unused.
-        builder.service(service.needs::<dyn BackendFactories<dyn SecretBackend>>())
+        // Given secrets, too, collect the backends the plugins bring, which they leave unused.
+        builder.service(service.collects::<dyn BackendFactories<dyn SecretBackend>>())
     }
 }
 
@@ -86,13 +86,13 @@ impl Plugin for SecretsPlugin {
 /// backend given the policies.
 ///
 /// # Errors
-/// As `Wiring::get` and `Wiring::all`; if a type of backend is brought twice, a vault cannot be
-/// made, or the vaults cannot be used together.
+/// As `Wiring::get` and `Wiring::collected`; if a type of backend is brought twice, a vault cannot
+/// be made, or the vaults cannot be used together.
 fn configured(wiring: &Wiring<'_>, config: &SecretsConfig) -> Result<SecretManager, WiringError> {
-    let plugins = wiring.all::<dyn BackendFactories<dyn SecretBackend>>()?;
+    let plugins = wiring.collected::<dyn BackendFactories<dyn SecretBackend>>()?;
     let mut backends = Backends::new();
     register_backends("the secrets", &mut backends)
-        .and_then(|()| backends.gather(&plugins))
+        .and_then(|()| backends.collect(&plugins))
         .map_err(|e| wiring.failed(e))?;
     let policies = wiring.get::<Policies>()?;
     let services = TypeMap::empty()

@@ -93,7 +93,7 @@ impl caelumora_microkernel::Plugin for KernelPlugin {
         "kernel"
     }
 
-    /// Registers the services, each gathering the backends of what it serves.
+    /// Registers the services, each collecting the backends of what it serves.
     fn register(&self, builder: &mut PluginBuilder<'_>) -> Result<(), WiringError> {
         builder.service(locks(&self.composition.config))?;
         builder.service(kernel(&self.composition))
@@ -111,7 +111,7 @@ pub(crate) fn locks(config: &AppConfig) -> ServiceDecl {
         let executor = Arc::new(ProcedureExecutor::new(Arc::clone(&leases)));
         Ok(Provided::new().with(executor).with(leases))
     })
-    .needs::<dyn BackendFactories<dyn SessionLocks>>()
+    .collects::<dyn BackendFactories<dyn SessionLocks>>()
     .provides::<ProcedureExecutor>(Reach::SERVICES)
     .provides::<SessionLeases>(Reach::SERVICES)
 }
@@ -154,10 +154,10 @@ fn kernel(composition: &Arc<Composition>) -> ServiceDecl {
     .provides::<Kernel>(Reach::of(Trust::Platform, &[Role::Frontend]))
 }
 
-/// The service `kernel`, made by `factory`, with what it uses, needs and provides: the services the
-/// kernel is made of, the backends of what it serves, what `plugins` declare beside them, what its
-/// builder provides to the services beside the kernel (`provided`), and the registry of the kinds
-/// of components, which the kernel provides once it is built.
+/// The service `kernel`, made by `factory`, with what it uses, collects and provides: the services
+/// the kernel is made of, the backends of what it serves, what `plugins` declare beside them, what
+/// its builder provides to the services beside the kernel (`provided`), and the registry of the
+/// kinds of components, which the kernel provides once it is built.
 pub(crate) fn kernel_service(
     plugins: &[Arc<dyn Plugin>],
     factory: impl Fn(&Wiring<'_>) -> Result<Provided, WiringError> + Send + Sync + 'static,
@@ -180,8 +180,8 @@ pub(crate) fn kernel_service(
         .uses::<ProcedureExecutor>()
         .uses::<SessionLeases>()
         .uses::<NamedBackends<dyn ContentStorage>>()
-        .needs::<dyn BackendFactories<dyn WorkspaceStorage>>()
-        .needs::<dyn BackendFactories<dyn StoreDirectories>>()
+        .collects::<dyn BackendFactories<dyn WorkspaceStorage>>()
+        .collects::<dyn BackendFactories<dyn StoreDirectories>>()
         .provides::<dyn Dependent<Agent>>(Reach::SERVICES)
         .provides::<dyn ScopeHolders>(Reach::SERVICES)
         .provides::<ComponentRegistry>(Reach::SERVICES);
@@ -529,7 +529,7 @@ mod tests {
 
     impl Greeter for Hello {}
 
-    /// Makes the greeters its section names, having declared that the kernel needs them, if
+    /// Makes the greeters its section names, having declared that the kernel collects them, if
     /// `declared`.
     struct Greets {
         declared: bool,
@@ -542,7 +542,7 @@ mod tests {
 
         fn wired(&self, kernel: ServiceDecl) -> ServiceDecl {
             match self.declared {
-                true => kernel.needs::<dyn BackendFactories<dyn Greeter>>(),
+                true => kernel.collects::<dyn BackendFactories<dyn Greeter>>(),
                 false => kernel,
             }
         }
@@ -556,9 +556,9 @@ mod tests {
     }
 
     /// A plugin is given the backends of its service the plugins of the platform bring, if it
-    /// declared that the kernel needs them, and refused them otherwise.
+    /// declared that the kernel collects them, and refused them otherwise.
     #[tokio::test]
-    async fn a_plugin_is_given_the_backends_it_declared_it_needs() {
+    async fn a_plugin_is_given_the_backends_it_declared_the_kernel_collects() {
         let hello = || {
             let hello = BackendPlugin::<dyn Greeter>::new("hello", |origin, backends| {
                 backends.register(origin, "hello", |_, _: NoParams, _| Ok(Arc::new(Hello)))
@@ -573,7 +573,7 @@ mod tests {
             .expect_err("not declared");
         let message = format!("{refused:#}");
         assert!(
-            message.contains("did not declare that it needs") && message.contains("Greeter"),
+            message.contains("did not declare that it collects") && message.contains("Greeter"),
             "{message}"
         );
     }

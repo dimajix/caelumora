@@ -40,7 +40,7 @@ impl Plugin for ContentPlugin {
         CONTENT
     }
 
-    /// Registers the service `content`, which gathers the backends of content the plugins bring.
+    /// Registers the service `content`, which collects the backends of content the plugins bring.
     fn register(&self, builder: &mut PluginBuilder<'_>) -> Result<(), WiringError> {
         let config = self.config.clone();
         builder.service(
@@ -49,7 +49,7 @@ impl Plugin for ContentPlugin {
             })
             .uses::<Policies>()
             .uses::<SecretManager>()
-            .needs::<dyn BackendFactories<dyn ContentStorage>>()
+            .collects::<dyn BackendFactories<dyn ContentStorage>>()
             .provides::<NamedBackends<dyn ContentStorage>>(Reach::SERVICES),
         )
     }
@@ -59,16 +59,16 @@ impl Plugin for ContentPlugin {
 /// `local`, each backend given the policies and the secrets the wiring hands.
 ///
 /// # Errors
-/// As `Wiring::get` and `Wiring::all`; if a type of backend is brought twice, or a storage cannot
-/// be made.
+/// As `Wiring::get` and `Wiring::collected`; if a type of backend is brought twice, or a storage
+/// cannot be made.
 fn configured(
     wiring: &Wiring<'_>,
     config: &ContentConfig,
 ) -> Result<NamedBackends<dyn ContentStorage>, WiringError> {
-    let plugins = wiring.all::<dyn BackendFactories<dyn ContentStorage>>()?;
+    let plugins = wiring.collected::<dyn BackendFactories<dyn ContentStorage>>()?;
     let mut backends = Backends::new();
     register_backends("the content", &mut backends)
-        .and_then(|()| backends.gather(&plugins))
+        .and_then(|()| backends.collect(&plugins))
         .map_err(|e| wiring.failed(e))?;
     let policies = wiring.get::<Policies>()?;
     let services = TypeMap::empty()

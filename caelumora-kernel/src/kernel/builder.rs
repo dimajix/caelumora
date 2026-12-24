@@ -9,7 +9,7 @@
 use super::directories::WorkDirectories;
 use super::extension::Extensions;
 use super::Kernel;
-use crate::backend::{brought, gathered};
+use crate::backend::{brought, collected};
 use crate::component::ComponentRegistry;
 use crate::dependent::{KeepsBehind, SessionChannels, States};
 use crate::library::ForLibrary;
@@ -86,7 +86,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Weak};
 
 /// What builds the `Kernel`: the kernel's services and managers, made first, their backends
-/// gathered from the kernel and the plugins of the platform, what the plugins register with it
+/// collected from the kernel and the plugins of the platform, what the plugins register with it
 /// (`Plugin::register`), and what the libraries register through a `LibraryBuilder`
 /// (`Library::register`). A plugin registers its component kinds, the stores of its kinds, the
 /// services it provides, the members of a scope, its dependents of agents and its sections of the
@@ -116,7 +116,8 @@ pub struct KernelBuilder<'w> {
     /// The storages of content, which their owners are made with, such as a plugin's manager.
     content_storages: Arc<NamedBackends<dyn ContentStorage>>,
     /// The wiring of the service `kernel`, which hands it the backends of a plugin's service the
-    /// plugins bring (`make_named`), as a plugin declared it needs them (`Plugin::wired`).
+    /// plugins bring (`make_named`), as a plugin declared that the kernel collects them
+    /// (`Plugin::wired`).
     wiring: &'w Wiring<'w>,
     /// The services the backends may ask for.
     backend_services: Services,
@@ -273,9 +274,9 @@ impl<'w> KernelBuilder<'w> {
     /// of the plugins are served by (`make_named`).
     ///
     /// # Errors
-    /// `Undeclared` or `Unneeded` if `wiring` is not of a service that declares it uses these
-    /// services and needs the factories of the backends it makes, as the service `kernel` does; if
-    /// a store of the kernel's kinds cannot be opened, or a storage of workspaces, or what tells
+    /// `Undeclared` or `Uncollected` if `wiring` is not of a service that declares it uses these
+    /// services and collects the factories of the backends it makes, as the service `kernel` does;
+    /// if a store of the kernel's kinds cannot be opened, or a storage of workspaces, or what tells
     /// the directories cannot be made; if a plugin of the platform brings a type of backend
     /// registered already.
     #[expect(clippy::too_many_lines, reason = "to be split, longer since rustfmt (issue 490)")]
@@ -320,7 +321,7 @@ impl<'w> KernelBuilder<'w> {
                 )
             })
             .transpose()?;
-        let storages = gathered(wiring, storage::register_backends)?;
+        let storages = collected(wiring, storage::register_backends)?;
         let storages = Arc::new(storages.make_named(
             "storage of workspaces",
             &config.workspaces.storage,
@@ -556,7 +557,7 @@ impl<'w> KernelBuilder<'w> {
     /// The backends of `T` that `configs`, a plugin's section, names, by their names, made by the
     /// factories the plugins bring for `T`, as the kernel makes its own: for a plugin whose service
     /// is served by backends other plugins bring, such as the models. The plugin declares that the
-    /// kernel needs them (`Plugin::wired`). `what` names one of them in messages.
+    /// kernel collects them (`Plugin::wired`). `what` names one of them in messages.
     ///
     /// # Errors
     /// If the plugin did not declare it, if two plugins bring a type, or `BackendError` naming the

@@ -62,7 +62,7 @@ impl Plugin for StorePlugin {
         "stores"
     }
 
-    /// Registers the service `stores`, which gathers the backends of the stores the plugins bring
+    /// Registers the service `stores`, which collects the backends of the stores the plugins bring
     /// and opens its stores once every kind is known.
     fn register(&self, builder: &mut PluginBuilder<'_>) -> Result<(), WiringError> {
         let service = match self.stores.clone() {
@@ -76,8 +76,8 @@ impl Plugin for StorePlugin {
                     .uses::<SecretManager>()
             }
         };
-        // Given stores, too, hold the backends the plugins bring, which they leave unused.
-        let service = service.needs::<dyn BackendFactories<dyn PersistenceBackend>>();
+        // Given stores, too, collect the backends the plugins bring, which they leave unused.
+        let service = service.collects::<dyn BackendFactories<dyn PersistenceBackend>>();
         builder.service(service.provides::<Persistence>(Reach::SERVICES))
     }
 }
@@ -86,13 +86,13 @@ impl Plugin for StorePlugin {
 /// checked by the policies the wiring hands, each backend given the policies and the secrets.
 ///
 /// # Errors
-/// As `Wiring::get` and `Wiring::all`; if a type of backend is brought twice, a backend cannot be
-/// made, or that of the states keeps none.
+/// As `Wiring::get` and `Wiring::collected`; if a type of backend is brought twice, a backend
+/// cannot be made, or that of the states keeps none.
 fn configured(wiring: &Wiring<'_>, config: &PersistenceConfig) -> Result<Persistence, WiringError> {
-    let plugins = wiring.all::<dyn BackendFactories<dyn PersistenceBackend>>()?;
+    let plugins = wiring.collected::<dyn BackendFactories<dyn PersistenceBackend>>()?;
     let mut backends = Backends::new();
     in_memory("the stores", &mut backends)
-        .and_then(|()| backends.gather(&plugins))
+        .and_then(|()| backends.collect(&plugins))
         .map_err(|e| wiring.failed(e))?;
     let (policies, secrets) = (wiring.get::<Policies>()?, wiring.get::<SecretManager>()?);
     let services = TypeMap::empty()

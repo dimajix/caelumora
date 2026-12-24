@@ -1,12 +1,11 @@
 //! How the interfaces of the services reach those that use them: who provides which, in which
 //! order the services are made, and what each is handed as it is made.
 //!
-//! An interface a service needs is an extension point. Any number of services provide it, and it
-//! is handed to that service alone, its holder. Every other interface has one provider, and is
-//! handed to every service and frontend that uses it and every service that binds it, as its
-//! reach admits. One a service binds is
-//! handed to it only once its provider is made, so that the two need not be made one before the
-//! other (`Binding`).
+//! An interface a service collects is an extension point. Any number of services provide it, and it
+//! is handed to that service alone, its collector. Every other interface has one provider, and is
+//! handed to every service and frontend that uses it and every service that binds it, as its reach
+//! admits. One a service binds is handed to it only once its provider is made, so that the two need
+//! not be made one before the other (`Binding`).
 
 use crate::error::WiringError;
 use crate::opening::Opens;
@@ -18,7 +17,7 @@ use std::fmt;
 use std::marker::PhantomData;
 use std::sync::{Arc, OnceLock};
 
-/// How a service is made, of the interfaces it declared it uses, needs and binds.
+/// How a service is made, of the interfaces it declared it uses, collects and binds.
 pub(crate) type Factory = dyn Fn(&Wiring<'_>) -> Result<Provided, WiringError> + Send + Sync;
 
 /// An `Arc` of an interface, as its type is not known here, shared as the interface is handed out.
@@ -54,7 +53,7 @@ pub(crate) struct Service {
     pub client: Client,
     pub provides: Vec<Provision>,
     pub uses: Vec<Interface>,
-    pub needs: Vec<Interface>,
+    pub collects: Vec<Interface>,
     pub binds: Vec<Interface>,
     pub factory: Box<Factory>,
 }
@@ -85,7 +84,7 @@ impl Provided {
     }
 }
 
-/// What a client is handed as it is made: the interfaces it declared it uses, needs and binds,
+/// What a client is handed as it is made: the interfaces it declared it uses, collects and binds,
 /// nothing else.
 ///
 /// A factory keeps what it took, never the `Wiring`, which is borrowed for as long as it runs:
@@ -101,7 +100,7 @@ pub struct Wiring<'a> {
     /// The client, as messages name it.
     client: &'a str,
     uses: &'a [Interface],
-    needs: &'a [Interface],
+    collects: &'a [Interface],
     binds: &'a [Interface],
     made: &'a Made,
 }
@@ -123,13 +122,13 @@ impl Wiring<'_> {
     /// the plugins were listed.
     ///
     /// # Errors
-    /// `Unneeded` if the client did not declare that it needs it.
-    pub fn all<I: ?Sized + Send + Sync + 'static>(
+    /// `Uncollected` if the client did not declare that it collects it.
+    pub fn collected<I: ?Sized + Send + Sync + 'static>(
         &self,
     ) -> Result<Vec<(&'static str, Arc<I>)>, WiringError> {
-        if !declares::<I>(self.needs) {
+        if !declares::<I>(self.collects) {
             let interface = Interface::of::<I>().name;
-            return Err(WiringError::Unneeded { client: self.client.to_string(), interface });
+            return Err(WiringError::Uncollected { client: self.client.to_string(), interface });
         }
         Ok(self.made::<I>())
     }
@@ -246,15 +245,15 @@ impl Made {
         Self { interfaces: HashMap::new(), bindings }
     }
 
-    /// What `client`, which declared `uses`, `needs` and `binds`, is handed of them.
+    /// What `client`, which declared `uses`, `collects` and `binds`, is handed of them.
     pub fn wiring<'a>(
         &'a self,
         client: &'a str,
         uses: &'a [Interface],
-        needs: &'a [Interface],
+        collects: &'a [Interface],
         binds: &'a [Interface],
     ) -> Wiring<'a> {
-        Wiring { client, uses, needs, binds, made: self }
+        Wiring { client, uses, collects, binds, made: self }
     }
 
     /// Makes `service`, the one at `place` among the services, adds the interfaces it declared,
@@ -267,7 +266,7 @@ impl Made {
         place: usize,
         service: &Service,
     ) -> Result<Vec<Arc<dyn Opens>>, WiringError> {
-        let wiring = self.wiring(&service.name, &service.uses, &service.needs, &service.binds);
+        let wiring = self.wiring(&service.name, &service.uses, &service.collects, &service.binds);
         let mut provided = (service.factory)(&wiring)?;
         for Provision { interface, .. } in &service.provides {
             let Some(value) = provided.interfaces.remove(&interface.id) else {
@@ -314,37 +313,38 @@ impl Provider {
     }
 }
 
-/// Who provides which interface, and who holds which extension point, as the services declared it.
+/// Who provides which interface, and who collects which extension point, as the services declared
+/// it.
 pub(crate) struct Providers {
     providers: HashMap<TypeId, Vec<Provider>>,
-    /// The name of the service that needs each extension point.
-    holders: HashMap<TypeId, String>,
+    /// The name of the service that collects each extension point.
+    collectors: HashMap<TypeId, String>,
 }
 
 impl Providers {
-    /// What `services` declare they provide, need and bind.
+    /// What `services` declare they provide, collect and bind.
     ///
     /// # Errors
-    /// `NotTheHolder` for an extension point a second of them needs or another binds;
-    /// `RegisteredTwice` for an interface two of them provide that none needs.
+    /// `NotTheCollector` for an extension point a second of them collects or another binds;
+    /// `RegisteredTwice` for an interface two of them provide that none collects.
     pub fn of(services: &[Service]) -> Result<Self, WiringError> {
-        let mut holders: HashMap<TypeId, String> = HashMap::new();
+        let mut collectors: HashMap<TypeId, String> = HashMap::new();
         for service in services {
-            for interface in &service.needs {
-                require_no_other_holder(&holders, service, interface)?;
-                holders.insert(interface.id, service.name.clone());
+            for interface in &service.collects {
+                require_no_other_collector(&collectors, service, interface)?;
+                collectors.insert(interface.id, service.name.clone());
             }
         }
         for service in services {
             for interface in &service.binds {
-                require_no_other_holder(&holders, service, interface)?;
+                require_no_other_collector(&collectors, service, interface)?;
             }
         }
-        let needed = services.iter().flat_map(|service| &service.needs);
-        let gathered: Vec<TypeId> = needed.map(|interface| interface.id).collect();
+        let collected = services.iter().flat_map(|service| &service.collects);
+        let collected: Vec<TypeId> = collected.map(|interface| interface.id).collect();
         let bound: Vec<TypeId> = services.iter().flat_map(|s| &s.binds).map(|i| i.id).collect();
         // An extension point has any number of providers; what is bound, one.
-        let many = |id: &TypeId| gathered.contains(id) && !bound.contains(id);
+        let many = |id: &TypeId| collected.contains(id) && !bound.contains(id);
         let mut providers: HashMap<TypeId, Vec<Provider>> = HashMap::new();
         for (index, service) in services.iter().enumerate() {
             for Provision { interface, reach } in &service.provides {
@@ -359,28 +359,32 @@ impl Providers {
                 those.push(Provider { service: index, reach: *reach });
             }
         }
-        Ok(Self { providers, holders })
+        Ok(Self { providers, collectors })
     }
 
     /// The place of the service that provides `interface` to `client`, named `name`.
     ///
     /// # Errors
-    /// `NotTheHolder` if it is an extension point; as `provider` otherwise.
+    /// `NotTheCollector` if it is an extension point; as `provider` otherwise.
     pub fn admit(
         &self,
         interface: Interface,
         name: &str,
         client: Client,
     ) -> Result<usize, WiringError> {
-        if let Some(holder) = self.holders.get(&interface.id) {
-            let (client, holder) = (name.to_string(), holder.clone());
-            return Err(WiringError::NotTheHolder { client, interface: interface.name, holder });
+        if let Some(collector) = self.collectors.get(&interface.id) {
+            let (client, collector) = (name.to_string(), collector.clone());
+            return Err(WiringError::NotTheCollector {
+                client,
+                interface: interface.name,
+                collector,
+            });
         }
         self.provider(interface, name, client)
     }
 
     /// The place of the one service that provides `interface` to `client`, named `name`, whoever
-    /// holds it.
+    /// collects it.
     ///
     /// # Errors
     /// `Missing` if none provides it; `Unreachable` if its reach does not admit the client.
@@ -400,19 +404,19 @@ impl Providers {
     }
 
     /// The places of the other services that provide the extension point `interface` to its
-    /// holder, the service at `holder` named `name`, a `client`.
+    /// collector, the service at `collector` named `name`, a `client`.
     ///
     /// # Errors
-    /// `Unreachable` if the reach of one does not admit the holder.
-    fn gathered(
+    /// `Unreachable` if the reach of one does not admit the collector.
+    fn collected(
         &self,
         interface: Interface,
-        holder: usize,
+        collector: usize,
         name: &str,
         client: Client,
     ) -> Result<Vec<usize>, WiringError> {
         let those = self.providers.get(&interface.id).map(Vec::as_slice).unwrap_or_default();
-        let others = those.iter().filter(|provider| provider.service != holder);
+        let others = those.iter().filter(|provider| provider.service != collector);
         let admitted = |provider: &Provider| {
             provider.require_admits(interface, name, client).map(|()| provider.service)
         };
@@ -420,11 +424,11 @@ impl Providers {
     }
 
     /// The places of `services` in the order they are made: each after those it uses, and after
-    /// every provider of what it needs; what it binds orders nothing.
+    /// every provider of what it collects; what it binds orders nothing.
     ///
     /// # Errors
-    /// As `admit` for each interface used, as `gathered` for each needed, as `provider` for each
-    /// bound; `Cycle` for services that use each other.
+    /// As `admit` for each interface used, as `collected` for each collected, as `provider` for
+    /// each bound; `Cycle` for services that use each other.
     pub fn order(&self, services: &[Service]) -> Result<Vec<usize>, WiringError> {
         let mut order =
             Order { providers: self, services, under_way: Vec::new(), placed: Vec::new() };
@@ -435,20 +439,20 @@ impl Providers {
     }
 }
 
-/// Requires that no service but `service`, which needs or binds `interface`, holds it as an
-/// extension point: what is gathered for one holder is handed to it alone.
+/// Requires that no service but `service`, which collects or binds `interface`, collects it as an
+/// extension point: what is collected for one collector is handed to it alone.
 ///
 /// # Errors
-/// `NotTheHolder` if it is.
-fn require_no_other_holder(
-    holders: &HashMap<TypeId, String>,
+/// `NotTheCollector` if it is.
+fn require_no_other_collector(
+    collectors: &HashMap<TypeId, String>,
     service: &Service,
     interface: &Interface,
 ) -> Result<(), WiringError> {
-    match holders.get(&interface.id).filter(|holder| **holder != service.name) {
-        Some(holder) => {
-            let (client, holder) = (service.name.clone(), holder.clone());
-            Err(WiringError::NotTheHolder { client, interface: interface.name, holder })
+    match collectors.get(&interface.id).filter(|collector| **collector != service.name) {
+        Some(collector) => {
+            let (client, collector) = (service.name.clone(), collector.clone());
+            Err(WiringError::NotTheCollector { client, interface: interface.name, collector })
         }
         None => Ok(()),
     }
@@ -465,7 +469,7 @@ struct Order<'a> {
 }
 
 impl Order<'_> {
-    /// Places service `index` after those it uses and the providers of what it needs, if it is
+    /// Places service `index` after those it uses and the providers of what it collects, if it is
     /// not placed yet.
     ///
     /// # Errors
@@ -474,7 +478,7 @@ impl Order<'_> {
         if self.placed.contains(&index) {
             return Ok(());
         }
-        let Service { name, client, uses, needs, binds, .. } = &self.services[index];
+        let Service { name, client, uses, collects, binds, .. } = &self.services[index];
         for interface in binds {
             self.providers.provider(*interface, name, *client)?;
         }
@@ -483,8 +487,8 @@ impl Order<'_> {
         for interface in uses {
             before.push(self.providers.admit(*interface, name, *client)?);
         }
-        for interface in needs {
-            before.extend(self.providers.gathered(*interface, index, name, *client)?);
+        for interface in collects {
+            before.extend(self.providers.collected(*interface, index, name, *client)?);
         }
         for used in before {
             if self.under_way.contains(&used) {

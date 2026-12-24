@@ -52,12 +52,12 @@ impl Plugin for ModelPlugin {
         MODEL
     }
 
-    /// The kernel needs the backends of the models the plugins of the platform bring.
+    /// The kernel collects the backends of the models the plugins of the platform bring.
     fn wired(&self, kernel: ServiceDecl) -> ServiceDecl {
         kernel
-            .needs::<dyn BackendFactories<dyn LanguageModelBackend>>()
-            .needs::<dyn BackendFactories<dyn ImageModelBackend>>()
-            .needs::<dyn BackendFactories<dyn DecisionModelBackend>>()
+            .collects::<dyn BackendFactories<dyn LanguageModelBackend>>()
+            .collects::<dyn BackendFactories<dyn ImageModelBackend>>()
+            .collects::<dyn BackendFactories<dyn DecisionModelBackend>>()
     }
 
     fn register(&self, kernel: &mut KernelBuilder) -> Result<()> {

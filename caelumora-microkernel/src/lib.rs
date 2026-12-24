@@ -6,8 +6,8 @@
 //!
 //! 1. A `MicrokernelBuilder` lists the plugins, which register their services (`Plugin`).
 //! 2. `MicrokernelBuilder::build` checks what they declared and makes every service of the
-//!    interfaces it uses and the extension points it needs. Any number of services provide an
-//!    extension point, and the service that needs it is handed it alone. An interface a service
+//!    interfaces it uses and the extension points it collects. Any number of services provide an
+//!    extension point, and the service that collects it is handed it alone. An interface a service
 //!    binds is handed to it once its provider is made, which may be after it: the one cycle
 //!    between services there may be, and any number of services may bind one interface. `build`
 //!    waits for nothing.

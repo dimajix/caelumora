@@ -416,7 +416,7 @@ is in [ARCHITECTURE.md](ARCHITECTURE.md#crates). A file whose line is empty has 
 
 | File | Responsibility |
 |---|---|
-| `caelumora-kernel/src/backend.rs` | The backends of the kernel's services, gathered by the service each serves: those the kernel registers as its own, then those the plugins bring, which reach that service alone as an extension point (`BackendFactories`). |
+| `caelumora-kernel/src/backend.rs` | The backends of the kernel's services, collected by the service each serves: those the kernel registers as its own, then those the plugins bring, which reach that service alone as an extension point (`BackendFactories`). |
 | `caelumora-kernel/src/component/mod.rs` | What a plugin names of components through the kernel (`ComponentRegistry`): the registry it registers its kinds with, and the kinds of a `ref` and of a default. |
 | `caelumora-kernel/src/component/testing.rs` | What tests share to build components (`built`): for the tests of a kind that a library or a plugin registers, a component of it built through a kernel. |
 | `caelumora-kernel/src/dependent.rs` | The dependents of the kernel's kinds, the kernel's own and those of the plugins. |
@@ -613,7 +613,7 @@ is in [ARCHITECTURE.md](ARCHITECTURE.md#crates). A file whose line is empty has 
 | `caelumora-microkernel/src/wiring.rs` | How the interfaces of the services reach those that use them: who provides which, in which order the services are made, and what each is handed as it is made. |
 | `caelumora-microkernel/tests/binding.rs` | How an interface is bound: handed to each service that binds it once its provider is made, which may be made of that service. |
 | `caelumora-microkernel/tests/common/mod.rs` | What the tests of the microkernel share: a plugin that registers the services a test gives it, and programs of such plugins. |
-| `caelumora-microkernel/tests/extension.rs` | How an extension point is gathered: from every service that provides it, by the one that needs it, and by nobody else. |
+| `caelumora-microkernel/tests/extension.rs` | How an extension point is collected: from every service that provides it, by the one that collects it, and by nobody else. |
 | `caelumora-microkernel/tests/opening.rs` | What the services open: after all are made, in their order, until one fails. |
 | `caelumora-microkernel/tests/wiring.rs` | How services are made of each other: in which order, and what is refused. |
 

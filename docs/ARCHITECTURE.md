@@ -69,8 +69,8 @@ subjects and is called by none. `kernel` builds it all and is what the rest is r
 A program starts by the **microkernel**: it lists its plugins of the microkernel, each of which
 registers **services**. A service declares the interfaces it provides, each with the **reach** of
 the clients it may be handed to (a role, `Service` or `Frontend`, and the trust its code is given),
-and those it uses. An interface a service **needs** is an extension point: any number of services
-provide it, and it is handed to that service alone, its holder (`Wiring::all`). Every other
+and those it uses. An interface a service **collects** is an extension point: any number of services
+provide it, and it is handed to that service alone, its collector (`Wiring::collected`). Every other
 interface has one provider and is handed to any number of services and frontends, as its reach
 admits. One a service **binds** is handed to it as a `Binding`, bound once the provider is made,
 which may be made of the service: the one cycle between services there may be, declared. Any number
@@ -78,9 +78,9 @@ of services may bind one interface. Until its provider is made, the binding is b
 crate of an interface implements it for its binding, answering while it is unbound so that nothing
 is granted or left behind (the memberships in `caelumora-security`, the dependents and the holders
 of scopes in `caelumora-entity`). `build` refuses a use or a binding no service provides, one whose
-reach does not admit its client, an extension point another service uses, needs or binds too, and
+reach does not admit its client, an extension point another service uses, collects or binds too, and
 services that use each other, before any is made; then it makes each after those it uses and the
-providers of what it needs, without waiting, and refuses a factory that asks for what it did not
+providers of what it collects, without waiting, and refuses a factory that asks for what it did not
 declare. `open` opens what the services open (`Opens`), in the same order, and only the running
 `Microkernel` builds a **frontend**, which declares what it uses as a service does.
 
