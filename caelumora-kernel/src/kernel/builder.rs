@@ -53,6 +53,7 @@ use caelumora_domain::prompt_catalogue::{
 use caelumora_domain::scope::{Scoped, ScopedField};
 use caelumora_domain::session::Session;
 use caelumora_domain::store::{NoEntity, StoreResult, Stored};
+use caelumora_domain::template::SessionTemplate;
 use caelumora_domain::turn::StagedChange;
 use caelumora_domain::type_map::{ErasedArc, TypeKey};
 use caelumora_domain::workspace::{Workspace, WorkspaceId};
@@ -133,6 +134,9 @@ pub struct KernelBuilder<'w> {
     /// The manager of the projects, and the lifecycle of projects it holds.
     projects: Arc<ProjectManager>,
     project_lifecycle: Arc<Lifecycle<Project>>,
+    /// The lifecycle of session templates, which goes with the holders of the scopes they lie in
+    /// (`held_kinds`).
+    template_lifecycle: Arc<Lifecycle<SessionTemplate>>,
     /// The plugins' dependents of agents and channels.
     ///
     /// The lifecycle of channels is made with the kernel, once the plugins registered; the agents'
@@ -244,9 +248,9 @@ impl<'w> KernelBuilder<'w> {
     /// Of `wiring` it takes the stores (`Persistence`), the `SecretManager`, the `UserManager`, the
     /// `GroupManager` with the `ParticipantGroups`, the `EventBus`, the `ProcedureExecutor`, the
     /// `AgentManager` with the lifecycles of agents and personalities, the `ProjectManager` with
-    /// the lifecycle of projects, the `SessionLeases` and the storages of content. The kernel
-    /// checks by the policies of its stores, and by no others. The procedures and the sessions that
-    /// run here share the leases.
+    /// the lifecycle of projects, the lifecycle of session templates, the `SessionLeases` and the
+    /// storages of content. The kernel checks by the policies of its stores, and by no others. The
+    /// procedures and the sessions that run here share the leases.
     ///
     /// Of `config`, the kernel takes what it runs by itself, so that a binary cannot drop a
     /// configured part for a default: the global user commands (`commands`), the components that
@@ -279,6 +283,7 @@ impl<'w> KernelBuilder<'w> {
         let personality_lifecycle = wiring.get::<Lifecycle<Personality>>()?;
         let projects = wiring.get::<ProjectManager>()?;
         let project_lifecycle = wiring.get::<Lifecycle<Project>>()?;
+        let template_lifecycle = wiring.get::<Lifecycle<SessionTemplate>>()?;
         let event_bus = wiring.get::<EventBus>()?;
         let procedures = wiring.get::<ProcedureExecutor>()?;
         let leases = wiring.get::<SessionLeases>()?;
@@ -384,6 +389,7 @@ impl<'w> KernelBuilder<'w> {
             personality_lifecycle,
             projects,
             project_lifecycle,
+            template_lifecycle,
             plugin_dependents: Vec::new(),
             workspace_lifecycle,
             scoped_lifecycles: Vec::new(),
@@ -758,7 +764,7 @@ impl<'w> KernelBuilder<'w> {
         let stores = &self.entity_stores;
         let unannounced: [Arc<dyn HeldKind>; 3] = [
             Arc::<Lifecycle<Personality>>::clone(&self.personality_lifecycle),
-            Arc::new(Lifecycle::new(&stores.session_templates, Arc::new(()), Arc::clone(policy))),
+            Arc::<Lifecycle<SessionTemplate>>::clone(&self.template_lifecycle),
             Arc::new(Lifecycle::new(&stores.component_bundles, Arc::new(()), Arc::clone(policy))),
         ];
         let workspaces = Arc::<Lifecycle<Workspace>>::clone(&self.workspace_lifecycle);

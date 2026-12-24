@@ -126,6 +126,7 @@ use caelumora_store::memory::MemoryStore;
 use caelumora_store::plugin::StorePlugin;
 use caelumora_store::testing::record_users;
 use caelumora_store::{EntityStore, Persistence};
+use caelumora_templates::plugin::TemplatesPlugin;
 use caelumora_users::plugin::UsersPlugin;
 use futures::stream;
 use futures::StreamExt;
@@ -448,6 +449,7 @@ impl TestKernel {
         platform.push(Arc::new(GroupsPlugin));
         platform.push(Arc::new(AgentsPlugin));
         platform.push(Arc::new(ProjectsPlugin));
+        platform.push(Arc::new(TemplatesPlugin));
         platform.push(Arc::new(ContentPlugin::new(config.content.clone())));
         platform.push(Arc::new(StorePlugin::over(store)));
         platform.push(Arc::new(Parts {
@@ -538,6 +540,7 @@ pub async fn kernel_of(
     platform.push(Arc::new(GroupsPlugin));
     platform.push(Arc::new(AgentsPlugin));
     platform.push(Arc::new(ProjectsPlugin));
+    platform.push(Arc::new(TemplatesPlugin));
     platform.push(Arc::new(ContentPlugin::new(config.content.clone())));
     platform.push(Arc::new(StorePlugin::new(config.persistence.clone())));
     platform.push(Arc::new(KernelPlugin::new(config, plugins, Vec::new())));

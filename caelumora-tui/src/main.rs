@@ -71,6 +71,7 @@ use caelumora_store_home::{HomeStore, HomeStoreConfig, HOME};
 use caelumora_store_json::plugin::JsonStorePlugin;
 use caelumora_store_postgres::plugin::PostgresStorePlugin;
 use caelumora_subagents::plugin::SubAgentsPlugin;
+use caelumora_templates::plugin::TemplatesPlugin;
 use caelumora_tool_attachment::library::AttachmentToolLibrary;
 use caelumora_tool_image::library::ImageToolLibrary;
 use caelumora_tool_mcp::library::McpToolLibrary;
@@ -270,6 +271,7 @@ async fn kernel_of(config: &AppConfig, log: LogTarget) -> Result<Arc<Kernel>> {
         Arc::new(GroupsPlugin),
         Arc::new(AgentsPlugin),
         Arc::new(ProjectsPlugin),
+        Arc::new(TemplatesPlugin),
         Arc::new(content),
         Arc::new(stores),
         Arc::new(plugin),

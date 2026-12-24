@@ -845,6 +845,13 @@ is in [ARCHITECTURE.md](ARCHITECTURE.md#crates). A file whose line is empty has 
 | `caelumora-subagents/src/plugin.rs` | How sub-agents are joined to the kernel (issues 558, 690): their texts, and the session's component `subagents`, whose commands start, ask and end them within the limits of the plugin's section of the configuration (`SubAgentsConfig`, issue 597). |
 | `caelumora-subagents/tests/subagents.rs` | Sub-agents through the whole kernel (issues 558, 690): the plugin joined to the world of the security suite (`caelumora_kernel::testing`), its operations a session's - an agent's model starting a sub-agent through `session_operations`, given back what it answered, asking it again and ending it; a person doing the same by command. |
 
+## caelumora-templates
+
+| File | Responsibility |
+|---|---|
+| `caelumora-templates/src/lib.rs` | The session templates, what sessions are started of, as entities kept in their scopes; and the service `templates` that makes their lifecycle (`plugin`). |
+| `caelumora-templates/src/plugin.rs` | How the session templates are joined to a program: as the service `templates` of the microkernel, which makes their lifecycle. |
+
 ## caelumora-tool-attachment
 
 | File | Responsibility |

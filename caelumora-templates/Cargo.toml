@@ -1,0 +1,23 @@
+[package]
+name = "caelumora-templates"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+caelumora-domain.workspace = true
+caelumora-security.workspace = true
+caelumora-store.workspace = true
+caelumora-entity.workspace = true
+caelumora-microkernel.workspace = true
+
+[dev-dependencies]
+caelumora-domain = { workspace = true, features = ["test-support"] }
+caelumora-events.workspace = true
+caelumora-groups.workspace = true
+caelumora-users.workspace = true
+caelumora-secrets.workspace = true
+tokio = { workspace = true, features = ["macros", "rt"] }
+
+[lints]
+workspace = true

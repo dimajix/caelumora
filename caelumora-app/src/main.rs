@@ -55,6 +55,7 @@ use caelumora_store::plugin::StorePlugin;
 use caelumora_store_json::plugin::JsonStorePlugin;
 use caelumora_store_postgres::plugin::PostgresStorePlugin;
 use caelumora_subagents::plugin::SubAgentsPlugin;
+use caelumora_templates::plugin::TemplatesPlugin;
 use caelumora_tool_attachment::library::AttachmentToolLibrary;
 use caelumora_tool_image::library::ImageToolLibrary;
 use caelumora_tool_mcp::library::McpToolLibrary;
@@ -89,8 +90,8 @@ struct Args {
 
 /// The kernel of the program, as `plugin` makes it of the services it is wired with, under the
 /// policies of `policies`, over the vaults of `secrets`, the users of `users`, the groups, the
-/// agents, the projects, the storages of content of `content` and the stores of `stores`: built,
-/// its stores opened and its seed loaded.
+/// agents, the projects, the session templates, the storages of content of `content` and the
+/// stores of `stores`: built, its stores opened and its seed loaded.
 ///
 /// # Errors
 /// As `MicrokernelBuilder::build` and `WiredMicrokernel::open`.
@@ -110,6 +111,7 @@ async fn kernel_of(
         Arc::new(GroupsPlugin),
         Arc::new(AgentsPlugin),
         Arc::new(ProjectsPlugin),
+        Arc::new(TemplatesPlugin),
         Arc::new(content),
         Arc::new(stores),
         Arc::new(plugin),

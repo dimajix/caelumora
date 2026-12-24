@@ -68,6 +68,7 @@ flowchart TD
     secrets["caelumora-secrets"]
     security["caelumora-security"]
     store["caelumora-store"]
+    templates["caelumora-templates"]
     users["caelumora-users"]
 
     both -. "library" .-> agent_body
@@ -95,13 +96,13 @@ flowchart TD
     tool_workspace --> compaction
     libraries --> domain
     agent_body & agent_external & agent_internal -. "test-support" .-> kernel
-    agents & api & content & entity & groups & kernel & locks & logging & projects & rest_api & rest_server & secrets & security & store & users --> domain
-    agents & groups & kernel & locks & projects & subagents & users --> entity
+    agents & api & content & entity & groups & kernel & locks & logging & projects & rest_api & rest_server & secrets & security & store & templates & users --> domain
+    agents & groups & kernel & locks & projects & subagents & templates & users --> entity
     agents & groups & kernel & projects & rest_server & users --> events
     agents & kernel & projects & rest_server --> groups
-    agents & content & entity & events & groups & kernel & model_comfyui & model_ollama & model_systemone & open_terminal & projects & secrets & security & store & store_home & store_json & store_postgres & users --> microkernel
-    agents & content & decision & entity & events & groups & kernel & model & model_systemone & open_terminal & projects & rest_server & secrets & store & store_json & store_postgres & subagents & users --> security
-    agents & entity & groups & kernel & projects & rest_server & store_home & store_json & store_postgres & users --> store
+    agents & content & entity & events & groups & kernel & model_comfyui & model_ollama & model_systemone & open_terminal & projects & secrets & security & store & store_home & store_json & store_postgres & templates & users --> microkernel
+    agents & content & decision & entity & events & groups & kernel & model & model_systemone & open_terminal & projects & rest_server & secrets & store & store_json & store_postgres & subagents & templates & users --> security
+    agents & entity & groups & kernel & projects & rest_server & store_home & store_json & store_postgres & templates & users --> store
     agents & groups & kernel & projects & rest_server --> users
     api & content & domain & kernel & model_comfyui & model_ollama & model_systemone & open_terminal & secrets & store & store_home & store_json & store_postgres & users --> factory
     content & decision & kernel & model & model_comfyui & model_ollama & model_systemone & open_terminal & rest_server & store_home & store_json & store_postgres & subagents --> api
@@ -110,6 +111,7 @@ flowchart TD
     kernel & store_home --> content
     kernel & projects & store_home & subagents --> locks
     kernel & rest_server --> projects
+    kernel -. "test-support" .-> templates
 ```
 <!-- gen-crate-graph.sh: end -->
 
