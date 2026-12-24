@@ -364,8 +364,9 @@ is in [ARCHITECTURE.md](ARCHITECTURE.md#crates). A file whose line is empty has 
 | `caelumora-factory/src/component/config.rs` | How components are written down (`ComponentConfig`): the descriptors of a configuration, each with its kind, its params and its fail policy. |
 | `caelumora-factory/src/component/container.rs` | The graph of a configuration's components (`Graph`): each component built when it is asked for, the rest in the order of the configuration, and the defaults of the singles. |
 | `caelumora-factory/src/component/mod.rs` | What a component is declared, configured and built as (`ComponentKind`): its kind with its factory and the parameters it takes, and what a component is built with and held as. |
+| `caelumora-factory/src/component/plan.rs` | The plan of a configuration's components (`Plan`): its entries resolved and checked against the kinds of a registry, before anything is built. |
 | `caelumora-factory/src/component/registry.rs` | The registry of component kinds (`ComponentRegistry`): what each kind provides and needs, and how a component of a kind is built. |
-| `caelumora-factory/src/component/testing.rs` | What tests share to build components (`Named`): facets, kinds of components that provide them, descriptors and configurations, and the graph of a configuration as it is written. |
+| `caelumora-factory/src/component/testing.rs` | What tests share to build components (`Named`): facets, kinds of components that provide them, descriptors, configurations and bundles, and the graph of a configuration. |
 | `caelumora-factory/src/error.rs` | What making, registering and finding a backend or a component fails with (`FactoryError`), as far as it is not the made thing's own. |
 | `caelumora-factory/src/lib.rs` | What makes a backend or a component of its configuration (`Params`, `Backends`, `component`), generic in what it makes. |
 | `caelumora-factory/src/params.rs` | The parameters a backend or a component is configured with, read and checked. |
@@ -401,7 +402,7 @@ is in [ARCHITECTURE.md](ARCHITECTURE.md#crates). A file whose line is empty has 
 | File | Responsibility |
 |---|---|
 | `caelumora-kernel/src/backend.rs` | The backends of the kernel's services, gathered by the service each serves: those the kernel registers as its own, then those the plugins bring, which reach that service alone as an extension point (`BackendFactories`). |
-| `caelumora-kernel/src/component/builder.rs` | The builder of the components of a configuration (`ComponentBuilder`): it plans them against the registered kinds before anything is built - their `ref`s resolved to the component bundles they name (issue 455), their defaults those of the singles (issue 445), their params, what asks for them and their credentials checked -, then builds them as a graph (`Graph`). |
+| `caelumora-kernel/src/component/builder.rs` | The builder of the components of a configuration (`ComponentBuilder`): it plans them with the bundles of its store and checks their credentials before it builds them as a graph. |
 | `caelumora-kernel/src/component/context.rs` | The environment a configuration of components is built in (`BuildContext`). |
 | `caelumora-kernel/src/component/mod.rs` | How the kernel builds the components of a configuration (`ComponentBuilder`): its `ref`s resolved and its credentials checked in someone's name, then built as a graph. |
 | `caelumora-kernel/src/component/testing.rs` | What tests share to build components (`built`): for the tests of a kind that a library or a plugin registers, a component of it built through a kernel. |

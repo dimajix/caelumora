@@ -1,26 +1,23 @@
-//! The builder of the components of a configuration (`ComponentBuilder`): it plans them against the
-//! registered kinds before anything is built - their `ref`s resolved to the component bundles they
-//! name (issue 455), their defaults those of the singles (issue 445), their params, what asks for
-//! them and their credentials checked -, then builds them as a graph (`Graph`).
+//! The builder of the components of a configuration (`ComponentBuilder`): it plans them with the
+//! bundles of its store and checks their credentials before it builds them as a graph.
+//!
+//! The plan (`Plan`) resolves the entries and checks them against the registered kinds; the
+//! builder gives it the bundles a `ref` names (`StoredBundles`), found in someone's name, and asks
+//! the secrets whether the credentials of the components planned may be used there.
 
 use super::BuildContext;
-use caelumora_api::component::{
-    ComponentContainer, ComponentError, ComponentKind, ComponentResult,
-};
+use async_trait::async_trait;
+use caelumora_api::component::{ComponentContainer, ComponentError, ComponentResult};
 use caelumora_domain::component::{ComponentBundle, ComponentConfig, ComponentDescriptor};
 use caelumora_domain::remote::RemoteEndpoint;
 use caelumora_domain::scope::Scope;
 use caelumora_domain::type_map::TypeKey;
 use caelumora_domain::value::name::{Name, ScopedName};
-use caelumora_factory::component::{
-    ComponentRegistry, Graph, Planned, BUNDLE_REF_KIND, COMPONENT_DEFAULT_KIND,
-};
+use caelumora_factory::component::{Bundles, ComponentRegistry, Graph, Plan, Planned};
 use caelumora_secrets::SecretManager;
 use caelumora_security::SecurityContext;
 use caelumora_store::EntityStore;
 use serde::Deserialize;
-use std::any::TypeId;
-use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::fmt::Debug;
 use std::sync::Arc;
@@ -114,17 +111,11 @@ impl ComponentBuilder {
         asked: &[TypeKey],
         context: &BuildContext,
     ) -> ComponentResult<ComponentContainer> {
-        let own_defaults = self.registry.defaults_of(defaults)?;
-        let planned = self.plan(config, &own_defaults, &context.acting.context()).await?;
-        // Refused before anything is built: params a kind does not take or
-        // finds wrong (issue 515), and what nobody asks for, which would read
-        // its owner's secrets for nothing (issue 337).
-        self.require_buildable(&planned, &own_defaults, asked)?;
+        let plan = self.plan(config, defaults, asked, &context.acting.context()).await?;
         // Credentials its owner may not use, or not send where they go, are refused before
         // anything reads them (issue 310).
-        self.require_usable(&planned, &context.acting.context()).await?;
-        Graph::build(Arc::clone(&self.registry), &context.services, asked, planned, own_defaults)
-            .await
+        self.require_usable(plan.planned(), &context.acting.context()).await?;
+        Graph::build(&context.services, plan).await
     }
 
     /// Whether a container built for an owner that asks for the facets
@@ -149,115 +140,25 @@ impl ComponentBuilder {
         asked: &[TypeKey],
         context: &SecurityContext,
     ) -> ComponentResult<()> {
-        let planned = self.plan(config, &HashMap::new(), context).await?;
-        self.require_buildable(&planned, &HashMap::new(), asked)?;
-        self.require_usable(&planned, context).await
+        let plan = self.plan(config, &ComponentConfig::default(), asked, context).await?;
+        self.require_usable(plan.planned(), context).await
     }
 
-    /// The components of `config`, its `ref`s resolved in the name `context` and those that build
-    /// on a default resolved among `own_defaults` and the registry's, with the facets their kinds
-    /// provide - checked, but not built.
+    /// The plan of `config` against the registry, for an owner that asks for the facets `asked`,
+    /// with the defaults `defaults` after the configuration's, its `ref`s resolved in the name
+    /// `context`.
     ///
     /// # Errors
-    /// `ComponentError::DuplicateId` if two entries of `config` share an id, or two of the
-    /// components they stand for do - wrapped with the `ref` that brings the second -;
-    /// `ComponentError::UnsupportedKind` for a kind that is not registered,
-    /// `ComponentError::InvalidConfig` if two provide a facet of which there is one; whatever
-    /// resolving an entry reports, wrapped with it.
+    /// As `Plan::new`, and as `StoredBundles::bundle_for`.
     async fn plan(
         &self,
         config: &ComponentConfig,
-        own_defaults: &HashMap<TypeId, ComponentDescriptor>,
-        context: &SecurityContext,
-    ) -> ComponentResult<Vec<Planned>> {
-        let mut entries = HashSet::new();
-        // The entry of `config` each component's id came from.
-        let mut ids: HashMap<String, &ComponentDescriptor> = HashMap::new();
-        let mut planned = Vec::with_capacity(config.component_nodes.len());
-        for node in &config.component_nodes {
-            if !entries.insert(node.id.as_str()) {
-                return Err(ComponentError::DuplicateId(node.id.clone()));
-            }
-            let brought_by = (node.kind == BUNDLE_REF_KIND).then(|| node.clone());
-            for descriptor in self
-                .resolve(node, own_defaults, context)
-                .await
-                .map_err(|cause| ComponentError::of_component(node, cause))?
-            {
-                if let Some(earlier) = ids.insert(descriptor.id.clone(), node) {
-                    // Two plain entries of one id are caught above: at least
-                    // one of the two is a ref, and it is named.
-                    let entry = if node.kind == BUNDLE_REF_KIND { node } else { earlier };
-                    return Err(ComponentError::of_component(
-                        entry,
-                        ComponentError::DuplicateId(descriptor.id),
-                    ));
-                }
-                let provides = self
-                    .registry
-                    .kind(&descriptor.kind)
-                    .ok_or_else(|| {
-                        ComponentError::of_component(
-                            node,
-                            ComponentError::UnsupportedKind(descriptor.kind.clone()),
-                        )
-                    })?
-                    .provided()
-                    .to_vec();
-                planned.push(Planned { descriptor, provides, brought_by: brought_by.clone() });
-            }
-        }
-        for single in self.registry.singles() {
-            let providers: Vec<&str> = planned
-                .iter()
-                .filter(|p| p.provides.iter().any(|f| f.id == single.id))
-                .map(|p| p.descriptor.id.as_str())
-                .collect();
-            if let [first, second, ..] = providers.as_slice() {
-                return Err(ComponentError::InvalidConfig(format!(
-                    "components '{first}' and '{second}' both provide {}, of which there is one",
-                    single.name()
-                )));
-            }
-        }
-        Ok(planned)
-    }
-
-    /// Whether a container may build `planned` - the components of a configuration, planned
-    /// (`plan`) - for an owner that asks for the facets `asked`, with the defaults `own_defaults`:
-    /// the params of every one are those its kind takes (`require_params`), and every one provides
-    /// a facet of the closure of `asked` (`require_asked`), in that order. Nothing is built.
-    ///
-    /// # Errors
-    /// As `require_params` and `require_asked`.
-    fn require_buildable(
-        &self,
-        planned: &[Planned],
-        own_defaults: &HashMap<TypeId, ComponentDescriptor>,
+        defaults: &ComponentConfig,
         asked: &[TypeKey],
-    ) -> ComponentResult<()> {
-        self.require_params(planned)?;
-        self.require_asked(planned, own_defaults, asked)
-    }
-
-    /// Whether the params of every component of `planned` are those its kind takes
-    /// (`ComponentKind::params`), with values it finds right (`Params::check`): one it does not
-    /// take, or a value it finds wrong, is refused before anything is built.
-    ///
-    /// # Errors
-    /// `ComponentError::InvalidConfig` for the first whose params are not, and
-    /// `ComponentError::UnsupportedKind` for one whose kind is not registered - wrapped with the
-    /// component and the `ref` that brings it (`Planned::wrapped`).
-    fn require_params(&self, planned: &[Planned]) -> ComponentResult<()> {
-        for component in planned {
-            let descriptor = &component.descriptor;
-            let checked = match self.registry.kind(&descriptor.kind) {
-                Some(kind) => kind.check_params(&descriptor.params),
-                None => Err(ComponentError::UnsupportedKind(descriptor.kind.clone())),
-            };
-            checked.map_err(|cause| component.wrapped(cause))?;
-        }
-        Ok(())
+        context: &SecurityContext,
+    ) -> ComponentResult<Plan> {
+        let bundles = StoredBundles { store: self.bundles.as_ref(), context };
+        Plan::new(&self.registry, config, defaults, asked, &bundles).await
     }
 
     /// Whether the credential of every remote side extracted of the params of a component of
@@ -278,8 +179,8 @@ impl ComponentBuilder {
         let secrets = self.secrets.for_context(context.clone());
         for component in planned {
             let descriptor = &component.descriptor;
-            // A kind that is not registered, and params it does not take, were refused before
-            // (`require_params`).
+            // A kind that is not registered, and params it does not take, were refused as it was
+            // planned (`Plan::new`).
             let Some(kind) = self.registry.kind(&descriptor.kind) else { continue };
             let checked = async {
                 for endpoint in kind.extracted::<RemoteEndpoint>(&descriptor.params)? {
@@ -291,124 +192,40 @@ impl ComponentBuilder {
         }
         Ok(())
     }
+}
 
-    /// Whether every component of `planned` provides a facet of the closure
-    /// of `asked` (`closure`): one that provides none would be built for
-    /// nothing, reading its owner's secrets (issue 337).
+/// The bundles kept in the store, found in the name `context`.
+struct StoredBundles<'a> {
+    store: &'a dyn EntityStore<ComponentBundle>,
+    context: &'a SecurityContext,
+}
+
+#[async_trait]
+impl Bundles for StoredBundles<'_> {
+    /// The components of the bundle the `ref` `reference` names, by its name in exactly its scope
+    /// (`BundleRef`), found fresh on every call in the name `context` of whichever graph is
+    /// referencing it. This ensures things like secret resolution run under the actual caller's
+    /// name rather than a synthetic one, at the cost of not sharing a single instance across
+    /// references (e.g. an `mcp_server` of a bundle re-runs discovery for every personality that
+    /// references it).
     ///
     /// # Errors
-    /// `ComponentError::InvalidConfig`, wrapped with the component and the `ref` that brings it
-    /// (`Planned::wrapped`), for the first that provides none.
-    fn require_asked(
+    /// `ComponentError::InvalidConfig` if the params of `reference` are no `BundleRef`;
+    /// `ComponentError::Bundle` if the bundle cannot be read in the name `context`: it is gone, not
+    /// its to read, or its store failed.
+    async fn bundle_for(
         &self,
-        planned: &[Planned],
-        own_defaults: &HashMap<TypeId, ComponentDescriptor>,
-        asked: &[TypeKey],
-    ) -> ComponentResult<()> {
-        let closure = self.closure(planned, own_defaults, asked);
-        match planned
-            .iter()
-            .find(|p| !p.provides.iter().any(|f| closure.iter().any(|c| c.id == f.id)))
-        {
-            None => Ok(()),
-            Some(stray) => {
-                let provided =
-                    stray.provides.iter().map(TypeKey::name).collect::<Vec<_>>().join(", ");
-                Err(stray.wrapped(ComponentError::InvalidConfig(format!(
-                    "it provides {provided}, which nothing asks for where it is configured"
-                ))))
-            }
-        }
-    }
-
-    /// The facets the components of `planned` may be asked for: `asked`,
-    /// and whatever the components that provide one of them - planned, or
-    /// the default of a single none provides - need in turn, until nothing
-    /// is added (issue 337).
-    fn closure(
-        &self,
-        planned: &[Planned],
-        own_defaults: &HashMap<TypeId, ComponentDescriptor>,
-        asked: &[TypeKey],
-    ) -> Vec<TypeKey> {
-        let mut closure = asked.to_vec();
-        let mut next = 0;
-        while let Some(facet) = closure.get(next).copied() {
-            next += 1;
-            let mut kinds: Vec<String> = planned
-                .iter()
-                .filter(|p| p.provides.iter().any(|f| f.id == facet.id))
-                .map(|p| p.descriptor.kind.clone())
-                .collect();
-            if kinds.is_empty() {
-                kinds.extend(
-                    self.registry
-                        .default_for(facet.id, own_defaults)
-                        .map(|descriptor| descriptor.kind),
-                );
-            }
-            let needs = kinds.iter().filter_map(|kind| self.registry.kind(kind));
-            for need in needs.flat_map(ComponentKind::needed) {
-                if !closure.iter().any(|f| f.id == need.id) {
-                    closure.push(*need);
-                }
-            }
-        }
-        closure
-    }
-
-    /// `node` itself; for `kind: "default"` the default it builds on
-    /// (`on_default`); or - for `kind: "ref"` - the components of the bundle
-    /// it names, in their order (issues 270, 455), each built on its default
-    /// as `node` would be, found by its name fresh on every call, in the
-    /// name `context` of whichever component graph is referencing it.
-    /// This ensures things like secret resolution run under the actual
-    /// caller's name rather than a synthetic one, at the cost of not sharing
-    /// a single instance across references (e.g. an `mcp_server` of a bundle
-    /// re-runs discovery for every personality that references it).
-    async fn resolve(
-        &self,
-        node: &ComponentDescriptor,
-        own_defaults: &HashMap<TypeId, ComponentDescriptor>,
-        context: &SecurityContext,
-    ) -> ComponentResult<Vec<ComponentDescriptor>> {
-        if node.kind == COMPONENT_DEFAULT_KIND {
-            return Ok(vec![self.registry.on_default(node, own_defaults)?]);
-        }
-        if node.kind != BUNDLE_REF_KIND {
-            return Ok(vec![node.clone()]);
-        }
-        let target: BundleRef = serde_json::from_value(node.params.clone())
+        reference: &ComponentDescriptor,
+    ) -> ComponentResult<ComponentConfig> {
+        let target: BundleRef = serde_json::from_value(reference.params.clone())
             .map_err(|e| ComponentError::InvalidConfig(e.to_string()))?;
         let name = ScopedName { name: target.name, scope: target.scope };
-        let components = self
-            .bundles
-            .find_by_name(context, &name)
-            .await
-            .map_err(|cause| ComponentError::Bundle {
-                name: name.to_string(),
-                cause: Box::new(cause),
-            })?
-            .components;
-        if let Some(inner) =
-            components.component_nodes.iter().find(|inner| inner.kind == BUNDLE_REF_KIND)
-        {
-            return Err(ComponentError::InvalidConfig(format!(
-                "component bundle '{name}' cannot include a ref ('{}')",
-                inner.id
-            )));
-        }
-        components
-            .component_nodes
-            .into_iter()
-            .map(|inner| match inner.kind.as_str() {
-                COMPONENT_DEFAULT_KIND => self
-                    .registry
-                    .on_default(&inner, own_defaults)
-                    .map_err(|cause| ComponentError::of_component(&inner, cause)),
-                _ => Ok(inner),
-            })
-            .collect()
+        let bundle = self.store.find_by_name(self.context, &name).await;
+        let bundle = bundle.map_err(|cause| ComponentError::Bundle {
+            name: name.to_string(),
+            cause: Box::new(cause),
+        })?;
+        Ok(bundle.components)
     }
 }
 
@@ -416,6 +233,7 @@ impl ComponentBuilder {
 mod tests {
     use super::*;
     use crate::component::testing::*;
+    use crate::component::BUNDLE_REF_KIND;
     use async_trait::async_trait;
     use caelumora_api::component::{
         ComponentFacets, ComponentKind, FactoryError, FactoryResult, Params, Services,
@@ -423,7 +241,7 @@ mod tests {
     use caelumora_api::error::component_unavailable;
     use caelumora_domain::actor::ActorId;
     use caelumora_domain::component::testing::{make_bundle, make_components};
-    use caelumora_domain::component::{ComponentBundleId, ComponentFailPolicy};
+    use caelumora_domain::component::ComponentBundleId;
     use caelumora_domain::query::{Page, Query};
     use caelumora_domain::remote::RemoteEndpoint;
     use caelumora_domain::removal::{Removal, RemovalId};
@@ -459,10 +277,6 @@ mod tests {
     /// The global bundle `name` of `components`.
     fn bundle(name: &str, components: ComponentConfig) -> ComponentBundle {
         ComponentBundle { components, ..make_bundle(name, &Scope::GlobalScope) }
-    }
-
-    fn reference(id: &str, target: &str) -> ComponentDescriptor {
-        descriptor(id, BUNDLE_REF_KIND, json!({ "name": target }))
     }
 
     /// Each container a `ref` is built into builds its components anew, in the name of its own
@@ -539,38 +353,6 @@ mod tests {
             ["prompt", "stop", "notes", "memory"],
             "what it was built from, resolved"
         );
-    }
-
-    #[tokio::test]
-    async fn a_component_brought_twice_through_a_ref_is_refused_with_the_ref_named() {
-        let store = store_with(&[
-            ("basics", &[("stop", "named"), ("notes", "named")]),
-            ("more", &[("notes", "named")]),
-        ])
-        .await;
-        let builder = named_builder(store);
-        let notes = || descriptor("notes", "named", json!(null));
-
-        for (nodes, named) in [
-            (vec![reference("basics", "basics"), notes()], "basics"),
-            (vec![notes(), reference("basics", "basics")], "basics"),
-            (vec![reference("basics", "basics"), reference("more", "more")], "more"),
-            (vec![reference("basics", "basics"), reference("again", "basics")], "again"),
-        ] {
-            let error = builder
-                .build(&ComponentConfig { component_nodes: nodes }, ASKED, &test_context())
-                .await
-                .unwrap_err();
-            assert!(
-                matches!(
-                    &error,
-                    ComponentError::Build { component, cause, .. }
-                        if component == named
-                            && matches!(cause.as_ref(), ComponentError::DuplicateId(_))
-                ),
-                "{error}"
-            );
-        }
     }
 
     #[tokio::test]
@@ -752,42 +534,22 @@ mod tests {
         );
     }
 
+    /// A kind's own defaults reach the plan: the container builds its own default of a single in
+    /// place of the kind the single was declared with.
     #[tokio::test]
-    async fn a_bundle_cannot_include_a_ref() {
-        let store = EntityStores::open(&Persistence::in_memory(Policies::permitting_all()))
-            .unwrap()
-            .component_bundles;
-        let nested = ComponentConfig {
-            component_nodes: vec![
-                descriptor("plain", "named", json!(null)),
-                reference("inner", "b"),
-            ],
-        };
-        store.create(&SecurityContext::default(), &mut bundle("a", nested)).await.unwrap();
-        let builder = named_builder(store);
-        let config = ComponentConfig { component_nodes: vec![reference("ref-a", "a")] };
-        let error = builder.build(&config, ASKED, &test_context()).await.unwrap_err();
-        assert!(
-            matches!(
-                causes(&error)[..],
-                [ComponentError::Build { .. }, ComponentError::InvalidConfig(_)]
-            ),
-            "{error}"
-        );
-        assert!(error.to_string().contains("'inner'"), "names the ref within: {error}");
-    }
-
-    /// Two components of a configuration that provide a single are refused, naming both.
-    #[tokio::test]
-    async fn two_components_that_provide_a_single_are_refused() {
-        let (registry, _) = choices();
+    async fn a_container_is_built_with_the_defaults_it_is_given() {
+        let (registry, built_declared) = choices();
         let builder = builder_of(registry);
+        let its_own = make_components(&[("its_own", "other")]);
 
-        let two = make_components(&[("mine", "other"), ("yours", "other")]);
-        let message = builder.build(&two, ASKED, &test_context()).await.expect_err("there is one");
+        let container = builder
+            .build_with_defaults(&make_components(&[]), &its_own, ASKED, &test_context())
+            .await
+            .expect("built with its own default");
 
-        let message = message.to_string();
-        assert!(message.contains("'mine' and 'yours' both provide Choice"), "{message}");
+        let chosen = container.one::<dyn Choice>().await.expect("the default of Choice");
+        assert_eq!(chosen.id, "its_own", "its own default, not the kind declared");
+        assert_eq!(built_declared.load(Ordering::SeqCst), 0, "the kind declared is not built");
     }
 
     /// Issue 515: a parameter a kind does not take is refused, naming the component and the
@@ -885,323 +647,6 @@ mod tests {
             );
         }
         assert_eq!(built.load(Ordering::SeqCst), 0, "nothing is built");
-    }
-
-    /// A builder of `part`, providing `Named` and counting how often it is
-    /// built; `stray`, providing `Other`; `picky`, providing `Named` and
-    /// needing `Choice`; and the single `Choice`, whose default kind
-    /// `choosing` needs `Other`, and `other`, which needs nothing.
-    fn needing() -> (Arc<ComponentBuilder>, Arc<AtomicUsize>) {
-        let mut registry = ComponentRegistry::default();
-        let built = Arc::new(AtomicUsize::new(0));
-        let counted = Arc::clone(&built);
-        let choice = |id: &str| {
-            ComponentFacets::empty().with(Arc::new(Name(id.to_string())) as Arc<dyn Choice>)
-        };
-        registry
-            .register(ComponentKind::new("part").provides::<dyn Named>(), move |descriptor, _| {
-                counted.fetch_add(1, Ordering::SeqCst);
-                Ok(named(&descriptor.id))
-            })
-            .expect("registered once");
-        registry
-            .register(ComponentKind::new("stray").provides::<dyn Other>(), |descriptor, _| {
-                Ok(ComponentFacets::empty()
-                    .with(Arc::new(Name(descriptor.id.clone())) as Arc<dyn Other>))
-            })
-            .expect("registered once");
-        registry
-            .register_async(
-                ComponentKind::new("picky").provides::<dyn Named>().needs::<dyn Choice>(),
-                |descriptor, context| async move {
-                    context.one::<dyn Choice>().await?;
-                    Ok(named(&descriptor.id))
-                },
-            )
-            .expect("registered once");
-        registry
-            .register_async(
-                ComponentKind::new("choosing").provides::<dyn Choice>().needs::<dyn Other>(),
-                move |descriptor, context| async move {
-                    context.all::<dyn Other>().await?;
-                    Ok(choice(&descriptor.id))
-                },
-            )
-            .expect("registered once");
-        registry
-            .register(ComponentKind::new("other").provides::<dyn Choice>(), move |descriptor, _| {
-                Ok(choice(&descriptor.id))
-            })
-            .expect("registered once");
-        registry.single::<dyn Choice>(Some("choosing")).expect("registered once");
-        (builder_of(registry), built)
-    }
-
-    /// A component that provides nothing its owner asks for, nor anything
-    /// a component it asks for needs, is refused before anything is built
-    /// (issue 337) - named by the entry that brings it, a `ref` too.
-    #[tokio::test]
-    async fn a_component_nobody_asks_for_is_refused_before_anything_is_built() {
-        let (builder, built) = needing();
-        let error = builder
-            .build(&make_components(&[("a", "part"), ("tracker", "stray")]), NAMED, &test_context())
-            .await
-            .expect_err("nobody asks for Other");
-        assert!(
-            matches!(&error, ComponentError::Build { component, .. } if component == "tracker"),
-            "{error}"
-        );
-        assert!(
-            error
-                .to_string()
-                .contains("it provides Other, which nothing asks for where it is configured"),
-            "{error}"
-        );
-        assert_eq!(built.load(Ordering::SeqCst), 0, "nothing is built");
-
-        let store = store_with(&[("shared", &[("tracker", "stray")])]).await;
-        let mut through_ref = ComponentRegistry::default();
-        through_ref
-            .register(ComponentKind::new("stray").provides::<dyn Other>(), |_, _| {
-                unreachable!("refused before it is built")
-            })
-            .expect("registered once");
-        let error = builder_with(through_ref, store)
-            .build(
-                &ComponentConfig { component_nodes: vec![reference("tools", "shared")] },
-                NAMED,
-                &test_context(),
-            )
-            .await
-            .expect_err("nobody asks for Other");
-        assert!(
-            matches!(&error, ComponentError::Build { component, .. } if component == "tools"),
-            "the ref: {error}"
-        );
-        assert!(
-            error.to_string().contains("component 'tracker' (stray) cannot be built")
-                && error.to_string().contains("it provides Other"),
-            "{error}"
-        );
-    }
-
-    /// What a component needs is accepted in turn - from the configuration,
-    /// or as the default of a single none provides, with what that needs.
-    #[tokio::test]
-    async fn what_an_accepted_component_needs_is_accepted_in_turn() {
-        let (builder, _) = needing();
-        let refused =
-            builder.build(&make_components(&[("mine", "other")]), NAMED, &test_context()).await;
-        assert!(refused.is_err(), "nobody asks for Choice");
-
-        let container = builder
-            .build(
-                &make_components(&[("picky", "picky"), ("mine", "other")]),
-                NAMED,
-                &test_context(),
-            )
-            .await
-            .expect("picky needs Choice");
-        assert_eq!(container.get_all::<dyn Named>().unwrap().len(), 1);
-
-        builder
-            .build(
-                &make_components(&[("picky", "picky"), ("stray", "stray")]),
-                NAMED,
-                &test_context(),
-            )
-            .await
-            .expect("the default of Choice needs Other");
-        let error = builder
-            .build(
-                &make_components(&[("picky", "picky"), ("mine", "other"), ("stray", "stray")]),
-                NAMED,
-                &test_context(),
-            )
-            .await
-            .expect_err("the configured Choice needs no Other");
-        assert!(
-            matches!(&error, ComponentError::Build { component, .. } if component == "stray"),
-            "{error}"
-        );
-    }
-
-    /// A component that builds on a default (issue 445) is the default's kind, with the default's
-    /// params and its own over them - each of its own replacing the default's of its name whole -
-    /// and its own id and fail policy.
-    #[tokio::test]
-    async fn a_component_built_on_a_default_is_the_default_with_its_own_params_over_the_defaults() {
-        let (mut registry, built) = choices();
-        registry
-            .set_defaults(&ComponentConfig {
-                component_nodes: vec![descriptor(
-                    "model",
-                    "other",
-                    json!({ "model": "big", "endpoint": { "url": "http://gpu", "auth": "token" } }),
-                )],
-            })
-            .unwrap();
-        let builder = builder_of(registry);
-        let mine = ComponentDescriptor {
-            fail_policy: ComponentFailPolicy::FailClosed,
-            ..on_default(
-                "mine",
-                "model",
-                json!({ "endpoint": { "url": "http://elsewhere" }, "prompt_texts": "gemma4" }),
-            )
-        };
-        let container = builder
-            .build(&ComponentConfig { component_nodes: vec![mine] }, ASKED, &test_context())
-            .await
-            .unwrap();
-
-        assert_eq!(
-            container.one::<dyn Choice>().await.unwrap().id,
-            "mine",
-            "in place of the default"
-        );
-        assert_eq!(built.load(Ordering::SeqCst), 0, "the declared default is not built");
-        let [resolved] = container.components().component_nodes.try_into().unwrap();
-        assert_eq!(
-            (resolved.id.as_str(), resolved.kind.as_str()),
-            ("mine", "other"),
-            "built as the default's kind"
-        );
-        assert_eq!(
-            resolved.params,
-            json!({
-                "model": "big",
-                "endpoint": { "url": "http://elsewhere" },
-                "prompt_texts": "gemma4",
-            }),
-            "no auth beside the endpoint given"
-        );
-        assert_eq!(resolved.fail_policy, ComponentFailPolicy::FailClosed, "its own");
-        assert_eq!(
-            builder.registry().kind_of::<dyn Choice>(&container.components()).as_deref(),
-            Some("other")
-        );
-        assert_eq!(
-            builder
-                .registry()
-                .kind_of::<dyn Choice>(&ComponentConfig {
-                    component_nodes: vec![on_default("mine", "model", json!(null))]
-                })
-                .as_deref(),
-            Some("other"),
-            "told without building it"
-        );
-    }
-
-    #[tokio::test]
-    async fn a_component_built_on_a_default_that_cannot_be_had_is_refused_naming_it() {
-        let (mut registry, _) = choices();
-        registry.set_defaults(&make_components(&[("model", "other")])).unwrap();
-        let builder = builder_of(registry);
-        for (params, expected) in [
-            (json!({ "id": "missing" }), "there is no component default 'missing'"),
-            (json!({ "id": "model", "parms": {} }), "unknown field `parms`"),
-            (json!({ "id": "model", "params": { "modell": "big" } }), "invalid parameter 'modell'"),
-        ] {
-            let config = ComponentConfig {
-                component_nodes: vec![descriptor("mine", COMPONENT_DEFAULT_KIND, params)],
-            };
-            let error = builder.build(&config, ASKED, &test_context()).await.expect_err(expected);
-            assert!(
-                matches!(&error, ComponentError::Build { component, .. } if component == "mine"),
-                "{error}"
-            );
-            assert!(error.to_string().contains(expected), "{error}");
-        }
-        let (mut registry, _) = choices();
-        registry.set_defaults(&make_components(&[("model", "other")])).unwrap();
-        let error = builder_of(registry)
-            .build(
-                &ComponentConfig {
-                    component_nodes: vec![on_default("mine", "model", json!("big"))],
-                },
-                ASKED,
-                &test_context(),
-            )
-            .await
-            .expect_err("params no object");
-        assert!(
-            error
-                .to_string()
-                .contains("the params given over component default 'model' are no object"),
-            "{error}"
-        );
-    }
-
-    /// The default is found among the configuration's first, then the container's own; within a
-    /// bundle as where it is written.
-    #[tokio::test]
-    async fn a_component_builds_on_the_configuration_s_default_and_within_a_ref_as_well() {
-        let store = EntityStores::open(&Persistence::in_memory(Policies::permitting_all()))
-            .unwrap()
-            .component_bundles;
-        let mut shared = bundle(
-            "shared",
-            ComponentConfig { component_nodes: vec![on_default("listed", "model", json!(null))] },
-        );
-        store.create(&SecurityContext::default(), &mut shared).await.unwrap();
-        let (choices, _) = choices();
-        let mut registry = choices;
-        registry.set_defaults(&make_components(&[("model", "other")])).unwrap();
-        let builder = builder_with(registry, store);
-        let kinds = |container: &ComponentContainer| {
-            container
-                .components()
-                .component_nodes
-                .into_iter()
-                .map(|node| (node.id, node.kind))
-                .collect::<Vec<_>>()
-        };
-
-        let on = |id: &str| ComponentConfig {
-            component_nodes: vec![on_default("mine", id, json!(null))],
-        };
-        let configured = builder
-            .build_with_defaults(
-                &on("model"),
-                &make_components(&[("model", "declared")]),
-                ASKED,
-                &test_context(),
-            )
-            .await
-            .unwrap();
-        assert_eq!(
-            kinds(&configured),
-            [("mine".to_string(), "other".to_string())],
-            "the configuration's first"
-        );
-        let own = builder
-            .build_with_defaults(
-                &on("its_own"),
-                &make_components(&[("its_own", "declared")]),
-                ASKED,
-                &test_context(),
-            )
-            .await
-            .unwrap();
-        assert_eq!(
-            kinds(&own),
-            [("mine".to_string(), "declared".to_string())],
-            "the container's own"
-        );
-        let listed = builder
-            .build(
-                &ComponentConfig { component_nodes: vec![reference("ref", "shared")] },
-                ASKED,
-                &test_context(),
-            )
-            .await
-            .unwrap();
-        assert_eq!(
-            kinds(&listed),
-            [("listed".to_string(), "other".to_string())],
-            "the configuration's"
-        );
     }
 
     /// What a kind that reaches a remote side is configured with: where it reaches it, under a name

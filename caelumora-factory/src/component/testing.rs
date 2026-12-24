@@ -1,17 +1,17 @@
 //! What tests share to build components (`Named`): facets, kinds of components that provide them,
-//! descriptors and configurations, and the graph of a configuration as it is written.
+//! descriptors, configurations and bundles, and the graph of a configuration.
 #![expect(clippy::expect_used, reason = "test code: what fails here fails the test that runs it")]
 
 use super::{
-    ComponentConfig, ComponentContainer, ComponentDescriptor, ComponentError, ComponentFacets,
-    ComponentFailPolicy, ComponentKind, ComponentRegistry, ComponentResult, Graph, Planned,
-    Services, COMPONENT_DEFAULT_KIND,
+    Bundles, ComponentConfig, ComponentContainer, ComponentDescriptor, ComponentError,
+    ComponentFacets, ComponentFailPolicy, ComponentKind, ComponentRegistry, ComponentResult, Graph,
+    Plan, Services, BUNDLE_REF_KIND, COMPONENT_DEFAULT_KIND,
 };
 use crate::params::Params;
 use crate::type_map::TypeKey;
+use async_trait::async_trait;
 use serde::Deserialize;
 use serde_json::{json, Value};
-use std::any::TypeId;
 use std::collections::HashMap;
 use std::fmt::Debug;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -38,31 +38,57 @@ pub fn make_components(nodes: &[(&str, &str)]) -> ComponentConfig {
     ComponentConfig { component_nodes: nodes.collect() }
 }
 
-/// The graph of `config` as it is written, each component of a kind of `registry` and providing
-/// what its kind declares, asked for `asked`, with the defaults `own_defaults` after the
-/// configuration's and no service: a configuration planned without `ref`s and checked by nothing.
+/// The bundles a test keeps, by their names: a `ref` names one by the field `name` of its params.
+#[derive(Debug, Default)]
+pub struct BundlesByName(pub HashMap<String, ComponentConfig>);
+
+#[async_trait]
+impl Bundles for BundlesByName {
+    async fn bundle_for(
+        &self,
+        reference: &ComponentDescriptor,
+    ) -> ComponentResult<ComponentConfig> {
+        let name = reference.params.get("name").and_then(Value::as_str).unwrap_or_default();
+        self.0.get(name).cloned().ok_or_else(|| ComponentError::Bundle {
+            name: name.to_string(),
+            cause: "no such bundle is kept".into(),
+        })
+    }
+}
+
+/// The entry `id` that stands for the bundle `target` (`BundlesByName`).
+pub fn reference(id: &str, target: &str) -> ComponentDescriptor {
+    descriptor(id, BUNDLE_REF_KIND, json!({ "name": target }))
+}
+
+/// The graph of `config`, planned against `registry` with the bundles `bundles` and the defaults
+/// `defaults` after the configuration's, for an owner that asks for `asked`, with no service.
 ///
 /// # Errors
-/// What building it reports.
+/// What planning it (`Plan::new`) and building it report.
+pub async fn graph_with(
+    registry: &Arc<ComponentRegistry>,
+    config: &ComponentConfig,
+    defaults: &ComponentConfig,
+    asked: &[TypeKey],
+    bundles: &dyn Bundles,
+) -> ComponentResult<ComponentContainer> {
+    let plan = Plan::new(registry, config, defaults, asked, bundles).await?;
+    Graph::build(&Services::empty(), plan).await
+}
+
+/// The graph of `config` as `graph_with` builds it, of the kinds of `registry`, without bundles.
+///
+/// # Errors
+/// As `graph_with`.
 pub async fn graph_of(
     registry: ComponentRegistry,
     config: &ComponentConfig,
+    defaults: &ComponentConfig,
     asked: &[TypeKey],
-    own_defaults: HashMap<TypeId, ComponentDescriptor>,
 ) -> ComponentResult<ComponentContainer> {
-    let planned = config
-        .component_nodes
-        .iter()
-        .map(|descriptor| Planned {
-            descriptor: descriptor.clone(),
-            provides: registry
-                .kind(&descriptor.kind)
-                .map(|kind| kind.provided().to_vec())
-                .unwrap_or_default(),
-            brought_by: None,
-        })
-        .collect();
-    Graph::build(Arc::new(registry), &Services::empty(), asked, planned, own_defaults).await
+    let bundles = BundlesByName::default();
+    graph_with(&Arc::new(registry), config, defaults, asked, &bundles).await
 }
 
 /// A facet that says which component it came from.

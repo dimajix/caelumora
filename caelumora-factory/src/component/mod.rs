@@ -3,19 +3,22 @@
 //!
 //! A kind is registered with its factory (`ComponentKind`, `ComponentFactory`), a library's through
 //! `LibraryComponents`, and its components are written down (`ComponentConfig`). The registry holds
-//! the kinds and the singles with their defaults (`ComponentRegistry`), and the graph builds a
-//! configuration planned (`Planned`) on demand: a component is built with a `ComponentContext`, its
-//! owner holds the graph as a `ComponentContainer` and is handed a built component as one of its
-//! facets (`ComponentImpl`). What building one fails with is a `ComponentError`.
+//! the kinds and the singles with their defaults (`ComponentRegistry`). A configuration is planned
+//! and checked against them (`Plan`), the bundles its `ref`s name given by `Bundles`, and the graph
+//! builds a plan on demand: a component is built with a `ComponentContext`, its owner holds the
+//! graph as a `ComponentContainer` and is handed a built component as one of its facets
+//! (`ComponentImpl`). What building one fails with is a `ComponentError`.
 
 mod config;
 mod container;
+mod plan;
 mod registry;
 #[cfg(any(test, feature = "test-support"))]
 pub mod testing;
 
 pub use config::{ComponentConfig, ComponentDescriptor, ComponentFailPolicy};
-pub use container::{Graph, Planned};
+pub use container::Graph;
+pub use plan::{Bundles, Plan, Planned};
 pub use registry::{ComponentRegistry, BUNDLE_REF_KIND, COMPONENT_DEFAULT_KIND};
 
 use crate::error::{describe_chain, FactoryError, RegisteredTwice};
@@ -733,7 +736,6 @@ mod tests {
     use crate::component::testing::*;
     use serde::Deserialize;
     use serde_json::json;
-    use std::collections::HashMap;
     use std::sync::Mutex;
 
     /// A remote side a kind's params name.
@@ -836,7 +838,8 @@ mod tests {
 
         // Configured before what it collects, which is built for it first.
         let config = make_components(&[("collector", "collector"), ("a", "part"), ("b", "part")]);
-        let container = graph_of(registry, &config, ASKED, HashMap::new()).await.expect("builds");
+        let container =
+            graph_of(registry, &config, &ComponentConfig::default(), ASKED).await.expect("builds");
 
         assert_eq!(
             *seen.lock().unwrap(),
@@ -879,7 +882,7 @@ mod tests {
             registry
         };
         let greedy = make_components(&[("greedy", "greedy")]);
-        let error = graph_of(kinds(), &greedy, NAMED, HashMap::new())
+        let error = graph_of(kinds(), &greedy, &ComponentConfig::default(), NAMED)
             .await
             .expect_err("its kind does not need Named");
         assert!(
@@ -890,8 +893,9 @@ mod tests {
         );
 
         let part = make_components(&[("a", "part")]);
-        let container =
-            graph_of(kinds(), &part, NAMED, HashMap::new()).await.expect("provides Named");
+        let container = graph_of(kinds(), &part, &ComponentConfig::default(), NAMED)
+            .await
+            .expect("provides Named");
         assert!(
             matches!(
                 container.get_all::<dyn Other>(),

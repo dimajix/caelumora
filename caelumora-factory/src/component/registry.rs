@@ -235,8 +235,8 @@ impl ComponentRegistry {
 
     /// Makes `T` a facet of which there is exactly one per container, built
     /// from `default_kind` if no component of the container provides it and
-    /// neither the configuration (`set_defaults`) nor the container
-    /// (`ComponentBuilder::build_with_defaults`) names another default. With
+    /// neither the configuration (`set_defaults`) nor the container's own
+    /// defaults (`defaults_of`) name another. With
     /// no default, a container that is asked for `T` and provides none fails
     /// where `T` is asked for: a remote agent has no default.
     ///
@@ -272,8 +272,7 @@ impl ComponentRegistry {
     }
 
     /// The components of `config` as defaults of singles, by the single each
-    /// provides - for the whole registry (`set_defaults`) or one container
-    /// (`ComponentBuilder::build_with_defaults`).
+    /// provides: for the whole registry (`set_defaults`), or as one container's own.
     ///
     /// # Errors
     /// As `set_defaults`.
@@ -520,7 +519,9 @@ mod tests {
             .expect("replaces the default of Choice");
 
         let container =
-            graph_of(registry, &make_components(&[]), ASKED, HashMap::new()).await.unwrap();
+            graph_of(registry, &make_components(&[]), &ComponentConfig::default(), ASKED)
+                .await
+                .unwrap();
         assert_eq!(container.one::<dyn Choice>().await.unwrap().id, "configured");
         assert_eq!(built.load(Ordering::SeqCst), 0, "the built-in default is not built");
     }
