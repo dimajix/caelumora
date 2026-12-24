@@ -373,7 +373,7 @@ is in [ARCHITECTURE.md](ARCHITECTURE.md#crates). A file whose line is empty has 
 | `caelumora-factory/src/component/config.rs` | How components are written down (`ComponentConfig`): the descriptors of a configuration, each with its kind, its params and its fail policy. |
 | `caelumora-factory/src/component/container.rs` | The graph of a configuration's components (`Graph`): each component built when it is asked for, the rest in the order of the configuration, and the defaults of the singles. |
 | `caelumora-factory/src/component/mod.rs` | What a component is declared, configured and built as (`ComponentKind`): its kind with its factory and the parameters it takes, and what a component is built with and held as. |
-| `caelumora-factory/src/component/plan.rs` | The plan of a configuration's components (`Plan`): its entries resolved and checked against the kinds of a registry, before anything is built. |
+| `caelumora-factory/src/component/plan.rs` | The plan of a configuration's components (`ComponentPlan`): its entries resolved and checked against the kinds of a registry, before anything is built. |
 | `caelumora-factory/src/component/registry.rs` | The registry of component kinds (`ComponentRegistry`): what each kind provides and needs, and how a component of a kind is built. |
 | `caelumora-factory/src/component/testing.rs` | What tests share to build components (`Named`): facets, kinds of components that provide them, descriptors, configurations and bundles, and the graph of a configuration. |
 | `caelumora-factory/src/error.rs` | What making, registering and finding a backend or a component fails with (`FactoryError`), as far as it is not the made thing's own. |

@@ -10,9 +10,12 @@
 ## The problem
 
 The prototype showed that one engine carries both lifetimes: the same nodes, the same lookup with
-the reach, the same refusal of cycles (the design of epic 692, sections 6 and 10, question 4). Step
-7 moves the `ComponentRegistry` into the microkernel's engine, with the singles and fail policies it
-has still to carry.
+the reach, the same refusal of cycles (the design of epic 692, sections 6 and 10, question 4). Since
+issue 724 the components' engine lies in `caelumora-factory`: the declarations of kinds, the
+`ComponentRegistry` with the singles and fail policies, the plan of a configuration (`Plan`) and its
+graph (`Graph`), beneath the microkernel and the agent side alike; the service `components` builds
+an owner's container on it. Step 7 puts the microkernel's wiring on this engine, and the microkernel
+links the factory (decided in 724).
 
 ## Why it matters
 
@@ -21,10 +24,13 @@ Two engines that do the same are two ways of doing one thing.
 ## Considerations
 
 - The `ComponentRegistry` carries what the prototype's engine does not yet: the singles of an
-  owner and the fail policies of a kind (the design's section 6); they move with it, not before.
+  owner and the fail policies of a kind (the design's section 6); the wiring put on the factory's
+  engine keeps them.
 - A library's component kinds register as a plugin of the agent side registers (section 4); their
   `uses` are checked by reach (issue 296, as section 9 reopens it).
 - Done last: until then the two engines are the deliberate second way of the time of the steps.
+- The epic's consolidation (692, 2026-12-24) makes the two one mechanism on the factory's engine
+  where they differ only in it, keeping the services' and the components' lifetime and trust apart.
 
 ## Done when
 
@@ -34,3 +40,7 @@ Two engines that do the same are two ways of doing one thing.
 ## History
 
 - **2026-12-18** — Opened as step 7 of epic 692.
+- **2026-12-24** — Issue 724 moved the components' engine into `caelumora-factory` and its builder
+  into the service `components`, and decided that the microkernel's wiring is put on the factory's
+  engine; the problem and the considerations say so. *Done when* still names the microkernel's
+  engine, which the maintainer decides on as the step begins.

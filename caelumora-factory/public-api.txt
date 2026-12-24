@@ -90,6 +90,13 @@ pub fn caelumora_factory::component::ComponentKind::uses<T: ?core::marker::Sized
 pub fn caelumora_factory::component::ComponentKind::writes<T: ?core::marker::Sized + 'static>(self) -> Self
 impl core::fmt::Debug for caelumora_factory::component::ComponentKind
 pub fn caelumora_factory::component::ComponentKind::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+pub struct caelumora_factory::component::ComponentPlan
+impl caelumora_factory::component::ComponentPlan
+pub fn caelumora_factory::component::ComponentPlan::asked(&self) -> &[caelumora_factory::type_map::TypeKey]
+pub fn caelumora_factory::component::ComponentPlan::default_for(&self, core::any::TypeId) -> core::option::Option<caelumora_factory::component::ComponentDescriptor>
+pub async fn caelumora_factory::component::ComponentPlan::new(&alloc::rcs::arc::Arc<caelumora_factory::component::ComponentRegistry>, &caelumora_factory::component::ComponentConfig, &caelumora_factory::component::ComponentConfig, &[caelumora_factory::type_map::TypeKey], &dyn caelumora_factory::component::Bundles) -> caelumora_factory::component::ComponentResult<Self>
+pub fn caelumora_factory::component::ComponentPlan::planned(&self) -> &[caelumora_factory::component::Planned]
+pub fn caelumora_factory::component::ComponentPlan::registry(&self) -> &caelumora_factory::component::ComponentRegistry
 pub struct caelumora_factory::component::ComponentRegistry
 impl caelumora_factory::component::ComponentRegistry
 pub fn caelumora_factory::component::ComponentRegistry::default_for(&self, core::any::TypeId, &std::collections::hash::map::HashMap<core::any::TypeId, caelumora_factory::component::ComponentDescriptor>) -> core::option::Option<caelumora_factory::component::ComponentDescriptor>
@@ -114,7 +121,7 @@ impl core::fmt::Debug for caelumora_factory::component::ComponentRegistry
 pub fn caelumora_factory::component::ComponentRegistry::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 pub struct caelumora_factory::component::Graph
 impl caelumora_factory::component::Graph
-pub async fn caelumora_factory::component::Graph::build(&caelumora_factory::component::Services, caelumora_factory::component::Plan) -> caelumora_factory::component::ComponentResult<caelumora_factory::component::ComponentContainer>
+pub async fn caelumora_factory::component::Graph::build(&caelumora_factory::component::Services, caelumora_factory::component::ComponentPlan) -> caelumora_factory::component::ComponentResult<caelumora_factory::component::ComponentContainer>
 impl caelumora_factory::component::ComponentGraph for caelumora_factory::component::Graph
 pub fn caelumora_factory::component::Graph::all_of<'life0, 'async_trait>(alloc::rcs::arc::Arc<Self>, caelumora_factory::type_map::TypeKey, core::option::Option<&'life0 str>) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = caelumora_factory::component::ComponentResult<alloc::vec::Vec<alloc::rcs::arc::Arc<caelumora_factory::component::BuiltComponent>>>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait
 pub fn caelumora_factory::component::Graph::asked(&self) -> &[caelumora_factory::type_map::TypeKey]
@@ -127,13 +134,6 @@ pub fn caelumora_factory::component::LibraryComponents<'a>::new(alloc::boxed::Bo
 pub fn caelumora_factory::component::LibraryComponents<'a>::register<F>(&mut self, caelumora_factory::component::ComponentKind, F) -> core::result::Result<(), caelumora_factory::RegisteredTwice> where F: core::ops::function::Fn(&caelumora_factory::component::ComponentDescriptor, &caelumora_factory::component::ComponentContext) -> caelumora_factory::component::ComponentResult<caelumora_factory::component::ComponentFacets> + core::marker::Send + core::marker::Sync + 'static
 pub fn caelumora_factory::component::LibraryComponents<'a>::register_async<F, Fut>(&mut self, caelumora_factory::component::ComponentKind, F) -> core::result::Result<(), caelumora_factory::RegisteredTwice> where F: core::ops::function::Fn(caelumora_factory::component::ComponentDescriptor, caelumora_factory::component::ComponentContext) -> Fut + core::marker::Send + core::marker::Sync + 'static, Fut: core::future::future::Future<Output = caelumora_factory::component::ComponentResult<caelumora_factory::component::ComponentFacets>> + core::marker::Send + 'static
 pub fn caelumora_factory::component::LibraryComponents<'a>::single<T: ?core::marker::Sized + 'static>(&mut self, core::option::Option<&str>) -> core::result::Result<(), caelumora_factory::RegisteredTwice>
-pub struct caelumora_factory::component::Plan
-impl caelumora_factory::component::Plan
-pub fn caelumora_factory::component::Plan::asked(&self) -> &[caelumora_factory::type_map::TypeKey]
-pub fn caelumora_factory::component::Plan::default_for(&self, core::any::TypeId) -> core::option::Option<caelumora_factory::component::ComponentDescriptor>
-pub async fn caelumora_factory::component::Plan::new(&alloc::rcs::arc::Arc<caelumora_factory::component::ComponentRegistry>, &caelumora_factory::component::ComponentConfig, &caelumora_factory::component::ComponentConfig, &[caelumora_factory::type_map::TypeKey], &dyn caelumora_factory::component::Bundles) -> caelumora_factory::component::ComponentResult<Self>
-pub fn caelumora_factory::component::Plan::planned(&self) -> &[caelumora_factory::component::Planned]
-pub fn caelumora_factory::component::Plan::registry(&self) -> &caelumora_factory::component::ComponentRegistry
 pub struct caelumora_factory::component::Planned
 pub caelumora_factory::component::Planned::descriptor: caelumora_factory::component::ComponentDescriptor
 pub caelumora_factory::component::Planned::provides: alloc::vec::Vec<caelumora_factory::type_map::TypeKey>

@@ -50,7 +50,7 @@ struct DefaultRef {
 }
 
 /// The component kinds a program builds components of, and the singles with their defaults: filled
-/// while the kernel is built, read once it is (`ComponentBuilder`).
+/// while the program is built, read once it is.
 pub struct ComponentRegistry {
     kinds: Registrations<String, Registration>,
     /// The facets of which there is exactly one per container, each with the kind that is built if

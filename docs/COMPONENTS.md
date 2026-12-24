@@ -19,8 +19,9 @@ turn is in [AGENT-TURN.md](AGENT-TURN.md).
     parameter, whether the kind takes parameters or not ([Parameters](#parameters)).
 *   **`ComponentRegistry`** holds a factory per kind, together with the parameters that kind takes,
     the facets it provides and those of others it needs, and the singles with their defaults. It is
-    filled while the kernel is built and only read once it is. The `KernelBuilder` starts from the
-    built-in registry and applies `component_defaults`; a plugin registers its kinds in it
+    filled while the kernel is built and only read once it is, and the kernel provides it then
+    (`Kernel::component_registry`). The `KernelBuilder` registers the kernel's own kinds
+    (`session::register_all`) and applies `component_defaults`; a plugin registers its kinds in it
     (`KernelBuilder::components`), a library through a `LibraryComponents`, and a test its own
     before the plugins (`TestKernel::components`). The registry keeps who registered each kind and
     declared each single, so that a library's are known as such (issue 516). A kind is registered
@@ -30,12 +31,17 @@ turn is in [AGENT-TURN.md](AGENT-TURN.md).
     that is not to be asked after its plugins and libraries, where none of them declares one. A test
     that builds components without a kernel starts from `caelumora_kernel::testing::test_registry`,
     or the agents' `caelumora_agent_internal::testing::test_registry`, with a model that is not to
-    be asked as the default, and builds them with
-    `caelumora_kernel::component::testing::builder_of`.
-*   **`ComponentBuilder`** builds the container of a configuration against the registry: it
-    resolves its `ref`s in the store of the bundles and asks the secrets whether its credentials
-    may be used, and checks all of it before anything is built. The kernel holds it
-    (`Kernel::component_builder`), and lends the registry through it.
+    be asked as the default, and builds them with `caelumora_components::testing::builder_of`, which
+    a plugin and a library name as `caelumora_kernel::component::testing::builder_of`.
+*   **`ComponentPlan`** is a configuration planned against the registry and checked before anything
+    is built: each entry resolved to what it stands for, a `ref` to the components of the bundle it
+    names (`Bundles`), with their ids, kinds, singles and params, and what its owner asks for. The
+    graph (`Graph`) builds a plan.
+*   **`ComponentBuilder`** builds the container of a configuration: it plans it with the bundles of
+    their store, read in the name it is built in (`StoredBundles`), asks the secrets whether its
+    credentials may be used, and has the graph build the plan. The service `components` makes it
+    (`ComponentsPlugin`, `caelumora-components`) and binds the registry the kernel provides; the
+    kernel uses it and holds it (`Kernel::component_builder`).
 *   **`ComponentContainer`** holds the components of a `ComponentConfig` the `ComponentBuilder`
     built for an owner (`ComponentBuilder::build`) - an agent, an external agent, a channel, a
     session's commands - and hands out the facets that owner declared it asks for, and no other
@@ -43,17 +49,18 @@ turn is in [AGENT-TURN.md](AGENT-TURN.md).
 
 What a library declares and is given of components - a kind (`ComponentKind`) and its factory, the
 context a component is built with (`ComponentContext`), the container its owner holds, a component
-as one of its facets (`ComponentImpl`) - is the kernel's API (`caelumora_api::component`,
-issue 516), typed over the graph the kernel builds (`ComponentGraph`); the registry, the planning of
-a configuration and the graph are the kernel's.
+as one of its facets (`ComponentImpl`) - is the kernel's API (`caelumora_api::component`, issue
+516), typed over the graph (`ComponentGraph`). It is the factory's (`caelumora_factory::component`),
+which the API re-exports, and so are the registry, the planning of a configuration and the graph.
+Only the builder knows the domain: the bundles in their store and the secrets.
 
 A descriptor of the reserved kind `ref` builds no component of its own: its `params` name a
-component bundle (`ComponentBundle`) - an entity like a personality, with an owner, an
-access list and a name unique in its scope - by its `name`, and `scope` where it lies in another
-than the global one; it stands for all of the bundle's components, in their order, where it is
-written. The bundle is found by its name in exactly that scope, afresh every time the `ref` is
-built, in the context of the graph that refers to it, so secrets are resolved as that caller and a
-bundle the caller may not read cannot be built. The price is that the components are not shared
+component bundle (`ComponentBundle`) - an entity like a personality, with an owner, an access list
+and a name unique in its scope - by its `name`, and `scope` where it lies in another than the global
+one; it stands for all of the bundle's components, in their order, where it is written. The bundle
+is found by its name in exactly that scope, afresh every time the `ref` is built, in the name the
+container that refers to it is built in (`BuildContext`), so secrets are resolved as that caller and
+a bundle the caller may not read cannot be built. The price is that the components are not shared
 between references: an `mcp_server` of a bundle discovers its tools on its own for every personality
 that uses it.
 
@@ -86,7 +93,8 @@ personalities:
     of an included bundle written again - beside the `ref` or through a second one - is a
     configuration error naming the `ref`, not an override; a personality that wants a component
     otherwise does not include the bundle, or includes a finer one.
-*   A bundle cannot include a `ref` itself: there is no depth and no cycle.
+*   A bundle cannot include a `ref` itself: there is no depth and no cycle. The plan refuses one
+    that does, naming the `ref` that names the bundle and the one within it.
 *   A bundle that cannot be read - gone, deleted, or a share withdrawn - fails as unavailable. An
     agent whose personality includes it is left out of its channel, as one whose personality was
     withdrawn is; the channel runs with everyone else ([CHANNELS.md](CHANNELS.md)). A channel whose
@@ -308,8 +316,8 @@ personalities:                   # of the seed
 
 A kind declares the parameters it takes as one struct (`ComponentKind::params`, or
 `ComponentKind::extracts` for parameters that name a remote side), which implements `Params` and
-which its factory reads with `Params::read`; a kind that declares none takes none. The
-`ComponentBuilder` reads a component's params as its kind's struct before a container builds
+which its factory reads with `Params::read`; a kind that declares none takes none. The plan
+(`ComponentPlan`) reads a component's params as its kind's struct before a container builds
 anything - of a component a `ref` brings too, and of one that builds on a default, with the
 default's params merged -, the registry the defaults of the singles as they are set, and each has
 the struct check its values (`Params::check`): a parameter misspelt, set on the wrong component or
@@ -328,18 +336,18 @@ parameter it does not take - that no struct of parameters lacks `deny_unknown_fi
 A container is built in a `BuildContext`, and each of its components with a `ComponentContext`;
 between them they hold:
 
-*   in whose name the graph is built, which the `BuildContext` holds as an `Acting` and the graph
-    keeps - never a `ComponentContext`, so that no component is given it (issue 516) - for an
-    agent's components the agent's own, with its owner's rights, as the controllers hold them when
-    the graph is planned, before its actor is built (`AgentBuilder::build`); for a channel's
-    components and a session's commands the owner's, given once, with their roles as they are when
-    it is built (`acting::owner_context`). The graph resolves every `ref` in its context; a
-    component is not given it: what it asks it asks in the context of the act it serves - a tool in
-    its turn's, a moderator in the event's it routes -, one context per piece of work. One component
-    of a plugin is the exception: the agent's model (`language_model` of `caelumora-model`,
-    issue 520) is given the `Acting` as a service and keeps it, a handle that builds the context of
-    each of its calls when the call is made - one no library can name, since it does not link the
-    kernel;
+*   in whose name the graph is built, which the `BuildContext` holds - never a `ComponentContext`,
+    so that no component is given it (issue 516) - for an agent's components the agent's own, with
+    its owner's rights, as the controllers hold them when the graph is planned, before its actor is
+    built (`AgentBuilder::build`); for a channel's components and a session's commands the owner's,
+    given once, with their roles as they are when it is built (`acting::owner_context`). The builder
+    resolves every `ref` and checks every credential in it; a component is not given it: what it
+    asks it asks in the context of the act it serves - a tool in its turn's, a moderator in the
+    event's it routes -, one context per piece of work. One component of a plugin is the exception:
+    the agent's model (`language_model` of `caelumora-model`, issue 520) is given the `Acting` as a
+    service and keeps it, a handle that builds the context of each of its calls when the call is
+    made - one no library can name, since it does not link the kernel. The kernel puts it among the
+    services of the `BuildContext` it makes (`Acting::build_context`);
 *   the services of the kernel its kind declares it uses - for a component of the kernel the
     policies, the `SecretManager`, the `AgentManager`; the prompt catalogue - by type, not as fields
     of the context, so that a new service needs no new field and no component is given one it does
@@ -366,13 +374,13 @@ the call (issue 516).
 
 The built-in components live **one file per component kind**, named after the kind (`ask_user.rs`,
 `planning.rs`, ...), in the module of the facet that is their purpose. Those of `command/` and
-`moderator/` are the kernel's own, in `caelumora-kernel/src/session/`
-(`ComponentRegistry::built_in`); the others are an agent's, in `caelumora-agent-body/src/` and the
-crate of each kind (`caelumora-agent-internal/src/`, `caelumora-agent-external/src/`), registered by
-the agents' libraries (issue 370): the prompt parts any agent may have by `AgentBodyLibrary`, each
-kind's own by the library of its kind. That module's `mod.rs` holds the facet trait and
-`register_all`; beside the components' files stand the modules of what goes with the facet, what
-consumes it among them, such as the `ToolExecutor` (`tool/executor.rs`):
+`moderator/` are the kernel's own, in `caelumora-kernel/src/session/` (`session::register_all`); the
+others are an agent's, in `caelumora-agent-body/src/` and the crate of each kind
+(`caelumora-agent-internal/src/`, `caelumora-agent-external/src/`), registered by the agents'
+libraries (issue 370): the prompt parts any agent may have by `AgentBodyLibrary`, each kind's own by
+the library of its kind. That module's `mod.rs` holds the facet trait and `register_all`; beside the
+components' files stand the modules of what goes with the facet, what consumes it among them, such
+as the `ToolExecutor` (`tool/executor.rs`):
 
 | Module | Components |
 |---|---|
@@ -509,7 +517,7 @@ How each registers its kinds, and what of the kernel such a kind may use, is in
 A component that talks to a remote system names it in its `params` as `endpoint`, the same
 `RemoteEndpoint` for every one of them - and so does a storage of workspaces reached over the
 network (`workspaces` in [CONFIGURATION.md](CONFIGURATION.md)). The name is a convention for whoever
-writes a configuration; the kernel learns what a component reaches from its kind, which extracts it
+writes a configuration; the builder learns what a component reaches from its kind, which extracts it
 of its parameters (`ComponentKind::extracts`):
 
 ```yaml

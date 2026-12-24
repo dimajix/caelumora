@@ -1,5 +1,5 @@
-//! The plan of a configuration's components (`Plan`): its entries resolved and checked against the
-//! kinds of a registry, before anything is built.
+//! The plan of a configuration's components (`ComponentPlan`): its entries resolved and checked
+//! against the kinds of a registry, before anything is built.
 //!
 //! A `ref` stands for the components of the bundle it names, which the plan is given by whoever
 //! keeps the bundles (`Bundles`).
@@ -48,7 +48,7 @@ impl Planned {
 
 /// A configuration planned against the kinds of a registry and checked; nothing is built yet.
 #[derive(Debug)]
-pub struct Plan {
+pub struct ComponentPlan {
     /// The registry it is planned against, whose kinds build it.
     registry: Arc<ComponentRegistry>,
     planned: Vec<Planned>,
@@ -58,7 +58,7 @@ pub struct Plan {
     asked: Vec<TypeKey>,
 }
 
-impl Plan {
+impl ComponentPlan {
     /// The plan of `config` against the kinds of `registry`, for an owner that asks for the facets
     /// `asked` and no other, with the components of `defaults` as the defaults of the singles they
     /// provide, after the configuration's.
@@ -197,7 +197,7 @@ impl Plan {
 /// provide. Their ids, their kinds and the singles are checked; nothing is built.
 ///
 /// # Errors
-/// As `Plan::new` before the params.
+/// As `ComponentPlan::new` before the params.
 async fn planned(
     registry: &ComponentRegistry,
     config: &ComponentConfig,

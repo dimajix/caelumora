@@ -1,8 +1,8 @@
 //! The builder of the components of a configuration (`ComponentBuilder`): it plans them with the
 //! bundles of its store and checks their credentials before it builds them as a graph.
 //!
-//! The plan (`Plan`) resolves the entries and checks them against the registered kinds; the
-//! builder gives it the bundles a `ref` names (`StoredBundles`), found in the name of its
+//! The plan (`ComponentPlan`) resolves the entries and checks them against the registered kinds;
+//! the builder gives it the bundles a `ref` names (`StoredBundles`), found in the name of its
 //! `BuildContext`, and asks the secrets whether the credentials of the components planned may be
 //! used there. Whether a bundle could not be read because it is gone or not the reader's is asked
 //! of the error (`component_unavailable`).
@@ -15,8 +15,8 @@ use caelumora_domain::store::StoreError;
 use caelumora_domain::type_map::TypeKey;
 use caelumora_domain::value::name::{Name, ScopedName};
 use caelumora_factory::component::{
-    Bundles, ComponentContainer, ComponentError, ComponentRegistry, ComponentResult, Graph, Plan,
-    Services,
+    Bundles, ComponentContainer, ComponentError, ComponentPlan, ComponentRegistry, ComponentResult,
+    Graph, Services,
 };
 use caelumora_microkernel::Binding;
 use caelumora_secrets::SecretManager;
@@ -177,7 +177,7 @@ impl ComponentBuilder {
     /// name `context`.
     ///
     /// # Errors
-    /// `ComponentError::NoKinds` while the kinds are not bound; as `Plan::new`, and as
+    /// `ComponentError::NoKinds` while the kinds are not bound; as `ComponentPlan::new`, and as
     /// `StoredBundles::bundle_for`.
     async fn plan(
         &self,
@@ -185,10 +185,10 @@ impl ComponentBuilder {
         defaults: &ComponentConfig,
         asked: &[TypeKey],
         context: &SecurityContext,
-    ) -> ComponentResult<Plan> {
+    ) -> ComponentResult<ComponentPlan> {
         let kinds = self.kinds.get().ok_or(ComponentError::NoKinds)?;
         let bundles = StoredBundles { store: self.bundles.as_ref(), context };
-        Plan::new(&kinds, config, defaults, asked, &bundles).await
+        ComponentPlan::new(&kinds, config, defaults, asked, &bundles).await
     }
 
     /// Whether the credential of every remote side extracted of the params of a component planned
@@ -201,12 +201,16 @@ impl ComponentBuilder {
     /// `ComponentError::Failed` of a `SecretError` for the first whose credential may not, or whose
     /// vault is not configured, wrapped with the component and the `ref` that brings it
     /// (`Planned::wrapped`).
-    async fn require_usable(&self, plan: &Plan, context: &SecurityContext) -> ComponentResult<()> {
+    async fn require_usable(
+        &self,
+        plan: &ComponentPlan,
+        context: &SecurityContext,
+    ) -> ComponentResult<()> {
         let secrets = self.secrets.for_context(context.clone());
         for component in plan.planned() {
             let descriptor = &component.descriptor;
             // A kind that is not registered, and params it does not take, were refused as it was
-            // planned (`Plan::new`).
+            // planned (`ComponentPlan::new`).
             let Some(kind) = plan.registry().kind(&descriptor.kind) else { continue };
             let checked = async {
                 for endpoint in kind.extracted::<RemoteEndpoint>(&descriptor.params)? {
@@ -320,8 +324,8 @@ mod tests {
         ComponentBundle { components, ..make_bundle(name, &Scope::GlobalScope) }
     }
 
-    /// Each container a `ref` is built into builds its components anew, in the name of its own
-    /// owner, which the graph keeps, not the component (issue 516).
+    /// Each container a `ref` is built into builds its components anew, in the name its own owner's
+    /// container is built in, not the component's.
     #[tokio::test]
     async fn ref_kind_builds_fresh_each_time() {
         let build_count = Arc::new(AtomicUsize::new(0));

@@ -1,6 +1,6 @@
 # 724 — The components into a service of their own
 
-**Status:** open
+**Status:** done
 **Type:** refactoring
 **Priority:** medium
 **Area:** Code structure
@@ -76,3 +76,23 @@ Decided with the maintainer on 2026-12-24:
 - **2026-12-24** — Opened as the components' step of
   [696](696-the-subjects-into-crates-of-their-own.md), after the templates' (723), with the
   decisions of *Considerations*.
+- **2026-12-24** — Beyond *Considerations*, decided with the maintainer as the steps went: the
+  planning of a configuration goes to the factory as well (`Plan`), the bundles a `ref` names given
+  by a trait (`Bundles`, `bundle_for`) that the builder implements over their store
+  (`StoredBundles`), and a bundle that includes a `ref` is refused by the plan, whatever keeps the
+  bundles. The `BuildContext` is a name and services and moves with the builder; the kernel makes
+  one in an actor's name with the `Acting` among its services (`Acting::build_context`).
+  `component_unavailable` moves with the builder, `component_message` stays in the API. Who calls
+  whom is drawn in `work/2026-12-24-components-service.md`.
+- **2026-12-24** — Done in six steps:
+  - a kind extracts the values of a type its parameters hold (`extracts`, `extracted`), and the
+    builder alone names `RemoteEndpoint`;
+  - `ComponentError` carries the domain's errors as a source (`Failed`, `Bundle { cause }`);
+  - the declarations, the registry, the graph and the configurations lie in `caelumora-factory`
+    (`component`), with `Origin` and `Registrations` (`registration`), and the API, the domain and
+    the kernel re-export them;
+  - a configuration is planned in the factory (`Plan`), and the graph builds a plan;
+  - the builder is the service `components` of `caelumora-components` (`ComponentsPlugin`), which
+    binds the registry the kernel provides and provides the `ComponentBuilder` and the lifecycle of
+    the bundles; the kernel's builder makes neither;
+  - the documents name the crates, and 697 and the design say where the engine lies.

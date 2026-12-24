@@ -4,7 +4,7 @@ The calls between the factory, the service `components` and the kernel once step
 issue [724](../issues/724-the-components-into-a-service-of-their-own.md) are done, as agreed with
 the maintainer on 2026-12-24. Branch `issue-724-components-service`.
 
-- `caelumora-factory` knows how a configuration is planned, checked and built: `Plan`,
+- `caelumora-factory` knows how a configuration is planned, checked and built: `ComponentPlan`,
   `ComponentRegistry`, `Graph`, the trait `Bundles`.
 - `caelumora-components` knows where the bundles come from and whose credentials hold:
   `ComponentBuilder`, `StoredBundles`, `BuildContext`.
@@ -48,7 +48,7 @@ sequenceDiagram
     participant CB as ComponentBuilder
     participant SB as StoredBundles
     participant S as store of bundles
-    participant P as Plan
+    participant P as ComponentPlan
     participant R as ComponentRegistry
     participant SM as SecretManager
     participant G as Graph
@@ -56,7 +56,7 @@ sequenceDiagram
     A-->>K: BuildContext { ctx, services + Acting }
     K->>CB: build(config, asked, &context)
     CB->>R: kinds.get(), else NoKinds
-    CB->>P: Plan::new(registry, config, defaults, asked, &StoredBundles { ctx })
+    CB->>P: ComponentPlan::new(registry, config, defaults, asked, &StoredBundles { ctx })
     P->>R: defaults_of, kind, on_default
     P->>SB: bundle_for(ref)
     rect rgba(224, 17, 95, 0.15)
@@ -65,7 +65,7 @@ sequenceDiagram
     end
     SB-->>P: the bundle's ComponentConfig
     P->>R: singles, check_params, closure
-    P-->>CB: Plan, checked
+    P-->>CB: ComponentPlan, checked
     CB->>R: kind(..).extracted::<RemoteEndpoint>(params)
     rect rgba(224, 17, 95, 0.15)
         Note over CB,SM: in the context's name
@@ -89,16 +89,16 @@ sequenceDiagram
     participant K as Kernel (procedure/channel.rs)
     participant CB as ComponentBuilder
     participant SB as StoredBundles
-    participant P as Plan
+    participant P as ComponentPlan
     participant SM as SecretManager
     K->>CB: require_acceptable(config, asked, the writer's ctx)
-    CB->>P: Plan::new(registry, config, -, asked, &StoredBundles { ctx })
+    CB->>P: ComponentPlan::new(registry, config, -, asked, &StoredBundles { ctx })
     rect rgba(224, 17, 95, 0.15)
         Note over P,SB: in the writer's name
         P->>SB: bundle_for(ref), find_by_name
         SB-->>P: the bundle's ComponentConfig
     end
-    P-->>CB: Plan, checked
+    P-->>CB: ComponentPlan, checked
     rect rgba(224, 17, 95, 0.15)
         Note over CB,SM: in the writer's name
         CB->>SM: for_context(ctx), require_usable

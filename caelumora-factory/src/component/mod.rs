@@ -4,9 +4,9 @@
 //! A kind is registered with its factory (`ComponentKind`, `ComponentFactory`), a library's through
 //! `LibraryComponents`, and its components are written down (`ComponentConfig`). The registry holds
 //! the kinds and the singles with their defaults (`ComponentRegistry`). A configuration is planned
-//! and checked against them (`Plan`), the bundles its `ref`s name given by `Bundles`, and the graph
-//! builds a plan on demand: a component is built with a `ComponentContext`, its owner holds the
-//! graph as a `ComponentContainer` and is handed a built component as one of its facets
+//! and checked against them (`ComponentPlan`), the bundles its `ref`s name given by `Bundles`, and
+//! the graph builds a plan on demand: a component is built with a `ComponentContext`, its owner
+//! holds the graph as a `ComponentContainer` and is handed a built component as one of its facets
 //! (`ComponentImpl`). What building one fails with is a `ComponentError`.
 //!
 //! Components are wired the way Spring Boot wires beans: a component kind declares, when it is
@@ -28,7 +28,7 @@ pub mod testing;
 
 pub use config::{ComponentConfig, ComponentDescriptor, ComponentFailPolicy};
 pub use container::Graph;
-pub use plan::{Bundles, Plan, Planned};
+pub use plan::{Bundles, ComponentPlan, Planned};
 pub use registry::{ComponentRegistry, BUNDLE_REF_KIND, COMPONENT_DEFAULT_KIND};
 
 use crate::error::{describe_chain, FactoryError, RegisteredTwice};
@@ -60,8 +60,8 @@ pub enum ComponentError {
     /// What a component or its builder could not have of another subject, as `0` says.
     #[error("{0}")]
     Failed(#[source] Box<dyn Error + Send + Sync>),
-    /// A component asked for a service of the kernel its kind does not declare it uses, or one the
-    /// kernel does not have (issue 296).
+    /// A component asked for a service its kind does not declare it uses, or one its graph is not
+    /// built with.
     #[error("the {0} is not a service offered to the component")]
     NoService(String),
     /// A facet was asked for that was not declared: by a component, one its
@@ -195,10 +195,9 @@ where
 /// The facets a component provides, by type.
 pub type ComponentFacets = TypeMap;
 
-/// The services of the kernel, by type (issues 296, 323): the policy, the secrets, the managers of
-/// the kernel that components use and what the plugins and the libraries provide. A component is
-/// given those its kind uses (`ComponentKind::uses`), the views and a plugin's routes reach them
-/// all.
+/// The services a graph of components is built with, by type: the policies, the secrets, the
+/// managers components use and what the plugins and the libraries provide. A component is given
+/// those its kind uses (`ComponentKind::uses`).
 pub type Services = TypeMap;
 
 /// A component kind as it is registered: its name, the parameters it takes and the values of a type
@@ -270,7 +269,7 @@ impl ComponentKind {
         &self.provides
     }
 
-    /// The services of the kernel it uses (`uses`).
+    /// The services it uses (`uses`).
     pub fn used(&self) -> &[TypeKey] {
         &self.uses
     }
@@ -353,8 +352,8 @@ impl ComponentKind {
         self
     }
 
-    /// Declares that components of this kind use the service `T` of the kernel: their factory is
-    /// given it (`ComponentContext::service`), and none it does not declare (issue 296).
+    /// Declares that components of this kind use the service `T`: their factory is given it
+    /// (`ComponentContext::service`), and none it does not declare.
     pub fn uses<T: ?Sized + 'static>(mut self) -> Self {
         self.uses.push(TypeKey::of::<T>());
         self
@@ -518,10 +517,11 @@ impl fmt::Display for Face {
     }
 }
 
-/// A graph of components as the kernel builds it (issue 516): each component when it is asked
-/// for, the rest in the order of the configuration, in the name of the graph's owner - which the
-/// graph keeps, not the components. What a component is given to reach the others while it is
-/// built (`ComponentContext`), and what an owner holds of the built graph (`ComponentContainer`).
+/// A graph of components as it is built: each component when it is asked for, the rest in the
+/// order of the configuration. Neither the graph nor its components keep a name: what a component
+/// does later it does in the context of the act it serves. What a component is given to reach the
+/// others while it is built (`ComponentContext`), and what an owner holds of the built graph
+/// (`ComponentContainer`).
 #[async_trait]
 pub trait ComponentGraph: Send + Sync + Debug {
     /// Every planned component that provides `facet`, but `asking` itself, each built if it is
@@ -560,16 +560,15 @@ pub trait ComponentGraph: Send + Sync + Debug {
     fn asked(&self) -> &[TypeKey];
 }
 
-/// What a component is built with: the services of the kernel its kind uses (`service`) and, while
+/// What a component is built with: the services of its graph its kind uses (`service`) and, while
 /// it is built, the other components of its graph, asked for by type (`all`, `one`). This is all a
 /// component is given: not its actor's runtime, so that it cannot store its actor's state past the
 /// `Turn` it is called with (issue 128); of the services, only those its kind declares it uses
 /// (`ComponentKind::uses`, issue 296); of the other components, only the facets it declares it
-/// needs (`ComponentKind::needs`, issue 337); and not the name its graph is built in, which the
-/// graph keeps (issue 516).
+/// needs (`ComponentKind::needs`); and not the name its graph is built in.
 #[derive(Clone)]
 pub struct ComponentContext {
-    /// The services of the kernel its kind uses.
+    /// The services of its graph its kind uses.
     services: Services,
     /// The facets of other components it may ask for, those its kind needs.
     needs: Vec<TypeKey>,
@@ -601,11 +600,11 @@ impl ComponentContext {
         Self { services, needs, graph, component }
     }
 
-    /// The service `T` of the kernel - the texts (`PromptCatalogue`), the services of a library -,
-    /// for a component whose kind declares it uses it.
+    /// The service `T` of its graph, such as the texts (`PromptCatalogue`) or a service of a
+    /// library, for a component whose kind declares it uses it.
     ///
     /// # Errors
-    /// `ComponentError::NoService` if the kind does not declare it, or the kernel has none.
+    /// `ComponentError::NoService` if the kind does not declare it, or the graph has none.
     pub fn service<T: ?Sized + Send + Sync + 'static>(&self) -> ComponentResult<&Arc<T>> {
         Ok(service_of(&self.services)?)
     }

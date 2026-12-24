@@ -3,7 +3,7 @@
 
 use super::{
     BuiltComponent, ComponentConfig, ComponentContainer, ComponentDescriptor, ComponentError,
-    ComponentGraph, ComponentKind, ComponentResult, Plan, Services,
+    ComponentGraph, ComponentKind, ComponentPlan, ComponentResult, Services,
 };
 use crate::type_map::TypeKey;
 use async_trait::async_trait;
@@ -27,7 +27,7 @@ pub struct Graph {
     services: Services,
     /// What it builds, with the kinds of the registry it was planned against, for an owner that
     /// asks it for the facets of the plan (`ComponentContainer::one`, `get_all`).
-    plan: Plan,
+    plan: ComponentPlan,
     states: Mutex<Vec<State>>,
     /// The defaults built for singles no component of the graph provides,
     /// by their ids: a default that provides several singles is built once
@@ -42,7 +42,10 @@ impl Graph {
     ///
     /// # Errors
     /// Whatever building a component reports, wrapped with its id and kind.
-    pub async fn build(services: &Services, plan: Plan) -> ComponentResult<ComponentContainer> {
+    pub async fn build(
+        services: &Services,
+        plan: ComponentPlan,
+    ) -> ComponentResult<ComponentContainer> {
         let graph = Arc::new(Graph {
             services: services.clone(),
             states: Mutex::new(plan.planned().iter().map(|_| State::Pending).collect()),

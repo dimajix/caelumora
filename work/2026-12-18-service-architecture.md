@@ -564,7 +564,10 @@ same lookup with the reach, the same refusal of cycles; what is the owner's cont
 small - which components the facets its owner asks for accept. Left out there: singles with their
 defaults, parameters, `ref`s and fail policies. The `ref`s, defaults and parameters the components
 service resolves before the microkernel builds (section 8); singles and fail policies the engine has
-still to carry. Today they are two, `Services` and the `ComponentRegistry` with its graph.
+still to carry. Today they are two, `Services` and the `ComponentRegistry` with its graph. The
+components' engine lies in `caelumora-factory` (decided 2026-12-24, issue 724): the registry, the
+plan of a configuration and the graph, which the components service builds an owner's container on;
+the consolidation after step 7 makes the two one mechanism on it where they differ only in it.
 
 **Held, not fetched.** A factory is handed a `Wiring` for as long as it builds, and keeps what it
 took as fields (issue 229); no client is handed the microkernel, nor a registry to look up later. A
@@ -904,7 +907,7 @@ questions 13 to 16 of section 10; what is still uncertain stands in the last col
 | `caelumora-projects` | projects, and their procedures - deleted, restored and purged with the sessions within them, which the sessions service registers (`Within`) | `project/`, `controller/project.rs`, `view/project.rs`, `procedure/project.rs` | - |
 | `caelumora-workspaces` | workspaces, their storages, processes, the reaper | `workspace/`, `controller/workspace.rs`, `view/workspace.rs` | reaches into the sessions service (`SessionLoop`): cut last |
 | `caelumora-content` | where binary content lies: the storages, their backends (`local` here, `home` a plugin's), the key spaces of their owners; beneath the sessions service and the artifacts | `content/`, `local_file.rs` | the key spaces as the service's (section 4) |
-| `caelumora-components` (new) | containers built of configurations: `ref`s, defaults, parameters, the check of endpoints, component bundles | the part of `component/` that knows the domain | the gap the prototype found (section 6) |
+| `caelumora-components` (new) | containers built of configurations: the component bundles a `ref` names, the check of endpoints; the `ref`s, defaults and parameters planned by the factory's `ComponentPlan` (issue 724) | the part of `component/` that knows the domain | the gap the prototype found (section 6) |
 | `caelumora-seed` | demo data at startup; the sections of its files, an extension point the services register with (`SeedSection`) | `seed.rs` | - |
 | `caelumora-model` | the platform's models | stays | - |
 
@@ -1073,7 +1076,9 @@ holding what it did.
     changed: the frontends declare their uses, which measure what the API offers (section 7). With
     it the person's actor into `caelumora-persons`, `AgentKinds` into the kinds of actors.
 7.  **One container**: the `ComponentRegistry` into the microkernel's engine (question 4), with the
-    singles and fail policies it has still to carry (section 6).
+    singles and fail policies it has still to carry (section 6). Since issue 724 the registry, the
+    plan and the graph lie in `caelumora-factory`, and the microkernel's wiring is put on them
+    instead (decided 2026-12-24).
 
 What of epic 632 is open and does not cut a boundary - 660, 661, 662, 665, 669, 670, 675, 676, 683
 and 682's log of ids - is the sessions service's own or the REST server's and waits, or is taken by

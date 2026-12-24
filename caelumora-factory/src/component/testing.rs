@@ -4,8 +4,8 @@
 
 use super::{
     Bundles, ComponentConfig, ComponentContainer, ComponentDescriptor, ComponentError,
-    ComponentFacets, ComponentFailPolicy, ComponentKind, ComponentRegistry, ComponentResult, Graph,
-    Plan, Services, BUNDLE_REF_KIND, COMPONENT_DEFAULT_KIND,
+    ComponentFacets, ComponentFailPolicy, ComponentKind, ComponentPlan, ComponentRegistry,
+    ComponentResult, Graph, Services, BUNDLE_REF_KIND, COMPONENT_DEFAULT_KIND,
 };
 use crate::params::Params;
 use crate::type_map::TypeKey;
@@ -65,7 +65,7 @@ pub fn reference(id: &str, target: &str) -> ComponentDescriptor {
 /// `defaults` after the configuration's, for an owner that asks for `asked`, with no service.
 ///
 /// # Errors
-/// What planning it (`Plan::new`) and building it report.
+/// What planning it (`ComponentPlan::new`) and building it report.
 pub async fn graph_with(
     registry: &Arc<ComponentRegistry>,
     config: &ComponentConfig,
@@ -73,7 +73,7 @@ pub async fn graph_with(
     asked: &[TypeKey],
     bundles: &dyn Bundles,
 ) -> ComponentResult<ComponentContainer> {
-    let plan = Plan::new(registry, config, defaults, asked, bundles).await?;
+    let plan = ComponentPlan::new(registry, config, defaults, asked, bundles).await?;
     Graph::build(&Services::empty(), plan).await
 }
 

@@ -31,14 +31,16 @@ steps and registers the libraries after (see [What a library is](#what-a-library
     `caelumora-model` needs those of the models (`BackendFactories`).
 2.  The policies (`PoliciesPlugin`), the locks, the secrets (`SecretsPlugin`), the stores
     (`StorePlugin`), the users (`UsersPlugin`), the groups (`GroupsPlugin`), the agents
-    (`AgentsPlugin`), the projects (`ProjectsPlugin`), the session templates (`TemplatesPlugin`) and
-    the content (`ContentPlugin`) are made, then the kernel's services, managers and component kinds
-    (`KernelBuilder::new`), with the backends the configuration names; then each plugin registers
-    the rest of what it brings (`register`). Once the libraries registered too, `build` makes the
-    kernel, and with it what goes with what the plugins registered: the lifecycle of channels with
-    the dependents the plugins add to it (`Dependent`), and the `ScopedEntities` over the lifecycles
-    of the kinds that lie in scopes. The kernel provides the dependents the plugins add to agents to
-    the service `agents`, which binds them for its lifecycle of agents.
+    (`AgentsPlugin`), the projects (`ProjectsPlugin`), the session templates (`TemplatesPlugin`),
+    the components (`ComponentsPlugin`) and the content (`ContentPlugin`) are made, then the
+    kernel's services, managers and component kinds (`KernelBuilder::new`), with the backends the
+    configuration names; then each plugin registers the rest of what it brings (`register`). Once
+    the libraries registered too, `build` makes the kernel, and with it what goes with what the
+    plugins registered: the lifecycle of channels with the dependents the plugins add to it
+    (`Dependent`), and the `ScopedEntities` over the lifecycles of the kinds that lie in scopes. The
+    kernel provides the dependents the plugins add to agents to the service `agents`, which binds
+    them for its lifecycle of agents, and the registry of the kinds of components to the service
+    `components`, which binds it for its builder.
 
 What the kernel, a plugin or a library registers - a backend of a service, a component kind or a
 single, a service, an extension and what commits a kind of staged change, a section of the
@@ -303,18 +305,19 @@ plugin or a library depends on:
     `reads` and `writes` by, `ComponentFacets`, and `Params::read` to read its `params`. A kind that
     declares no parameters takes none: every one it is given is refused
     ([COMPONENTS.md](COMPONENTS.md#parameters)).
-*   **While it is built:** the `ComponentContext` - which holds no name: the graph keeps the one it
-    is built in (issue 516) -, `service::<T>()`, the services of the kernel it declared, and `all`
-    and `one`, the facets of others it declared it needs. What a container accepts follows from
-    these declarations ([COMPONENTS.md](COMPONENTS.md#what-a-container-accepts)). A service that
-    decides for the kernel - a policy, one of the kernel's managers, a store - is the kernel's, and
-    a component of a library does not declare it - the kernel is not built where one does: what it
-    needs decided it asks of the kernel, through the turn's view and the `Situation` it is called
-    with (`can_keep_content`, `copy_attachment`; the executor's `admit_tool_call`, issue 516), and
-    what it reads it reads through the readers (`Situation::session`, `SessionReader`). What it
-    needs of another crate it declares as the trait that crate offers for it, or, of a system
-    service, as the extension it reads or writes by: a reader its situation hands out
-    (`Situation::reader`), a writer its turn's view (`Turn::writer`).
+*   **While it is built:** the `ComponentContext`, which holds no name, since the builder plans the
+    graph in the name the graph is built in (issue 516); `service::<T>()`, the services of the
+    kernel it declared, and `all` and `one`, the facets of others it declared it needs. What a
+    container accepts follows from these declarations
+    ([COMPONENTS.md](COMPONENTS.md#what-a-container-accepts)). A service that decides for the
+    kernel - a policy, one of the kernel's managers, a store - is the kernel's, and a component of a
+    library does not declare it - the kernel is not built where one does: what it needs decided it
+    asks of the kernel, through the turn's view and the `Situation` it is called with
+    (`can_keep_content`, `copy_attachment`; the executor's `admit_tool_call`, issue 516), and what
+    it reads it reads through the readers (`Situation::session`, `SessionReader`). What it needs of
+    another crate it declares as the trait that crate offers for it, or, of a system service, as the
+    extension it reads or writes by: a reader its situation hands out (`Situation::reader`), a
+    writer its turn's view (`Turn::writer`).
 *   **The facets it offers**, with what their signatures name: for tools `ToolProvider`, `Tool`
     and `FixedTools` - or, for tools discovered of its remote side, `DiscoveredTools` over its
     `ToolSource`, with `Undiscovered` -, `ToolOutput`, `ToolError` and `ToolResult`,

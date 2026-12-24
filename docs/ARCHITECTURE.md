@@ -14,7 +14,7 @@ sentence each, are in [MODULES.md](MODULES.md).
 
 | Crate | What it holds |
 |---|---|
-| `caelumora-factory` | What makes a backend or a component of its configuration, generic in what it makes: `Params`, `TypeMap`, `BackendConfig`, `Backends`, `BackendFactories`, `NamedBackends`, `FactoryError`, `BackendError`, `RegisteredTwice`. It knows no subject and links no crate of the workspace. |
+| `caelumora-factory` | What makes a backend or a component of its configuration, generic in what it makes: `Params`, `TypeMap`, `BackendConfig`, `Backends`, `BackendFactories`, `NamedBackends`, `FactoryError`, `BackendError`, `RegisteredTwice`, and of components their kinds, the registry, the planning of a configuration and the graph (`component`, see [COMPONENTS.md](COMPONENTS.md)). It knows no subject and links no crate of the workspace. |
 | `caelumora-domain` | Entities, values with their rules, messages and events, queries, classifications and the flow rule, `AppConfig`. It decides nothing in anyone's name and runs nothing. |
 | `caelumora-security` | Who may do what and what may flow where: `SecurityContext`, `ActionType`, the policies (`AccessPolicy`, `ConfidentialityPolicy`, `PrivacyPolicy`, `Policies`); the service `policies`, which makes them as the configuration chooses and binds the memberships of the groups (`PoliciesPlugin`). See [SECURITY.md](SECURITY.md). |
 | `caelumora-secrets` | The secrets of a process: its vaults (`Vault`), each over a backend (`SecretBackend`), and the `SecretManager`, which asks the access policy whether a vault may be used (`USE`) before it reads it; the service `secrets`, which makes the vaults the configuration names (`SecretsPlugin`), over the environment, files and the backends the plugins bring. See [SECURITY.md](SECURITY.md#secrets). |
@@ -28,8 +28,9 @@ sentence each, are in [MODULES.md](MODULES.md).
 | `caelumora-agents` | The platform's agents as entities, with their personalities: the `AgentManager`, which makes, deletes, restores and purges them, their controllers (`AgentController`) and the personalities running agents answer by (`LivePersonality`); the service `agents`, which makes their manager over the lifecycle of agents and binds the dependents of agents and the holders of scopes from the kernel (`AgentsPlugin`). The actor that runs an agent in a channel is the agent side's. |
 | `caelumora-projects` | The projects, which hold the results of sessions, as entities: the `ProjectManager`, which makes shared ones, their controllers (`ProjectController`), which change them and lift a session's own into a shared one, and a session's own project as the session's dependent part (`OwnProject`); the service `projects`, which makes their manager over the lifecycle of projects with the groups of their members (`ProjectsPlugin`). Deleting, restoring and purging a project with its sessions are the kernel's procedures. See [PROJECTS.md](PROJECTS.md). |
 | `caelumora-templates` | The service `templates` of the session templates, which makes their lifecycle (`TemplatesPlugin`); the entity is the domain's, which builds a `Session` of it, and the kernel's views read it (`TemplateView`). Making a session of one is the kernel's procedure. |
+| `caelumora-components` | The service `components`, which makes the `ComponentBuilder` and the lifecycle of the component bundles (`ComponentsPlugin`). The builder binds the registry of the kinds the kernel registers, resolves the `ref`s of a configuration in the store of the bundles and asks the `SecretManager` whether its credentials may be used; the factory plans and builds the graph. See [COMPONENTS.md](COMPONENTS.md). |
 | `caelumora-content` | Where binary content lies: the storages of content (`ContentStorage`), which keep bytes under keys and ask nothing, with the backend `local` (`LocalContentStorage`); the service `content`, which makes the storages the configuration names over the backends the plugins bring (`ContentPlugin`). See [STORAGE.md](STORAGE.md#content). |
-| `caelumora-kernel` | Where everything runs, [by subject](#the-kernels-modules): sessions with their channels and the actors in them, workspaces, the procedures of projects, and beneath them components and the binding of the procedures to the kernel. Its centre is the `Kernel`, built once by the `KernelBuilder`. |
+| `caelumora-kernel` | Where everything runs, [by subject](#the-kernels-modules): sessions with their channels and the actors in them, workspaces, the procedures of projects, and beneath them the registry of the components' kinds and the binding of the procedures to the kernel. Its centre is the `Kernel`, built once by the `KernelBuilder`. |
 | `caelumora-api` | What a library is given and declares: `ActorRuntime`, `WorkRuntime`, the readers, the components, `LibraryBuilder`, the facets of the models, and the errors they answer in. It depends on the domain and the factory alone. |
 | `caelumora-agent-body` | What every agent is in a channel, of either kind: its body, how it takes in what it hears, the one owner of its state in a channel (`AgentChannel`), the facets of its prompt and its message stages, and the prompt parts any agent may be given. Its library (`AgentBodyLibrary`) and those of the kinds are essential; without them the program is a chat between users. |
 | `caelumora-agent-internal` | The kind of agent whose model runs here: its actor, the turn, its tools and activities, and the built-in components only it is given (`InternalAgentLibrary`). |
@@ -53,12 +54,13 @@ manager, controllers, views and procedures, and `project` the procedures of proj
 to a session lies in `session`: its channels, the actors, the moderators, the commands, the
 attachments and the views from which everything else is reached.
 
-Beneath the subjects lies what they share: `component`, the kinds' common machinery, and `lock`,
-which binds the executor of the procedures to the kernel. Only `component` reaches back up: its
-registry registers the moderators and commands of `session`. A procedure over several subjects, such
-as creating a session from a template, lies in `procedure`, which calls the subjects and is called
-by none. `kernel` builds it all and is what the rest is reached through (`KernelBuilder`, `Kernel`,
-`KernelPlugin`). A plugin's crate is cut the same way for its kind.
+Beneath the subjects lie `lock`, which binds the executor of the procedures to the kernel, and
+`component`. Through `component` a plugin names the registry of the components' kinds, which is the
+factory's, and tests a kind it registers through a kernel. `kernel` fills the registry, with the
+moderators and commands of `session` first, and provides it once it is built. A procedure over
+several subjects, such as creating a session from a template, lies in `procedure`, which calls the
+subjects and is called by none. `kernel` builds it all and is what the rest is reached through
+(`KernelBuilder`, `Kernel`, `KernelPlugin`). A plugin's crate is cut the same way for its kind.
 
 ## The microkernel
 
@@ -84,8 +86,9 @@ the event bus (`EventsPlugin`), the locks, the secrets (`SecretsPlugin`), the st
 their backends (`StorePlugin`), the users (`UsersPlugin`), the groups, which provide the memberships
 (`GroupsPlugin`), the agents, which bind the dependents of agents and the holders of scopes
 (`AgentsPlugin`), the projects (`ProjectsPlugin`), the session templates (`TemplatesPlugin`), the
-content (`ContentPlugin`), the kernel, which loads its seed as it opens and provides what the agents
-bind (`KernelPlugin`), and those of the plugins that bring backends of them, which provide their
+components, which bind the kinds of components (`ComponentsPlugin`), the content (`ContentPlugin`),
+the kernel, which loads its seed as it opens and provides what the agents and the components bind
+(`KernelPlugin`), and those of the plugins that bring backends of them, which provide their
 factories to the service they serve (`BackendFactories`). The kernel reaches the frontends alone.
 Its plugins and libraries register with the `KernelBuilder`. Which crate leaves the kernel as a
 service of its own, and when, is epic [692](../issues/692-epic-a-service-architecture.md).
@@ -223,7 +226,7 @@ What changes an entity is split by what it changes:
     manager hands it out ([STORAGE.md](STORAGE.md#controllers)). The kinds of the configuration
     (personalities, session templates, component bundles) have none, nor a manager: the service
     `agents` provides the lifecycle of personalities, the service `templates` that of session
-    templates, and the kernel makes that of component bundles.
+    templates, and the service `components` that of component bundles.
 *   **What runs is no manager's.** The running sessions are the `SessionRegister`'s, which starts,
     finds and stops them, and makes and deletes nothing. Each running session is owned by the task
     it runs in; the register only finds it, so the kernel and a session make no cycle. The
