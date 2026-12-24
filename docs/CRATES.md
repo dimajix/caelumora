@@ -162,23 +162,24 @@ The graph is not only what has grown, but holds rules of the design:
     plugin of the microkernel alone, as `caelumora-events`, `caelumora-security` (`PoliciesPlugin`),
     `caelumora-secrets` (`SecretsPlugin`), `caelumora-store` (`StorePlugin`), `caelumora-users`
     (`UsersPlugin`), `caelumora-groups` (`GroupsPlugin`), `caelumora-agents` (`AgentsPlugin`),
-    `caelumora-content` (`ContentPlugin`) or one that brings backends alone, links what its services
-    use and the microkernel, not the kernel to register with it: one that brings backends links the
-    factory, whose `BackendFactories` it provides, and the kernel only for the storages of
-    workspaces and what they are built on, which lie there (`caelumora-open-terminal`). A crate of a
-    service that the kernel's plugin registers, as `caelumora-locks`, links what the service uses
-    and neither: it lies beneath the kernel.
+    `caelumora-projects` (`ProjectsPlugin`), `caelumora-content` (`ContentPlugin`) or one that
+    brings backends alone, links what its services use and the microkernel, not the kernel to
+    register with it: one that brings backends links the factory, whose `BackendFactories` it
+    provides, and the kernel only for the storages of workspaces and what they are built on, which
+    lie there (`caelumora-open-terminal`). A crate of a service that the kernel's plugin registers,
+    as `caelumora-locks`, links what the service uses and neither: it lies beneath the kernel.
 *   Nothing but the programs depends on a plugin - but a crate whose code names the interface of a
     service of the microkernel, which links the plugin of that service until it is handed the
     interface by the wiring (`caelumora-security`, linked by every crate that asks the policies;
-    `caelumora-events`, linked by the kernel, the users, the groups, the agents, the kernel side of
-    the crates on both levels, the REST server and the terminal; `caelumora-store`, linked by the
-    kernel, `caelumora-entity`, the users, the groups, the agents, the REST server and the backends
-    of the stores; `caelumora-secrets`, linked by the kernel, the stores, the users, the content,
-    the REST server and the backends that read a secret; `caelumora-users`, linked by the kernel,
-    the groups, the agents and the REST server; `caelumora-groups`, linked by the kernel, the agents
-    and the REST server; `caelumora-agents`, linked by the kernel, the REST server and the
-    sub-agents; `caelumora-content`, linked by the kernel, the artifacts and the backends of
+    `caelumora-events`, linked by the kernel, the users, the groups, the agents, the projects, the
+    kernel side of the crates on both levels and the REST server; `caelumora-store`, linked by the
+    kernel, `caelumora-entity`, the users, the groups, the agents, the projects, the REST server and
+    the backends of the stores; `caelumora-secrets`, linked by the kernel, the stores, the users,
+    the content, the REST server and the backends that read a secret; `caelumora-users`, linked by
+    the kernel, the groups, the agents, the projects and the REST server; `caelumora-groups`, linked
+    by the kernel, the agents, the projects and the REST server; `caelumora-agents`, linked by the
+    kernel, the REST server and the sub-agents; `caelumora-projects`, linked by the kernel and the
+    REST server; `caelumora-content`, linked by the kernel, the artifacts and the backends of
     content), a plugin that brings a backend of another plugin's service, as
     `caelumora-model-ollama`, `caelumora-model-comfyui` and `caelumora-model-systemone` bring ones
     of the models of `caelumora-model` (issues 520, 525, 551), or asks that service, as

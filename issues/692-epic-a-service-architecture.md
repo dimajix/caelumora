@@ -55,9 +55,9 @@ The steps of the design's section 11, each reviewed and committed on its own:
 6.  **The sessions service's client API:** [673](673-the-rest-routes-act-on-running-loops.md), with
     the person's actor. With it the checks of the reach (design, section 5) that no step has yet:
     the circles of the agent side and the roles `Procedure` and `Component` in the microkernel, the
-    frontends' declarations (`FrontendDecl`), the table `[workspace.metadata.reach]` with its script
-    in place of `scripts/check-library-deps.sh`, and a check that an interface hands out nothing
-    past the reach of its client.
+    frontends' declarations (`FrontendDecl`) of the subjects' APIs in place of the kernel, the table
+    `[workspace.metadata.reach]` with its script in place of `scripts/check-library-deps.sh`, and a
+    check that an interface hands out nothing past the reach of its client.
 7.  **One container:** [697](697-one-container-for-services-and-components.md).
 8.  **The words of the cut:** service, plugin, library and system service sharpened and told
     apart. They mix independent axes today: where a part is registered and made (the
@@ -154,3 +154,5 @@ it stays with epic 632.
   `AgentManager` and the `ProjectManager` whole (`Kernel::agent_manager`), which the wiring cannot
   see, and with them `AgentManager::exists` and `live_personality`, which read in the system's name;
   they wait for the APIs of step 6.
+- **2026-12-23** — Corrected: the frontends declare what they use already (`FrontendDecl`), the
+  kernel alone; step 6 has them declare the subjects' APIs in its place.

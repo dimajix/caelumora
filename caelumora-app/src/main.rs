@@ -89,8 +89,8 @@ struct Args {
 
 /// The kernel of the program, as `plugin` makes it of the services it is wired with, under the
 /// policies of `policies`, over the vaults of `secrets`, the users of `users`, the groups, the
-/// storages of content of `content` and the stores of `stores`: built, its stores opened and its
-/// seed loaded.
+/// agents, the projects, the storages of content of `content` and the stores of `stores`: built,
+/// its stores opened and its seed loaded.
 ///
 /// # Errors
 /// As `MicrokernelBuilder::build` and `WiredMicrokernel::open`.

@@ -4,8 +4,8 @@
 //! The `ProjectManager` makes shared projects by their lifecycle, as their `ProjectSpec` asks, and
 //! hands out their `ProjectController`, the one writer of each in this instance. A session's own
 //! project goes with the session, as its dependent part (`OwnProject`), and is lifted into a shared
-//! one by a procedure that holds both (`ProjectController::lift`). How what is asked of projects
-//! fails is a `ProjectError`.
+//! one by its controller's step, which a procedure that holds both takes
+//! (`ProjectController::lift`). How what is asked of projects fails is a `ProjectError`.
 
 mod controller;
 mod manager;
