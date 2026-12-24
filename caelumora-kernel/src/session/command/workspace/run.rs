@@ -115,7 +115,6 @@ mod tests {
     use crate::session::command::SHELL_KIND;
     use crate::testing::World;
     use crate::workspace::testing::session_with_workspace;
-    use crate::workspace::WorkspaceSpec;
     use caelumora_domain::actor::{ActorEvent, ActorId, Envelope};
     use caelumora_domain::component::ComponentDescriptor;
     use caelumora_domain::config::AppConfig;
@@ -124,6 +123,7 @@ mod tests {
     use caelumora_domain::scope::Scope;
     use caelumora_domain::tool::ToolCallResult;
     use caelumora_domain::tool::ToolResultStatus;
+    use caelumora_workspaces::WorkspaceSpec;
     use serde_json::Value;
     use std::sync::Arc;
     use std::time::Duration;

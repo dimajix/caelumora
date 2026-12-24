@@ -17,7 +17,7 @@ tracing.workspace = true
 
 [features]
 # What the tests of other crates hear and make their lifecycles by (`testing`): an event publisher
-# that records what is announced and a lifecycle whose policy permits all.
+# that records what is announced, a lifecycle whose policy permits all and holders of every scope.
 test-support = []
 
 [dev-dependencies]

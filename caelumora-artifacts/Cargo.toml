@@ -59,6 +59,7 @@ caelumora-store = { workspace = true, features = ["test-support"] }
 caelumora-agent-body = { workspace = true, features = ["test-support"] }
 caelumora-agent-internal = { workspace = true, features = ["test-support"] }
 caelumora-kernel = { workspace = true, features = ["test-support"] }
+caelumora-workspaces.workspace = true
 caelumora-groups.workspace = true
 tokio = { workspace = true, features = ["full"] }
 tempfile.workspace = true

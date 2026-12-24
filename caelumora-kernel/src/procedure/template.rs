@@ -14,7 +14,6 @@ use crate::session::procedure::in_session::{ChannelAt, SessionAt};
 use crate::session::procedure::participant::{take_in, Entry};
 use crate::session::procedure::{establish, record_creation};
 use crate::session::{SessionError, SessionLoop, SessionSpec};
-use crate::workspace::{WorkspaceManager, WorkspaceSpec};
 use anyhow::{Error, Result};
 use async_trait::async_trait;
 use caelumora_agents::AgentSpec;
@@ -37,6 +36,7 @@ use caelumora_entity::compensation::CompensationLog;
 use caelumora_locks::{Conflict, Locks, Procedure};
 use caelumora_security::{ActionType, Enforcement, SecurityContext};
 use caelumora_store::EntityStores;
+use caelumora_workspaces::{WorkspaceManager, WorkspaceSpec};
 use std::sync::Arc;
 
 /// Creates a session from a template and starts it, holding it until it is complete: its

@@ -17,11 +17,11 @@ use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::remote::RemoteEndpoint;
 use caelumora_domain::workspace::WorkspaceId;
 use caelumora_factory::Backends;
-use caelumora_kernel::workspace::storage::{
+use caelumora_secrets::SecretManager;
+use caelumora_workspaces::storage::{
     check_max_file_bytes, check_max_run_secs, default_max_file_bytes, default_max_run_secs,
     ProcessKey, WorkspaceStorage,
 };
-use caelumora_secrets::SecretManager;
 use reqwest::{Method, StatusCode};
 use serde::Deserialize;
 use std::sync::Arc;
@@ -235,10 +235,10 @@ mod tests {
     use caelumora_domain::secret::SecretResult;
     use caelumora_domain::value::secret_ref::SecretRef;
     use caelumora_domain::workspace::ProcessStatus;
-    use caelumora_kernel::workspace::storage::DEFAULT_MAX_RUN_SECS;
     use caelumora_secrets::file::FileSecretBackend;
     use caelumora_secrets::SecretBackend;
     use caelumora_security::AllowAllPolicy;
+    use caelumora_workspaces::storage::DEFAULT_MAX_RUN_SECS;
     use futures::stream;
     use futures::StreamExt;
     use serde_json::json;

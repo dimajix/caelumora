@@ -4,7 +4,6 @@ use super::{provided, Kernel, KernelBuilder};
 use crate::backend::brought;
 use crate::component::ComponentRegistry;
 use crate::plugin::Plugin;
-use crate::workspace::storage::WorkspaceStorage;
 use anyhow::Result;
 use async_trait::async_trait;
 use caelumora_agents::AgentManager;
@@ -17,6 +16,7 @@ use caelumora_domain::component::ComponentBundle;
 use caelumora_domain::config::AppConfig;
 use caelumora_domain::project::Project;
 use caelumora_domain::template::SessionTemplate;
+use caelumora_domain::workspace::Workspace;
 use caelumora_entity::dependent::Dependent;
 use caelumora_entity::lifecycle::Lifecycle;
 use caelumora_entity::scoped::ScopeHolders;
@@ -32,6 +32,8 @@ use caelumora_secrets::SecretManager;
 use caelumora_store::directories::StoreDirectories;
 use caelumora_store::Persistence;
 use caelumora_users::UserManager;
+use caelumora_workspaces::storage::WorkspaceStorage;
+use caelumora_workspaces::WorkspaceManager;
 use std::error::Error;
 use std::fmt;
 use std::path::PathBuf;
@@ -54,11 +56,12 @@ const LOCKS: &str = "locks";
 /// (`UserManager`), the groups (`GroupManager`, `ParticipantGroups`), the agents (`AgentManager`
 /// and the lifecycles of agents and personalities), the projects (`ProjectManager` and the
 /// lifecycle of projects), the lifecycle of session templates, the components (`ComponentBuilder`
-/// and the lifecycle of component bundles), the storages of content
-/// (`NamedBackends<dyn ContentStorage>`) and the `EventBus` beside them, which the plugins of the
-/// stores, of the secrets, of the users, of the groups, of the agents, of the projects, of the
-/// templates, of the components, of the content and of the bus provide; it checks by the policies
-/// its stores check by.
+/// and the lifecycle of component bundles), the workspaces (`WorkspaceManager`, the lifecycle of
+/// workspaces and their storages), the storages of content (`NamedBackends<dyn ContentStorage>`)
+/// and the `EventBus` beside them, which the plugins of the stores, of the secrets, of the users,
+/// of the groups, of the agents, of the projects, of the templates, of the components, of the
+/// workspaces, of the content and of the bus provide; it checks by the policies its stores check
+/// by.
 pub struct KernelPlugin {
     composition: Arc<Composition>,
 }
@@ -176,11 +179,13 @@ pub(crate) fn kernel_service(
         .uses::<Lifecycle<SessionTemplate>>()
         .uses::<ComponentBuilder>()
         .uses::<Lifecycle<ComponentBundle>>()
+        .uses::<WorkspaceManager>()
+        .uses::<Lifecycle<Workspace>>()
+        .uses::<NamedBackends<dyn WorkspaceStorage>>()
         .uses::<EventBus>()
         .uses::<ProcedureExecutor>()
         .uses::<SessionLeases>()
         .uses::<NamedBackends<dyn ContentStorage>>()
-        .collects::<dyn BackendFactories<dyn WorkspaceStorage>>()
         .collects::<dyn BackendFactories<dyn StoreDirectories>>()
         .provides::<dyn Dependent<Agent>>(Reach::SERVICES)
         .provides::<dyn ScopeHolders>(Reach::SERVICES)
@@ -224,7 +229,6 @@ mod tests {
     use crate::seed::SeedSection;
     use crate::session::testing::SharedStore;
     use crate::testing::{kernel_of, BackendPlugin};
-    use crate::workspace::storage::WorkspaceStorage;
     use caelumora_agents::plugin::AgentsPlugin;
     use caelumora_api::component::service_of;
     use caelumora_api::component::NoParams;
@@ -249,6 +253,7 @@ mod tests {
     use caelumora_store::{PersistenceBackend, StateStore};
     use caelumora_templates::plugin::TemplatesPlugin;
     use caelumora_users::plugin::UsersPlugin;
+    use caelumora_workspaces::plugin::WorkspacesPlugin;
     use serde_json::json;
     use serde_json::Value;
     use std::fs;
@@ -334,6 +339,7 @@ mod tests {
         let secrets = Arc::new(SecretsPlugin::new(config.secrets.clone()));
         let users = Arc::new(UsersPlugin::new(config.users.clone()));
         let groups = Arc::new(GroupsPlugin);
+        let workspaces = config.workspaces.clone();
         let content = Arc::new(ContentPlugin::new(config.content.clone()));
         let stores = Arc::new(StorePlugin::new(config.persistence.clone()));
         let plugin = Arc::new(KernelPlugin::new(config, vec![notes], vec![]));
@@ -360,6 +366,7 @@ mod tests {
             Arc::new(ProjectsPlugin),
             Arc::new(TemplatesPlugin),
             Arc::new(ComponentsPlugin),
+            Arc::new(WorkspacesPlugin::new(workspaces)),
             content,
             stores,
             plugin,
@@ -414,6 +421,7 @@ mod tests {
             Arc::new(ProjectsPlugin),
             Arc::new(TemplatesPlugin),
             Arc::new(ComponentsPlugin),
+            Arc::new(WorkspacesPlugin::new(config.workspaces.clone())),
             Arc::new(ContentPlugin::new(config.content.clone())),
             Arc::new(StorePlugin::over(stores)),
             Arc::<SharedStore>::clone(&shared),
@@ -431,26 +439,6 @@ mod tests {
         assert!(leased.is_ok_and(|lease| lease.is_some()), "the procedure's lease, shared");
         held.release().await;
         assert!(!shared.locks.holds(id), "let go once nobody keeps it");
-    }
-
-    /// A plugin that brings a backend of a type the kernel registered for the service already is
-    /// refused, naming both.
-    #[tokio::test]
-    async fn a_backend_of_a_type_the_kernel_registered_already_is_refused() {
-        let twice = BackendPlugin::<dyn WorkspaceStorage>::new("twice", |origin, backends| {
-            backends.register(origin, "local", |_, _: NoParams, _| unreachable!("never registered"))
-        });
-        let refused = kernel_of(AppConfig::default(), Vec::new(), vec![Arc::new(twice)])
-            .await
-            .map(drop)
-            .expect_err("the kernel's");
-        assert!(
-            format!("{refused:#}").contains(
-                "The backend 'local' of WorkspaceStorage is registered by the kernel and again by \
-                 the plugin twice"
-            ),
-            "{refused:#}"
-        );
     }
 
     /// The backends of the stores are made with the secrets at hand, which are made before them:

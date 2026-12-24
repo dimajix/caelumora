@@ -1,8 +1,8 @@
 //! Storages of workspaces backed by Open Terminal (issues 251, 327): `open_terminal_shared`, one
 //! instance started outside Caelumora, and `open_terminal_docker`, a container per workspace
-//! started over the Docker daemon - behind the feature `docker`. Both are backends of the kernel's
-//! `WorkspaceStorage`, registered by the plugin (`plugin`); a crate of its own, so that the kernel
-//! names no sandbox and the kernel is built without `bollard`.
+//! started over the Docker daemon - behind the feature `docker`. Both are backends of the
+//! workspaces' `WorkspaceStorage`, registered by the plugin (`plugin`); a crate of its own, so that
+//! the workspaces name no sandbox and are built without `bollard`.
 //!
 //! How an instance is reached, and what it does differently from the `local` storage, is in
 //! `terminal`.

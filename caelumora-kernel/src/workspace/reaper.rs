@@ -6,9 +6,7 @@
 //! asks: a task ends every other process its storage lists, at each event that can change the
 //! answer and besides every `PROCESSES_CHECKED_EVERY`.
 
-use super::{channel_of, scope_of, WorkspaceManager};
 use crate::session::channel::{cannot_run, ActorDirectory};
-use crate::workspace::storage::{ProcessKey, WorkspaceStorage};
 use caelumora_api::component::{ComponentError, ComponentResult};
 use caelumora_api::workspace::WorkspaceError;
 use caelumora_domain::actor::ActorId;
@@ -24,6 +22,8 @@ use caelumora_events::bus::EventBus;
 use caelumora_factory::NamedBackends;
 use caelumora_security::SecurityContext;
 use caelumora_store::EntityStore;
+use caelumora_workspaces::storage::{ProcessKey, WorkspaceStorage};
+use caelumora_workspaces::{channel_of, scope_of, WorkspaceManager};
 use futures::future::join_all;
 use std::fmt;
 use std::sync::{Arc, OnceLock, Weak};

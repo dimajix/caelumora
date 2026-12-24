@@ -39,7 +39,7 @@ use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::remote::RemoteEndpoint;
 use caelumora_domain::workspace::WorkspaceId;
 use caelumora_factory::Backends;
-use caelumora_kernel::workspace::storage::{
+use caelumora_workspaces::storage::{
     check_max_file_bytes, check_max_run_secs, default_max_file_bytes, default_max_run_secs,
     ProcessKey, WorkspaceStorage,
 };
@@ -653,7 +653,7 @@ mod tests {
     use caelumora_domain::config::BackendConfig;
     use caelumora_domain::testing::eventually;
     use caelumora_domain::workspace::ProcessStatus;
-    use caelumora_kernel::workspace::storage::DEFAULT_MAX_RUN_SECS;
+    use caelumora_workspaces::storage::DEFAULT_MAX_RUN_SECS;
     use futures::stream;
     use serde_json::json;
     use std::env;

@@ -92,8 +92,8 @@ use caelumora_kernel::testing::{
     approval_put, asked_for, attributes, call_answered, denied, lines, not_found, permissions,
     quiet, shown, shown_where, workspace, World,
 };
-use caelumora_kernel::workspace::WorkspaceSpec;
 use caelumora_projects::ProjectSpec;
+use caelumora_workspaces::WorkspaceSpec;
 use futures::stream;
 use futures::stream::BoxStream;
 use futures::StreamExt;

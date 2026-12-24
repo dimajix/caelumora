@@ -5,7 +5,6 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
-caelumora-commons.workspace = true
 caelumora-domain.workspace = true
 caelumora-store.workspace = true
 caelumora-security.workspace = true
@@ -22,6 +21,7 @@ caelumora-microkernel.workspace = true
 caelumora-api.workspace = true
 caelumora-factory.workspace = true
 caelumora-components.workspace = true
+caelumora-workspaces.workspace = true
 anyhow.workspace = true
 thiserror.workspace = true
 uuid = { workspace = true, features = ["v4", "serde"] }
@@ -29,13 +29,10 @@ chrono = { workspace = true, features = ["serde"] }
 dashmap.workspace = true
 async-trait.workspace = true
 futures.workspace = true
-tokio = { workspace = true, features = ["macros", "rt-multi-thread", "sync", "time", "fs", "io-util", "process"] }
-nix.workspace = true
-reqwest = { workspace = true, features = ["stream"] }
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "sync", "time"] }
 serde.workspace = true
 serde_json.workspace = true
-serde_path_to_error.workspace = true
-tokio-util = { workspace = true, features = ["io", "rt"] }
+tokio-util = { workspace = true, features = ["rt"] }
 bytes.workspace = true
 rand.workspace = true
 arc-swap.workspace = true

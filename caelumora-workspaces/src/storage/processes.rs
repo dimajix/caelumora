@@ -7,8 +7,8 @@
 //! A process is kept while it may run and for `KEPT_AFTER_END` after it ended, so that its output
 //! can still be asked for - as Open Terminal keeps its processes.
 //!
-//! `Processes` and `Process` are public, so that a storage outside the kernel keeps its processes
-//! as the kernel's do (issue 327).
+//! `Processes` and `Process` are public, so that a storage outside this crate keeps its processes
+//! as the storages here do.
 
 use caelumora_api::workspace::{StorageError, StorageResult};
 use caelumora_domain::workspace::WorkspaceId;

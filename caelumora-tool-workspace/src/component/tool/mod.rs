@@ -195,8 +195,8 @@ mod tests {
     use caelumora_domain::security::Grant;
     use caelumora_kernel::testing::World;
     use caelumora_kernel::workspace::testing::session_with_workspace;
-    use caelumora_kernel::workspace::WorkspaceSpec;
     use caelumora_security::SecurityContext;
+    use caelumora_workspaces::WorkspaceSpec;
     use serde_json::{json, Value};
     use std::fs;
 

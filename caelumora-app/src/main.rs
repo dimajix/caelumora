@@ -64,6 +64,7 @@ use caelumora_tool_openapi::library::OpenApiToolLibrary;
 use caelumora_tool_web::library::WebToolLibrary;
 use caelumora_tool_workspace::library::WorkspaceToolLibrary;
 use caelumora_users::plugin::UsersPlugin;
+use caelumora_workspaces::plugin::WorkspacesPlugin;
 use clap::Parser;
 use std::future;
 use std::future::IntoFuture;
@@ -91,8 +92,9 @@ struct Args {
 
 /// The kernel of the program, as `plugin` makes it of the services it is wired with, under the
 /// policies of `policies`, over the vaults of `secrets`, the users of `users`, the groups, the
-/// agents, the projects, the session templates, the storages of content of `content` and the
-/// stores of `stores`: built, its stores opened and its seed loaded.
+/// agents, the projects, the session templates, the components, the workspaces of `workspaces`, the
+/// storages of content of `content` and the stores of `stores`: built, its stores opened and its
+/// seed loaded.
 ///
 /// # Errors
 /// As `MicrokernelBuilder::build` and `WiredMicrokernel::open`.
@@ -100,6 +102,7 @@ async fn kernel_of(
     policies: PoliciesPlugin,
     secrets: SecretsPlugin,
     users: UsersPlugin,
+    workspaces: WorkspacesPlugin,
     content: ContentPlugin,
     stores: StorePlugin,
     plugin: KernelPlugin,
@@ -114,6 +117,7 @@ async fn kernel_of(
         Arc::new(ProjectsPlugin),
         Arc::new(TemplatesPlugin),
         Arc::new(ComponentsPlugin),
+        Arc::new(workspaces),
         Arc::new(content),
         Arc::new(stores),
         Arc::new(plugin),
@@ -140,10 +144,11 @@ async fn main() -> Result<()> {
     let policies = PoliciesPlugin::new(&config);
     let secrets = SecretsPlugin::new(config.secrets.clone());
     let users = UsersPlugin::new(config.users.clone());
+    let workspaces = WorkspacesPlugin::new(config.workspaces.clone());
     let content = ContentPlugin::new(config.content.clone());
     let stores = StorePlugin::new(config.persistence.clone());
     let plugin = KernelPlugin::new(config.clone(), plugins(&rest_plugins), libraries());
-    let kernel = kernel_of(policies, secrets, users, content, stores, plugin).await?;
+    let kernel = kernel_of(policies, secrets, users, workspaces, content, stores, plugin).await?;
     // Whether the agents of the running sessions exist, and the delegations let go in them,
     // followed as long as the server runs.
     let _followed = SessionFollower::spawn(&kernel);
@@ -428,11 +433,15 @@ mod tests {
         let (plugins, libraries) = (plugins(&rest_plugins()), libraries());
         let secrets = SecretsPlugin::new(config.secrets.clone());
         let users = UsersPlugin::new(config.users.clone());
+        let workspaces = WorkspacesPlugin::new(config.workspaces.clone());
         let content = ContentPlugin::new(config.content.clone());
         let plugin = KernelPlugin::new(config, plugins, libraries);
         let stores = StorePlugin::over(store.clone());
         let policies = PoliciesPlugin::over(policies, Binding::default());
-        (kernel_of(policies, secrets, users, content, stores, plugin).await.unwrap(), store)
+        (
+            kernel_of(policies, secrets, users, workspaces, content, stores, plugin).await.unwrap(),
+            store,
+        )
     }
 
     /// Every component kind of the program refuses a parameter it does not
@@ -733,11 +742,12 @@ mod tests {
             let (plugins, libraries) = (plugins(&rest_plugins()), libraries());
             let secrets = SecretsPlugin::new(config.secrets.clone());
             let users = UsersPlugin::new(config.users.clone());
+            let workspaces = WorkspacesPlugin::new(config.workspaces.clone());
             let content = ContentPlugin::new(config.content.clone());
             let stores = StorePlugin::over(Persistence::in_memory(policies.clone()));
             let plugin = KernelPlugin::new(config, plugins, libraries);
             let policies = PoliciesPlugin::over(policies, Binding::default());
-            kernel_of(policies, secrets, users, content, stores, plugin).await
+            kernel_of(policies, secrets, users, workspaces, content, stores, plugin).await
         };
         let example = AppConfig::load(example("config.yaml")).unwrap();
         let kernel = kernel_with(example.workspaces).await.expect("every type is known");

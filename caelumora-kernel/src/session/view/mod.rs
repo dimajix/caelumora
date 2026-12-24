@@ -69,7 +69,6 @@ use crate::session::actor::OutboxManager;
 use crate::session::attachment::AttachmentManager;
 use crate::session::channel::{ActorDirectory, ChannelStates, Participation, UserChannelStates};
 use crate::session::{Found, SessionLoop, SessionRegister};
-use crate::workspace::WorkspaceManager;
 use caelumora_api::component::Services;
 use caelumora_api::reader::{ViewError, ViewResult};
 use caelumora_domain::agent::Personality;
@@ -88,6 +87,7 @@ use caelumora_security::{AccessPolicy, AccessQuestions, Policies, SecurityContex
 use caelumora_store::history::HistoryStore;
 use caelumora_store::transcript::TranscriptStore;
 use caelumora_store::{Deleted, EntityStore, EntityStores, StateStore};
+use caelumora_workspaces::WorkspaceManager;
 use std::fmt;
 use std::fmt::Debug;
 use std::iter;

@@ -57,7 +57,7 @@ use caelumora_kernel::testing::{
     World,
 };
 use caelumora_kernel::workspace::testing::WithWorkspace;
-use caelumora_kernel::workspace::WorkspaceSpec;
+use caelumora_workspaces::WorkspaceSpec;
 use futures::stream;
 use futures::stream::BoxStream;
 use futures::StreamExt;

@@ -1,7 +1,7 @@
 //! `WorkspaceController`: the one writer of a live workspace in this instance, with its storage.
 
-use crate::workspace::require_classification;
-use crate::workspace::storage::WorkspaceStorage;
+use crate::require_classification;
+use crate::storage::WorkspaceStorage;
 use async_trait::async_trait;
 use caelumora_api::error::StorageGone;
 use caelumora_api::workspace::files::{WorkspaceFiles, WorkspaceFilesReader};
@@ -27,12 +27,12 @@ use tracing::warn;
 use uuid::Uuid;
 
 /// The scope of the shell a workspace has in channel `id`: a process is its channel's.
-pub(crate) fn scope_of(id: ChannelId) -> String {
+pub fn scope_of(id: ChannelId) -> String {
     id.to_string()
 }
 
 /// The channel the scope `scope` is the scope of; `None` for one that is no channel's.
-pub(crate) fn channel_of(scope: &str) -> Option<ChannelId> {
+pub fn channel_of(scope: &str) -> Option<ChannelId> {
     scope.parse::<Uuid>().ok().map(ChannelId::from)
 }
 

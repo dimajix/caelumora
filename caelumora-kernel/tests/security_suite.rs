@@ -73,10 +73,10 @@ use caelumora_kernel::testing::{
     Script, ScriptedAgents, World, STAFF,
 };
 use caelumora_kernel::workspace::testing::{files_in, reader_in, shell_in};
-use caelumora_kernel::workspace::WorkspaceSpec;
 use caelumora_projects::{ProjectError, ProjectSpec};
 use caelumora_security::SecurityContext;
 use caelumora_store::testing::record_users;
+use caelumora_workspaces::WorkspaceSpec;
 use serde_json::json;
 use std::collections::HashSet;
 use std::sync::Arc;

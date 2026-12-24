@@ -223,7 +223,7 @@ mod tests {
     use caelumora_domain::tool::ToolCall;
     use caelumora_kernel::session::command::SHELL_KIND;
     use caelumora_kernel::testing::World;
-    use caelumora_kernel::workspace::WorkspaceSpec;
+    use caelumora_workspaces::WorkspaceSpec;
     use serde_json::Value;
 
     /// `message`, said in a channel's line, recorded as the store keeps it.
