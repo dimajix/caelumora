@@ -1,8 +1,8 @@
 //! The node of one stored entity and the navigation to it, alike for every kind that is read as it
-//! is stored - agents, workspaces, projects, groups, a plugin's skills and artifacts (issue 640):
-//! reached by its id, listed, listed by a condition, and listed as deleted, each asked of the
-//! kind's store in the viewer's name. Sessions, channels and participants, which a running loop
-//! holds, are navigated by hand.
+//! is stored - agents, workspaces, projects, groups, session templates, a plugin's skills and
+//! artifacts: reached by its id, listed, listed by a condition, and listed as deleted, each asked
+//! of the kind's store in the viewer's name. Sessions, channels and participants, which a running
+//! loop holds, are navigated by hand.
 
 use super::Views;
 use async_trait::async_trait;

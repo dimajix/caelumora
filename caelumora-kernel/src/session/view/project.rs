@@ -13,6 +13,7 @@ use caelumora_domain::session::Session;
 use caelumora_domain::snapshot::ProjectSnapshot;
 use caelumora_store::EntityStore;
 
+/// The node of a project the viewer may read.
 #[derive(Clone)]
 pub struct ProjectView {
     views: Views,

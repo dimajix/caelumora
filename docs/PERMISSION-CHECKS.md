@@ -342,6 +342,7 @@ An agent's views are built per piece of work, with the agent's place, and handed
 | A deleted session or channel (`gone_session`, `gone_channel`) | read in S; `GetSession`; a channel as a live one is reached (`SessionView::reached`, the clearance included - of one read in part its history read for a released message, issue 655) | reach | `Never` |
 | Channels (`SessionView::reached`) | `channel_reading` (V); of one read in part its history read in S for a message released to the viewer (issue 655) | reach | `ChannelNotFound` |
 | Agents, personalities (`Views::entities`, `entity` of `AgentView`, `personalities`, `personality_named`) | store `GetAgent`, `GetPersonality` (V,1); an agent's personality named in S; by name, only those seen from the place, the innermost | R1 | left out; `NotFound`, `NoPersonalityNamed` |
+| Session templates listed (`Views::entities` of `TemplateView`) | store `GetSessionTemplate` (V,1) | R1 | left out |
 | An agent's channels (`AgentView::channels`) | the sessions that have it, store `GetSession` (V,1); their channels as `SessionView::channels` reads them | R1 + reach | left out |
 | Flags of a session, channel, member, agent, workspace, skill, group, artifact | `may`: `UpdateSession`, `UpdateChannel`, `UpdateAgent`, `DeleteAgent`, `UpdateWorkspace`, `WriteWorkspace`, `UpdateSkill`, `UpdateGroup`, `UpdateArtifact`, `WriteArtifact`, `ReadContextAgent`, `ReadComponentsAgent`, `ApproveAgent`, `RetryChannel`, `CancelChannel`; `may_read_agent_tools`, the member's commands | R5 | a flag false |
 | A participant's tools, components, context, private notes (`tool_sets`, `components`, `context`; the notes plugin's `SessionAgentNotes::private_notes_of` through `require_read_context`, its documents then read in S, each note as `Reading` admits it) | `ReadAgentTools`, `ReadComponentsAgent`, `ReadContextAgent` (V,1), the context also only of a channel read whole | R4: reading them is the views' act | `Forbidden` |
@@ -359,7 +360,6 @@ An agent's views are built per piece of work, with the agent's place, and handed
 | How far a channel is read (`UserChannelStates::read`) | the context is the user's own (structural, `require_own`); the state is read without a question | - | `NotFound` for anyone else |
 | A channel marked read (`UserChannelStateController::mark_read`) | the controller handed out to the user alone (structural, issue 659); store `GetChannel` (U,1), the clearance included; the message from where the user's view begins - of a thread other than the line, said in it (issue 595) -, structural; the state is the user's own, stored without a question | R1 | `NotFound` for the channel and the message alike |
 | Users, agents, personalities, profiles read by the kernel (controllers, names in the views) | in S | - | - |
-| Templates listed | store `GetSessionTemplate` per item (U,1) | R1 | left out |
 | Roles, limiting roles | no question: carried by the context, put there by the `UserController` and the `AgentController` from the roles as they are now, the limit from the `LivePersonality` as it last took the personality in | - | - |
 
 ## Findings

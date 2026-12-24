@@ -825,8 +825,8 @@ question, in the viewer's name:
     (`Reached::There`), gone - with who deleted it and when, if the viewer could read it were it
     there (`Gone`) - or never there to them (`Never`), so that nothing can be probed.
 
-What is read as it is stored - agents, workspaces, projects, groups, a plugin's skills and
-artifacts - is reached alike, as one node of a stored entity (`EntityView`, issue
+What is read as it is stored - agents, workspaces, projects, groups, session templates, a plugin's
+skills and artifacts - is reached alike, as one node of a stored entity (`EntityView`, issue
 [640](../issues/640-views-and-access-questions-are-written-per-kind.md)): by its id
 (`Views::entity`), listed as its kind lists it to the viewer (`entities`), by a condition
 (`entities_where`) and as deleted (`deleted`), each asked of the kind's store in the viewer's name.

@@ -14,6 +14,7 @@ use caelumora_domain::value::name::Name;
 use caelumora_security::{AccessQuestions, SecurityContext, Verb};
 use caelumora_store::EntityStore;
 
+/// The node of an agent the viewer may read.
 #[derive(Clone)]
 pub struct AgentView {
     views: Views,
