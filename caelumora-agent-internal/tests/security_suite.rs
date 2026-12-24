@@ -81,7 +81,6 @@ use caelumora_domain::workspace::WorkspaceChoice;
 use caelumora_functions::echo::ECHO_KIND;
 use caelumora_functions::library::FunctionsLibrary;
 use caelumora_kernel::component::BUNDLE_REF_KIND;
-use caelumora_kernel::project::ProjectSpec;
 use caelumora_kernel::session::actor::user::ChannelWatch;
 use caelumora_kernel::session::channel::testing::as_command_error;
 use caelumora_kernel::session::channel::{ChannelError, ChannelLoop};
@@ -93,6 +92,7 @@ use caelumora_kernel::testing::{
     quiet, shown, shown_where, workspace, World,
 };
 use caelumora_kernel::workspace::{WorkspaceSpec, WorkspaceView};
+use caelumora_projects::ProjectSpec;
 use futures::stream;
 use futures::stream::BoxStream;
 use futures::StreamExt;

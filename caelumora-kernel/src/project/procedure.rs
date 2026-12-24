@@ -8,11 +8,8 @@
 //! so that none comes in meanwhile. Lifting a session's own locks the session whose own it is
 //! instead, wherever that session lies, since moving it locks no project it leaves.
 
-use super::controller::lift;
-use super::manager::lifecycle;
-use super::{ProjectError, ProjectResult};
 use crate::error::is_forbidden;
-use crate::kernel::Kernel;
+use crate::kernel::{project_lifecycle, Kernel};
 use crate::session::procedure::holder::{self, Cascaded, Within};
 use crate::session::procedure::{
     self, delete as delete_session, purge as purge_session, restore as restore_session,
@@ -29,6 +26,7 @@ use caelumora_domain::store::{EntityKind, StoreResultExt, Stored};
 use caelumora_entity::compensation::{all_or_nothing, CompensationLog};
 use caelumora_entity::lifecycle::Lifecycle;
 use caelumora_locks::{Conflict, Locks, Procedure, ProcedureError};
+use caelumora_projects::{ProjectError, ProjectResult};
 use caelumora_security::SecurityContext;
 use caelumora_store::Deleted;
 use std::sync::Arc;
@@ -91,7 +89,7 @@ impl Procedure for Delete {
     ) -> ProjectResult<bool> {
         read?;
         let Self { context, id } = self;
-        let projects = lifecycle(kernel.project_manager());
+        let projects = project_lifecycle(kernel);
         let Some(project) = projects.store().get(&context, id).await.optional()? else {
             return Ok(false);
         };
@@ -170,7 +168,7 @@ impl Procedure for Restore {
     ) -> ProjectResult<Project> {
         read?;
         let Self { context, id } = self;
-        let projects = lifecycle(kernel.project_manager());
+        let projects = project_lifecycle(kernel);
         // What went with it carries its mark (issue 469); one whose purge is begun refused before
         // anything else is asked or restored.
         let deleted = projects.deleted(&context, id).await?;
@@ -244,7 +242,7 @@ impl Procedure for Purge {
     ) -> ProjectResult<bool> {
         read?;
         let Self { context, id } = self;
-        let projects = lifecycle(kernel.project_manager());
+        let projects = project_lifecycle(kernel);
         let Some(Deleted { entity: deleted, .. }) =
             projects.store().get_deleted(&context, id).await.optional()?
         else {
@@ -270,7 +268,7 @@ impl Procedure for Purge {
 
 /// Lifts the own project `id` of a session into `scope`, its owner's or the global one, under
 /// `name`, on behalf of `context`: a shared project then, with all that lies in it, the session
-/// included, which no longer takes it along (`controller::lift`).
+/// included, which no longer takes it along (`ProjectController::lift`).
 ///
 /// It locks the project exclusively, against the procedures of its session, which lock the project
 /// the session lies in shared. It locks the session whose own it is exclusively too, as moving it
@@ -306,8 +304,8 @@ impl Procedure for Lift {
     ) -> Result<Self::Plan, Conflict> {
         locks.exclusive(Key::Project(self.id))?;
         // Read in the system's name, once it is locked: whether the caller reaches it is asked as
-        // it is lifted (`controller::lift`).
-        let store = lifecycle(kernel.project_manager()).store();
+        // it is lifted (`ProjectController::lift`).
+        let store = project_lifecycle(kernel).store();
         let project = match store.get(&SecurityContext::system(), self.id).await {
             Ok(project) => project,
             Err(error) => return Ok(Err(ProjectError::from(error))),
@@ -321,7 +319,7 @@ impl Procedure for Lift {
 
     /// # Errors
     /// `NotFound` if there is no such project or the caller does not reach it; `RunsElsewhere` if
-    /// another process holds its session; otherwise as `controller::lift` - `InvalidScope`,
+    /// another process holds its session; otherwise as `ProjectController::lift` - `InvalidScope`,
     /// `PermissionDenied`, `Validation`, `NameTaken`.
     async fn carry_out(
         self,
@@ -334,7 +332,7 @@ impl Procedure for Lift {
         read?;
         let locked = locks.locked(Key::Project(id))?;
         let project = kernel.project_manager().controller(&context, id).await?;
-        lift(&project, &locked, &context, &name, scope).await
+        project.lift(&locked, &context, &name, scope).await
     }
 
     async fn refused(self, kernel: &Kernel, refusal: ProcedureError) -> ProjectResult<()> {
@@ -348,7 +346,7 @@ impl Cascaded for Project {
     type Error = ProjectError;
 
     fn lifecycle(kernel: &Kernel) -> &Arc<Lifecycle<Project>> {
-        lifecycle(kernel.project_manager())
+        project_lifecycle(kernel)
     }
 
     fn within() -> Vec<&'static dyn Within<Project>> {
@@ -482,7 +480,7 @@ async fn refused(
     if procedure::sees(kernel, context, session).await {
         return refusal.into();
     }
-    let store = lifecycle(kernel.project_manager()).store();
+    let store = project_lifecycle(kernel).store();
     let project_seen = match seen {
         Seen::Live => store.get(context, id).await.is_ok(),
         Seen::Deleted => store.get_deleted(context, id).await.is_ok(),
@@ -546,9 +544,6 @@ fn lock_sessions(
 mod tests {
     use super::{refused, Delete, Lift, Purge, Restore, Seen};
     use crate::lock::testing::{waits_for, Held};
-    use crate::project::controller::lift;
-    use crate::project::ProjectError;
-    use crate::project::ProjectSpec;
     use crate::session::testing::{create, failing_kernel, shared_kernel};
     use crate::testing::World;
     use caelumora_domain::actor::ActorId;
@@ -563,6 +558,8 @@ mod tests {
     use caelumora_domain::user::UserId;
     use caelumora_locks::testing::TestLocks;
     use caelumora_locks::{ProcedureError, Uncovered};
+    use caelumora_projects::ProjectError;
+    use caelumora_projects::ProjectSpec;
     use caelumora_security::SecurityContext;
     use std::sync::atomic::Ordering;
     use std::sync::Arc;
@@ -837,7 +834,7 @@ mod tests {
         let mine = Scope::UserScope { user_id: world.alice };
 
         let locked = locks.locked(other).expect("held");
-        let refused = lift(&project, &locked, &alice, "results", mine).await;
+        let refused = project.lift(&locked, &alice, "results", mine).await;
         let uncovered = match &refused {
             Err(ProjectError::Failed(cause)) => cause.downcast_ref::<Uncovered>().is_some(),
             _ => false,

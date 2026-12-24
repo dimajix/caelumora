@@ -23,7 +23,7 @@ use caelumora_domain::query::{Filter, Query};
 use caelumora_domain::scope::Scope;
 use caelumora_domain::store::Address;
 use caelumora_domain::value::name::{Name, ScopedName};
-use caelumora_kernel::project::ProjectView;
+use caelumora_kernel::session::view::ProjectView;
 use caelumora_kernel::session::view::{ChannelView, EntityView, Views};
 use caelumora_security::{AccessQuestions, Verb, WRITE};
 use caelumora_store::EntityStore;

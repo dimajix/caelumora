@@ -45,7 +45,6 @@ pub(crate) use plugin::{kernel_service, locks};
 use crate::component::BuildContext;
 use crate::component::ComponentBuilder;
 use crate::lock::KernelExecutor;
-use crate::project::ProjectManager;
 use crate::seed::{self, SeedSection};
 use crate::session::actor::{AgentBuilder, AgentKinds, OutboxManager};
 use crate::session::attachment::AttachmentManager;
@@ -60,11 +59,14 @@ use caelumora_agents::AgentManager;
 use caelumora_api::component::Services;
 use caelumora_domain::approval::ApprovalRule;
 use caelumora_domain::component::ComponentConfig;
+use caelumora_domain::project::Project;
 use caelumora_domain::prompt_catalogue::PromptCatalogue;
 use caelumora_domain::session::Session;
+use caelumora_entity::lifecycle::Lifecycle;
 use caelumora_entity::scoped::ScopedEntities;
 use caelumora_events::bus::EventBus;
 use caelumora_groups::GroupManager;
+use caelumora_projects::ProjectManager;
 use caelumora_secrets::SecretManager;
 use caelumora_security::confidentiality::ConfidentialityPolicy;
 use caelumora_security::{AccessPolicy, Policies};
@@ -120,6 +122,8 @@ pub struct Kernel {
     groups: Arc<GroupManager>,
     /// The one that makes projects and holds their lifecycle (issue 467).
     projects: Arc<ProjectManager>,
+    /// The lifecycle of projects, the one the `ProjectManager` holds.
+    project_lifecycle: Arc<Lifecycle<Project>>,
     /// The one owner of agents' lifecycle (issue 314).
     agents: Arc<AgentManager>,
     /// The one owner of the actors' outboxes, which outlive their runs (issue 386).
@@ -354,4 +358,12 @@ impl Kernel {
     pub(crate) fn scoped_entities(&self) -> &Arc<ScopedEntities> {
         &self.scoped
     }
+}
+
+/// The lifecycle of projects `kernel` holds, of shared ones and of the own projects of sessions.
+///
+/// It is no method of the kernel, which plugins and frontends hold: by it a project can be purged
+/// in the system's name, without its locks and leaving behind what lies in it.
+pub(crate) fn project_lifecycle(kernel: &Kernel) -> &Arc<Lifecycle<Project>> {
+    &kernel.project_lifecycle
 }

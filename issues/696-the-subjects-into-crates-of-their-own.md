@@ -142,3 +142,6 @@ microkernel checks hold for the kernel's own subjects.
 - **2026-12-23** — The platform's agents are a service of their own, `caelumora-agents` (issue
   [721](721-the-agents-into-a-service-of-their-own.md)), which binds from the kernel the dependents
   of agents and the holders of scopes.
+- **2026-12-23** — The projects are a service of their own, `caelumora-projects` (issue
+  [722](722-the-projects-into-a-service-of-their-own.md)); the procedures of projects stay in the
+  kernel until the sessions' step, which lets them move into the crate (722).

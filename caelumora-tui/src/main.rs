@@ -58,6 +58,7 @@ use caelumora_model_systemone::plugin::SystemOneModelPlugin;
 use caelumora_notes::library::NotesLibrary;
 use caelumora_notes::plugin::NotesPlugin;
 use caelumora_open_terminal::plugin::OpenTerminalPlugin;
+use caelumora_projects::plugin::ProjectsPlugin;
 use caelumora_secrets::plugin::SecretsPlugin;
 use caelumora_security::plugin::PoliciesPlugin;
 use caelumora_security::SecurityContext;
@@ -268,6 +269,7 @@ async fn kernel_of(config: &AppConfig, log: LogTarget) -> Result<Arc<Kernel>> {
         Arc::new(users),
         Arc::new(GroupsPlugin),
         Arc::new(AgentsPlugin),
+        Arc::new(ProjectsPlugin),
         Arc::new(content),
         Arc::new(stores),
         Arc::new(plugin),

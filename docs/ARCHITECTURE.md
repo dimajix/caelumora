@@ -26,8 +26,9 @@ sentence each, are in [MODULES.md](MODULES.md).
 | `caelumora-users` | The users: the sources of their identities (`UserBackend`), the verification of their credentials (`Credential`), their controllers (`UserController`) and the `UserManager`, which asks the backends in their order and keeps the records of the users; the service `users`, which makes the manager over the chain the configuration names (`UsersPlugin`), of files, the acceptance of anyone and the backends the plugins bring. See [SECURITY.md](SECURITY.md#users). |
 | `caelumora-groups` | The groups: the teams users make (`GroupManager`, `TeamController`) and the groups that sessions, channels and projects keep of their participants and members, as a dependent part of their lifecycles (`ParticipantGroups`); the service `groups`, which makes them over the one lifecycle of groups and tells the policies who belongs to a group (`GroupsPlugin`). See [SECURITY.md](SECURITY.md#groups). |
 | `caelumora-agents` | The platform's agents as entities, with their personalities: the `AgentManager`, which makes, deletes, restores and purges them, their controllers (`AgentController`) and the personalities running agents answer by (`LivePersonality`); the service `agents`, which makes their manager over the lifecycle of agents and binds the dependents of agents and the holders of scopes from the kernel (`AgentsPlugin`). The actor that runs an agent in a channel is the agent side's. |
+| `caelumora-projects` | The projects, which hold the results of sessions, as entities: the `ProjectManager`, which makes shared ones, their controllers (`ProjectController`), which change them and lift a session's own into a shared one, and a session's own project as the session's dependent part (`OwnProject`); the service `projects`, which makes their manager over the lifecycle of projects with the groups of their members (`ProjectsPlugin`). Deleting, restoring and purging a project with its sessions are the kernel's procedures. See [PROJECTS.md](PROJECTS.md). |
 | `caelumora-content` | Where binary content lies: the storages of content (`ContentStorage`), which keep bytes under keys and ask nothing, with the backend `local` (`LocalContentStorage`); the service `content`, which makes the storages the configuration names over the backends the plugins bring (`ContentPlugin`). See [STORAGE.md](STORAGE.md#content). |
-| `caelumora-kernel` | Where everything runs, [by subject](#the-kernels-modules): sessions with their channels and the actors in them, workspaces, projects, and beneath them components and the binding of the procedures to the kernel. Its centre is the `Kernel`, built once by the `KernelBuilder`. |
+| `caelumora-kernel` | Where everything runs, [by subject](#the-kernels-modules): sessions with their channels and the actors in them, workspaces, the procedures of projects, and beneath them components and the binding of the procedures to the kernel. Its centre is the `Kernel`, built once by the `KernelBuilder`. |
 | `caelumora-api` | What a library is given and declares: `ActorRuntime`, `WorkRuntime`, the readers, the components, `LibraryBuilder`, the facets of the models, and the errors they answer in. It depends on the domain and the factory alone. |
 | `caelumora-agent-body` | What every agent is in a channel, of either kind: its body, how it takes in what it hears, the one owner of its state in a channel (`AgentChannel`), the facets of its prompt and its message stages, and the prompt parts any agent may be given. Its library (`AgentBodyLibrary`) and those of the kinds are essential; without them the program is a chat between users. |
 | `caelumora-agent-internal` | The kind of agent whose model runs here: its actor, the turn, its tools and activities, and the built-in components only it is given (`InternalAgentLibrary`). |
@@ -46,10 +47,10 @@ sentence each, are in [MODULES.md](MODULES.md).
 
 ### The kernel's modules
 
-The kernel is cut by subject: `workspace`, `project` and `session` each hold what their kinds have
-of a manager, controllers, views and procedures. What belongs to a session lies in `session`: its
-channels, the actors, the moderators, the commands, the attachments and the views from which
-everything else is reached.
+The kernel is cut by subject: `workspace` and `session` each hold what their kinds have of a
+manager, controllers, views and procedures, and `project` the procedures of projects. What belongs
+to a session lies in `session`: its channels, the actors, the moderators, the commands, the
+attachments and the views from which everything else is reached.
 
 Beneath the subjects lies what they share: `component`, the kinds' common machinery, and `lock`,
 which binds the executor of the procedures to the kernel. Only `component` reaches back up: its
@@ -81,11 +82,11 @@ The services of today are the policies, which bind the memberships of the groups
 the event bus (`EventsPlugin`), the locks, the secrets (`SecretsPlugin`), the stores, which open
 their backends (`StorePlugin`), the users (`UsersPlugin`), the groups, which provide the memberships
 (`GroupsPlugin`), the agents, which bind the dependents of agents and the holders of scopes
-(`AgentsPlugin`), the content (`ContentPlugin`), the kernel, which loads its seed as it opens and
-provides what the agents bind (`KernelPlugin`), and those of the plugins that bring backends of
-them, which provide their factories to the service they serve (`BackendFactories`). The kernel
-reaches the frontends alone. Its plugins and libraries register with the `KernelBuilder`. Which
-crate leaves the kernel as a service of its own, and when, is epic
+(`AgentsPlugin`), the projects (`ProjectsPlugin`), the content (`ContentPlugin`), the kernel, which
+loads its seed as it opens and provides what the agents bind (`KernelPlugin`), and those of the
+plugins that bring backends of them, which provide their factories to the service they serve
+(`BackendFactories`). The kernel reaches the frontends alone. Its plugins and libraries register
+with the `KernelBuilder`. Which crate leaves the kernel as a service of its own, and when, is epic
 [692](../issues/692-epic-a-service-architecture.md).
 
 ## Plugins
@@ -223,9 +224,9 @@ What changes an entity is split by what it changes:
 *   **What runs is no manager's.** The running sessions are the `SessionRegister`'s, which starts,
     finds and stops them, and makes and deletes nothing. Each running session is owned by the task
     it runs in; the register only finds it, so the kernel and a session make no cycle. The
-    `SessionManager` holds the `Lifecycle` of sessions and of their channels
-    (`session_lifecycle`), the `ProjectManager` that of projects; their procedures carry changes
-    out by these.
+    `SessionManager` holds the `Lifecycle` of sessions and of their channels (`session_lifecycle`),
+    the `ProjectManager` that of projects, which the service `projects` provides beside it; their
+    procedures carry changes out by these.
 *   **Whoever makes a change announces it**, in the method that makes it, at the entity's address
     (`Stored::address`); a running session or channel what it starts, stops and lets in. An undo
     announces what balances what it undoes, so its states in between show. A purge announces

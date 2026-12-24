@@ -36,7 +36,7 @@ use crate::plugin::Plugin;
 use crate::procedure::project::Move;
 use crate::procedure::template::Create;
 use crate::procedure::workspace::{AttachWorkspace, DetachWorkspace};
-use crate::project::{procedure, ProjectError, ProjectResult};
+use crate::project::procedure;
 use crate::registration::Origin;
 use crate::session::actor::user::{ChannelWatch, UserActor};
 use crate::session::channel::ChannelLoop;
@@ -112,6 +112,8 @@ use caelumora_locks::{Conflict, Locks, Procedure};
 use caelumora_microkernel::{
     Binding, FrontendDecl, MicrokernelBuilder, PluginBuilder, Provided, WiringError,
 };
+use caelumora_projects::plugin::ProjectsPlugin;
+use caelumora_projects::{ProjectError, ProjectResult};
 use caelumora_secrets::plugin::SecretsPlugin;
 use caelumora_secrets::SecretManager;
 use caelumora_security::confidentiality::{ConfidentialityPolicy, ConfidentialityRules};
@@ -445,6 +447,7 @@ impl TestKernel {
         platform.push(Arc::new(UsersPlugin::new(config.users.clone())));
         platform.push(Arc::new(GroupsPlugin));
         platform.push(Arc::new(AgentsPlugin));
+        platform.push(Arc::new(ProjectsPlugin));
         platform.push(Arc::new(ContentPlugin::new(config.content.clone())));
         platform.push(Arc::new(StorePlugin::over(store)));
         platform.push(Arc::new(Parts {
@@ -534,6 +537,7 @@ pub async fn kernel_of(
     platform.push(Arc::new(UsersPlugin::new(config.users.clone())));
     platform.push(Arc::new(GroupsPlugin));
     platform.push(Arc::new(AgentsPlugin));
+    platform.push(Arc::new(ProjectsPlugin));
     platform.push(Arc::new(ContentPlugin::new(config.content.clone())));
     platform.push(Arc::new(StorePlugin::new(config.persistence.clone())));
     platform.push(Arc::new(KernelPlugin::new(config, plugins, Vec::new())));

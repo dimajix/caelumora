@@ -41,6 +41,7 @@ use caelumora_model_systemone::plugin::SystemOneModelPlugin;
 use caelumora_notes::library::NotesLibrary;
 use caelumora_notes::plugin::NotesPlugin;
 use caelumora_open_terminal::plugin::OpenTerminalPlugin;
+use caelumora_projects::plugin::ProjectsPlugin;
 use caelumora_rest_server::auth::{Auth, TokenService};
 use caelumora_rest_server::error::{self, ApiError};
 use caelumora_rest_server::plugin::RestPlugin;
@@ -88,8 +89,8 @@ struct Args {
 
 /// The kernel of the program, as `plugin` makes it of the services it is wired with, under the
 /// policies of `policies`, over the vaults of `secrets`, the users of `users`, the groups, the
-/// storages of content of `content` and the stores of `stores`: built, its stores opened and its
-/// seed loaded.
+/// agents, the projects, the storages of content of `content` and the stores of `stores`: built,
+/// its stores opened and its seed loaded.
 ///
 /// # Errors
 /// As `MicrokernelBuilder::build` and `WiredMicrokernel::open`.
@@ -108,6 +109,7 @@ async fn kernel_of(
         Arc::new(users),
         Arc::new(GroupsPlugin),
         Arc::new(AgentsPlugin),
+        Arc::new(ProjectsPlugin),
         Arc::new(content),
         Arc::new(stores),
         Arc::new(plugin),

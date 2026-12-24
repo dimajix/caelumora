@@ -1,6 +1,6 @@
 # 722 — The projects into a service of their own
 
-**Status:** open
+**Status:** done
 **Type:** refactoring
 **Priority:** medium
 **Area:** Code structure
@@ -65,3 +65,19 @@ service that needs them reaches them through the kernel.
 
 - **2026-12-23** — Opened as the projects' step of
   [696](696-the-subjects-into-crates-of-their-own.md), after the platform's agents' (721).
+- **2026-12-23** — The maintainer decided, with the plan, that `OwnProject` moves with the projects,
+  since only who holds the lifecycle of projects can make one, and that lifting a session's own
+  project is a method of its controller (`ProjectController::lift`), a step that takes the proof of
+  its lock, as the steps of the sessions' controller are.
+- **2026-12-23** — Done in three steps:
+  - the lifecycle of projects is made by a function of its own and held by the kernel, from which
+    the procedures reach it, and the project's error converts what the executor answers without
+    the session's error;
+  - the projects are the service `projects` of `caelumora-projects` (`ProjectsPlugin`), which
+    provides the `ProjectManager` and the lifecycle of projects, while the kernel keeps the
+    procedures of projects and the `ProjectView`;
+  - the documents name the crate.
+- **2026-12-23** — Unlike the design, which gives `caelumora-projects` the procedures of projects
+  too, they stay in the kernel: they delete, restore and purge the sessions in a project by the
+  sessions' procedures, which the kernel holds. They move into the crate with the sessions' step,
+  once the sessions service registers what lies in a project (`Within`).

@@ -2,35 +2,37 @@
 //! restored and purged, and handing out their controllers.
 //!
 //! The group of a project's members is its dependent part. A project is deleted, restored and
-//! purged by the procedures of a project (`project::procedure`). The own project of a session goes
-//! with the session, as its dependent part (`OwnProject`).
+//! purged by a procedure that holds it, by the lifecycle the service `projects` provides. The own
+//! project of a session goes with the session, as its dependent part (`OwnProject`).
 
-use super::controller::ProjectLoader;
-use super::{ProjectController, ProjectError, ProjectResult, ProjectSpec};
+use crate::controller::ProjectLoader;
+use crate::{ProjectController, ProjectError, ProjectResult, ProjectSpec};
 use caelumora_domain::project::{Project, ProjectId};
 use caelumora_domain::scope::Scope;
 use caelumora_domain::store::{StoreError, StoreResult, StoreResultExt};
 use caelumora_domain::value::name::ScopedName;
 use caelumora_domain::value::text::Description;
 use caelumora_entity::controller::SharedControllers;
+use caelumora_entity::dependent::Dependent;
 use caelumora_entity::document::{NamedGroups, NamedUsers};
 use caelumora_entity::lifecycle::Lifecycle;
 use caelumora_entity::registry::LiveRegistry;
 use caelumora_entity::scoped::found_or_made;
 use caelumora_events::bus::EventBus;
-use caelumora_security::{Policies, SecurityContext};
+use caelumora_groups::ParticipantGroups;
+use caelumora_security::{AccessPolicy, Policies, SecurityContext};
+use caelumora_store::EntityStore;
 use std::fmt;
 use std::sync::Arc;
 use tracing::info;
 
-/// The one owner of projects: it makes shared ones, holds the lifecycle of every one, by which the
-/// procedures of a project delete, restore and purge them, and hands out their controllers.
+/// The one owner of projects: it makes shared ones, holds the lifecycle of every one, which its
+/// service provides beside it, and hands out their controllers.
 pub struct ProjectManager {
     /// The lifecycle of projects: each made, deleted, restored and purged by it with the group of
     /// its members, announced as each is but a purge.
     ///
-    /// It is shared with the lifecycle of sessions, whose dependent part a session's own project
-    /// is.
+    /// It is shared with `OwnProject`, a session's own project.
     projects: Arc<Lifecycle<Project>>,
     /// The projects' controllers, which follow the changes made of them elsewhere.
     controllers: SharedControllers<ProjectController>,
@@ -126,13 +128,25 @@ impl ProjectManager {
     }
 }
 
-/// The lifecycle of projects `manager` holds, shared ones and the own projects of sessions, by
-/// which the procedures of a project delete, restore and purge them (`project::procedure`).
+/// The lifecycle of the projects in `store`, announced on `events` and asking `policy`.
 ///
-/// It is no method of the manager, which plugins and frontends hold: by it a project can be purged
-/// in the system's name, without its locks and leaving behind what lies in it.
-pub(super) fn lifecycle(manager: &ProjectManager) -> &Arc<Lifecycle<Project>> {
-    &manager.projects
+/// `controllers`, where their controllers live, is its dependent, and the groups of their members
+/// (`members`) are its dependent part.
+pub(crate) fn lifecycle_of_projects(
+    store: &Arc<dyn EntityStore<Project>>,
+    events: &Arc<EventBus>,
+    policy: Arc<dyn AccessPolicy>,
+    controllers: &Arc<LiveRegistry<ProjectId, ProjectController>>,
+    members: &Arc<ParticipantGroups>,
+) -> Lifecycle<Project> {
+    let live: Arc<dyn Dependent<Project>> =
+        Arc::<LiveRegistry<ProjectId, ProjectController>>::clone(controllers);
+    let announcing = Arc::<EventBus>::clone(events);
+    Lifecycle::new(store, announcing, policy).with_dependents(vec![live]).with_part(Arc::<
+        ParticipantGroups,
+    >::clone(
+        members
+    ))
 }
 
 /// Whether a shared project lies in `scope`: the global one or a user's own - a session's holds
@@ -147,24 +161,57 @@ fn require_shared(scope: &Scope) -> ProjectResult<()> {
     }
 }
 
+/// The manager its tests make on their own.
+#[cfg(test)]
+impl ProjectManager {
+    /// The manager of the projects in `stores`, following `events` and asking `policies`, as the
+    /// manager of their members does. The groups of their members and the groups their access
+    /// lists name permit everything.
+    pub fn in_stores(
+        stores: &caelumora_store::EntityStores,
+        events: &Arc<EventBus>,
+        policies: &Policies,
+    ) -> Self {
+        use caelumora_groups::GroupManager;
+        use caelumora_users::UserManager;
+        let policy = Arc::clone(policies.access_policy());
+        let controllers = Arc::new(LiveRegistry::default());
+        let announcing = Arc::<EventBus>::clone(events);
+        let members = Arc::new(ParticipantGroups::permitting(&stores.groups, announcing));
+        let projects =
+            lifecycle_of_projects(&stores.projects, events, policy, &controllers, &members);
+        let users = Arc::new(UserManager::in_stores(stores, events, policies));
+        let groups = Arc::new(GroupManager::permitting(stores, Arc::<EventBus>::clone(events)));
+        Self::new(Arc::new(projects), controllers, users, groups, Arc::clone(events), policies)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testing::TestKernel;
     use caelumora_domain::actor::ActorId;
     use caelumora_domain::event::{EventPublisher, GlobalEvent};
     use caelumora_domain::security::{AclEntry, Grant, SecurityAttributes, Subject};
     use caelumora_domain::testing::eventually;
     use caelumora_domain::user::UserId;
     use caelumora_domain::value::name::Name;
+    use caelumora_store::{EntityStores, Persistence};
     use std::time::Duration;
+
+    /// A manager of projects in memory, permitting all, with its stores and the bus it follows.
+    fn manager() -> (EntityStores, Arc<EventBus>, ProjectManager) {
+        let policies = Policies::permitting_all();
+        let stores = EntityStores::open(&Persistence::in_memory(policies.clone())).unwrap();
+        let bus = Arc::new(EventBus::new(&policies));
+        let manager = ProjectManager::in_stores(&stores, &bus, &policies);
+        (stores, bus, manager)
+    }
 
     /// A project is found by its name where it is asked for, or made there: whoever asks twice, or
     /// two at once, get the one project, made once.
     #[tokio::test]
     async fn a_project_is_found_by_its_name_or_made_once() {
-        let kernel = TestKernel::default().build();
-        let projects = kernel.project_manager();
+        let (_, _, projects) = manager();
         let owner = UserId::new();
         let ctx = SecurityContext::new(ActorId::User(owner));
         let spec = ProjectSpec::new("report", Scope::UserScope { user_id: owner });
@@ -184,8 +231,8 @@ mod tests {
     /// elsewhere reaches it as stored, an access list too, which its announcement does not carry.
     #[tokio::test]
     async fn a_project_has_one_controller_which_takes_over_what_was_changed_elsewhere() {
-        let kernel = TestKernel::default().build();
-        let (projects, system) = (kernel.project_manager(), SecurityContext::system());
+        let (stores, bus, projects) = manager();
+        let system = SecurityContext::system();
         let owner = UserId::new();
         let spec = ProjectSpec::new("report", Scope::UserScope { user_id: owner });
         let project = projects.create(&SecurityContext::new(ActorId::User(owner)), spec).await;
@@ -199,9 +246,9 @@ mod tests {
         changed.name.name = Name::new("annual").unwrap();
         let reader = Subject::Actor(ActorId::User(UserId::new()));
         changed.security_attributes.acl = vec![AclEntry { subject: reader, grant: Grant::Read }];
-        kernel.entity_stores().projects.update(&system, &mut changed).await.unwrap();
+        stores.projects.update(&system, &mut changed).await.unwrap();
         let announced = GlobalEvent::access_changed::<Project>(&project.id);
-        kernel.event_bus().publish(announced, SecurityAttributes::systems());
+        bus.publish(announced, SecurityAttributes::systems());
 
         let taken_over = async || {
             let live = controller.load();

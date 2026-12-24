@@ -53,6 +53,7 @@ thiserror = { workspace = true, optional = true }
 serde_json = { workspace = true, optional = true }
 
 [dev-dependencies]
+caelumora-projects.workspace = true
 caelumora-security = { workspace = true, features = ["test-support"] }
 caelumora-store = { workspace = true, features = ["test-support"] }
 caelumora-agent-body = { workspace = true, features = ["test-support"] }

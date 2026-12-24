@@ -3,9 +3,9 @@
 
 use super::{channel_reading, ReadingBasis};
 use super::{ChannelView, Views};
-use crate::project::ProjectView;
 use crate::session::channel::ChannelError;
 use crate::session::view::AgentView;
+use crate::session::view::ProjectView;
 use crate::session::{ChannelRun, Found, SessionError, SessionLoop};
 use crate::workspace::WorkspaceView;
 use anyhow::Error;

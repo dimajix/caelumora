@@ -931,7 +931,6 @@ mod tests {
     use crate::error::is_forbidden;
     use crate::kernel::Kernel;
     use crate::lock::testing::{waits_for, Held};
-    use crate::project::ProjectSpec;
     use crate::session::channel::STOP_GRACE;
     use crate::session::command::CommandExecutor;
     use crate::session::procedure::follower::SessionFollower;
@@ -976,6 +975,7 @@ mod tests {
     use caelumora_domain::value::time_zone::TimeZone;
     use caelumora_entity::compensation::CompensationLog;
     use caelumora_locks::{Conflict, Locks, Procedure};
+    use caelumora_projects::ProjectSpec;
     use caelumora_security::Policies;
     use caelumora_security::SecurityContext;
     use caelumora_store::memory::MemoryStore;

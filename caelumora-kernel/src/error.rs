@@ -6,13 +6,13 @@
 //! Others, like a store backend failure, may carry file paths or other internals and belong in the
 //! log only.
 
-use crate::project::ProjectError;
 use crate::session::channel::ChannelError;
 use crate::session::view::AgentContextError;
 use crate::session::SessionError;
 use caelumora_agents::AgentError;
 use caelumora_api::error::{component_message, store_message, user_message_with};
 use caelumora_domain::security::Refused;
+use caelumora_projects::ProjectError;
 use std::error::Error;
 
 /// The message to show a user for `error`: the outermost error in its chain whose type is known to
