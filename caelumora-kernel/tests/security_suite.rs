@@ -65,6 +65,7 @@ use caelumora_kernel::session::procedure::{self, channel, thread};
 use caelumora_kernel::session::testing::{create, ended};
 use caelumora_kernel::session::view::GroupView;
 use caelumora_kernel::session::view::ProjectView;
+use caelumora_kernel::session::view::WorkspaceView;
 use caelumora_kernel::session::view::{Reached, Viewer};
 use caelumora_kernel::session::{ChannelSpec, SessionError, SessionLoop, SessionSpec};
 use caelumora_kernel::testing::{
@@ -72,7 +73,7 @@ use caelumora_kernel::testing::{
     Script, ScriptedAgents, World, STAFF,
 };
 use caelumora_kernel::workspace::testing::{files_in, reader_in, shell_in};
-use caelumora_kernel::workspace::{WorkspaceSpec, WorkspaceView};
+use caelumora_kernel::workspace::WorkspaceSpec;
 use caelumora_projects::{ProjectError, ProjectSpec};
 use caelumora_security::SecurityContext;
 use caelumora_store::testing::record_users;

@@ -49,8 +49,9 @@ sentence each, are in [MODULES.md](MODULES.md).
 
 ### The kernel's modules
 
-The kernel is cut by subject: `workspace` and `session` each hold what their kinds have of a
-manager, controllers, views and procedures, and `project` the procedures of projects. What belongs
+The kernel is cut by subject: `session` holds what sessions have of a manager, controllers, views
+and procedures, `workspace` the manager and controllers of workspaces, and `project` the
+procedures of projects. What belongs
 to a session lies in `session`: its channels, the actors, the moderators, the commands, the
 attachments and the views from which everything else is reached.
 

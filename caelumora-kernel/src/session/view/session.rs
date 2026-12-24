@@ -1,12 +1,11 @@
 //! A session as its viewer reached it: its document, and its loop if it
 //! runs.
 
-use super::{ChannelView, Views};
+use super::{ChannelView, Views, WorkspaceView};
 use crate::session::channel::ChannelError;
 use crate::session::view::AgentView;
 use crate::session::view::ProjectView;
 use crate::session::{ChannelRun, Found, SessionError, SessionLoop};
-use crate::workspace::WorkspaceView;
 use anyhow::Error;
 use caelumora_api::reader::{ViewError, ViewResult};
 use caelumora_domain::actor::ActorId;

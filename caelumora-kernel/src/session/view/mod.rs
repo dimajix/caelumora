@@ -50,6 +50,7 @@ mod session;
 mod template;
 #[cfg(test)]
 pub(crate) mod testing;
+mod workspace;
 
 pub use agent::AgentView;
 pub use channel::{ChannelView, ParticipantView};
@@ -60,6 +61,7 @@ pub use project::ProjectView;
 pub use reach::Reached;
 pub use session::SessionView;
 pub use template::TemplateView;
+pub use workspace::WorkspaceView;
 
 use crate::component::ComponentRegistry;
 use crate::kernel::Kernel;

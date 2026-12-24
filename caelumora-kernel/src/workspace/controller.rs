@@ -1,6 +1,5 @@
 //! `WorkspaceController`: the one writer of a live workspace in this instance, with its storage.
 
-use crate::workspace::reaper::scope_of;
 use crate::workspace::require_classification;
 use crate::workspace::storage::WorkspaceStorage;
 use async_trait::async_trait;
@@ -9,7 +8,7 @@ use caelumora_api::workspace::files::{WorkspaceFiles, WorkspaceFilesReader};
 use caelumora_api::workspace::shell::Shell;
 use caelumora_api::workspace::{WorkspaceError, WorkspaceResult};
 use caelumora_domain::actor::ActorId;
-use caelumora_domain::channel::Channel;
+use caelumora_domain::channel::{Channel, ChannelId};
 use caelumora_domain::confidentiality::{Classification, Place, Reading};
 use caelumora_domain::privacy::SessionPrivacy;
 use caelumora_domain::scope::Scope;
@@ -25,6 +24,17 @@ use caelumora_security::confidentiality::{channel_reading, ReadingBasis};
 use caelumora_security::{AccessQuestions, Policies, SecurityContext, Verb, WRITE};
 use std::sync::Arc;
 use tracing::warn;
+use uuid::Uuid;
+
+/// The scope of the shell a workspace has in channel `id`: a process is its channel's.
+pub(crate) fn scope_of(id: ChannelId) -> String {
+    id.to_string()
+}
+
+/// The channel the scope `scope` is the scope of; `None` for one that is no channel's.
+pub(crate) fn channel_of(scope: &str) -> Option<ChannelId> {
+    scope.parse::<Uuid>().ok().map(ChannelId::from)
+}
 
 /// The live workspace in this instance (issue 344), shared by everything that uses it - a workspace
 /// of its owner's or the global scope may be attached to several sessions, and is used directly

@@ -2,7 +2,8 @@
 //!
 //! Their lifecycle, made, deleted, restored and purged, each with its place in its storage, is the
 //! `WorkspaceManager`'s. What a workspace is, its name, description, classification and access
-//! list, its `WorkspaceController` changes. Reading the documents is the `WorkspaceView`'s.
+//! list, its `WorkspaceController` changes. Reading the documents is the views'
+//! (`session::view::WorkspaceView`).
 //!
 //! A workspace is used in one of two ways, each asked by its controller
 //! before anything else (issue 251, decisions 10 to 12):
@@ -33,13 +34,12 @@ mod spec;
 pub mod storage;
 #[cfg(any(test, feature = "test-support"))]
 pub mod testing;
-mod view;
 
 pub use controller::WorkspaceController;
+pub(crate) use controller::{channel_of, scope_of};
 pub(crate) use extension::{UsableWorkspace, WorkspaceUse};
 pub use manager::WorkspaceManager;
 pub use spec::WorkspaceSpec;
-pub use view::WorkspaceView;
 
 use caelumora_api::workspace::{WorkspaceError, WorkspaceResult};
 use caelumora_domain::confidentiality::Classification;

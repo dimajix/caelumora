@@ -6,7 +6,7 @@
 //! asks: a task ends every other process its storage lists, at each event that can change the
 //! answer and besides every `PROCESSES_CHECKED_EVERY`.
 
-use super::WorkspaceManager;
+use super::{channel_of, scope_of, WorkspaceManager};
 use crate::session::channel::{cannot_run, ActorDirectory};
 use crate::workspace::storage::{ProcessKey, WorkspaceStorage};
 use caelumora_api::component::{ComponentError, ComponentResult};
@@ -34,22 +34,10 @@ use tokio::sync::broadcast::error::RecvError;
 use tokio::time;
 use tokio_util::task::AbortOnDropHandle;
 use tracing::{info, warn};
-use uuid::Uuid;
 
 /// How often the processes of the storages are checked besides the events that can change who may
 /// run them (issue 254).
 const PROCESSES_CHECKED_EVERY: Duration = Duration::from_secs(60);
-
-/// The scope of the shell a workspace has in channel `id`: a process is its channel's (issues 251,
-/// 296).
-pub(crate) fn scope_of(id: ChannelId) -> String {
-    id.to_string()
-}
-
-/// The channel scope `scope` is; `None` for one that is no channel's.
-fn channel_of(scope: &str) -> Option<ChannelId> {
-    scope.parse::<Uuid>().ok().map(ChannelId::from)
-}
 
 pub(crate) struct ProcessReaper {
     sessions: Arc<dyn EntityStore<Session>>,

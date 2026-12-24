@@ -85,13 +85,14 @@ use caelumora_kernel::session::actor::user::ChannelWatch;
 use caelumora_kernel::session::channel::testing::as_command_error;
 use caelumora_kernel::session::channel::{ChannelError, ChannelLoop};
 use caelumora_kernel::session::view::AgentView;
+use caelumora_kernel::session::view::WorkspaceView;
 use caelumora_kernel::session::view::{ChannelView, Viewer};
 use caelumora_kernel::session::{ChannelSpec, SessionError, SessionLoop, SessionSpec};
 use caelumora_kernel::testing::{
     approval_put, asked_for, attributes, call_answered, denied, lines, not_found, permissions,
     quiet, shown, shown_where, workspace, World,
 };
-use caelumora_kernel::workspace::{WorkspaceSpec, WorkspaceView};
+use caelumora_kernel::workspace::WorkspaceSpec;
 use caelumora_projects::ProjectSpec;
 use futures::stream;
 use futures::stream::BoxStream;

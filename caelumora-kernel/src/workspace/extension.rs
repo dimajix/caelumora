@@ -3,7 +3,8 @@
 //! piece of work as the work reads it, and the workspace's controller asking in the work's context
 //! at every use of its files or its shell (`WorkspaceController::files_in`, `shell_in`).
 
-use super::{WorkspaceController, WorkspaceView};
+use super::WorkspaceController;
+use crate::session::view::WorkspaceView;
 use crate::session::view::{ChannelView, SessionView};
 use crate::session::SessionLoop;
 use async_trait::async_trait;
