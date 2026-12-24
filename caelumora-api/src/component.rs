@@ -13,7 +13,6 @@ use async_trait::async_trait;
 use caelumora_domain::component::{ComponentConfig, ComponentDescriptor, ComponentFailPolicy};
 use caelumora_domain::prompt_catalogue::PromptError;
 use caelumora_domain::secret::SecretError;
-use caelumora_domain::store::StoreError;
 use caelumora_domain::type_map::{TypeKey, TypeMap};
 use futures::future::BoxFuture;
 use serde_json::Value;
@@ -36,14 +35,11 @@ pub enum ComponentError {
     Cycle { component: String, facet: String, other: String },
     #[error("invalid configuration: {0}")]
     InvalidConfig(String),
-    /// A secret a component names could not be had (issue 310): its credential may not be used, or
-    /// not be sent there, in the name it is written or built in, or its vault is not configured.
+    /// What a component or its builder could not have of another subject, as `0` says. Two kinds of
+    /// it are written to be read (`component_message`): a secret that could not be had, and a text
+    /// that could not be had from the prompt catalogue.
     #[error("{0}")]
-    Secret(#[from] SecretError),
-    /// A text the component gives its model cannot be had from the prompt
-    /// catalogue (issue 57) - a fault of the texts or of the component.
-    #[error("{0}")]
-    Prompt(#[from] PromptError),
+    Failed(#[source] Box<dyn Error + Send + Sync>),
     /// A component asked for a service of the kernel its kind does not declare it uses, or one the
     /// kernel does not have (issue 296).
     #[error("the {0} is not a service offered to the component")]
@@ -53,15 +49,13 @@ pub enum ComponentError {
     /// of a container, one it was not built for (issue 337).
     #[error("{0} is not among the facets declared to be asked for")]
     Undeclared(String),
-    /// The component bundle a `ref` names cannot be read (issues 270, 455, 457): gone, not the
-    /// reader's to read - a share withdrawn -, or its store failed, as `cause` says. Gone or not
-    /// the reader's, it keeps an agent from being run, as its personality's would
-    /// (`ComponentError::is_unavailable`).
+    /// The component bundle a `ref` names cannot be read: gone, withdrawn from the reader, or its
+    /// store failed, as `cause` says. `cause` is the error of the store of bundles (`StoreError`).
     #[error("component bundle '{name}' cannot be read: {cause}")]
     Bundle {
         name: String,
         #[source]
-        cause: StoreError,
+        cause: Box<dyn Error + Send + Sync>,
     },
     /// A component of a graph could not be built. Wraps whatever went wrong
     /// with the component's id and kind, so that the message names the
@@ -89,16 +83,19 @@ impl ComponentError {
             cause: Box::new(cause),
         }
     }
+}
 
-    /// Whether it says that a component bundle is gone or not the reader's
-    /// (`Bundle`, `StoreError::is_absent_or_refused`) - itself, or as the
-    /// cause of a component that could not be built.
-    pub fn is_unavailable(&self) -> bool {
-        match self {
-            Self::Bundle { cause, .. } => cause.is_absent_or_refused(),
-            Self::Build { cause, .. } => cause.is_unavailable(),
-            _ => false,
-        }
+/// A secret that could not be had is what a component could not have of another subject.
+impl From<SecretError> for ComponentError {
+    fn from(error: SecretError) -> Self {
+        Self::Failed(Box::new(error))
+    }
+}
+
+/// A text that could not be had is what a component could not have of another subject.
+impl From<PromptError> for ComponentError {
+    fn from(error: PromptError) -> Self {
+        Self::Failed(Box::new(error))
     }
 }
 

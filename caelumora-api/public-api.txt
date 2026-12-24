@@ -86,23 +86,25 @@ pub caelumora_api::component::ComponentError::Build::cause: alloc::boxed::Box<ca
 pub caelumora_api::component::ComponentError::Build::component: alloc::string::String
 pub caelumora_api::component::ComponentError::Build::kind: alloc::string::String
 pub caelumora_api::component::ComponentError::Bundle
-pub caelumora_api::component::ComponentError::Bundle::cause: caelumora_domain::store::StoreError
+pub caelumora_api::component::ComponentError::Bundle::cause: alloc::boxed::Box<(dyn core::error::Error + core::marker::Send + core::marker::Sync)>
 pub caelumora_api::component::ComponentError::Bundle::name: alloc::string::String
 pub caelumora_api::component::ComponentError::Cycle
 pub caelumora_api::component::ComponentError::Cycle::component: alloc::string::String
 pub caelumora_api::component::ComponentError::Cycle::facet: alloc::string::String
 pub caelumora_api::component::ComponentError::Cycle::other: alloc::string::String
 pub caelumora_api::component::ComponentError::DuplicateId(alloc::string::String)
+pub caelumora_api::component::ComponentError::Failed(alloc::boxed::Box<(dyn core::error::Error + core::marker::Send + core::marker::Sync)>)
 pub caelumora_api::component::ComponentError::InvalidConfig(alloc::string::String)
 pub caelumora_api::component::ComponentError::NoService(alloc::string::String)
-pub caelumora_api::component::ComponentError::Prompt(caelumora_domain::prompt_catalogue::PromptError)
-pub caelumora_api::component::ComponentError::Secret(caelumora_domain::secret::SecretError)
 pub caelumora_api::component::ComponentError::Undeclared(alloc::string::String)
 pub caelumora_api::component::ComponentError::UnsupportedKind(alloc::string::String)
 impl caelumora_api::component::ComponentError
-pub fn caelumora_api::component::ComponentError::is_unavailable(&self) -> bool
 pub fn caelumora_api::component::ComponentError::not_single(caelumora_factory::type_map::TypeKey) -> Self
 pub fn caelumora_api::component::ComponentError::of_component(&caelumora_domain::component::ComponentDescriptor, caelumora_api::component::ComponentError) -> Self
+impl core::convert::From<caelumora_domain::prompt_catalogue::PromptError> for caelumora_api::component::ComponentError
+pub fn caelumora_api::component::ComponentError::from(caelumora_domain::prompt_catalogue::PromptError) -> Self
+impl core::convert::From<caelumora_domain::secret::SecretError> for caelumora_api::component::ComponentError
+pub fn caelumora_api::component::ComponentError::from(caelumora_domain::secret::SecretError) -> Self
 impl core::convert::From<caelumora_factory::error::FactoryError> for caelumora_api::component::ComponentError
 pub fn caelumora_api::component::ComponentError::from(caelumora_factory::error::FactoryError) -> Self
 pub enum caelumora_api::component::Face
@@ -237,6 +239,7 @@ pub caelumora_api::error::ContentError::Unavailable(alloc::string::String)
 impl caelumora_api::error::ContentError
 pub fn caelumora_api::error::ContentError::unavailable(core::io::error::Error) -> Self
 pub fn caelumora_api::error::component_message(&caelumora_api::component::ComponentError) -> core::option::Option<alloc::string::String>
+pub fn caelumora_api::error::component_unavailable(&caelumora_api::component::ComponentError) -> bool
 pub fn caelumora_api::error::describe_chain(&(dyn core::error::Error + 'static)) -> alloc::string::String
 pub fn caelumora_api::error::describe_request_error(reqwest::error::Error) -> alloc::string::String
 pub fn caelumora_api::error::store_message(&caelumora_domain::store::StoreError) -> core::option::Option<alloc::string::String>

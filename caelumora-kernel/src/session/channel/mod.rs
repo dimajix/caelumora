@@ -59,6 +59,7 @@ use arc_swap::ArcSwap;
 use caelumora_agents::AgentManager;
 use caelumora_api::actor::Actor;
 use caelumora_api::component::{ComponentError, ComponentImpl};
+use caelumora_api::error::component_unavailable;
 use caelumora_domain::actor::ActorId;
 #[cfg(any(test, feature = "test-support"))]
 use caelumora_domain::actor::Envelope;
@@ -235,7 +236,7 @@ pub(crate) fn cannot_run(error: &Error) -> bool {
     error.downcast_ref::<StoreError>().is_some_and(StoreError::is_absent_or_refused)
         || error
             .chain()
-            .any(|e| e.downcast_ref::<ComponentError>().is_some_and(ComponentError::is_unavailable))
+            .any(|e| e.downcast_ref::<ComponentError>().is_some_and(component_unavailable))
 }
 
 /// How long an actor that stops or leaves gets to end its task by itself

@@ -84,10 +84,10 @@ impl ComponentBuilder {
     /// components they stand for do - wrapped with the `ref` that brings the second -;
     /// `ComponentError::InvalidConfig` if two provide a facet of which there is one, or - wrapped
     /// with its entry - one provides no facet of the closure or has params its kind does not take
-    /// or finds wrong, refused before anything is built; `ComponentError::Secret`, wrapped so, for
-    /// one whose credential its owner may not use or not send to its endpoint, or whose vault is
-    /// not configured (issue 310), refused before anything is built; whatever resolving a `ref` or
-    /// building a component reports, wrapped with its id and kind.
+    /// or finds wrong, refused before anything is built; `ComponentError::Failed` of a
+    /// `SecretError`, wrapped so, for one whose credential its owner may not use or not send to its
+    /// endpoint, or whose vault is not configured, refused before anything is built; whatever
+    /// resolving a `ref` or building a component reports, wrapped with its id and kind.
     pub async fn build(
         &self,
         config: &ComponentConfig,
@@ -133,13 +133,13 @@ impl ComponentBuilder {
     /// they may use (issue 310). Nothing is built.
     ///
     /// # Errors
-    /// As `build` before it builds anything: `ComponentError::Bundle`,
-    /// wrapped with the `ref`, for one `context` may not read or whose store fails;
-    /// `ComponentError::DuplicateId`, `ComponentError::UnsupportedKind`,
-    /// `ComponentError::InvalidConfig` for two components of a single, one nobody asks for, or one
-    /// whose params its kind does not take or finds wrong - wrapped with it, and with the `ref`
-    /// that brings it -; `ComponentError::Secret`, wrapped so, for one whose credential `context`
-    /// may not use or not send to its endpoint, or whose vault is not configured.
+    /// As `build` before it builds anything: `ComponentError::Bundle`, wrapped with the `ref`, for
+    /// one `context` may not read or whose store fails; `ComponentError::DuplicateId`,
+    /// `ComponentError::UnsupportedKind`, `ComponentError::InvalidConfig` for two components of a
+    /// single, one nobody asks for, or one whose params its kind does not take or finds wrong -
+    /// wrapped with it, and with the `ref` that brings it -; `ComponentError::Failed` of a
+    /// `SecretError`, wrapped so, for one whose credential `context` may not use or not send to its
+    /// endpoint, or whose vault is not configured.
     pub async fn require_acceptable(
         &self,
         config: &ComponentConfig,
@@ -264,8 +264,9 @@ impl ComponentBuilder {
     /// credential is read: the operator configures one, or the code of a kind of owner.
     ///
     /// # Errors
-    /// `ComponentError::Secret` for the first whose credential may not, or whose vault is not
-    /// configured - wrapped with the component and the `ref` that brings it (`Planned::wrapped`).
+    /// `ComponentError::Failed` of a `SecretError` for the first whose credential may not, or whose
+    /// vault is not configured - wrapped with the component and the `ref` that brings it
+    /// (`Planned::wrapped`).
     async fn require_usable(
         &self,
         planned: &[Planned],
@@ -381,7 +382,10 @@ impl ComponentBuilder {
             .bundles
             .find_by_name(context, &name)
             .await
-            .map_err(|cause| ComponentError::Bundle { name: name.to_string(), cause })?
+            .map_err(|cause| ComponentError::Bundle {
+                name: name.to_string(),
+                cause: Box::new(cause),
+            })?
             .components;
         if let Some(inner) =
             components.component_nodes.iter().find(|inner| inner.kind == BUNDLE_REF_KIND)
@@ -413,6 +417,7 @@ mod tests {
     use caelumora_api::component::{
         ComponentFacets, ComponentKind, FactoryError, FactoryResult, Params, Services,
     };
+    use caelumora_api::error::component_unavailable;
     use caelumora_domain::actor::ActorId;
     use caelumora_domain::component::testing::{make_bundle, make_components};
     use caelumora_domain::component::{ComponentBundleId, ComponentFailPolicy};
@@ -582,7 +587,7 @@ mod tests {
             ),
             "{error}"
         );
-        assert!(error.is_unavailable(), "through the component it was building");
+        assert!(component_unavailable(&error), "through the component it was building");
         assert!(
             error.to_string().contains("'does-not-exist'"),
             "names what it could not read: {error}"
@@ -691,14 +696,14 @@ mod tests {
         assert!(
             matches!(
                 causes(&error)[..],
-                [
-                    ComponentError::Build { .. },
-                    ComponentError::Bundle { cause: StoreError::Backend(_), .. }
-                ]
+                [ComponentError::Build { .. }, ComponentError::Bundle { .. }]
             ),
             "{error}"
         );
-        assert!(!error.is_unavailable(), "the store failed");
+        let [_, ComponentError::Bundle { cause, .. }] = causes(&error)[..] else { unreachable!() };
+        let backend = cause.downcast_ref::<StoreError>();
+        assert!(matches!(backend, Some(StoreError::Backend(_))), "its store's: {cause}");
+        assert!(!component_unavailable(&error), "the store failed");
     }
 
     /// A `ref` names a bundle by its name in exactly its scope, the global
@@ -731,7 +736,7 @@ mod tests {
         assert_eq!(names(&found), ["stop"], "in the scope it names");
         let global = built(json!({ "name": "mine" })).await.unwrap_err();
         assert!(
-            global.is_unavailable(),
+            component_unavailable(&global),
             "not looked for elsewhere than the global scope: {global}"
         );
         let by_id = built(json!({ "id": own.id })).await.unwrap_err();
@@ -1225,9 +1230,12 @@ mod tests {
         let refused = |result: ComponentResult<()>| match result {
             Ok(()) => None,
             Err(ComponentError::Build { cause, .. }) => match *cause {
-                ComponentError::Secret(SecretError::PermissionDenied { .. }) => Some("not hers"),
-                ComponentError::Secret(SecretError::NotSentTo { .. }) => Some("not sent there"),
-                ComponentError::Secret(SecretError::UnknownVault(_)) => Some("no such vault"),
+                ComponentError::Failed(cause) => match cause.downcast_ref::<SecretError>() {
+                    Some(SecretError::PermissionDenied { .. }) => Some("not hers"),
+                    Some(SecretError::NotSentTo { .. }) => Some("not sent there"),
+                    Some(SecretError::UnknownVault(_)) => Some("no such vault"),
+                    _ => panic!("refused otherwise: {cause}"),
+                },
                 other => panic!("refused otherwise: {other}"),
             },
             Err(other) => panic!("refused otherwise: {other}"),

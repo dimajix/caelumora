@@ -897,7 +897,8 @@ mod tests {
         );
         let gone = ComponentError::Bundle {
             name: "shared".to_string(),
-            cause: StoreError::NotFound { entity: "component_bundle", id: "shared".to_string() },
+            cause: StoreError::NotFound { entity: "component_bundle", id: "shared".to_string() }
+                .into(),
         };
         assert_eq!(
             answer(SessionError::ChannelUnavailable {
@@ -1134,11 +1135,14 @@ mod tests {
     /// (issue 457).
     #[test]
     fn invalid_components_are_the_requests_fault_unless_a_store_failed() {
-        let bundle = |cause| {
+        let bundle = |cause: StoreError| {
             SessionError::InvalidComponents(ComponentError::Build {
                 component: "tools".to_string(),
                 kind: "ref".to_string(),
-                cause: Box::new(ComponentError::Bundle { name: "tools".to_string(), cause }),
+                cause: Box::new(ComponentError::Bundle {
+                    name: "tools".to_string(),
+                    cause: cause.into(),
+                }),
             })
         };
         assert_eq!(
@@ -1165,7 +1169,7 @@ mod tests {
         let built = ComponentError::Build {
             component: "remote".to_string(),
             kind: "a2a_agent".to_string(),
-            cause: Box::new(ComponentError::Secret(refused)),
+            cause: Box::new(ComponentError::from(refused)),
         };
         let failed = SessionError::Failed(Error::new(built));
         assert_eq!(answer(failed), (403, "secret_forbidden".to_string()));
