@@ -15,7 +15,6 @@ use crate::dependent::{KeepsBehind, SessionChannels, States};
 use crate::library::ForLibrary;
 use crate::lock;
 use crate::plugin::Plugin;
-use crate::registration::{Origin, Registrations};
 use crate::scoped::scope_holders;
 use crate::seed::SeedSection;
 use crate::session::actor::{AgentBuilder, AgentKinds, OutboxManager};
@@ -25,7 +24,7 @@ use crate::session::channel::{
 };
 use crate::session::command::{CommandExecutor, SessionOperations};
 use crate::session::view::SessionView;
-use crate::session::{SessionManager, SessionRegister};
+use crate::session::{self, SessionManager, SessionRegister};
 use crate::workspace::reaper::ProcessReaper;
 use crate::workspace::storage::{self, WorkspacePlaces, WorkspaceStorage};
 use crate::workspace::{UsableWorkspace, WorkspaceController, WorkspaceManager, WorkspaceUse};
@@ -64,6 +63,7 @@ use caelumora_entity::registry::LiveRegistry;
 use caelumora_entity::scoped::{HeldKind, ScopeHolders, ScopedEntities};
 use caelumora_events::bus::EventBus;
 use caelumora_factory::NamedBackends;
+use caelumora_factory::{Origin, Registrations};
 use caelumora_groups::{GroupManager, ParticipantGroups};
 use caelumora_locks::{ProcedureExecutor, SessionLeases};
 use caelumora_microkernel::{Provided, Wiring};
@@ -257,9 +257,9 @@ impl<'w> KernelBuilder<'w> {
     /// replace built-in defaults of facets of which an agent has one (`component_defaults`), what
     /// the system restricts of tool calls (`approvals`), the storages workspaces are made in
     /// (`workspaces`), what a message may carry (`attachments`) and the sections of the plugins and
-    /// the libraries. The component kinds agents and sessions are built from are the built-in ones
-    /// (`ComponentRegistry::built_in`); a plugin adds its own, and a test stand-ins, such as a
-    /// model of its own, through `components`. Their configurations are built with the bundles in
+    /// the libraries. The component kinds agents and sessions are built from are the kernel's own
+    /// (`session::register_all`); a plugin adds its own, and a test stand-ins, such as a model of
+    /// its own, through `components`. Their configurations are built with the bundles in
     /// the builder's stores (`ComponentBuilder`). Of the backends `wiring` hands the service
     /// `kernel`, beside its own, it makes the storages of workspaces `config` names, what tells the
     /// directories beside the entity store it names, where its type has it, and what the services
@@ -360,7 +360,8 @@ impl<'w> KernelBuilder<'w> {
         // The kernel's texts, before any plugin adds its own.
         let mut prompts = PromptCatalogue::new();
         prompts.add(KERNEL, KERNEL_PROMPTS)?;
-        let component_registry = ComponentRegistry::built_in()?;
+        let mut component_registry = ComponentRegistry::default();
+        session::register_all(&mut component_registry)?;
         let extensions = Self::kernel_extensions(directories)?;
         Ok(Self {
             persistence,

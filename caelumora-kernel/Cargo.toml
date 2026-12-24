@@ -44,13 +44,14 @@ caelumora-templates = { workspace = true, optional = true }
 [features]
 # The world of the security suite (`testing`), for the suite and for the
 # tests of a plugin, with the plugin of the templates it is wired with; with it,
-# what the domain, the stores, the policies, the secrets, the users, the groups,
+# what the domain, the factory, the stores, the policies, the secrets, the users, the groups,
 # the agents, the entity machinery, the event bus, the locks and the
 # microkernel offer tests.
 test-support = [
     "dep:tempfile",
     "dep:caelumora-templates",
     "caelumora-domain/test-support",
+    "caelumora-factory/test-support",
     "caelumora-store/test-support",
     "caelumora-security/test-support",
     "caelumora-secrets/test-support",

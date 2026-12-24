@@ -4,9 +4,9 @@
 
 pub use caelumora_factory::{BackendFactories, NamedBackends};
 
-use crate::registration::Origin;
 use caelumora_api::error::RegisteredTwice;
 use caelumora_factory::Backends;
+use caelumora_factory::Origin;
 use caelumora_microkernel::{Wiring, WiringError};
 
 /// What registers the kernel's own backends of a service, as the origin it is given.

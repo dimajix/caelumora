@@ -7,6 +7,7 @@ use crate::security::Refused;
 use crate::value::origin::Origin;
 use crate::value::secret_ref::SecretRef;
 use async_trait::async_trait;
+use caelumora_factory::component::ComponentError;
 
 #[derive(Debug, thiserror::Error)]
 pub enum SecretError {
@@ -30,6 +31,13 @@ pub enum SecretError {
     NotSentTo { secret: SecretRef, origin: Option<Origin> },
     #[error("backend: {0}")]
     Backend(String),
+}
+
+/// A secret that could not be had is what a component could not have of another subject.
+impl From<SecretError> for ComponentError {
+    fn from(error: SecretError) -> Self {
+        Self::Failed(Box::new(error))
+    }
 }
 
 pub type SecretResult<T> = Result<T, SecretError>;

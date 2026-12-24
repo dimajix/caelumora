@@ -1,17 +1,17 @@
-//! The registry of component kinds (`ComponentRegistry`): what each kind provides and needs, the
-//! singles with their defaults (issue 445), and how a component of a kind is built - filled while
-//! the kernel is built, and read once it is.
+//! The registry of component kinds (`ComponentRegistry`): what each kind provides and needs, and
+//! how a component of a kind is built.
+//!
+//! It holds the singles with their defaults too. It is filled as a program is put together, and
+//! read once it is.
 
-use crate::registration::{Origin, Registrations};
-use crate::session::{command, moderator};
-use caelumora_api::component::{
-    async_factory, factory, ComponentContext, ComponentFacets, ComponentFactory, ComponentGraph,
-    ComponentKind, ComponentKinds, Face, LibraryComponents, Services,
+use super::{
+    async_factory, factory, ComponentConfig, ComponentContext, ComponentDescriptor, ComponentError,
+    ComponentFacets, ComponentFactory, ComponentGraph, ComponentKind, ComponentKinds,
+    ComponentResult, Face, LibraryComponents, Services,
 };
-use caelumora_api::component::{ComponentError, ComponentResult};
-use caelumora_api::error::RegisteredTwice;
-use caelumora_domain::component::{ComponentConfig, ComponentDescriptor};
-use caelumora_domain::type_map::TypeKey;
+use crate::error::RegisteredTwice;
+use crate::registration::{Origin, Registrations};
+use crate::type_map::TypeKey;
 use futures::future::BoxFuture;
 use serde::Deserialize;
 use serde_json::Value;
@@ -23,7 +23,7 @@ use std::future::Future;
 use std::sync::Arc;
 
 /// A registered kind.
-pub(super) struct Registration {
+struct Registration {
     /// The kind, as it was declared.
     kind: ComponentKind,
     factory: ComponentFactory,
@@ -85,24 +85,9 @@ impl Default for ComponentRegistry {
 }
 
 impl ComponentRegistry {
-    /// A registry with the kernel's own component kinds - the user commands (`command`) and a
-    /// channel's moderation (`moderator`) -. The kinds of an agent's components are the agents'
-    /// libraries' (`AgentBodyLibrary` and each kind's own), those of other libraries and plugins
-    /// theirs. The `KernelBuilder` starts from it; a test may register kinds of its own, such as a
-    /// stand-in for the model.
-    ///
-    /// # Errors
-    /// `RegisteredTwice` if two of the kernel's kinds have one name.
-    pub fn built_in() -> Result<Self, RegisteredTwice> {
-        let mut registry = Self::default();
-        command::register_all(&mut registry)?;
-        moderator::register_all(&mut registry)?;
-        Ok(registry)
-    }
-
     /// The extensions the registered kinds declare they need (`ComponentKind::reads`, `writes`),
     /// each with the name of the kind.
-    pub(crate) fn extensions_declared(&self) -> impl Iterator<Item = (&str, Face, TypeKey)> {
+    pub fn extensions_declared(&self) -> impl Iterator<Item = (&str, Face, TypeKey)> {
         self.kinds.iter().flat_map(|(name, registration, _)| {
             registration
                 .kind
@@ -122,7 +107,7 @@ impl ComponentRegistry {
     ///
     /// # Errors
     /// Naming the first such kind or single and what it provides, needs, declares or uses.
-    pub(crate) fn keeps_libraries_to_their_side(
+    pub fn keeps_libraries_to_their_side(
         &self,
         asked: &[TypeKey],
         needless: &[TypeKey],
@@ -173,7 +158,7 @@ impl ComponentRegistry {
     /// Makes what is registered from now on `origin`'s, until another is named: the kernel's
     /// unless the `KernelBuilder` names a plugin or a library as it registers it, or a test's
     /// kernel the test (`KernelBuilder::registering_as`).
-    pub(crate) fn registering(&mut self, origin: Origin) {
+    pub fn registering(&mut self, origin: Origin) {
         self.origin = origin;
     }
 
@@ -292,7 +277,7 @@ impl ComponentRegistry {
     ///
     /// # Errors
     /// As `set_defaults`.
-    pub(super) fn defaults_of(
+    pub fn defaults_of(
         &self,
         config: &ComponentConfig,
     ) -> ComponentResult<HashMap<TypeId, ComponentDescriptor>> {
@@ -389,17 +374,17 @@ impl ComponentRegistry {
     }
 
     /// Whether `facet` is a facet of which there is one (`single`).
-    pub(super) fn is_single(&self, facet: TypeId) -> bool {
+    pub fn is_single(&self, facet: TypeId) -> bool {
         self.singles.contains(&facet)
     }
 
     /// The kind registered under `name`, as it was declared; `None` for one that is not.
-    pub(super) fn kind(&self, name: &str) -> Option<&ComponentKind> {
+    pub fn kind(&self, name: &str) -> Option<&ComponentKind> {
         self.kinds.get(name).map(|registration| &registration.kind)
     }
 
     /// The facets of which there is one per container (`single`).
-    pub(super) fn singles(&self) -> impl Iterator<Item = &TypeKey> {
+    pub fn singles(&self) -> impl Iterator<Item = &TypeKey> {
         self.singles.iter().map(|(single, _, _)| single)
     }
 
@@ -407,7 +392,7 @@ impl ComponentRegistry {
     /// `own_defaults` provides it: the configuration's default, or else the container's own, or
     /// else the kind it was declared with, if it has one. The configuration comes first, since the
     /// one who runs the program writes it, and the code its owner's defaults.
-    pub(super) fn default_for(
+    pub fn default_for(
         &self,
         facet: TypeId,
         own_defaults: &HashMap<TypeId, ComponentDescriptor>,
@@ -429,7 +414,7 @@ impl ComponentRegistry {
     /// # Errors
     /// `ComponentError::InvalidConfig` if its params are not of that form, there is no default of
     /// that id, or the params it gives over the default's are no object.
-    pub(super) fn on_default(
+    pub fn on_default(
         &self,
         node: &ComponentDescriptor,
         own_defaults: &HashMap<TypeId, ComponentDescriptor>,
@@ -468,7 +453,7 @@ impl ComponentRegistry {
 
     /// The factory's building of `node`, the component `node.id` of `graph`, given the services of
     /// `services` its kind uses and the facets it needs.
-    pub(super) fn dispatch(
+    pub fn dispatch(
         &self,
         node: ComponentDescriptor,
         services: &Services,
@@ -518,19 +503,12 @@ impl ComponentRegistry {
         kinds.sort_unstable();
         kinds
     }
-
-    /// Whether `T` is declared a single, for a test that declares a stand-in only where nothing
-    /// else declares it (`with_unasked_language_model`).
-    pub fn declares_single<T: ?Sized + 'static>(&self) -> bool {
-        self.is_single(TypeId::of::<T>())
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::component::testing::*;
-    use caelumora_domain::component::testing::make_components;
     use serde_json::json;
     use std::sync::atomic::Ordering;
 
@@ -540,9 +518,9 @@ mod tests {
         registry
             .set_defaults(&make_components(&[("configured", "other")]))
             .expect("replaces the default of Choice");
-        let builder = builder_of(registry);
 
-        let container = builder.build(&make_components(&[]), ASKED, &test_context()).await.unwrap();
+        let container =
+            graph_of(registry, &make_components(&[]), ASKED, HashMap::new()).await.unwrap();
         assert_eq!(container.one::<dyn Choice>().await.unwrap().id, "configured");
         assert_eq!(built.load(Ordering::SeqCst), 0, "the built-in default is not built");
     }

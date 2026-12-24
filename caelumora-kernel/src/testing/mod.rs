@@ -37,7 +37,6 @@ use crate::procedure::project::Move;
 use crate::procedure::template::Create;
 use crate::procedure::workspace::{AttachWorkspace, DetachWorkspace};
 use crate::project::procedure;
-use crate::registration::Origin;
 use crate::session::actor::user::{ChannelWatch, UserActor};
 use crate::session::channel::ChannelLoop;
 use crate::session::command::{CommandContext, CommandExecutor, SessionOperations};
@@ -50,7 +49,7 @@ use crate::session::procedure::{
 };
 use crate::session::testing::SharedStore;
 use crate::session::view::{ChannelView, SessionView, Viewer};
-use crate::session::{SessionError, SessionLoop, SessionSpec};
+use crate::session::{self, SessionError, SessionLoop, SessionSpec};
 use crate::testing::checks::{Asking, Check};
 use crate::workspace::WorkspaceController;
 use anyhow::{Error, Result};
@@ -106,6 +105,7 @@ use caelumora_domain::value::text::{Description, Introduction};
 use caelumora_domain::workspace::WorkspaceId;
 use caelumora_entity::compensation::CompensationLog;
 use caelumora_events::plugin::EventsPlugin;
+use caelumora_factory::Origin;
 use caelumora_groups::plugin::GroupsPlugin;
 use caelumora_locks::testing::SharedLocks;
 use caelumora_locks::{Conflict, Locks, Procedure};
@@ -1091,10 +1091,12 @@ pub async fn approval_put(watch: &mut ChannelWatch) -> InquiryId {
 }
 
 /// The component kinds a test builds components with that has no kernel: the kernel's own
-/// (`ComponentRegistry::built_in`), built by `component::testing::builder_of`. Those of an agent
+/// (`session::register_all`), built by `component::testing::builder_of`. Those of an agent
 /// and a model are the agents' tests' (`caelumora_agent_internal::testing::test_registry`).
 pub fn test_registry() -> ComponentRegistry {
-    ComponentRegistry::built_in().expect("the kernel's kinds registered once")
+    let mut registry = ComponentRegistry::default();
+    session::register_all(&mut registry).expect("the kernel's kinds registered once");
+    registry
 }
 
 /// The content of a file to write, as a workspace's files are given it.

@@ -11,7 +11,7 @@
 //! line (`describe_chain`), a failed request's without the URL its client writes into it
 //! (`describe_request_error`).
 
-pub use caelumora_factory::{RegisteredTwice, StorageGone};
+pub use caelumora_factory::{describe_chain, RegisteredTwice, StorageGone};
 
 use crate::command::CommandError;
 use crate::component::ComponentError;
@@ -230,22 +230,6 @@ fn judged(e: &(dyn Error + 'static)) -> Option<String> {
 /// URL that `reqwest` writes into its messages.
 pub fn describe_request_error(error: reqwest::Error) -> String {
     describe_chain(&error.without_url())
-}
-
-/// The full chain of an error's causes as one line, e.g. "error sending
-/// request: connection refused", for errors whose own `Display` stops at
-/// the outermost layer.
-pub fn describe_chain(error: &(dyn Error + 'static)) -> String {
-    let mut parts: Vec<String> = Vec::new();
-    let mut current: Option<&(dyn Error + 'static)> = Some(error);
-    while let Some(e) = current {
-        let text = e.to_string();
-        if !parts.iter().any(|p| p.contains(&text)) {
-            parts.push(text);
-        }
-        current = e.source();
-    }
-    parts.join(": ")
 }
 
 #[cfg(test)]

@@ -12,6 +12,7 @@ use caelumora_domain::context::ModelProfile;
 use caelumora_domain::message::{Message, MessageEvent};
 use caelumora_domain::operation::OperationDescription;
 use futures::stream::{self, BoxStream, StreamExt};
+use std::any::TypeId;
 use std::sync::Arc;
 
 /// The kind of the model that is not to be asked.
@@ -54,8 +55,8 @@ impl ModelProfileProvider for UnaskedLanguageModel {
 pub fn with_unasked_language_model(
     registry: &mut ComponentRegistry,
 ) -> Result<(), RegisteredTwice> {
-    if registry.declares_single::<dyn LanguageModelClient>()
-        || registry.declares_single::<dyn ModelProfileProvider>()
+    if registry.is_single(TypeId::of::<dyn LanguageModelClient>())
+        || registry.is_single(TypeId::of::<dyn ModelProfileProvider>())
     {
         return Ok(());
     }

@@ -546,6 +546,7 @@ dependencies = [
  "caelumora-decision",
  "caelumora-domain",
  "caelumora-events",
+ "caelumora-factory",
  "caelumora-functions",
  "caelumora-groups",
  "caelumora-kernel",
@@ -738,10 +739,15 @@ dependencies = [
 name = "caelumora-factory"
 version = "0.1.0"
 dependencies = [
+ "anyhow",
+ "async-trait",
+ "futures",
  "serde",
  "serde_json",
  "serde_path_to_error",
  "thiserror",
+ "tokio",
+ "tracing",
 ]
 
 [[package]]

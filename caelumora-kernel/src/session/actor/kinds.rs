@@ -11,7 +11,6 @@
 
 use crate::component::{BuildContext, ComponentBuilder};
 use crate::kernel::{AgentRuntime, ParticipantRuntime};
-use crate::registration::{Origin, Registrations};
 use crate::session::channel::ChannelError;
 use anyhow::Result;
 use caelumora_agents::{AgentController, LivePersonality};
@@ -23,6 +22,7 @@ use caelumora_domain::agent::PersonalityKind;
 use caelumora_domain::component::ComponentConfig;
 use caelumora_domain::operation::told_apart;
 use caelumora_domain::type_map::TypeKey;
+use caelumora_factory::{Origin, Registrations};
 use std::fmt;
 use std::sync::Arc;
 use tracing::warn;

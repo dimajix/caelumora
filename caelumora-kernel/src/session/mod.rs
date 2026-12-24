@@ -28,6 +28,7 @@ pub(crate) use manager::SessionManager;
 pub(crate) use register::{Found, SessionRegister};
 pub use spec::{ChannelSpec, SessionSpec};
 
+use crate::component::ComponentRegistry;
 use crate::kernel::{ChannelRuntime, Kernel};
 use crate::lock::KernelExecutor;
 use crate::session::channel::ChannelLoop;
@@ -37,7 +38,7 @@ use crate::workspace::{WorkspaceController, WorkspaceManager};
 use anyhow::{anyhow, Result};
 use arc_swap::ArcSwapOption;
 use caelumora_api::component::ComponentError;
-use caelumora_api::error::component_message;
+use caelumora_api::error::{component_message, RegisteredTwice};
 use caelumora_api::workspace::{WorkspaceError, WorkspaceResult};
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::agent::Agent;
@@ -211,6 +212,16 @@ impl From<anyhow::Error> for SessionError {
             Err(error) => SessionError::Failed(error),
         }
     }
+}
+
+/// Registers the component kinds of the sessions with `registry`: the user commands (`command`)
+/// and a channel's moderation (`moderator`).
+///
+/// # Errors
+/// `RegisteredTwice` if what it registers is registered already.
+pub(crate) fn register_all(registry: &mut ComponentRegistry) -> Result<(), RegisteredTwice> {
+    command::register_all(registry)?;
+    moderator::register_all(registry)
 }
 
 /// Nothing if a channel may be given `classification` at all - it names only configured

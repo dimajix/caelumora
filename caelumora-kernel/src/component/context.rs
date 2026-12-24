@@ -43,59 +43,6 @@ mod tests {
     use caelumora_api::component::ComponentKind;
     use caelumora_domain::component::testing::make_components;
     use caelumora_security::AccessPolicy;
-    use std::sync::Arc;
-    use std::sync::Mutex;
-
-    #[tokio::test]
-    async fn a_component_gets_every_other_that_provides_what_it_asks_for_in_the_order_of_the_configuration(
-    ) {
-        let mut registry = ComponentRegistry::default();
-        registry
-            .register(ComponentKind::new("part").provides::<dyn Named>(), |descriptor, _| {
-                Ok(named(&descriptor.id))
-            })
-            .expect("registered once");
-        let seen: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
-        let recorded = Arc::clone(&seen);
-        // Provides what it collects, so that it has to leave itself out.
-        registry
-            .register_async(
-                ComponentKind::new("collector").provides::<dyn Named>().needs::<dyn Named>(),
-                move |descriptor, context| {
-                    let recorded = Arc::clone(&recorded);
-                    async move {
-                        let parts = context.all::<dyn Named>().await?;
-                        recorded.lock().unwrap().extend(parts.iter().map(|part| part.name()));
-                        Ok(named(&descriptor.id))
-                    }
-                },
-            )
-            .expect("registered once");
-        let builder = builder_of(registry);
-
-        // Configured before what it collects, which is built for it first.
-        let container = builder
-            .build(
-                &make_components(&[("collector", "collector"), ("a", "part"), ("b", "part")]),
-                ASKED,
-                &test_context(),
-            )
-            .await
-            .expect("builds");
-
-        assert_eq!(
-            *seen.lock().unwrap(),
-            ["a", "b"],
-            "every other component with the facet, in the order of the configuration"
-        );
-        let all: Vec<_> =
-            container.get_all::<dyn Named>().unwrap().iter().map(|c| c.id.clone()).collect();
-        assert_eq!(
-            all,
-            ["collector", "a", "b"],
-            "the container keeps the order of the configuration"
-        );
-    }
 
     /// A kind is given the services it declares it uses (issue 296), and
     /// none it does not: the context of the graph has the policy, the one of
@@ -133,61 +80,6 @@ mod tests {
                 .iter()
                 .any(|e| matches!(e, ComponentError::NoService(name) if name == "AccessPolicy")),
             "{error}"
-        );
-    }
-
-    /// A component may ask for the facets its kind needs and no other, an
-    /// owner for those it built its container for (issue 337).
-    #[tokio::test]
-    async fn a_facet_that_was_not_declared_is_refused() {
-        let mut registry = ComponentRegistry::default();
-        registry
-            .register_async(
-                ComponentKind::new("greedy").provides::<dyn Named>(),
-                |descriptor, context| async move {
-                    context.all::<dyn Named>().await?;
-                    Ok(named(&descriptor.id))
-                },
-            )
-            .expect("registered once");
-        registry
-            .register(
-                ComponentKind::new("part").provides::<dyn Named>().provides::<dyn Other>(),
-                |descriptor, _| {
-                    Ok(named(&descriptor.id)
-                        .with(Arc::new(Name(descriptor.id.clone())) as Arc<dyn Other>))
-                },
-            )
-            .expect("registered once");
-        let builder = builder_of(registry);
-        let error = builder
-            .build(&make_components(&[("greedy", "greedy")]), NAMED, &test_context())
-            .await
-            .expect_err("its kind does not need Named");
-        assert!(
-            causes(&error)
-                .iter()
-                .any(|e| matches!(e, ComponentError::Undeclared(name) if name == "Named")),
-            "{error}"
-        );
-
-        let container = builder
-            .build(&make_components(&[("a", "part")]), NAMED, &test_context())
-            .await
-            .expect("provides Named");
-        assert!(
-            matches!(
-                container.get_all::<dyn Other>(),
-                Err(ComponentError::Undeclared(name)) if name == "Other"
-            ),
-            "not built for Other"
-        );
-        assert!(
-            matches!(
-                container.one::<dyn Choice>().await,
-                Err(ComponentError::Undeclared(name)) if name == "Choice"
-            ),
-            "not built for Choice"
         );
     }
 }

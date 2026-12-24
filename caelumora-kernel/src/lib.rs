@@ -8,7 +8,6 @@ pub mod lock;
 pub mod plugin;
 pub mod procedure;
 pub mod project;
-mod registration;
 mod scoped;
 pub mod seed;
 pub mod session;

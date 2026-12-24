@@ -49,11 +49,13 @@ tokio = { workspace = true, optional = true, features = ["time"] }
 # the classifications and compartments they write (`confidentiality::testing`),
 # the approvals and questions agents ask (`approval::testing`, `question::testing`),
 # the commands of a workspace's shell (`workspace::testing`),
-# the actors and attributes they share an entity with (`security::testing`)
+# the actors and attributes they share an entity with (`security::testing`),
+# the components they configure (`component::testing`)
 # and the waiting for what a task of its own brings about (`testing`).
-test-support = ["dep:tokio"]
+test-support = ["dep:tokio", "caelumora-factory/test-support"]
 
 [dev-dependencies]
+caelumora-factory = { workspace = true, features = ["test-support"] }
 tempfile.workspace = true
 # What reads a part of a state from a store is asynchronous (issue 657).
 tokio = { workspace = true, features = ["macros", "rt", "time"] }

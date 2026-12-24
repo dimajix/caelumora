@@ -1,10 +1,9 @@
 //! The builder of the components of a configuration (`ComponentBuilder`): it plans them against the
 //! registered kinds before anything is built - their `ref`s resolved to the component bundles they
 //! name (issue 455), their defaults those of the singles (issue 445), their params, what asks for
-//! them and their credentials checked -, then builds them as a graph (`container`).
+//! them and their credentials checked -, then builds them as a graph (`Graph`).
 
-use super::container::{Graph, Planned};
-use super::{BuildContext, ComponentRegistry, BUNDLE_REF_KIND, COMPONENT_DEFAULT_KIND};
+use super::BuildContext;
 use caelumora_api::component::{
     ComponentContainer, ComponentError, ComponentKind, ComponentResult,
 };
@@ -13,6 +12,9 @@ use caelumora_domain::remote::RemoteEndpoint;
 use caelumora_domain::scope::Scope;
 use caelumora_domain::type_map::TypeKey;
 use caelumora_domain::value::name::{Name, ScopedName};
+use caelumora_factory::component::{
+    ComponentRegistry, Graph, Planned, BUNDLE_REF_KIND, COMPONENT_DEFAULT_KIND,
+};
 use caelumora_secrets::SecretManager;
 use caelumora_security::SecurityContext;
 use caelumora_store::EntityStore;
@@ -121,7 +123,8 @@ impl ComponentBuilder {
         // Credentials its owner may not use, or not send where they go, are refused before
         // anything reads them (issue 310).
         self.require_usable(&planned, &context.acting.context()).await?;
-        Graph::build(Arc::clone(&self.registry), context, asked, planned, own_defaults).await
+        Graph::build(Arc::clone(&self.registry), &context.services, asked, planned, own_defaults)
+            .await
     }
 
     /// Whether a container built for an owner that asks for the facets
@@ -772,6 +775,19 @@ mod tests {
             "{error}"
         );
         assert!(error.to_string().contains("'inner'"), "names the ref within: {error}");
+    }
+
+    /// Two components of a configuration that provide a single are refused, naming both.
+    #[tokio::test]
+    async fn two_components_that_provide_a_single_are_refused() {
+        let (registry, _) = choices();
+        let builder = builder_of(registry);
+
+        let two = make_components(&[("mine", "other"), ("yours", "other")]);
+        let message = builder.build(&two, ASKED, &test_context()).await.expect_err("there is one");
+
+        let message = message.to_string();
+        assert!(message.contains("'mine' and 'yours' both provide Choice"), "{message}");
     }
 
     /// Issue 515: a parameter a kind does not take is refused, naming the component and the

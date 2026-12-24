@@ -132,7 +132,7 @@ pub struct Undecided(pub String);
 ///
 /// # Errors
 /// `RegisteredTwice` if what it registers is registered already.
-pub fn register_all(registry: &mut ComponentRegistry) -> Result<(), RegisteredTwice> {
+pub(crate) fn register_all(registry: &mut ComponentRegistry) -> Result<(), RegisteredTwice> {
     registry.single::<dyn Moderator>(Some(policy_moderator::POLICY_MODERATOR_KIND))?;
     registry.single::<dyn ResponderPolicy>(Some(round_robin_policy::ROUND_ROBIN_POLICY_KIND))?;
 
