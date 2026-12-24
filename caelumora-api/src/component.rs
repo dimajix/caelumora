@@ -12,7 +12,6 @@ use crate::error::{describe_chain, RegisteredTwice};
 use async_trait::async_trait;
 use caelumora_domain::component::{ComponentConfig, ComponentDescriptor, ComponentFailPolicy};
 use caelumora_domain::prompt_catalogue::PromptError;
-use caelumora_domain::remote::RemoteEndpoint;
 use caelumora_domain::secret::SecretError;
 use caelumora_domain::store::StoreError;
 use caelumora_domain::type_map::{TypeKey, TypeMap};
@@ -195,40 +194,47 @@ pub type ComponentFacets = TypeMap;
 /// all.
 pub type Services = TypeMap;
 
-/// A component kind as it is registered: its name, the parameters it takes and the remote sides
-/// they name, the facets it provides, the services it uses, the facets of others it needs and the
-/// extensions it reads and writes by - which is how a component's params are checked and the remote
-/// sides they name found, components that provide a facet are found, what a container accepts is
-/// known, a kernel that lacks an extension is refused and a credential that may not be used is
-/// refused, before anything is built. The container checks that the factory kept to it.
+/// A component kind as it is registered: its name, the parameters it takes and the values of a type
+/// extracted of them, the facets it provides, the services it uses, the facets of others it needs
+/// and the extensions it reads and writes by - which is how a component's params are checked and
+/// the remote sides they name found, components that provide a facet are found, what a container
+/// accepts is known, a kernel that lacks an extension is refused and a credential that may not be
+/// used is refused, before anything is built. The container checks that the factory kept to it.
 #[derive(Clone)]
 pub struct ComponentKind {
     name: String,
-    params: Arc<ParamsRead>,
+    params: Arc<ParamsCheck>,
+    /// The type of the parameters it takes, which its extractions read.
+    params_of: TypeKey,
+    /// How the values of each type are extracted of its params, by the type of the extraction
+    /// (`Extraction`).
+    extractions: TypeMap,
     provides: Vec<TypeKey>,
     uses: Vec<TypeKey>,
     needs: Vec<TypeKey>,
     extensions: Vec<(Face, TypeKey)>,
 }
 
-/// How the params of a component of a kind are read: as the parameters the kind declared
-/// (`ComponentKind::params`), which check their values (`Params::check`), answering the remote
-/// sides they name (`ComponentKind::reaches`).
-type ParamsRead = dyn Fn(&Value) -> ComponentResult<Vec<RemoteEndpoint>> + Send + Sync;
+/// How the params of a component of a kind are checked: read as the parameters the kind declared
+/// (`ComponentKind::params`), which check their values (`Params::check`).
+type ParamsCheck = dyn Fn(&Value) -> ComponentResult<()> + Send + Sync;
 
-/// Reads params as a `C`, answering the remote sides `endpoints` finds in them.
-fn reading<C: Params + 'static>(endpoints: fn(&C) -> Vec<&RemoteEndpoint>) -> Arc<ParamsRead> {
-    Arc::new(move |params| {
-        let read = C::read(params)?;
-        Ok(endpoints(&read).into_iter().cloned().collect())
-    })
+/// How the values of `T` are extracted of the params of a component of a kind
+/// (`ComponentKind::extracts`).
+type Extraction<T> = dyn Fn(&Value) -> ComponentResult<Vec<T>> + Send + Sync;
+
+/// Checks params by reading them as a `C`.
+fn checking<C: Params + 'static>() -> Arc<ParamsCheck> {
+    Arc::new(|params| C::read(params).map(drop).map_err(ComponentError::from))
 }
 
-/// Shown without how its params are read, which is a function.
+/// Shown without how its params are read and extracted, which are functions.
 impl Debug for ComponentKind {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("ComponentKind")
             .field("name", &self.name)
+            .field("params", &self.params_of)
+            .field("extracts", &self.extractions.names())
             .field("provides", &self.provides)
             .field("uses", &self.uses)
             .field("needs", &self.needs)
@@ -249,7 +255,7 @@ impl ComponentKind {
     /// # Errors
     /// `ComponentError::InvalidConfig`, naming the parameter, if they are not.
     pub fn check_params(&self, params: &Value) -> ComponentResult<()> {
-        (self.params)(params).map(drop)
+        (self.params)(params)
     }
 
     /// The facets it provides (`provides`).
@@ -272,19 +278,24 @@ impl ComponentKind {
         &self.extensions
     }
 
-    /// The remote sides a component of it with `params` reaches, as its parameters name them
-    /// (`reaches`): none for a kind that declares none.
+    /// The values of `T` extracted of `params`, as its declaration finds them (`extracts`): none
+    /// for a kind that declares none of `T`.
     ///
     /// # Errors
-    /// As `check_params`.
-    pub fn endpoints_of(&self, params: &Value) -> ComponentResult<Vec<RemoteEndpoint>> {
-        (self.params)(params)
+    /// As `check_params`, for a kind that declares values of `T`.
+    pub fn extracted<T: 'static>(&self, params: &Value) -> ComponentResult<Vec<T>> {
+        match self.extractions.get::<Extraction<T>>() {
+            Some(extraction) => extraction(params),
+            None => Ok(Vec::new()),
+        }
     }
 
     pub fn new(name: &str) -> Self {
         Self {
             name: name.to_string(),
-            params: reading::<NoParams>(|_| Vec::new()),
+            params: checking::<NoParams>(),
+            params_of: TypeKey::of::<NoParams>(),
+            extractions: TypeMap::empty(),
             provides: Vec::new(),
             uses: Vec::new(),
             needs: Vec::new(),
@@ -293,21 +304,40 @@ impl ComponentKind {
     }
 
     /// Declares that components of this kind take the parameters `C` (`Params`), which their
-    /// factory reads with `Params::read`, and which name no remote side. A kind that declares
-    /// none takes none. The kernel checks a component's params before anything is built.
-    pub fn params<C: Params + 'static>(self) -> Self {
-        self.reaches::<C>(|_| Vec::new())
+    /// factory reads with `Params::read`. A kind that declares none takes none. The kernel checks a
+    /// component's params before anything is built. The last declaration stands, as `declaring`
+    /// says.
+    pub fn params<C: Params + 'static>(mut self) -> Self {
+        self.declaring::<C>();
+        self
     }
 
-    /// Declares that components of this kind take the parameters `C`, as `params` does, which
-    /// name the remote sides `endpoints` finds in them: the kernel asks whether their credentials
-    /// may be used and sent there before anything is built.
-    pub fn reaches<C: Params + 'static>(
-        mut self,
-        endpoints: fn(&C) -> Vec<&RemoteEndpoint>,
-    ) -> Self {
-        self.params = reading(endpoints);
+    /// Declares that components of this kind take the parameters `C`, as `params` does, of which
+    /// `found` extracts the values of `T` (`extracted`). The last declaration stands, as
+    /// `declaring` says, and so does the last of one `T`.
+    pub fn extracts<C, T>(mut self, found: fn(&C) -> Vec<&T>) -> Self
+    where
+        C: Params + 'static,
+        T: Clone + 'static,
+    {
+        self.declaring::<C>();
+        let extraction: Arc<Extraction<T>> = Arc::new(move |params| {
+            let read = C::read(params)?;
+            Ok(found(&read).into_iter().cloned().collect())
+        });
+        self.extractions.insert(extraction);
         self
+    }
+
+    /// Takes the parameters `C`. Of others declared before, what was extracted goes with them,
+    /// since it reads them: the last declaration of the parameters stands.
+    fn declaring<C: Params + 'static>(&mut self) {
+        let of = TypeKey::of::<C>();
+        if self.params_of != of {
+            self.params = checking::<C>();
+            self.params_of = of;
+            self.extractions = TypeMap::empty();
+        }
     }
 
     /// Declares that components of this kind provide `T`.
@@ -704,5 +734,79 @@ impl ComponentContainer {
             .await?
             .get::<T>()
             .ok_or_else(|| ComponentError::not_single(TypeKey::of::<T>()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use caelumora_domain::remote::RemoteEndpoint;
+    use serde::Deserialize;
+    use serde_json::json;
+
+    /// What a kind that reaches two remote sides is configured with.
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Reaching {
+        first: RemoteEndpoint,
+        second: RemoteEndpoint,
+    }
+
+    impl Params for Reaching {}
+
+    /// The URL of each of `endpoints`, in their order.
+    fn urls(endpoints: &[RemoteEndpoint]) -> Vec<&str> {
+        endpoints.iter().map(|endpoint| endpoint.url.as_str()).collect()
+    }
+
+    /// A kind's declaration extracts the values of its type of the params, read as its parameters,
+    /// and none of another type; params that are not its parameters are refused.
+    #[test]
+    fn a_kind_extracts_the_values_of_the_type_it_declares() {
+        let kind = ComponentKind::new("reaching")
+            .extracts(|params: &Reaching| vec![&params.first, &params.second]);
+        let params = json!({ "first": { "url": "https://a.example" },
+                             "second": { "url": "https://b.example" } });
+
+        let extracted = kind.extracted::<RemoteEndpoint>(&params).unwrap();
+
+        assert_eq!(urls(&extracted), ["https://a.example", "https://b.example"], "in their order");
+        assert!(kind.extracted::<String>(&params).unwrap().is_empty(), "none of another type");
+        let missing = json!({ "first": { "url": "https://a.example" } });
+        let refused = kind.extracted::<RemoteEndpoint>(&missing);
+        assert!(matches!(refused, Err(ComponentError::InvalidConfig(_))), "{refused:?}");
+        assert!(kind.check_params(&missing).is_err(), "checked as its parameters");
+    }
+
+    /// A kind that declares no extraction of a type extracts nothing of it, without reading its
+    /// params: those it does not take are refused by `check_params` alone.
+    #[test]
+    fn a_kind_that_declares_none_extracts_nothing() {
+        let kind = ComponentKind::new("plain");
+        let untaken = json!({ "x": 1 });
+
+        let extracted = kind.extracted::<RemoteEndpoint>(&untaken).unwrap();
+
+        assert!(extracted.is_empty(), "nothing extracted: {}", extracted.len());
+        assert!(kind.check_params(&untaken).is_err(), "refused as its params");
+    }
+
+    /// The last declaration stands: one of other parameters drops what was extracted of the
+    /// earlier, and one of the same type replaces it.
+    #[test]
+    fn the_last_declaration_of_a_kind_stands() {
+        let both: fn(&Reaching) -> Vec<&RemoteEndpoint> = |p| vec![&p.first, &p.second];
+        let params = json!({ "first": { "url": "https://a.example" },
+                             "second": { "url": "https://b.example" } });
+        let replaced = ComponentKind::new("reaching")
+            .extracts(both)
+            .extracts(|params: &Reaching| vec![&params.second]);
+        let dropped = ComponentKind::new("reaching").extracts(both).params::<NoParams>();
+
+        let second = replaced.extracted::<RemoteEndpoint>(&params).unwrap();
+
+        assert_eq!(urls(&second), ["https://b.example"], "the last of one type");
+        let none = dropped.extracted::<RemoteEndpoint>(&json!({})).unwrap();
+        assert!(none.is_empty(), "with the parameters it read: {}", none.len());
     }
 }

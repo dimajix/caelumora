@@ -143,8 +143,9 @@ pub fn caelumora_api::component::ComponentImpl<T>::deref(&self) -> &T
 pub struct caelumora_api::component::ComponentKind
 impl caelumora_api::component::ComponentKind
 pub fn caelumora_api::component::ComponentKind::check_params(&self, &serde_json::value::Value) -> caelumora_api::component::ComponentResult<()>
-pub fn caelumora_api::component::ComponentKind::endpoints_of(&self, &serde_json::value::Value) -> caelumora_api::component::ComponentResult<alloc::vec::Vec<caelumora_domain::remote::RemoteEndpoint>>
 pub fn caelumora_api::component::ComponentKind::extensions(&self) -> &[(caelumora_api::component::Face, caelumora_factory::type_map::TypeKey)]
+pub fn caelumora_api::component::ComponentKind::extracted<T: 'static>(&self, &serde_json::value::Value) -> caelumora_api::component::ComponentResult<alloc::vec::Vec<T>>
+pub fn caelumora_api::component::ComponentKind::extracts<C, T>(self, fn(&C) -> alloc::vec::Vec<&T>) -> Self where C: caelumora_factory::params::Params + 'static, T: core::clone::Clone + 'static
 pub fn caelumora_api::component::ComponentKind::name(&self) -> &str
 pub fn caelumora_api::component::ComponentKind::needed(&self) -> &[caelumora_factory::type_map::TypeKey]
 pub fn caelumora_api::component::ComponentKind::needs<T: ?core::marker::Sized + 'static>(self) -> Self
@@ -152,7 +153,6 @@ pub fn caelumora_api::component::ComponentKind::new(&str) -> Self
 pub fn caelumora_api::component::ComponentKind::params<C: caelumora_factory::params::Params + 'static>(self) -> Self
 pub fn caelumora_api::component::ComponentKind::provided(&self) -> &[caelumora_factory::type_map::TypeKey]
 pub fn caelumora_api::component::ComponentKind::provides<T: ?core::marker::Sized + 'static>(self) -> Self
-pub fn caelumora_api::component::ComponentKind::reaches<C: caelumora_factory::params::Params + 'static>(self, fn(&C) -> alloc::vec::Vec<&caelumora_domain::remote::RemoteEndpoint>) -> Self
 pub fn caelumora_api::component::ComponentKind::reads<T: ?core::marker::Sized + 'static>(self) -> Self
 pub fn caelumora_api::component::ComponentKind::used(&self) -> &[caelumora_factory::type_map::TypeKey]
 pub fn caelumora_api::component::ComponentKind::uses<T: ?core::marker::Sized + 'static>(self) -> Self

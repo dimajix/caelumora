@@ -453,10 +453,10 @@ An agent's views are built per piece of work, with the agent's place, and handed
 - **Whoever names a `ref` may read it.** The creator of a channel is not necessarily its owner; the
   component bundles they name are read in their name too, before the verb, as their own request
   (`ComponentBuilder::require_acceptable`).
-- **Whoever names a secret may use it** (issue [310](../issues/310-secrets-have-no-owner.md)):
-  the credential of a remote side a component's kind declares (`ComponentKind::reaches`) is
-  asked in the writer's name before the verb, with the `ref`s that bring it, and again in C or A
-  as it is built - without reading it, before anything is built.
+- **Whoever names a secret may use it** (issue [310](../issues/310-secrets-have-no-owner.md)): the
+  credential of a remote side a component's kind declares (`ComponentKind::extracts`) is asked in
+  the writer's name before the verb, with the `ref`s that bring it, and again in C or A as it is
+  built - without reading it, before anything is built.
 - **Components nobody asks for are refused, not built** (issue
   [337](../issues/337-components-nobody-asks-for.md)): a container accepts only what its owner
   asks for and what that needs, and refuses the rest before anything is built in C - a tool in a

@@ -295,7 +295,7 @@ impl ModelProfileProvider for A2aAgent {
 pub fn register(registry: &mut LibraryComponents<'_>) -> Result<(), RegisteredTwice> {
     registry.register(
         ComponentKind::new(A2A_AGENT_KIND)
-            .reaches(|params: &A2aAgentParams| vec![&params.endpoint])
+            .extracts(|params: &A2aAgentParams| vec![&params.endpoint])
             .provides::<dyn ExternalAgent>()
             .provides::<dyn ModelProfileProvider>()
             .uses::<PromptCatalogue>(),

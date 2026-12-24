@@ -155,14 +155,14 @@ Components are wired the way Spring Boot wires beans.
     [PLUGINS.md](PLUGINS.md#what-a-system-service-offers-an-agents-work)). A kernel in which a
     declared one is bound by no plugin is not built; unlike `uses` and `needs`, it refuses nothing
     to a component that did not declare it.
-*   **A kind declares the remote sides its parameters name** (`ComponentKind::reaches`, the
-    `RemoteEndpoint`s among them, [Remote endpoints](#remote-endpoints)): the `ComponentBuilder`
-    reads them with the parameters (`ComponentKind::endpoints_of`) and asks whether their
-    credentials may be used and sent there - where a configuration is written, in the writer's
-    name, and where it is built, in its owner's (issue 310). The parameters (`Params`) say what a
-    valid value is, the kind what it means. A kind that reaches one and does not declare it is
-    asked as its credential is read alone, and so is the default of a single, which is
-    built as it is first asked for and only the operator configures.
+*   **A kind declares the remote sides its parameters name** (`ComponentKind::extracts`, the
+    `RemoteEndpoint`s among them, [Remote endpoints](#remote-endpoints)): the `ComponentBuilder` has
+    them extracted of the parameters (`ComponentKind::extracted`) and asks whether their credentials
+    may be used and sent there - where a configuration is written, in the writer's name, and where
+    it is built, in its owner's (issue 310). The parameters (`Params`) say what a valid value is,
+    the kind what it means. A kind that reaches one and does not declare it is asked as its
+    credential is read alone, and so is the default of a single, which is built as it is first asked
+    for and only the operator configures.
 *   **A component asks for what it needs, by type** (`context.all::<dyn PromptProvider>()`, or
     `one`). This builds the components that provide the facet on demand, recursively, and returns
     every *other* one in the order of the configuration.
@@ -307,9 +307,9 @@ personalities:                   # of the seed
 ### Parameters
 
 A kind declares the parameters it takes as one struct (`ComponentKind::params`, or
-`ComponentKind::reaches` for parameters that name a remote side), which implements `Params` and
-which its factory reads with `Params::read`; a kind that declares none takes none.
-The `ComponentBuilder` reads a component's params as its kind's struct before a container builds
+`ComponentKind::extracts` for parameters that name a remote side), which implements `Params` and
+which its factory reads with `Params::read`; a kind that declares none takes none. The
+`ComponentBuilder` reads a component's params as its kind's struct before a container builds
 anything - of a component a `ref` brings too, and of one that builds on a default, with the
 default's params merged -, the registry the defaults of the singles as they are set, and each has
 the struct check its values (`Params::check`): a parameter misspelt, set on the wrong component or
@@ -483,8 +483,8 @@ Components follow one convention:
     `check` in `register`, which translates what `new` reports with `?`.
 *   **Params:** what a kind takes is a struct named after the kind with `Params`
     (`CompactionParams`, `WorkspaceParams`), `#[serde(deny_unknown_fields)]`, declared with
-    `ComponentKind::params`, or `reaches` where it names a remote side; it implements `Params`,
-    and a check beyond its fields' types is its `Params::check` (`CompactionParams`), which
+    `ComponentKind::params`, or `extracts` where it names a remote side; it implements `Params`, and
+    a check beyond its fields' types is its `Params::check` (`CompactionParams`), which
     `Params::read` runs. Prompt providers that take only their position share `PositionParams`.
     `…Config` is what the configuration file holds - a section or a backend (`ArtifactsConfig`,
     `OllamaModelConfig`) -, never what a component's `params` hold.
@@ -508,9 +508,9 @@ How each registers its kinds, and what of the kernel such a kind may use, is in
 
 A component that talks to a remote system names it in its `params` as `endpoint`, the same
 `RemoteEndpoint` for every one of them - and so does a storage of workspaces reached over the
-network (`workspaces` in [CONFIGURATION.md](CONFIGURATION.md)). The name is a convention for
-whoever writes a configuration; the kernel learns what a component reaches from its kind, which
-says where its parameters name it (`ComponentKind::reaches`):
+network (`workspaces` in [CONFIGURATION.md](CONFIGURATION.md)). The name is a convention for whoever
+writes a configuration; the kernel learns what a component reaches from its kind, which extracts it
+of its parameters (`ComponentKind::extracts`):
 
 ```yaml
 endpoint:
@@ -529,7 +529,7 @@ without it, the component says. So does it for `refresh_secs`: how long what it 
 side - an MCP server's tools, an A2A agent's card - is kept before it is read again. That is read
 when it is first needed, in the name of whoever needs it, never while the component is built, and a
 read that fails is not kept (`ExpiringCache`, issue 126). A kind whose components reach their
-endpoint declares it (`ComponentKind::reaches`), so that whether its credential may be used and
+endpoint declares it (`ComponentKind::extracts`), so that whether its credential may be used and
 sent there is asked before anything is built, where the configuration is written and where it is
 built, without reading it. An unknown field is refused, and so is a `url` that is no `http` or
 `https` URL, as the `params` are read and without naming it. In messages the endpoint is shown

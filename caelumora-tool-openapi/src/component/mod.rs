@@ -206,7 +206,7 @@ pub(crate) fn register(registry: &mut LibraryComponents<'_>) -> Result<(), Regis
     registry.register_async(
         writing_for_the_model(
             ComponentKind::new(OPENAPI_SERVER_KIND)
-                .reaches(|params: &OpenApiServerParams| vec![&params.endpoint])
+                .extracts(|params: &OpenApiServerParams| vec![&params.endpoint])
                 .provides::<dyn ToolProvider>(),
         ),
         |descriptor, context| async move {

@@ -9,6 +9,7 @@ use caelumora_api::component::{
     ComponentContainer, ComponentError, ComponentKind, ComponentResult,
 };
 use caelumora_domain::component::{ComponentBundle, ComponentConfig, ComponentDescriptor};
+use caelumora_domain::remote::RemoteEndpoint;
 use caelumora_domain::scope::Scope;
 use caelumora_domain::type_map::TypeKey;
 use caelumora_domain::value::name::{Name, ScopedName};
@@ -256,11 +257,11 @@ impl ComponentBuilder {
         Ok(())
     }
 
-    /// Whether the credential of every remote side the params of a component of `planned` name
-    /// (`ComponentKind::endpoints_of`) may be used in the name `context` and sent there (issue
-    /// 310): for whoever writes a configuration, before the verb, and for its owner as it is built.
-    /// The default of a single, built as it is first asked for and not planned, is asked only as
-    /// its credential is read: the operator configures one, or the code of a kind of owner.
+    /// Whether the credential of every remote side extracted of the params of a component of
+    /// `planned` (`ComponentKind::extracted`) may be used in the name `context` and sent there: for
+    /// whoever writes a configuration, before the verb, and for its owner as it is built. The
+    /// default of a single, built as it is first asked for and not planned, is asked only as its
+    /// credential is read: the operator configures one, or the code of a kind of owner.
     ///
     /// # Errors
     /// `ComponentError::Secret` for the first whose credential may not, or whose vault is not
@@ -277,7 +278,7 @@ impl ComponentBuilder {
             // (`require_params`).
             let Some(kind) = self.registry.kind(&descriptor.kind) else { continue };
             let checked = async {
-                for endpoint in kind.endpoints_of(&descriptor.params)? {
+                for endpoint in kind.extracted::<RemoteEndpoint>(&descriptor.params)? {
                     endpoint.require_usable(&secrets).await?;
                 }
                 Ok(())
@@ -1182,8 +1183,8 @@ mod tests {
         );
     }
 
-    /// What a kind that reaches a remote side is configured with: where it reaches it, under a
-    /// name of its own - its kind says which they name (`ComponentKind::reaches`).
+    /// What a kind that reaches a remote side is configured with: where it reaches it, under a name
+    /// of its own - its kind extracts it (`ComponentKind::extracts`).
     #[derive(Deserialize)]
     struct Reaching {
         server: RemoteEndpoint,
@@ -1203,7 +1204,7 @@ mod tests {
         registry
             .register(
                 ComponentKind::new("reaching")
-                    .reaches(|params: &Reaching| vec![&params.server])
+                    .extracts(|params: &Reaching| vec![&params.server])
                     .provides::<dyn Marker>(),
                 move |_, _| {
                     counted.fetch_add(1, Ordering::SeqCst);
