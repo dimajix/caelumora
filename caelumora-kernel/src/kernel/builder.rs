@@ -10,7 +10,7 @@ use super::directories::WorkDirectories;
 use super::extension::Extensions;
 use super::Kernel;
 use crate::backend::brought;
-use crate::component::ComponentRegistry;
+use crate::component::{ComponentFactories, ComponentRegistry};
 use crate::dependent::{KeepsBehind, SessionChannels, States};
 use crate::library::ForLibrary;
 use crate::lock;
@@ -47,7 +47,7 @@ use caelumora_domain::component::{ComponentBundle, ComponentConfig};
 use caelumora_domain::config::{AppConfig, BackendConfig};
 use caelumora_domain::project::Project;
 use caelumora_domain::prompt_catalogue::{
-    PromptCatalogue, DEFAULT_VARIANT, KERNEL, KERNEL_PROMPTS,
+    NamespaceTexts, PromptCatalogue, DEFAULT_VARIANT, KERNEL, KERNEL_PROMPTS,
 };
 use caelumora_domain::scope::{Scoped, ScopedField};
 use caelumora_domain::session::Session;
@@ -266,18 +266,21 @@ impl<'w> KernelBuilder<'w> {
     /// replace built-in defaults of facets of which an agent has one (`component_defaults`), what
     /// the system restricts of tool calls (`approvals`), what a message may carry (`attachments`)
     /// and the sections of the plugins and the libraries. The component kinds agents and sessions
-    /// are built from are the kernel's own (`session::register_all`); a plugin adds its own, and a
-    /// test stand-ins, such as a model of its own, through `components`. Their configurations are
-    /// built by the `ComponentBuilder`, over the registry once the kernel is built. Of the backends
-    /// `wiring` hands the service `kernel`, it makes what tells the directories beside the entity
-    /// store it names, where its type has it, and what the services of the plugins are served by
-    /// (`make_named`).
+    /// are built from are the kernel's own (`session::register_all`); a plugin of the microkernel
+    /// brings its own (`ComponentFactories`), as it brings its texts (`NamespaceTexts`), a plugin
+    /// of the kernel adds its own, and a test stand-ins, such as a model of its own, through
+    /// `components`. Their configurations are built by the `ComponentBuilder`, over the registry
+    /// once the kernel is built. Of the backends `wiring` hands the service `kernel`, it makes what
+    /// tells the directories beside the entity store it names, where its type has it, and what the
+    /// services of the plugins are served by (`make_named`).
     ///
     /// # Errors
     /// `Undeclared` or `Uncollected` if `wiring` is not of a service that declares it uses these
-    /// services and collects the factories of the backends it makes, as the service `kernel` does;
-    /// if a store of the kernel's kinds cannot be opened, or what tells the directories cannot be
-    /// made; if a plugin of the platform brings a type of backend registered already.
+    /// services and collects the factories of the backends it makes, the component kinds and the
+    /// texts, as the service `kernel` does; if a plugin of the microkernel brings a kind registered
+    /// already or texts that cannot be added; if a store of the kernel's kinds cannot be opened, or
+    /// what tells the directories cannot be made; if a plugin of the platform brings a type of
+    /// backend registered already.
     #[expect(clippy::too_many_lines, reason = "to be split, longer since rustfmt (issue 490)")]
     pub fn new(config: &AppConfig, wiring: &'w Wiring<'w>) -> Result<Self> {
         let persistence = wiring.get::<Persistence>()?.as_ref().clone();
@@ -341,11 +344,14 @@ impl<'w> KernelBuilder<'w> {
         for service in kernel_services {
             services.insert(service.key(), service, Origin::Kernel)?;
         }
-        // The kernel's texts, before any plugin adds its own.
+        // The kernel's texts and kinds, then what the plugins of the microkernel bring, before any
+        // plugin of the kernel adds its own.
         let mut prompts = PromptCatalogue::new();
         prompts.add(KERNEL, KERNEL_PROMPTS)?;
+        prompts.collect(&wiring.collected::<NamespaceTexts>()?)?;
         let mut component_registry = ComponentRegistry::default();
         session::register_all(&mut component_registry)?;
+        component_registry.collect(&wiring.collected::<dyn ComponentFactories>()?)?;
         let extensions = Self::kernel_extensions(directories)?;
         Ok(Self {
             persistence,

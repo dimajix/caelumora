@@ -21,18 +21,20 @@ turn is in [AGENT-TURN.md](AGENT-TURN.md).
     the facets it provides and those of others it needs, and the singles with their defaults. It is
     filled while the kernel is built and only read once it is, and the kernel provides it then
     (`Kernel::component_registry`). The `KernelBuilder` registers the kernel's own kinds
-    (`session::register_all`) and applies `component_defaults`; a plugin registers its kinds in it
-    (`KernelBuilder::components`), a library through a `LibraryComponents`, and a test its own
-    before the plugins (`TestKernel::components`). The registry keeps who registered each kind and
-    declared each single, so that a library's are known as such (issue 516). A kind is registered
-    under its name once, and a single declared once: one registered or declared again - by a plugin,
-    a library, the kernel or a test alike - is refused at once and the first kept, as everything
-    registered is (see [PLUGINS.md](PLUGINS.md#what-a-plugin-is)). A test's kernel registers a model
-    that is not to be asked after its plugins and libraries, where none of them declares one. A test
-    that builds components without a kernel starts from `caelumora_kernel::testing::test_registry`,
-    or the agents' `caelumora_agent_internal::testing::test_registry`, with a model that is not to
-    be asked as the default, and builds them with `caelumora_components::testing::builder_of`, which
-    a plugin and a library name as `caelumora_kernel::component::testing::builder_of`.
+    (`session::register_all`) and applies `component_defaults`; a plugin of the microkernel brings
+    its kinds (`ComponentFactories`), which the kernel collects after its own, a plugin of the
+    kernel registers its kinds in it (`KernelBuilder::components`), a library through a
+    `LibraryComponents`, and a test its own before the plugins of the kernel
+    (`TestKernel::components`). The registry keeps who registered each kind and declared each
+    single, so that a library's are known as such (issue 516). A kind is registered under its name
+    once, and a single declared once: one registered or declared again - by a plugin, a library, the
+    kernel or a test alike - is refused at once and the first kept, as everything registered is (see
+    [PLUGINS.md](PLUGINS.md#what-a-plugin-is)). A test's kernel registers a model that is not to be
+    asked after its plugins and libraries, where none of them declares one. A test that builds
+    components without a kernel starts from `caelumora_kernel::testing::test_registry`, or the
+    agents' `caelumora_agent_internal::testing::test_registry`, with a model that is not to be asked
+    as the default, and builds them with `caelumora_components::testing::builder_of`, which a plugin
+    and a library name as `caelumora_kernel::component::testing::builder_of`.
 *   **`ComponentPlan`** is a configuration planned against the registry and checked before anything
     is built: each entry resolved to what it stands for, a `ref` to the components of the bundle it
     names (`Bundles`), with their ids, kinds, singles and params, and what its owner asks for. The

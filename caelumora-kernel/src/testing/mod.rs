@@ -402,9 +402,10 @@ pub struct TestKernel {
     pub memberships: Binding<dyn Memberships>,
     /// The default configuration.
     pub config: AppConfig,
-    /// Registers the component kinds of the test beside the built-in ones, before the plugins
-    /// register theirs; none. After the plugins and the libraries, a model that is not to be asked
-    /// is registered where none of them declares one (`with_unasked_language_model`).
+    /// Registers the component kinds of the test beside the built-in ones and those the plugins of
+    /// the microkernel bring, before the plugins of the kernel register theirs; none. After the
+    /// plugins and the libraries, a model that is not to be asked is registered where none of them
+    /// declares one (`with_unasked_language_model`).
     pub components: Registering,
     /// None.
     pub plugins: Vec<Arc<dyn Plugin>>,

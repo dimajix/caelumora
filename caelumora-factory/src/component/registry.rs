@@ -6,8 +6,8 @@
 
 use super::{
     async_factory, factory, ComponentConfig, ComponentContext, ComponentDescriptor, ComponentError,
-    ComponentFacets, ComponentFactory, ComponentGraph, ComponentKind, ComponentKinds,
-    ComponentResult, Face, LibraryComponents, Services,
+    ComponentFacets, ComponentFactories, ComponentFactory, ComponentGraph, ComponentKind,
+    ComponentKinds, ComponentResult, Face, LibraryComponents, Services,
 };
 use crate::error::RegisteredTwice;
 use crate::registration::{Origin, Registrations};
@@ -160,6 +160,24 @@ impl ComponentRegistry {
     /// kernel the test (`KernelBuilder::registering_as`).
     pub fn registering(&mut self, origin: Origin) {
         self.origin = origin;
+    }
+
+    /// Registers what each of `collected` brings, each as the plugin it names, in their order; what
+    /// is registered after it is of whoever registered before.
+    ///
+    /// # Errors
+    /// As `ComponentFactories::register`: what is registered first is kept.
+    pub fn collect(
+        &mut self,
+        collected: &[(&'static str, Arc<dyn ComponentFactories>)],
+    ) -> Result<(), RegisteredTwice> {
+        let before = self.origin;
+        let registered = collected.iter().try_for_each(|(plugin, kinds)| {
+            self.registering(Origin::Plugin(plugin));
+            kinds.register(&mut self.library_components())
+        });
+        self.origin = before;
+        registered
     }
 
     /// The facets built for containers that ask for `asked`: those, and what the kinds that are no
@@ -620,5 +638,38 @@ mod tests {
             "{refused}"
         );
         assert!(registry.kind("part").is_some_and(|kind| !kind.provided().is_empty()), "the first");
+    }
+
+    /// The kind `part` of no facet, as a plugin brings it.
+    struct Part;
+
+    impl ComponentFactories for Part {
+        fn register(&self, kinds: &mut LibraryComponents<'_>) -> Result<(), RegisteredTwice> {
+            kinds.register(ComponentKind::new("part"), |_, _| unreachable!("never built"))
+        }
+    }
+
+    /// What plugins bring is collected as theirs, in their order: a kind the first brought is
+    /// refused of the second, naming both, and what is registered afterwards is of whoever
+    /// registered before.
+    #[test]
+    fn what_plugins_bring_is_collected_as_theirs_in_their_order() {
+        let mut registry = ComponentRegistry::default();
+        let brought: Vec<(&'static str, Arc<dyn ComponentFactories>)> =
+            vec![("first", Arc::new(Part)), ("second", Arc::new(Part))];
+        let refused = registry.collect(&brought).expect_err("brought twice").to_string();
+        assert_eq!(
+            refused,
+            "The component kind 'part' is registered by the plugin first and again by the plugin \
+             second",
+            "{refused}"
+        );
+        let refused = registry.collect(&brought[..1]).expect_err("brought again").to_string();
+        assert!(refused.contains("again by the plugin first"), "{refused}");
+        let refused = registry
+            .register(ComponentKind::new("part"), |_, _| unreachable!("never registered"))
+            .expect_err("registered after them")
+            .to_string();
+        assert!(refused.ends_with("again by the kernel"), "{refused}");
     }
 }

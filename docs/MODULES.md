@@ -230,7 +230,7 @@ is in [ARCHITECTURE.md](ARCHITECTURE.md#crates). A file whose line is empty has 
 | File | Responsibility |
 |---|---|
 | `caelumora-decision/src/lib.rs` | Choosing by a decision model (issue 403): the component kind `decision_policy`, a `ResponderPolicy` that asks one of the decision models the platform offers which agents should respond to a message (`policy`), and the plugin that registers it (`plugin`). |
-| `caelumora-decision/src/plugin.rs` | How choosing by a decision model is joined to the kernel (issue 403): by the component kind `decision_policy`. |
+| `caelumora-decision/src/plugin.rs` | How choosing by a decision model is joined to a program: as a plugin of the microkernel that brings the component kind `decision_policy` and its texts. |
 | `caelumora-decision/src/policy.rs` | The `decision_policy` component (issue 403): a `ResponderPolicy` that asks a decision model which of the candidates should respond to what was said, by what it says and by how each candidate is introduced. |
 
 ## caelumora-domain

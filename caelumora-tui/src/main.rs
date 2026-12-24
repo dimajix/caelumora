@@ -208,14 +208,14 @@ fn plugins() -> Vec<Arc<dyn Plugin>> {
         Arc::new(NotesPlugin),
         Arc::new(SubAgentsPlugin),
         Arc::new(ModelPlugin),
-        Arc::new(DecisionPlugin),
     ]
 }
 
-/// The plugins of the microkernel that bring backends alone, of the kernel's services and the
-/// models'.
+/// The plugins of the microkernel that bring what the services collect alone: backends of the
+/// kernel's services and of the models', component kinds and texts.
 fn platform() -> Vec<Arc<dyn microkernel::Plugin>> {
     vec![
+        Arc::new(DecisionPlugin),
         Arc::new(OpenTerminalPlugin),
         Arc::new(OllamaModelPlugin),
         Arc::new(ComfyUiModelPlugin),

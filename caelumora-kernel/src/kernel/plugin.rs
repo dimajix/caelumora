@@ -2,7 +2,7 @@
 
 use super::{provided, Kernel, KernelBuilder};
 use crate::backend::brought;
-use crate::component::ComponentRegistry;
+use crate::component::{ComponentFactories, ComponentRegistry};
 use crate::plugin::Plugin;
 use anyhow::Result;
 use async_trait::async_trait;
@@ -15,6 +15,7 @@ use caelumora_domain::agent::{Agent, Personality};
 use caelumora_domain::component::ComponentBundle;
 use caelumora_domain::config::AppConfig;
 use caelumora_domain::project::Project;
+use caelumora_domain::prompt_catalogue::NamespaceTexts;
 use caelumora_domain::template::SessionTemplate;
 use caelumora_domain::workspace::Workspace;
 use caelumora_entity::dependent::Dependent;
@@ -158,9 +159,10 @@ fn kernel(composition: &Arc<Composition>) -> ServiceDecl {
 }
 
 /// The service `kernel`, made by `factory`, with what it uses, collects and provides: the services
-/// the kernel is made of, the backends of what it serves, what `plugins` declare beside them, what
-/// its builder provides to the services beside the kernel (`provided`), and the registry of the
-/// kinds of components, which the kernel provides once it is built.
+/// the kernel is made of, the backends of what it serves, the component kinds and the texts the
+/// plugins of the microkernel bring, what `plugins` declare beside them, what its builder provides
+/// to the services beside the kernel (`provided`), and the registry of the kinds of components,
+/// which the kernel provides once it is built.
 pub(crate) fn kernel_service(
     plugins: &[Arc<dyn Plugin>],
     factory: impl Fn(&Wiring<'_>) -> Result<Provided, WiringError> + Send + Sync + 'static,
@@ -187,6 +189,8 @@ pub(crate) fn kernel_service(
         .uses::<SessionLeases>()
         .uses::<NamedBackends<dyn ContentStorage>>()
         .collects::<dyn BackendFactories<dyn StoreDirectories>>()
+        .collects::<dyn ComponentFactories>()
+        .collects::<NamespaceTexts>()
         .provides::<dyn Dependent<Agent>>(Reach::SERVICES)
         .provides::<dyn ScopeHolders>(Reach::SERVICES)
         .provides::<ComponentRegistry>(Reach::SERVICES);

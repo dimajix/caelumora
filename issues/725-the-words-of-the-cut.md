@@ -86,3 +86,7 @@ The words, as proposed (to be settled in the work, each with its glossary entry)
 
 - 2026-12-24 — Opened as point 8 of epic 692, with the decisions of *Considerations*: trust in
   place of circle, and library as a crate of no particular role or trust.
+- 2026-12-24 — With step 1 of [727](727-the-kernels-plugins-into-plugins-of-the-microkernel.md),
+  `LibraryComponents` is handed to the plugins of the platform too, for the kinds they bring
+  (`ComponentFactories`): it is renamed with the words, beside the kernel's `Plugin` and `Library`
+  traits and `LibraryBuilder` of *Collisions*.

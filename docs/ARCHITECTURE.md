@@ -44,7 +44,7 @@ sentence each, are in [MODULES.md](MODULES.md).
 | `caelumora-web-ui` | The browser frontend (React, TypeScript). See [WEB-UI.md](WEB-UI.md). |
 | `caelumora-logging` | The one setup of the `tracing` subscriber, from `AppConfig::logging`. |
 | `caelumora-skills`, `-artifacts`, `-memory`, `-notes` | Plugins with a library beside them, cut into layers by Cargo features: a kind with its manager, views, routes and components. See [SKILLS.md](SKILLS.md), [TOOLS.md](TOOLS.md#artifacts), [MEMORY.md](MEMORY.md). |
-| `caelumora-subagents`, `-decision` | Plugins that bring one component: a session's sub-agents ([COMMANDS.md](COMMANDS.md#sub-agents)), a channel's `decision_policy` ([CHANNELS.md](CHANNELS.md#choosing-by-what-was-said)). |
+| `caelumora-subagents`, `-decision` | Plugins that bring one component: a session's sub-agents ([COMMANDS.md](COMMANDS.md#sub-agents)), a channel's `decision_policy` ([CHANNELS.md](CHANNELS.md#choosing-by-what-was-said)) with its texts, the second a plugin of the microkernel. |
 | `caelumora-model`, `-model-ollama`, `-model-comfyui`, `-model-systemone` | The models the platform offers (language, image, decision) as a plugin, and their backends as plugins of the microkernel. See [CONFIGURATION.md](CONFIGURATION.md#the-model). |
 | `caelumora-store-json`, `-store-home`, `-store-postgres`, `-open-terminal` | Plugins of the microkernel that bring backends alone: of the stores ([STORAGE.md](STORAGE.md)), of the storages of content ([STORAGE.md](STORAGE.md#content)) and of the storages of workspaces ([WORKSPACE.md](WORKSPACE.md#storages)). |
 | `caelumora-tool-*`, `-a2a`, `-compaction`, `-functions` | Libraries that bring component kinds alone: tools, external agents, compaction, functions. See [TOOLS.md](TOOLS.md), [AGENT-TURN.md](AGENT-TURN.md#compaction). |
@@ -75,28 +75,29 @@ provide it, and it is handed to that service alone, its collector (`Wiring::coll
 interface has one provider and is handed to any number of services and frontends, as its reach
 admits. One a service **binds** is handed to it as a `Binding`, bound once the provider is made,
 which may be made of the service: the one cycle between services there may be, declared. Any number
-of services may bind one interface. Until its provider is made, the binding is bound to nothing. The
-crate of an interface implements it for its binding, answering while it is unbound so that nothing
-is granted or left behind (the memberships in `caelumora-security`, the dependents and the holders
-of scopes in `caelumora-entity`). `build` refuses a use or a binding no service provides, one whose
-reach does not admit its client, an extension point another service uses, collects or binds too, and
-services that use each other, before any is made; then it makes each after those it uses and the
-providers of what it collects, without waiting, and refuses a factory that asks for what it did not
-declare. `open` opens what the services open (`Opens`), in the same order, and only the running
-`Microkernel` builds a **frontend**, which declares what it uses as a service does.
+of services may bind one interface. The crate of an interface implements it for its binding,
+answering while it is unbound, before its provider is made, so that nothing is granted or left
+behind (the memberships in `caelumora-security`, the dependents and the holders of scopes in
+`caelumora-entity`). `build` refuses a use or a binding no service provides, one whose reach does
+not admit its client, an extension point another service uses, collects or binds too, and services
+that use each other, before any is made; then it makes each after those it uses and the providers of
+what it collects, without waiting, and refuses a factory that asks for what it did not declare.
+`open` opens what the services open (`Opens`), in the same order, and only the running `Microkernel`
+builds a **frontend**, which declares what it uses as a service does.
 
-The services of today are the policies, which bind the memberships of the groups (`PoliciesPlugin`),
-the event bus (`EventsPlugin`), the locks, the secrets (`SecretsPlugin`), the stores, which open
-their backends (`StorePlugin`), the users (`UsersPlugin`), the groups, which provide the memberships
-(`GroupsPlugin`), the agents, which bind the dependents of agents and the holders of scopes
+The services of today are the policies, which bind the groups' memberships (`PoliciesPlugin`), the
+event bus (`EventsPlugin`), the locks, the secrets (`SecretsPlugin`), the stores, which open their
+backends (`StorePlugin`), the users (`UsersPlugin`), the groups, which provide the memberships
+(`GroupsPlugin`), the agents, which bind their dependents and the holders of scopes
 (`AgentsPlugin`), the projects (`ProjectsPlugin`), the session templates (`TemplatesPlugin`), the
-components, which bind the kinds of components (`ComponentsPlugin`), the workspaces, which bind the
-holders of scopes (`WorkspacesPlugin`), the content (`ContentPlugin`), the kernel, which loads its
-seed as it opens and provides what the agents, the components and the workspaces bind
-(`KernelPlugin`), and those of the plugins that bring backends of them, which provide their
-factories to the service they serve (`BackendFactories`). The kernel reaches the frontends alone.
-Its plugins and libraries register with the `KernelBuilder`. Which crate leaves the kernel as a
-service of its own, and when, is epic [692](../issues/692-epic-a-service-architecture.md).
+components, which bind their kinds (`ComponentsPlugin`), the workspaces, which bind the holders of
+scopes (`WorkspacesPlugin`), the content (`ContentPlugin`), the kernel, which loads its seed as it
+opens and provides what the agents, the components and the workspaces bind (`KernelPlugin`), and
+those of the plugins that bring backends, which provide their factories to the service they serve
+(`BackendFactories`), or kinds and texts to the kernel (`decision`: `ComponentFactories`,
+`NamespaceTexts`). The kernel reaches the frontends alone. Its plugins and libraries register with
+the `KernelBuilder`. What leaves the kernel, and when, is epic
+[692](../issues/692-epic-a-service-architecture.md).
 
 ## Plugins
 

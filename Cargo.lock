@@ -707,11 +707,11 @@ dependencies = [
 name = "caelumora-decision"
 version = "0.1.0"
 dependencies = [
- "anyhow",
  "async-trait",
  "caelumora-api",
  "caelumora-domain",
  "caelumora-kernel",
+ "caelumora-microkernel",
  "caelumora-model",
  "caelumora-security",
  "caelumora-store",

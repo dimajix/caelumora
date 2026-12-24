@@ -96,3 +96,13 @@ sessions service, the end of 696.
 - **2026-12-24** — Opened as the step of [696](696-the-subjects-into-crates-of-their-own.md) that
   the texts ([715](715-the-texts-into-a-service-of-their-own.md)) and the seed wait on, after
   [726](726-the-workspaces-into-a-service-of-their-own.md).
+- **2026-12-24** — The maintainer agreed with the plan: one step per crate, each bringing the
+  extension points it needs first; the configuration's sections handed by the program, and the
+  libraries plugins of the microkernel in the step before the last, with the circle of the agent
+  side.
+- **2026-12-24** — Step 1 done: `caelumora-decision` is a plugin of the microkernel. Its service
+  offers its component kinds (`ComponentFactories`) and its texts (`NamespaceTexts`), which the
+  kernel collects for now, after its own (`ComponentRegistry::collect`, `PromptCatalogue::collect`,
+  whose error names the plugin). A plugin registers its kinds through `LibraryComponents`, as a
+  library does, never the whole registry. The registry stays bound by the service `components`
+  until it collects the kinds itself.

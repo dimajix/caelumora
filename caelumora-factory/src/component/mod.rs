@@ -2,12 +2,13 @@
 //! factory and the parameters it takes, and what a component is built with and held as.
 //!
 //! A kind is registered with its factory (`ComponentKind`, `ComponentFactory`), a library's through
-//! `LibraryComponents`, and its components are written down (`ComponentConfig`). The registry holds
-//! the kinds and the singles with their defaults (`ComponentRegistry`). A configuration is planned
-//! and checked against them (`ComponentPlan`), the bundles its `ref`s name given by `Bundles`, and
-//! the graph builds a plan on demand: a component is built with a `ComponentContext`, its owner
-//! holds the graph as a `ComponentContainer` and is handed a built component as one of its facets
-//! (`ComponentImpl`). What building one fails with is a `ComponentError`.
+//! `LibraryComponents`, the kinds a plugin of the platform brings as `ComponentFactories`, and its
+//! components are written down (`ComponentConfig`). The registry holds the kinds and the singles
+//! with their defaults (`ComponentRegistry`). A configuration is planned and checked against them
+//! (`ComponentPlan`), the bundles its `ref`s name given by `Bundles`, and the graph builds a plan
+//! on demand: a component is built with a `ComponentContext`, its owner holds the graph as a
+//! `ComponentContainer` and is handed a built component as one of its facets (`ComponentImpl`).
+//! What building one fails with is a `ComponentError`.
 //!
 //! Components are wired the way Spring Boot wires beans: a component kind declares, when it is
 //! registered, which facets it provides; what a component needs, its factory asks its context for
@@ -447,19 +448,30 @@ pub trait ComponentKinds {
     ) -> Result<(), RegisteredTwice>;
 }
 
-/// The component kinds a library registers (issue 516), typed over the kernel's registration
-/// (`ComponentKinds`). A library is handed it, never the registry (`LibraryBuilder::components`).
+/// The component kinds a plugin of the platform brings, each with its factory: what it provides to
+/// the service that collects them, which registers them (`ComponentRegistry::collect`).
+pub trait ComponentFactories: Send + Sync {
+    /// Registers each with `kinds`.
+    ///
+    /// # Errors
+    /// `RegisteredTwice` if one is of a name registered already, or a single is declared again.
+    fn register(&self, kinds: &mut LibraryComponents<'_>) -> Result<(), RegisteredTwice>;
+}
+
+/// The component kinds a library or a plugin of the platform registers, typed over the registration
+/// of the registry (`ComponentKinds`): a library is handed it, never the registry
+/// (`LibraryBuilder::components`), and so is a plugin of the platform for its `ComponentFactories`.
 pub struct LibraryComponents<'a> {
     kinds: Box<dyn ComponentKinds + 'a>,
 }
 
 impl<'a> LibraryComponents<'a> {
-    /// The kinds a library registers through `kinds`.
+    /// The kinds registered through `kinds`.
     pub fn new(kinds: Box<dyn ComponentKinds + 'a>) -> Self {
         Self { kinds }
     }
 
-    /// Registers `kind`, a library's, with a factory that builds without waiting.
+    /// Registers `kind` with a factory that builds without waiting.
     ///
     /// # Errors
     /// As `ComponentKinds::register`.
@@ -473,7 +485,7 @@ impl<'a> LibraryComponents<'a> {
         self.kinds.register(kind, factory(build))
     }
 
-    /// Registers `kind`, a library's, with a factory that waits.
+    /// Registers `kind` with a factory that waits.
     ///
     /// # Errors
     /// As `ComponentKinds::register`.
@@ -489,7 +501,7 @@ impl<'a> LibraryComponents<'a> {
         self.kinds.register(kind, async_factory(build))
     }
 
-    /// Makes `T` a facet of which there is exactly one per container, declared by a library.
+    /// Makes `T` a facet of which there is exactly one per container.
     ///
     /// # Errors
     /// As `ComponentKinds::single_of`.

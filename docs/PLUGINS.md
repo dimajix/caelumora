@@ -92,12 +92,12 @@ take refused before it is called, and asks the services it is given - the polici
     and pairs a writer with the kind of change a turn stages for it (`commits`, below);
 *   registers its component kinds (`components()`), as `register_all` does for the kernel's;
 *   adds the texts it gives models to the prompt catalogue (`prompts()`, issue 57), under a
-    namespace of its own, from a file it compiles in - `decision` from its `src/prompts.yaml`, as a
+    namespace of its own, from a file it compiles in - `subagents` from its `src/prompts.yaml`, as a
     library adds its own (`LibraryBuilder::add_prompts`): the agents' `agent_body` from
     `caelumora-agent-body/src/prompts.yaml` and `agent_internal` from
     `caelumora-agent-internal/src/prompts.yaml`; `skills`, `compaction`, `tool_workspace`,
-    `artifacts`, `memory`, `notes`, `subagents`, `tool_image`, `tool_attachment`, `tool_web` and
-    `functions` from a `src/prompts.yaml` of their own, `program` from
+    `artifacts`, `memory`, `notes`, `tool_image`, `tool_attachment`, `tool_web` and `functions` from
+    a `src/prompts.yaml` of their own, `program` from
     `caelumora-agent-body/src/program_prompts.yaml` -; its component kinds that write for a model
     use the catalogue as a service (see [AGENT-TURN.md](AGENT-TURN.md#the-prompt-catalogue)). A tool
     that names another plugin's tool writes its name as text: it does not know it as a value;
@@ -157,27 +157,29 @@ skill, publishes an artifact - the plugin offers as its extensions, a reader and
 [What a system service offers an agent's work](#what-a-system-service-offers-an-agents-work)). Its
 routes come from `caelumora_rest_server::plugin::RestPlugin`, a `Plugin` that builds a `Router` with
 the `AppState`; the API serves them behind the same login as the kernel's (`routes::api`). A plugin
-that brings a component of a channel alone, such as `caelumora-decision` (issue 403), registers its
-kind in `register`. One that brings backends alone, such as `caelumora-open-terminal` (issue 327) or
-`caelumora-store-json` (issue 446), is no plugin of the kernel but one of the microkernel
+that brings backends alone, such as `caelumora-open-terminal` (issue 327) or `caelumora-store-json`
+(issue 446), is no plugin of the kernel but one of the microkernel
 (`caelumora_microkernel::Plugin`), which a program lists in `platform()`: it registers one service
 that offers the factories of its backends (`ServiceDecl::given`) to each service they serve
 (`BackendFactories`), and the service, the collector of that extension point, collects them as it is
-made, after its own. A plugin may depend on another plugin to bring a backend of that plugin's
-service, as `caelumora-model-ollama` depends on `caelumora-model` (issue 520) and
-`caelumora-open-terminal` on `caelumora-workspaces`, whose processes its storages are built on, or
-to build a backend on one of that plugin's, as `caelumora-store-home` builds its stores on those of
-`caelumora-store-json`. Where the faces of a plugin's service lie is decided by whether the service
-belongs to the platform, not by which crate brings it: the models the platform offers (language,
-image and decision models) give their faces in the kernel's API (`caelumora_api::model`, `image`,
-`decision`), though a plugin brings them; an optional feature, which a program may leave out and
-still be whole (skills, artifacts, memory, notes), gives them in its own crate's API (feature
-`api`), as `caelumora-skills` does; sub-agents give none, being operations of the session. A backend
-of the stores runs the store suite in its own tests (`caelumora_store::suite`, feature
-`test-support`). A plugin's tests use the world of the security suite, `caelumora_kernel::testing`,
-as a dev-dependency with the feature `test-support`: the kernel with the recording ownership policy
-and three users. That world runs no agent unless a library brings them
-(`World::with(plugins, libraries, …)`).
+made, after its own. So does a plugin that brings component kinds and texts alone, such as
+`caelumora-decision` with the kind of a channel `decision_policy` (issue 403): its service offers
+its kinds (`ComponentFactories`) and its texts (`NamespaceTexts`), which the kernel collects as it
+is made, after its own and before the plugins of the kernel register theirs. A plugin may depend on
+another plugin to bring a backend of that plugin's service, as `caelumora-model-ollama` depends on
+`caelumora-model` (issue 520) and `caelumora-open-terminal` on `caelumora-workspaces`, whose
+processes its storages are built on, or to build a backend on one of that plugin's, as
+`caelumora-store-home` builds its stores on those of `caelumora-store-json`. Where the faces of a
+plugin's service lie is decided by whether the service belongs to the platform, not by which crate
+brings it: the models the platform offers (language, image and decision models) give their faces in
+the kernel's API (`caelumora_api::model`, `image`, `decision`), though a plugin brings them; an
+optional feature, which a program may leave out and still be whole (skills, artifacts, memory,
+notes), gives them in its own crate's API (feature `api`), as `caelumora-skills` does; sub-agents
+give none, being operations of the session. A backend of the stores runs the store suite in its own
+tests (`caelumora_store::suite`, feature `test-support`). A plugin's tests use the world of the
+security suite, `caelumora_kernel::testing`, as a dev-dependency with the feature `test-support`:
+the kernel with the recording ownership policy and three users. That world runs no agent unless a
+library brings them (`World::with(plugins, libraries, …)`).
 
 ## What a library is
 

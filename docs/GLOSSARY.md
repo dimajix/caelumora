@@ -57,6 +57,7 @@ its entry in the change that makes it. The words for what an agent remembers are
 | situation | Where a piece of an agent's work stands and what it sees from there: who works, in which channel and session, in whose name, bound by which classification. | `Situation` | [AGENT-TURN.md](AGENT-TURN.md#the-turnunderway) |
 | context provider | The one facet that assembles what the model is given for a turn. | `ContextProvider` | [AGENT-TURN.md](AGENT-TURN.md#the-contextprovider) |
 | prompt part | Text given besides the conversation, such as the system prompt and notes. | `PromptProvider` | [AGENT-TURN.md](AGENT-TURN.md#prompt-parts) |
+| texts | What a model is told in prose, kept as templates by namespace apart from the code that fills them in, each crate bringing its own. | `PromptCatalogue`, `NamespaceTexts` | [AGENT-TURN.md](AGENT-TURN.md#the-prompt-catalogue) |
 | what an agent saw | The context a model was given for a message, reconstructed exactly. | `ContextRef` | [AGENT-TURN.md](AGENT-TURN.md#what-an-agent-saw) |
 | compaction | Shortening a transcript that grows too long for the model. | | [AGENT-TURN.md](AGENT-TURN.md#compaction) |
 | skill | A way of working written down, which an agent loads into its transcript when a task calls for it. | `Skill` | [SKILLS.md](SKILLS.md#what-a-skill-is) |
@@ -66,7 +67,7 @@ its entry in the change that makes it. The words for what an agent remembers are
 
 | Term | Meaning | Types | Described in |
 |---|---|---|---|
-| component | What a personality, a session or a channel lists, configured by its kind and parameters; it offers facets. | `ComponentRegistry`, `ComponentBuilder`, `ComponentContainer` | [COMPONENTS.md](COMPONENTS.md#configuration-registry-and-container) |
+| component | What a personality, a session or a channel lists, configured by its kind and parameters; it offers facets. | `ComponentRegistry`, `ComponentFactories`, `ComponentBuilder`, `ComponentContainer` | [COMPONENTS.md](COMPONENTS.md#configuration-registry-and-container) |
 | facet | A trait through which a component takes part in the turn, named `…Provider`. | `ToolProvider`, `PromptProvider` | [COMPONENTS.md](COMPONENTS.md#facets) |
 | wiring | Components are handed to each other by type, in the order they are configured. | | [COMPONENTS.md](COMPONENTS.md#wiring) |
 | component bundle | Component descriptors kept as an entity, which personalities, templates and channels include by name. | `ComponentBundle` | [STORAGE.md](STORAGE.md#component-bundles) |

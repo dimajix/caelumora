@@ -7,7 +7,7 @@
 /// catalogue (issue 57).
 pub const NAMESPACE: &str = "decision";
 
-/// Their texts, added to the catalogue under `NAMESPACE` by the plugin.
+/// Their texts, which the plugin provides and the kernel adds to the catalogue under `NAMESPACE`.
 pub const PROMPTS: &str = include_str!("prompts.yaml");
 
 pub mod plugin;
