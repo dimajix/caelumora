@@ -82,7 +82,10 @@ flowchart TD
     both --> domain
     both -. "kernel" .-> entity
     both -. "kernel" .-> events
+    artifacts -. "kernel" .-> factory
+    artifacts -. "kernel" .-> groups
     both -. "kernel" .-> kernel
+    artifacts -. "kernel" .-> microkernel
     artifacts & rest_server & skills --> rest_api
     notes -. "server" .-> rest_api
     artifacts & notes & skills -. "server" .-> rest_server
@@ -154,8 +157,8 @@ The graph is not only what has grown, but holds rules of the design:
     factory, `caelumora-rest-api` on the domain alone: the API is what the agent side is given of
     the kernel, the wire of the REST API is read without the server. The domain and the API
     re-export what of the factory they offer (`BackendConfig`, `type_map`, `Params`, `FactoryError`,
-    `RegisteredTwice`), and the kernel what its plugins name of it (`NamedBackends`,
-    `ComponentRegistry`), so that a library and a plugin of the kernel name it by them.
+    `RegisteredTwice`), and the kernel what its plugins name of it (`ComponentRegistry`), so that a
+    library and a plugin of the kernel name it by them.
 *   A library links the API, the domain and other libraries, never the kernel, `caelumora-security`
     or `caelumora-store` (issues 516, 517): it reaches the kernel through the API alone, and nothing
     that decides is there for it to name. `scripts/check-library-deps.sh` checks it, from the
@@ -193,14 +196,14 @@ The graph is not only what has grown, but holds rules of the design:
     `caelumora-secrets`, linked by the kernel, the stores, the users, the content, the components,
     the workspaces, the models, the REST server and the backends that read a secret;
     `caelumora-users`, linked by the kernel, the groups, the agents, the projects and the REST
-    server; `caelumora-groups`, linked by the kernel, the agents, the projects, the workspaces and
-    the REST server; `caelumora-agents`, linked by the kernel, the REST server and the sub-agents;
-    `caelumora-projects`, linked by the kernel and the REST server; `caelumora-components`, linked
-    by the kernel; `caelumora-workspaces`, linked by the kernel, the REST server and the backends of
-    workspaces; `caelumora-content`, linked by the kernel, the artifacts and the backends of
-    content), a plugin that brings a backend of another plugin's service, as
-    `caelumora-model-ollama`, `caelumora-model-comfyui` and `caelumora-model-systemone` bring ones
-    of the models of `caelumora-model` (issues 520, 525, 551), or asks that service, as
+    server; `caelumora-groups`, linked by the kernel, the agents, the projects, the workspaces, the
+    artifacts and the REST server; `caelumora-agents`, linked by the kernel, the REST server and the
+    sub-agents; `caelumora-projects`, linked by the kernel and the REST server;
+    `caelumora-components`, linked by the kernel; `caelumora-workspaces`, linked by the kernel, the
+    REST server and the backends of workspaces; `caelumora-content`, linked by the kernel, the
+    artifacts and the backends of content), a plugin that brings a backend of another plugin's
+    service, as `caelumora-model-ollama`, `caelumora-model-comfyui` and `caelumora-model-systemone`
+    bring ones of the models of `caelumora-model` (issues 520, 525, 551), or asks that service, as
     `caelumora-decision` asks it for a decision model's client, or builds a backend on the one of
     another plugin -, the kernel with `test-support`, whose world (`testing`) is wired with
     `TemplatesPlugin`, and only the crates that are a plugin and a library at once, with `server`,

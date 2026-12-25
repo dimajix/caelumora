@@ -38,6 +38,7 @@ pub use agent::AgentRuntime;
 pub(crate) use builder::provided;
 pub use builder::KernelBuilder;
 pub(crate) use channel::ChannelRuntime;
+pub use extension::WorkExtensions;
 pub use plugin::KernelPlugin;
 #[cfg(any(test, feature = "test-support"))]
 pub(crate) use plugin::{kernel_service, locks};

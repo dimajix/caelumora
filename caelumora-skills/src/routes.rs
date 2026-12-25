@@ -1,8 +1,8 @@
 //! Skills (issue 22) in the API: whoever may read them lists and reads them, their owner makes,
 //! changes, deletes and restores them. One of a session's scope is written by an agent in that
 //! session, not here. Using a skill is no request of its own: an agent loads it in a turn, or a
-//! participant gives it to an agent with `/skill`. Served behind the kernel's login (`RestPlugin`,
-//! issue 323), each handler with the `SkillManager` in its state.
+//! participant gives it to an agent with `/skill`. Served behind the kernel's login
+//! (`PluginRoutes`), each handler with the `SkillManager` in its state.
 
 use crate::extension::SkillError;
 use crate::manager::SkillManager;
@@ -23,7 +23,7 @@ use caelumora_domain::store::StoreError;
 use caelumora_rest_api::deleted::{DeletedResponse, ListOptions};
 use caelumora_rest_server::auth::AuthenticatedUser;
 use caelumora_rest_server::error::{ApiError, Json, Path, Query};
-use caelumora_rest_server::plugin::RestPlugin;
+use caelumora_rest_server::plugin::PluginRoutes;
 use caelumora_rest_server::routes::views;
 use caelumora_rest_server::state::AppState;
 use std::sync::Arc;
@@ -36,7 +36,7 @@ struct Skills {
     manager: Arc<SkillManager>,
 }
 
-impl RestPlugin for SkillsPlugin {
+impl PluginRoutes for SkillsPlugin {
     fn routes(&self, app: Arc<AppState>) -> Router {
         // Without the plugin registered with the kernel there are no skills to serve.
         let Some(manager) = app.kernel.services().get::<SkillManager>().map(Arc::clone) else {

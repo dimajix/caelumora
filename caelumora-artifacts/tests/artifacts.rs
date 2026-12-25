@@ -38,11 +38,13 @@ use caelumora_artifacts::extension::ArtifactError;
 use caelumora_artifacts::library::ArtifactsLibrary;
 use caelumora_artifacts::manager::ArtifactManager;
 use caelumora_artifacts::plugin::ArtifactsPlugin;
+use caelumora_artifacts::routes::ArtifactRoutes;
 use caelumora_artifacts::view::{ArtifactChannelViews, ArtifactProjectViews, ArtifactView};
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::agent::AgentId;
 use caelumora_domain::channel::ChannelId;
 use caelumora_domain::confidentiality::{Classification, Confidentiality};
+use caelumora_domain::config::sections::Sections;
 use caelumora_domain::config::{
     AppConfig, AttachmentsConfig, AuthConfig, BackendConfig, ContentConfig,
 };
@@ -63,7 +65,6 @@ use caelumora_events::bus::{EventSubscription, SubscriptionTopic};
 use caelumora_groups::GroupSpec;
 use caelumora_kernel::component::testing::{built, descriptor};
 use caelumora_kernel::kernel::Kernel;
-use caelumora_kernel::plugin::Plugin;
 use caelumora_kernel::session::view::ProjectView;
 use caelumora_kernel::session::view::{EntityView, Viewer};
 use caelumora_kernel::session::{ChannelSpec, SessionError, SessionLoop};
@@ -72,7 +73,7 @@ use caelumora_kernel::workspace::testing::{files_in, reader_in};
 use caelumora_projects::ProjectSpec;
 use caelumora_rest_server::auth::{Auth, TokenService};
 use caelumora_rest_server::error::ApiError;
-use caelumora_rest_server::plugin::RestPlugin;
+use caelumora_rest_server::plugin::PluginRoutes;
 use caelumora_rest_server::routes::api;
 use caelumora_rest_server::state::AppState;
 use caelumora_security::{Policies, SecurityContext};
@@ -91,12 +92,20 @@ use tempfile::TempDir;
 use tokio::time;
 use tower::ServiceExt;
 
+/// The plugins of the platform of a world with artifacts: theirs, with their section of
+/// `sections`.
+fn artifacts(sections: &mut Sections) -> Vec<Arc<dyn caelumora_microkernel::Plugin>> {
+    vec![Arc::new(ArtifactsPlugin::configured(sections).expect("the section of artifacts"))]
+}
+
 /// The world with artifacts.
 async fn world() -> World {
-    World::with(
-        vec![Arc::new(ArtifactsPlugin)],
+    World::configured(
+        artifacts,
+        Vec::new(),
         vec![Arc::new(InternalAgents), Arc::new(ArtifactsLibrary)],
         |_| Ok(()),
+        |_| {},
     )
     .await
 }
@@ -316,8 +325,8 @@ async fn the_tool_is_offered_where_the_channel_uses_a_workspace() {
 #[tokio::test]
 async fn the_tool_is_not_offered_without_a_storage_of_content() {
     let world = World::configured(
-        |_| Vec::new(),
-        vec![Arc::new(ArtifactsPlugin)],
+        artifacts,
+        Vec::new(),
         vec![Arc::new(InternalAgents), Arc::new(ArtifactsLibrary)],
         |_| Ok(()),
         |config| {
@@ -397,7 +406,7 @@ async fn kept_in(store: Persistence) -> Kept {
     let kernel = TestKernel {
         store,
         config,
-        plugins: vec![Arc::new(ArtifactsPlugin)],
+        platform: Box::new(artifacts),
         libraries: vec![Arc::new(InternalAgents), Arc::new(ArtifactsLibrary)],
         ..Default::default()
     }
@@ -473,7 +482,7 @@ async fn new_artifacts_go_to_the_storage_the_section_names_or_the_one_there_is()
         };
         TestKernel {
             config,
-            plugins: vec![Arc::new(ArtifactsPlugin)],
+            platform: Box::new(artifacts),
             libraries: vec![Arc::new(InternalAgents), Arc::new(ArtifactsLibrary)],
             ..Default::default()
         }
@@ -593,8 +602,8 @@ fn api_of(world: &World) -> Router {
         compartments: Default::default(),
         shutdown: Default::default(),
     });
-    let plugins: [Arc<dyn RestPlugin>; 1] = [Arc::new(ArtifactsPlugin)];
-    api(state, &plugins)
+    let routes: [Arc<dyn PluginRoutes>; 1] = [Arc::new(ArtifactRoutes)];
+    api(state, &routes)
 }
 
 /// The cookie `name` is logged in by.
@@ -636,14 +645,8 @@ async fn the_routes_serve_artifacts_as_the_web_ui_knows_them() {
         let params = json!({ "default_roles": ["staff"] });
         config.users.backends = vec![BackendConfig::new("accept_any", params)];
     };
-    let world = World::configured(
-        |_| Vec::new(),
-        vec![Arc::new(ArtifactsPlugin)],
-        libraries,
-        |_| Ok(()),
-        anybody_on_the_staff,
-    )
-    .await;
+    let world =
+        World::configured(artifacts, Vec::new(), libraries, |_| Ok(()), anybody_on_the_staff).await;
     let api = api_of(&world);
     let anonymous =
         api.clone().oneshot(Request::get("/artifacts").body(Body::empty()).unwrap()).await.unwrap();
@@ -1665,10 +1668,12 @@ async fn a_change_drops_a_gone_group_from_the_versions_too() {
 #[tokio::test]
 async fn an_agents_artifact_is_published_for_its_owner() {
     let call = calling(PUBLISH_ARTIFACT, json!({ "path": "notes/a.md" }));
-    let world = World::with(
-        vec![Arc::new(ArtifactsPlugin)],
+    let world = World::configured(
+        artifacts,
+        Vec::new(),
         vec![Arc::new(InternalAgents), Arc::new(ArtifactsLibrary)],
         |registry| register_scripted(registry, ONCE_MODEL_KIND, vec![call]),
+        |_| {},
     )
     .await;
     let kept = |files: &Path, _: &Path| {
@@ -1770,7 +1775,7 @@ async fn a_purge_that_fails_between_is_restored_by_nobody_and_finished_by_the_ne
     // Another instance, which keeps content nowhere: its content cannot be removed there.
     let elsewhere = TestKernel {
         store: persistence.clone(),
-        plugins: vec![Arc::new(ArtifactsPlugin)],
+        platform: Box::new(artifacts),
         libraries: vec![Arc::new(InternalAgents), Arc::new(ArtifactsLibrary)],
         ..Default::default()
     }
@@ -1794,12 +1799,15 @@ async fn a_purge_that_fails_between_is_restored_by_nobody_and_finished_by_the_ne
 /// keeps the kernel from being built, as no plugin binds the publisher.
 #[test]
 fn the_library_needs_the_plugin() {
-    let built = |plugins: Vec<Arc<dyn Plugin>>| {
-        TestKernel { plugins, libraries: vec![Arc::new(ArtifactsLibrary)], ..Default::default() }
-            .try_build()
-    };
-    let alone = built(Vec::new()).expect_err("no plugin binds the publisher");
+    let alone = TestKernel { libraries: vec![Arc::new(ArtifactsLibrary)], ..Default::default() }
+        .try_build()
+        .expect_err("no plugin binds the publisher");
     let message = format!("{alone:#}");
     assert!(message.contains("ArtifactPublisher, which no plugin binds"), "{message}");
-    built(vec![Arc::new(ArtifactsPlugin)]).expect("both");
+    let both = TestKernel {
+        platform: Box::new(artifacts),
+        libraries: vec![Arc::new(ArtifactsLibrary)],
+        ..Default::default()
+    };
+    both.try_build().expect("both");
 }

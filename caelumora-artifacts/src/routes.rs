@@ -3,12 +3,11 @@
 //! (issues 23, 316), by the artifact, never through a channel - a channel lists what was published
 //! in it, a project what lies in it (issue 467). A version is downloaded as an attachment
 //! (`routes::attachment_response`), named as its artifact. Served behind the kernel's login
-//! (`RestPlugin`, issue 328), each handler with the `ArtifactManager` in its state.
+//! (`PluginRoutes`), each handler with the `ArtifactManager` in its state.
 
 use crate::artifact::{ArtifactId, VersionAccess};
 use crate::extension::ArtifactError;
 use crate::manager::ArtifactManager;
-use crate::plugin::ArtifactsPlugin;
 use crate::view::{ArtifactChannelViews, ArtifactProjectViews, ArtifactView};
 use crate::wire::{ArtifactResponse, ShareOptions};
 use axum::extract::State;
@@ -26,7 +25,7 @@ use caelumora_rest_api::deleted::{DeletedResponse, ListOptions};
 use caelumora_rest_api::scope::ItemDescriptionRequest;
 use caelumora_rest_server::auth::AuthenticatedUser;
 use caelumora_rest_server::error::{ApiError, Json, Path, Query};
-use caelumora_rest_server::plugin::RestPlugin;
+use caelumora_rest_server::plugin::PluginRoutes;
 use caelumora_rest_server::routes::{attachment_response, channel_view, views};
 use caelumora_rest_server::state::AppState;
 use std::sync::Arc;
@@ -39,12 +38,21 @@ struct Artifacts {
     manager: Arc<ArtifactManager>,
 }
 
-impl RestPlugin for ArtifactsPlugin {
+/// The routes of artifacts, which serve the manager the plugin offers the kernel
+/// (`ArtifactsPlugin`).
+///
+/// They are a type of their own, where the skills and the notes serve theirs by their plugin: the
+/// plugin of artifacts is made of its section as the program composes its platform, so that the
+/// list of routes cannot hold the same value.
+#[derive(Debug)]
+pub struct ArtifactRoutes;
+
+impl PluginRoutes for ArtifactRoutes {
     fn routes(&self, app: Arc<AppState>) -> Router {
-        // Without the plugin registered with the kernel there are no artifacts to serve.
+        // Without the plugin joined to the program there are no artifacts to serve.
         let Some(manager) = app.kernel.services().get::<ArtifactManager>().map(Arc::clone) else {
             tracing::error!(
-                "The artifacts plugin serves no routes: the kernel was built without it"
+                "The artifacts serve no routes: the program was built without the plugin"
             );
             return Router::new();
         };

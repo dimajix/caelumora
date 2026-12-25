@@ -7,7 +7,7 @@
 //! kernel's, and the holders of its scopes.
 
 use super::directories::WorkDirectories;
-use super::extension::Extensions;
+use super::extension::{Extensions, WorkExtensions};
 use super::Kernel;
 use crate::backend::brought;
 use crate::component::{ComponentFactories, ComponentRegistry};
@@ -114,8 +114,6 @@ pub struct KernelBuilder {
     workspaces: Arc<WorkspaceManager>,
     /// The storages of workspaces, whose processes the `ProcessReaper` ends.
     storages: Arc<NamedBackends<dyn WorkspaceStorage>>,
-    /// The storages of content, which their owners are made with, such as a plugin's manager.
-    content_storages: Arc<NamedBackends<dyn ContentStorage>>,
     attachments: Arc<AttachmentManager>,
     groups: Arc<GroupManager>,
     /// The dependent part by which the groups of participants follow sessions, channels and
@@ -148,8 +146,9 @@ pub struct KernelBuilder {
     /// The lifecycle of workspaces, which the `WorkspaceManager` holds and which goes with the
     /// holders of the scopes workspaces lie in (`held_kinds`).
     workspace_lifecycle: Arc<Lifecycle<Workspace>>,
-    /// The lifecycles of the plugins' kinds that lie in scopes (`scoped_lifecycle`), gone through
-    /// with their holders after the kernel's.
+    /// The lifecycles of the plugins' kinds that lie in scopes, gone through with their holders
+    /// after the kernel's: those the plugins of the microkernel provide (`dyn HeldKind`), then
+    /// those of the plugins of the kernel (`scoped_lifecycle`).
     scoped_lifecycles: Vec<Arc<dyn HeldKind>>,
     /// The holders of scopes, which guard the lifecycles of the kinds with a scope (issue 458).
     scope_holders: Arc<dyn ScopeHolders>,
@@ -202,19 +201,23 @@ impl KernelBuilder {
     /// kinds agents and sessions are built from are the kernel's own (`session::register_all`); a
     /// plugin of the microkernel brings its own (`ComponentFactories`), as it brings its texts
     /// (`NamespaceTexts`) and services (`Services`), which the kernel offers beside its own to
-    /// every kind that is not a library's, the views and the routes; a plugin of the kernel adds
-    /// its own, and a test stand-ins, such as a model of its own, through `components`. Their
-    /// configurations are built by the `ComponentBuilder`, over the registry once the kernel is
-    /// built. Of the backends `wiring` hands the service `kernel`, it makes what tells the
-    /// directories beside the entity store it names, where its type has it.
+    /// every kind that is not a library's, the views and the routes, what it binds to an agent's
+    /// work (`WorkExtensions`), bound beside the kernel's own extensions, and the kinds that lie in
+    /// scopes (`dyn HeldKind`), which go with their holders before those of the plugins of the
+    /// kernel; a plugin of the kernel adds its own, and a test stand-ins, such as a model of its
+    /// own, through `components`. Their configurations are built by the `ComponentBuilder`, over
+    /// the registry once the kernel is built. Of the backends `wiring` hands the service `kernel`,
+    /// it makes what tells the directories beside the entity store it names, where its type has it.
     ///
     /// # Errors
     /// `Undeclared` or `Uncollected` if `wiring` is not of a service that declares it uses these
     /// services and collects the factories of the backends it makes, the component kinds, the
-    /// services they use and the texts, as the service `kernel` does; if a plugin of the
-    /// microkernel brings a kind registered already, a service offered already or texts that cannot
-    /// be added; if a store of the kernel's kinds cannot be opened, or what tells the directories
-    /// cannot be made; if a plugin of the platform brings a type of backend registered already.
+    /// services they use, the texts, the extensions and the held kinds, as the service `kernel`
+    /// does; if a plugin of the microkernel brings a kind registered already, a service offered
+    /// already, texts that cannot be added, an extension bound already, a committer of a kind
+    /// committed already, or a commit by a writer bound by none; if a store of the kernel's kinds
+    /// cannot be opened, or what tells the directories cannot be made; if a plugin of the platform
+    /// brings a type of backend registered already.
     #[expect(clippy::too_many_lines, reason = "to be split, longer since rustfmt (issue 490)")]
     pub fn new(config: &AppConfig, plugin_sections: Sections, wiring: &Wiring<'_>) -> Result<Self> {
         let persistence = wiring.get::<Persistence>()?.as_ref().clone();
@@ -291,7 +294,9 @@ impl KernelBuilder {
         let mut component_registry = ComponentRegistry::default();
         session::register_all(&mut component_registry)?;
         component_registry.collect(&wiring.collected::<dyn ComponentFactories>()?)?;
-        let extensions = Self::kernel_extensions(directories)?;
+        let mut extensions = Self::kernel_extensions(directories)?;
+        extensions.collect(&wiring.collected::<WorkExtensions>()?)?;
+        let held = wiring.collected::<dyn HeldKind>()?.into_iter().map(|(_, kind)| kind).collect();
         Ok(Self {
             persistence,
             procedures,
@@ -308,7 +313,6 @@ impl KernelBuilder {
             event_bus,
             workspaces,
             storages,
-            content_storages,
             attachments,
             groups,
             participant_groups,
@@ -322,7 +326,7 @@ impl KernelBuilder {
             bundle_lifecycle,
             plugin_dependents: Vec::new(),
             workspace_lifecycle,
-            scoped_lifecycles: Vec::new(),
+            scoped_lifecycles: held,
             scope_holders,
             services,
             extensions,
@@ -463,12 +467,6 @@ impl KernelBuilder {
 
     pub fn secret_manager(&self) -> &Arc<SecretManager> {
         &self.secret_manager
-    }
-
-    /// The storages of content the configuration names, to make the owner of what is kept there
-    /// with.
-    pub fn content_storages(&self) -> &Arc<NamedBackends<dyn ContentStorage>> {
-        &self.content_storages
     }
 
     /// The component kinds, to register a plugin's own with.
@@ -669,7 +667,8 @@ impl KernelBuilder {
     /// 1. the personalities, session templates and component bundles;
     /// 2. the agents (`agents`);
     /// 3. the workspaces;
-    /// 4. the plugins' kinds, as they were registered (`scoped_lifecycle`).
+    /// 4. the plugins' kinds: those the plugins of the microkernel provide, in their order, then
+    ///    those of the plugins of the kernel, as they were registered (`scoped_lifecycle`).
     ///
     /// The lifecycles of the kinds of item 1 announce nothing, since nobody announces their
     /// lifecycle elsewhere either, and guard no holder, since only the seed makes them.
@@ -921,42 +920,6 @@ mod tests {
     use caelumora_domain::turn::TurnState;
     use caelumora_security::AllowAllPolicy;
     use std::fs;
-    use std::sync::atomic::{AtomicBool, Ordering};
-
-    /// Keeps content in the storage `kept`, which is there as it registers; it notes that it did.
-    #[derive(Default)]
-    struct KeepsContent(AtomicBool);
-
-    impl Plugin for KeepsContent {
-        fn name(&self) -> &'static str {
-            "keeps_content"
-        }
-
-        fn register(&self, kernel: &mut KernelBuilder) -> Result<()> {
-            assert!(
-                kernel.content_storages().get("kept").is_some(),
-                "for their owners to be made with"
-            );
-            self.0.store(true, Ordering::Relaxed);
-            Ok(())
-        }
-    }
-
-    /// The storages of content the configuration names are there as the plugins register, for the
-    /// owners of what is kept there to be made with.
-    #[tokio::test]
-    async fn the_storages_of_content_are_there_as_the_plugins_register() {
-        let dir = tempfile::tempdir().unwrap();
-        let root = dir.path().display();
-        let yaml =
-            format!("content:\n  storage:\n    kept:\n      type: local\n      root: \"{root}\"\n");
-        let config = AppConfig::from_yaml(&yaml).unwrap();
-        let keeps = Arc::new(KeepsContent::default());
-        kernel_of(config, vec![Arc::clone(&keeps) as Arc<dyn Plugin>], |_| Vec::new())
-            .await
-            .unwrap();
-        assert!(keeps.0.load(Ordering::Relaxed), "the storage of content asked as it registered");
-    }
 
     /// The processes of a storage with a shell are ended by a task, which needs a runtime.
     #[test]
@@ -1387,50 +1350,6 @@ mod tests {
             .map(|_| ())
             .expect_err("no such text");
         assert!(format!("{refused:#}").contains("'kernel.given_up_cause.gone'"), "{refused:#}");
-    }
-
-    /// Issue 518: what a turn stages of a kind is committed by a writer bound as the type that
-    /// commits it, and by one writer alone.
-    #[test]
-    fn what_a_turn_stages_of_a_kind_is_committed_by_one_bound_writer() {
-        use caelumora_api::staging::CommitResult;
-        use caelumora_domain::message::MessageId;
-        use serde::{Deserialize, Serialize};
-
-        /// What a turn stages of the writer below.
-        #[derive(Serialize, Deserialize)]
-        struct Said;
-        impl StagedChange for Said {
-            const KIND: &'static str = "said";
-        }
-        /// A writer that commits `Said`.
-        #[async_trait::async_trait]
-        trait Saying: Committing<Said> {}
-        struct Says;
-        #[async_trait::async_trait]
-        impl Committing<Said> for Says {
-            async fn commit(&self, _: Vec<Said>, _: MessageId) -> CommitResult<()> {
-                Ok(())
-            }
-        }
-        impl Saying for Says {}
-
-        let mut extensions = Extensions::default();
-        let (first, again) = (Origin::Plugin("first"), Origin::Plugin("again"));
-        let unbound = extensions.commits::<Said, dyn Saying>(first).expect_err("no writer bound");
-        assert!(format!("{unbound}").starts_with("No writer"), "{unbound}");
-        extensions
-            .insert::<dyn Saying, _, _>(Face::Writer, first, |_| async {
-                Some(Arc::new(Says) as Arc<dyn Saying>)
-            })
-            .unwrap();
-        extensions.commits::<Said, dyn Saying>(first).expect("its writer bound");
-        let refused = extensions.commits::<Said, dyn Saying>(again).expect_err("committed already");
-        assert_eq!(
-            format!("{refused}"),
-            "The committer of what is staged as 'said' is registered by the plugin first and again \
-             by the plugin again"
-        );
     }
 
     /// A held controller of the kernel's agent is handed out to nobody as soon as the agent is

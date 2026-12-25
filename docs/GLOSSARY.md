@@ -96,7 +96,7 @@ its entry in the change that makes it. The words for what an agent remembers are
 | plugin | A crate that brings a subject the kernel does not know, registered with the kernel as it is built. | `KernelBuilder` | [PLUGINS.md](PLUGINS.md#what-a-plugin-is) |
 | library | A crate of the agent side, which runs an agent or serves its facets and sees the kernel through its API alone. | `LibraryBuilder`, `ActorRuntime`, `ComponentContext` | [PLUGINS.md](PLUGINS.md#what-a-library-is) |
 | agent side | The libraries and what they are given of the kernel. | `ActorRuntime`, `WorkRuntime` | [ARCHITECTURE.md](ARCHITECTURE.md#principles) |
-| system service | A service on the kernel's side offered to an agent's work by a reader and a writer: workspace, skills, artifacts, memory, notes. | | [PLUGINS.md](PLUGINS.md#what-a-system-service-offers-an-agents-work) |
+| system service | A service on the kernel's side offered to an agent's work by a reader and a writer: workspace, skills, artifacts, memory, notes. | `WorkExtensions` | [PLUGINS.md](PLUGINS.md#what-a-system-service-offers-an-agents-work) |
 | section | A part of the configuration or of a seed file; those under `plugins` and `libraries` are each claimed by one plugin or library, and one nobody claims is an error. | `Sections` | [CONFIGURATION.md](CONFIGURATION.md) |
 | backend | One of a choice of implementations of a service, named in the configuration by its `type`. | `Backends`, `BackendFactories` | [ARCHITECTURE.md](ARCHITECTURE.md#backends) |
 | view | A read-only view of state, in the reader's name: the views are the one navigation through what is in the system, each step asking its own access question. | `ChannelView`, `SessionView` | [SECURITY.md](SECURITY.md#views) |

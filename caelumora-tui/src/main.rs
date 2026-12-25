@@ -202,17 +202,12 @@ impl Args {
 
 /// The plugins the terminal builds its kernel with (issue 323).
 fn plugins() -> Vec<Arc<dyn Plugin>> {
-    vec![
-        Arc::new(SkillsPlugin),
-        Arc::new(ArtifactsPlugin),
-        Arc::new(MemoryPlugin),
-        Arc::new(NotesPlugin),
-    ]
+    vec![Arc::new(SkillsPlugin), Arc::new(MemoryPlugin), Arc::new(NotesPlugin)]
 }
 
-/// The plugins of the microkernel that bring what the services collect alone: backends of the
-/// kernel's services and of the models', component kinds and texts. Those with a section claim it
-/// of `sections`.
+/// The plugins of the microkernel beside the services of the platform: those that bring backends of
+/// the kernel's services and of the models', component kinds and texts, and the services of the
+/// models and the artifacts. Those with a section claim it of `sections`.
 ///
 /// # Errors
 /// As `Sections::claim`.
@@ -221,6 +216,7 @@ fn platform(sections: &mut Sections) -> Result<Vec<Arc<dyn microkernel::Plugin>>
         Arc::new(DecisionPlugin),
         Arc::new(SubAgentsPlugin::configured(sections)?),
         Arc::new(ModelPlugin::configured(sections)?),
+        Arc::new(ArtifactsPlugin::configured(sections)?),
         Arc::new(OpenTerminalPlugin),
         Arc::new(OllamaModelPlugin),
         Arc::new(ComfyUiModelPlugin),

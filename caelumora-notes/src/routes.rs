@@ -1,6 +1,6 @@
 //! Agents' notes in the API (issues 17, 233, 607): the board of a channel, which a client reads as
 //! it opens the channel and again on the channel's `NOTES_CHANGED`, and an agent's private notes,
-//! for whoever may read what it saw. Served behind the kernel's login (`RestPlugin`, issue 323).
+//! for whoever may read what it saw. Served behind the kernel's login (`PluginRoutes`).
 
 use crate::plugin::NotesPlugin;
 use crate::view::{AgentNotesBoard, SessionAgentNotes};
@@ -13,12 +13,12 @@ use caelumora_domain::session::SessionId;
 use caelumora_rest_api::actor::ActorPath;
 use caelumora_rest_server::auth::AuthenticatedUser;
 use caelumora_rest_server::error::{ApiError, Json, Path};
-use caelumora_rest_server::plugin::RestPlugin;
+use caelumora_rest_server::plugin::PluginRoutes;
 use caelumora_rest_server::routes::{channel_view, views};
 use caelumora_rest_server::state::AppState;
 use std::sync::Arc;
 
-impl RestPlugin for NotesPlugin {
+impl PluginRoutes for NotesPlugin {
     fn routes(&self, app: Arc<AppState>) -> Router {
         Router::new()
             .route("/sessions/{id}/channels/{cid}/notes", get(get_notes))

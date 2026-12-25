@@ -144,3 +144,31 @@ sessions service, the end of 696.
   models' now among them; the reviewer found it no single concept the factory could own, so the
   copies stay aligned. Left to the maintainer: whether what a backend may ask for is a concept of
   its own.
+- **2026-12-25** — Step 4 done: `caelumora-artifacts` is a plugin of the microkernel, made with its
+  section (`ArtifactsPlugin::configured`). Its service `artifacts` opens the stores of artifacts and
+  projects of `Persistence`, makes the lifecycle of artifacts itself, purging their content with
+  them and guarded by the holders of scopes it binds, as `workspaces` does, and makes the
+  `ArtifactManager` of its parts, no longer of the `KernelBuilder`. It provides the kernel its
+  manager (`Services`), its lifecycle as a kind the holders hold (`dyn HeldKind`), and its publisher
+  as the first `WorkExtensions`: what a plugin of the microkernel binds to the work, its readers and
+  writers and what its writers commit, which the kernel collects into its extensions with the plugin
+  as their origin, as the plugins of the kernel bind theirs. Its routes are a type of their own
+  (`ArtifactRoutes`): `RestPlugin` is no longer a plugin of the kernel but the routes a plugin
+  serves, renamed `PluginRoutes`, so that the program lists the plugins of the kernel and the routes
+  apart (`plugins()`, `plugin_routes()`). The app lists the skills and the notes twice, as routes
+  and as plugins of the kernel, until they move in steps 5 and 6; that departs from decision 10 of
+  the plan of the first move and is harmless while both are unit structs. `WorkExtensions` binds by
+  `reader`, `writer` and `commits`, after the form of `ServiceDecl::uses` and `provides`. Decided: a
+  plugin of the platform makes its own lifecycle (`lifecycle_of_artifacts`) and hands the kernel its
+  `dyn HeldKind`. That departs from issue 703's "a plugin is given its lifecycles by the builder",
+  accepted because the plugins of the platform are trusted as the kernel, after the precedent of the
+  services ([726](726-the-workspaces-into-a-service-of-their-own.md)). With no plugin of the kernel
+  left that keeps content, `KernelBuilder::content_storages` is gone. Five behaviours change: an
+  unreadable `plugins.artifacts` is refused before the microkernel is built, as "Cannot read the
+  section 'plugins.artifacts' …"; a `keep_in` that names no storage, or none among several, fails
+  the service `artifacts`, no longer the registration of the plugin; the manager is made before the
+  service `kernel` is; the artifacts are deleted, restored and purged with their holder before the
+  kinds of the plugins of the kernel, the skills', so that where both are left `ScopeNotEmpty` lists
+  "artifact" before "skill", a text that reaches clients in `409 scope_not_empty`; and the publisher
+  and the manager are registered before what the plugins of the kernel bind and offer, so that in a
+  double registration the other side is refused now.

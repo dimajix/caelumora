@@ -1,8 +1,6 @@
 //! The backends of the kernel's services, collected by the service each serves from the plugins
 //! that bring them, which reach that service alone as an extension point (`BackendFactories`).
 
-pub use caelumora_factory::NamedBackends;
-
 use caelumora_factory::{BackendFactories, Backends};
 use caelumora_microkernel::{Wiring, WiringError};
 

@@ -18,6 +18,7 @@ use caelumora_agents::plugin::AgentsPlugin;
 use caelumora_api::library::Library;
 use caelumora_artifacts::library::ArtifactsLibrary;
 use caelumora_artifacts::plugin::ArtifactsPlugin;
+use caelumora_artifacts::routes::ArtifactRoutes;
 use caelumora_compaction::library::CompactionLibrary;
 use caelumora_components::plugin::ComponentsPlugin;
 use caelumora_content::plugin::ContentPlugin;
@@ -46,7 +47,7 @@ use caelumora_open_terminal::plugin::OpenTerminalPlugin;
 use caelumora_projects::plugin::ProjectsPlugin;
 use caelumora_rest_server::auth::{Auth, TokenService};
 use caelumora_rest_server::error::{self, ApiError};
-use caelumora_rest_server::plugin::RestPlugin;
+use caelumora_rest_server::plugin::PluginRoutes;
 use caelumora_rest_server::routes;
 use caelumora_rest_server::state::AppState;
 use caelumora_secrets::plugin::SecretsPlugin;
@@ -144,10 +145,10 @@ async fn main() -> Result<()> {
 
     init(&config.logging, LogTarget::Stderr, "info,tower_http=debug,axum::rejection=trace")?;
 
-    let rest_plugins = rest_plugins();
+    let plugin_routes = plugin_routes();
     let policies = PoliciesPlugin::new(&config);
     let stores = StorePlugin::new(config.persistence.clone());
-    let kernel = kernel_of(&config, policies, stores, plugins(&rest_plugins)).await?;
+    let kernel = kernel_of(&config, policies, stores, plugins()).await?;
     // Whether the agents of the running sessions exist, and the delegations let go in them,
     // followed as long as the server runs.
     let _followed = SessionFollower::spawn(&kernel);
@@ -193,7 +194,7 @@ async fn main() -> Result<()> {
     });
     // The request id is set inside the request span, which is the outer layer.
     let procedures = Arc::clone(state.kernel.procedures());
-    let app = app(routes::api(state, &rest_plugins))
+    let app = app(routes::api(state, &plugin_routes))
         .layer(middleware::from_fn(error::request_id))
         .layer(trace_layer);
 
@@ -253,22 +254,19 @@ async fn signalled() {
     }
 }
 
-/// The plugins of the program that serve routes (issues 323, 607), which it builds its kernel and
-/// its API with.
-fn rest_plugins() -> Vec<Arc<dyn RestPlugin>> {
-    vec![Arc::new(SkillsPlugin), Arc::new(ArtifactsPlugin), Arc::new(NotesPlugin)]
+/// The routes of the plugins of the program, which it builds its API with.
+fn plugin_routes() -> Vec<Arc<dyn PluginRoutes>> {
+    vec![Arc::new(SkillsPlugin), Arc::new(ArtifactRoutes), Arc::new(NotesPlugin)]
 }
 
-/// Every plugin of the kernel: `rest_plugins`, then those without routes.
-fn plugins(rest_plugins: &[Arc<dyn RestPlugin>]) -> Vec<Arc<dyn Plugin>> {
-    let without_routes: [Arc<dyn Plugin>; 1] = [Arc::new(MemoryPlugin)];
-    let with_routes = rest_plugins.iter().map(|plugin| Arc::clone(plugin) as Arc<dyn Plugin>);
-    with_routes.chain(without_routes).collect()
+/// Every plugin of the kernel.
+fn plugins() -> Vec<Arc<dyn Plugin>> {
+    vec![Arc::new(SkillsPlugin), Arc::new(NotesPlugin), Arc::new(MemoryPlugin)]
 }
 
-/// The plugins of the microkernel that bring what the services collect alone: backends of the
-/// kernel's services and of the models', component kinds and texts. Those with a section claim it
-/// of `sections`.
+/// The plugins of the microkernel beside the services of the platform: those that bring backends of
+/// the kernel's services and of the models', component kinds and texts, and the services of the
+/// models and the artifacts. Those with a section claim it of `sections`.
 ///
 /// # Errors
 /// As `Sections::claim`.
@@ -277,6 +275,7 @@ fn platform(sections: &mut Sections) -> Result<Vec<Arc<dyn microkernel::Plugin>>
         Arc::new(DecisionPlugin),
         Arc::new(SubAgentsPlugin::configured(sections)?),
         Arc::new(ModelPlugin::configured(sections)?),
+        Arc::new(ArtifactsPlugin::configured(sections)?),
         Arc::new(OpenTerminalPlugin),
         Arc::new(OllamaModelPlugin),
         Arc::new(ComfyUiModelPlugin),
@@ -433,7 +432,7 @@ mod tests {
         let store = Persistence::in_memory(policies.clone());
         let stores = StorePlugin::over(store.clone());
         let policies = PoliciesPlugin::over(policies, Binding::default());
-        let plugins = plugins(&rest_plugins());
+        let plugins = plugins();
         (kernel_of(&config, policies, stores, plugins).await.unwrap(), store)
     }
 
@@ -734,7 +733,7 @@ mod tests {
             );
             let stores = StorePlugin::over(Persistence::in_memory(policies.clone()));
             let policies = PoliciesPlugin::over(policies, Binding::default());
-            kernel_of(&config, policies, stores, plugins(&rest_plugins())).await
+            kernel_of(&config, policies, stores, plugins()).await
         };
         let example = AppConfig::load(example("config.yaml")).unwrap();
         let kernel = kernel_with(example.workspaces).await.expect("every type is known");

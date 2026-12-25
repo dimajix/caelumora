@@ -1,6 +1,6 @@
 //! How the kernel is joined to a program: as services of the microkernel.
 
-use super::{provided, Kernel, KernelBuilder};
+use super::{provided, Kernel, KernelBuilder, WorkExtensions};
 use crate::backend::brought;
 use crate::component::{ComponentFactories, ComponentRegistry};
 use crate::plugin::Plugin;
@@ -21,7 +21,7 @@ use caelumora_domain::template::SessionTemplate;
 use caelumora_domain::workspace::Workspace;
 use caelumora_entity::dependent::Dependent;
 use caelumora_entity::lifecycle::Lifecycle;
-use caelumora_entity::scoped::ScopeHolders;
+use caelumora_entity::scoped::{HeldKind, ScopeHolders};
 use caelumora_events::bus::EventBus;
 use caelumora_factory::{BackendError, BackendFactories, Backends, NamedBackends};
 use caelumora_groups::{GroupManager, ParticipantGroups};
@@ -165,10 +165,10 @@ fn kernel(composition: &Arc<Composition>) -> ServiceDecl {
 }
 
 /// The service `kernel`, made by `factory`, with what it uses, collects and provides: the services
-/// the kernel is made of, the backends of what it serves, the component kinds, the services and
-/// the texts the plugins of the microkernel bring, what its builder provides to the
-/// services beside the kernel (`provided`), and the registry of the kinds of components, which the
-/// kernel provides once it is built.
+/// the kernel is made of, the backends of what it serves, the component kinds, the services, the
+/// texts, the extensions of the work and the kinds held in scopes the plugins of the microkernel
+/// bring, what its builder provides to the services beside the kernel (`provided`), and the
+/// registry of the kinds of components, which the kernel provides once it is built.
 pub(crate) fn kernel_service(
     factory: impl Fn(&Wiring<'_>) -> Result<Provided, WiringError> + Send + Sync + 'static,
 ) -> ServiceDecl {
@@ -197,6 +197,8 @@ pub(crate) fn kernel_service(
         .collects::<dyn ComponentFactories>()
         .collects::<Services>()
         .collects::<NamespaceTexts>()
+        .collects::<WorkExtensions>()
+        .collects::<dyn HeldKind>()
         .provides::<dyn Dependent<Agent>>(Reach::SERVICES)
         .provides::<dyn ScopeHolders>(Reach::SERVICES)
         .provides::<ComponentRegistry>(Reach::SERVICES)

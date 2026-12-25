@@ -92,13 +92,11 @@ backends (`StorePlugin`), the users (`UsersPlugin`), the groups, which provide t
 (`AgentsPlugin`), the projects (`ProjectsPlugin`), the session templates (`TemplatesPlugin`), the
 components, which bind their kinds (`ComponentsPlugin`), the workspaces, which bind the holders of
 scopes (`WorkspacesPlugin`), the content (`ContentPlugin`), the kernel, which loads its seed as it
-opens and provides what the agents, the components and the workspaces bind (`KernelPlugin`), and
-those of the plugins that bring backends, which provide their factories to the service they serve
-(`BackendFactories`), or kinds, texts and services to the kernel (`ComponentFactories`,
-`NamespaceTexts`, `Services`: `decision`, `subagents`, `model`, which collects the models'
-backends). The kernel reaches the frontends alone. Its plugins and libraries register with the
-`KernelBuilder`. What leaves the kernel, and when, is epic
-[692](../issues/692-epic-a-service-architecture.md).
+opens and provides what the services bind (`KernelPlugin`), and those of the plugins, which provide
+their factories to the service they serve (`BackendFactories`), or what the kernel collects
+(`decision`, `subagents`, `model`, which collects the models' backends, `artifacts`). The kernel
+reaches the frontends alone. Its plugins and libraries register with the `KernelBuilder`. What
+leaves the kernel, and when, is epic [692](../issues/692-epic-a-service-architecture.md).
 
 ## Plugins
 

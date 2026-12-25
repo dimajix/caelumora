@@ -75,7 +75,7 @@ How backends are made:
     (`NamedBackends::kept_in`); one since removed from the configuration is `StorageGone`, a failure
     of the server, not of the request.
 *   What a plugin keeps beyond documents it keeps in the storages of content, in a key space of its
-    own (`KernelBuilder::content_storages`).
+    own, which the service `content` provides (`NamedBackends<dyn ContentStorage>`).
 
 | Section | What it configures | Default |
 |---|---|---|

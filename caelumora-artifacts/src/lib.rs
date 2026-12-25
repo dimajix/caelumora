@@ -4,10 +4,10 @@
 //! (`artifact`) and the wire types (`wire`), which a client reads; `api` adds what an agent's work
 //! publishes through and what that fails with (`extension`), the crate's part of the kernel's API;
 //! `kernel` adds the one owner of artifacts and their content (`manager`), kept in the storages of
-//! content of the kernel (issue 282), the writer of each (`controller`), how a viewer reaches
-//! them, and an agent's work through them (`view`), and the plugin that joins all of it to the
-//! kernel (`plugin`); `library` adds the `artifacts` component and the library that registers it
-//! (`library`); `server` adds the routes.
+//! content of the service `content`, the writer of each (`controller`), how a viewer reaches them,
+//! and an agent's work through them (`view`), and the plugin of the microkernel that joins all of
+//! it to the program (`plugin`); `library` adds the `artifacts` component and the library that
+//! registers it (`library`); `server` adds the routes.
 
 pub mod artifact;
 pub mod wire;

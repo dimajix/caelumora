@@ -17,7 +17,7 @@ mod workspaces;
 
 use crate::auth::{require_auth, require_stream_auth, router, AuthenticatedUser};
 use crate::error::ApiError;
-use crate::plugin::RestPlugin;
+use crate::plugin::PluginRoutes;
 use crate::state::AppState;
 use anyhow::Error;
 use axum::body::Body;
@@ -205,10 +205,10 @@ pub fn change_error(error: Error, code: &'static str) -> ApiError {
     }
 }
 
-/// The routes of the API: the kernel's and those of `plugins`, as the API serves them below the
-/// path the program nests them at (issue 323). Everything except `/auth/login` and `/auth/logout`
+/// The routes of the API: the kernel's and the plugins' `plugin_routes`, as the API serves them
+/// below the path the program nests them at. Everything except `/auth/login` and `/auth/logout`
 /// requires a session (see `crate::auth`), the plugins' routes too.
-pub fn api(state: Arc<AppState>, plugins: &[Arc<dyn RestPlugin>]) -> Router {
+pub fn api(state: Arc<AppState>, plugin_routes: &[Arc<dyn PluginRoutes>]) -> Router {
     let protected = Router::new()
         .route("/templates", get(templates::list_templates))
         .route("/compartments", get(compartments::list_compartments))
@@ -278,8 +278,8 @@ pub fn api(state: Arc<AppState>, plugins: &[Arc<dyn RestPlugin>]) -> Router {
         .with_state(Arc::clone(&state));
 
     let mut api = router(Arc::clone(&state.auth)).merge(protected).merge(streams);
-    for plugin in plugins {
-        let routes = plugin
+    for served in plugin_routes {
+        let routes = served
             .routes(Arc::clone(&state))
             .route_layer(middleware::from_fn_with_state(Arc::clone(&state.auth), require_auth));
         api = api.merge(routes);
@@ -441,35 +441,22 @@ mod tests {
     use super::*;
     use crate::auth::SESSION_COOKIE;
     use crate::routes::testing::{login, send, session_of, state, user_id};
-    use anyhow::Result;
     use axum::body::Body;
     use axum::http::{Method, Request};
     use caelumora_domain::actor::ActorId;
     use caelumora_domain::channel::Participant;
     use caelumora_domain::template::testing::{make_channel_template, make_template};
     use caelumora_domain::template::{ChannelTemplate, SessionTemplate};
-    use caelumora_kernel::kernel::KernelBuilder;
-    use caelumora_kernel::plugin::Plugin;
     use caelumora_rest_api::actor::ActorPath;
     use caelumora_security::SecurityContext;
     use serde_json::json;
     use tower::ServiceExt;
     use uuid::Uuid;
 
-    /// A plugin answering who asks.
+    /// The routes of a plugin, answering who asks.
     struct Hello;
 
-    impl Plugin for Hello {
-        fn name(&self) -> &'static str {
-            "hello"
-        }
-
-        fn register(&self, _kernel: &mut KernelBuilder) -> Result<()> {
-            Ok(())
-        }
-    }
-
-    impl RestPlugin for Hello {
+    impl PluginRoutes for Hello {
         fn routes(&self, _state: Arc<AppState>) -> Router {
             Router::new().route(
                 "/hello",
@@ -480,9 +467,9 @@ mod tests {
         }
     }
 
-    /// The API with `plugins`, which lets anybody log in.
-    fn api_with(plugins: &[Arc<dyn RestPlugin>]) -> Router {
-        api(state(), plugins)
+    /// The API with the plugins' `plugin_routes`, which lets anybody log in.
+    fn api_with(plugin_routes: &[Arc<dyn PluginRoutes>]) -> Router {
+        api(state(), plugin_routes)
     }
 
     #[tokio::test]
