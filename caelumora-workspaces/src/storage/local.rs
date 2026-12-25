@@ -110,10 +110,9 @@ impl Params for DirectoryStorageConfig {
 /// # Errors
 /// `RegisteredTwice` if what it registers is registered already.
 pub(super) fn register_backends(
-    origin: &str,
     backends: &mut Backends<dyn WorkspaceStorage>,
 ) -> Result<(), RegisteredTwice> {
-    backends.register(origin, "local", |_, config: LocalStorageConfig, _| {
+    backends.register("local", |_, config: LocalStorageConfig, _| {
         Ok(Arc::new(LocalStorage::new(
             config.root,
             config.shell,
@@ -122,7 +121,7 @@ pub(super) fn register_backends(
             config.destination,
         )))
     })?;
-    backends.register(origin, "directory", |_, config: DirectoryStorageConfig, _| {
+    backends.register("directory", |_, config: DirectoryStorageConfig, _| {
         let dir = std_fs::canonicalize(&config.dir).map_err(|e| {
             FactoryError::InvalidParams(format!("dir cannot be reached: {}", e.kind()))
         })?;
@@ -476,6 +475,7 @@ mod tests {
     use caelumora_api::component::Services;
     use caelumora_domain::config::BackendConfig;
     use caelumora_domain::workspace::ProcessStatus;
+    use caelumora_factory::Registrar;
     use futures::{stream, StreamExt};
     use serde_json::{json, Value};
     use std::env;
@@ -485,8 +485,8 @@ mod tests {
 
     /// The storages of workspaces this crate brings.
     fn own() -> Backends<dyn WorkspaceStorage> {
-        let mut backends = Backends::new();
-        register_backends("the workspaces", &mut backends).unwrap();
+        let mut backends = Backends::new(Registrar::Platform("workspaces"));
+        register_backends(&mut backends).unwrap();
         backends
     }
 

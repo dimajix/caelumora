@@ -25,7 +25,7 @@
 
 use crate::NAMESPACE;
 use async_trait::async_trait;
-use caelumora_api::component::{ComponentFacets, ComponentKind, LibraryComponents};
+use caelumora_api::component::{ComponentFacets, ComponentKind, ComponentRegistration};
 use caelumora_api::component::{FactoryError, FactoryResult, Params};
 use caelumora_api::decision::{Answer, DecisionModelClient, Question, MAX_OPTIONS, MAX_QUESTIONS};
 use caelumora_api::error::RegisteredTwice;
@@ -384,7 +384,7 @@ fn nouls(
         .collect()
 }
 
-pub fn register(kinds: &mut LibraryComponents<'_>) -> Result<(), RegisteredTwice> {
+pub fn register(kinds: &mut ComponentRegistration<'_>) -> Result<(), RegisteredTwice> {
     kinds.register(
         ComponentKind::new(DECISION_POLICY_KIND)
             .params::<DecisionPolicyParams>()
@@ -888,7 +888,7 @@ mod tests {
     #[tokio::test]
     async fn a_request_writes_it_as_any_other_policy() {
         let mut registry = test_registry();
-        register(&mut registry.library_components()).unwrap();
+        register(&mut registry.registration()).unwrap();
         let config = make_components(&[("responders", DECISION_POLICY_KIND)]);
         builder_of(registry)
             .require_acceptable(&config, ChannelLoop::COMPONENT_FACETS, &SecurityContext::default())

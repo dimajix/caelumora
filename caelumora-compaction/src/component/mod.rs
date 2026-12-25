@@ -22,7 +22,7 @@ use caelumora_agent_body::situation::Situation;
 use caelumora_agent_internal::activity::ActivityProvider;
 use caelumora_agent_internal::tool::{FixedTools, Tool, ToolProvider};
 use caelumora_agent_internal::turn::Turn;
-use caelumora_api::component::{ComponentFacets, ComponentKind, LibraryComponents};
+use caelumora_api::component::{ComponentFacets, ComponentKind, ComponentRegistration};
 use caelumora_api::component::{FactoryError, FactoryResult, Params};
 use caelumora_api::error::RegisteredTwice;
 use caelumora_domain::agent::{Branch, BranchReplacement};
@@ -147,12 +147,12 @@ fn nothing_to_compact(agent_name: &str) -> String {
     )
 }
 
-/// Registers the kind `compaction` with `registry`.
+/// Registers the kind `compaction` with `kinds`.
 ///
 /// # Errors
 /// `RegisteredTwice` if what it registers is registered already.
-pub(crate) fn register(registry: &mut LibraryComponents<'_>) -> Result<(), RegisteredTwice> {
-    registry.register_async(
+pub(crate) fn register(kinds: &mut ComponentRegistration<'_>) -> Result<(), RegisteredTwice> {
+    kinds.register_async(
         ComponentKind::new(COMPACTION_KIND)
             .params::<CompactionParams>()
             .provides::<dyn ToolProvider>()

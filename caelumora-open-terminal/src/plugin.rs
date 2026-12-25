@@ -1,4 +1,4 @@
-//! How the Open Terminal storages are joined to a program: as a plugin of the microkernel that
+//! How the Open Terminal storages are joined to a program: as a plugin of the platform that
 //! brings backends of the storages of workspaces alone.
 
 #[cfg(feature = "docker")]
@@ -33,12 +33,11 @@ impl Plugin for OpenTerminalPlugin {
 impl BackendFactories<dyn WorkspaceStorage> for OpenTerminalPlugin {
     fn register(
         &self,
-        origin: &str,
         backends: &mut Backends<dyn WorkspaceStorage>,
     ) -> Result<(), RegisteredTwice> {
-        shared::register_backend(origin, backends)?;
+        shared::register_backend(backends)?;
         #[cfg(feature = "docker")]
-        docker::register_backend(origin, backends)?;
+        docker::register_backend(backends)?;
         Ok(())
     }
 }

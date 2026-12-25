@@ -1,4 +1,4 @@
-//! How image models served by ComfyUI are joined to a program: as a plugin of the microkernel that
+//! How image models served by ComfyUI are joined to a program: as a plugin of the platform that
 //! brings backends of the image models of the plugin `caelumora-model` alone.
 
 use crate::model;
@@ -30,9 +30,8 @@ impl Plugin for ComfyUiModelPlugin {
 impl BackendFactories<dyn ImageModelBackend> for ComfyUiModelPlugin {
     fn register(
         &self,
-        origin: &str,
         backends: &mut Backends<dyn ImageModelBackend>,
     ) -> Result<(), RegisteredTwice> {
-        model::register_backend(origin, backends)
+        model::register_backend(backends)
     }
 }

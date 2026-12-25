@@ -20,7 +20,7 @@ pub mod system_prompt;
 
 use crate::situation::Situation;
 use async_trait::async_trait;
-use caelumora_api::component::{ComponentContext, ComponentKind, LibraryComponents};
+use caelumora_api::component::{ComponentContext, ComponentKind, ComponentRegistration};
 use caelumora_api::component::{ComponentImpl, ComponentResult, Params};
 use caelumora_api::error::RegisteredTwice;
 use caelumora_api::model::ModelProfileProvider;
@@ -260,29 +260,29 @@ pub enum ContextError {
     },
 }
 
-/// Registers with `registry` the `ContextProvider` as a facet of which an
+/// Registers with `kinds` the `ContextProvider` as a facet of which an
 /// agent has exactly one, whose default each kind of agent gives, and the
 /// kinds of the prompt parts any agent may be given.
 ///
 /// # Errors
 /// `RegisteredTwice` if what it registers is registered already.
-pub fn register_all(registry: &mut LibraryComponents<'_>) -> Result<(), RegisteredTwice> {
-    registry.single::<dyn ContextProvider>(None)?;
+pub fn register_all(kinds: &mut ComponentRegistration<'_>) -> Result<(), RegisteredTwice> {
+    kinds.single::<dyn ContextProvider>(None)?;
 
-    channel_briefing::register(registry)?;
-    channel_language::register(registry)?;
-    channel_mentions::register(registry)?;
-    channel_participants::register(registry)?;
-    current_time::register(registry)?;
-    store_directories::register(registry)?;
-    system_prompt::register(registry)?;
+    channel_briefing::register(kinds)?;
+    channel_language::register(kinds)?;
+    channel_mentions::register(kinds)?;
+    channel_participants::register(kinds)?;
+    current_time::register(kinds)?;
+    store_directories::register(kinds)?;
+    system_prompt::register(kinds)?;
     Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::library::AgentBodyLibrary;
+    use crate::plugin::AgentBodyPlugin;
     use crate::prompt::channel_briefing::CHANNEL_BRIEFING_KIND;
     use crate::prompt::channel_language::CHANNEL_LANGUAGE_KIND;
     use crate::prompt::channel_mentions::CHANNEL_MENTIONS_KIND;
@@ -300,7 +300,7 @@ mod tests {
         use PromptPosition::{BeforeTurnInput, Start};
         let kernel = TestKernel {
             components: Box::new(with_gemma),
-            libraries: vec![Arc::new(AgentBodyLibrary)],
+            agent_side: vec![Arc::new(AgentBodyPlugin)],
             ..Default::default()
         }
         .build();

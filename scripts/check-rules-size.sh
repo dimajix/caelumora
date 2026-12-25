@@ -6,7 +6,7 @@
 #   check-rules-size.sh
 set -eu
 
-budget=26000
+budget=26100
 cd "$(git rev-parse --show-toplevel)"
 
 total=0

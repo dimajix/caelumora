@@ -1,6 +1,6 @@
-//! Binary content as a library reads and writes it, in pieces (`ByteStream`): the content of a
-//! workspace's file, of an attachment, of an artifact, of what a storage of content keeps
-//! (issue 282).
+//! Binary content as a plugin of the agent side reads and writes it, in pieces (`ByteStream`): the
+//! content of a workspace's file, of an attachment, of an artifact, of what a storage of content
+//! keeps.
 
 use bytes::Bytes;
 use futures::Stream;

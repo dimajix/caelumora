@@ -4,7 +4,7 @@
 use crate::{local, ContentStorage};
 use caelumora_domain::config::ContentConfig;
 use caelumora_factory::type_map::TypeMap;
-use caelumora_factory::{BackendFactories, Backends, NamedBackends, Origin, RegisteredTwice};
+use caelumora_factory::{BackendFactories, Backends, NamedBackends, RegisteredTwice, Registrar};
 use caelumora_microkernel::{
     Plugin, PluginBuilder, Provided, Reach, ServiceDecl, Trust, Wiring, WiringError,
 };
@@ -66,10 +66,8 @@ fn configured(
     config: &ContentConfig,
 ) -> Result<NamedBackends<dyn ContentStorage>, WiringError> {
     let plugins = wiring.collected::<dyn BackendFactories<dyn ContentStorage>>()?;
-    let plugins = plugins.into_iter().map(|each| (Origin::Plugin(each.plugin), each.value));
-    let plugins: Vec<_> = plugins.collect();
-    let mut backends = Backends::new();
-    register_backends("the content", &mut backends)
+    let mut backends = Backends::new(Registrar::Platform(CONTENT));
+    register_backends(&mut backends)
         .and_then(|()| backends.collect(&plugins))
         .map_err(|e| wiring.failed(e))?;
     let policies = wiring.get::<Policies>()?;
@@ -81,12 +79,9 @@ fn configured(
     storages.map_err(|e| wiring.failed(e))
 }
 
-/// Registers the content's own backend with `backends`, `local`, as `origin`.
-fn register_backends(
-    origin: &str,
-    backends: &mut Backends<dyn ContentStorage>,
-) -> Result<(), RegisteredTwice> {
-    local::register_backend(origin, backends)
+/// Registers the content's own backend with `backends`, `local`.
+fn register_backends(backends: &mut Backends<dyn ContentStorage>) -> Result<(), RegisteredTwice> {
+    local::register_backend(backends)
 }
 
 #[cfg(test)]
@@ -161,10 +156,9 @@ mod tests {
     impl BackendFactories<dyn ContentStorage> for Remote {
         fn register(
             &self,
-            origin: &str,
             backends: &mut Backends<dyn ContentStorage>,
         ) -> Result<(), RegisteredTwice> {
-            backends.register(origin, self.0, |_, config: RemoteConfig, services| {
+            backends.register(self.0, |_, config: RemoteConfig, services| {
                 let given = services.get::<dyn AccessPolicy>().is_some()
                     && services.get::<dyn ConfidentialityPolicy>().is_some()
                     && services.get::<SecretManager>().is_some();
@@ -244,9 +238,11 @@ mod tests {
     async fn a_backend_of_a_type_of_the_contents_own_is_refused() {
         let refused = provided(&[], &["local"]).await.map(|_| ());
         let refused = refused.expect_err("the content's own");
-        assert!(
-            refused.contains("is registered by the content and again by the plugin local"),
-            "{refused}"
+        assert_eq!(
+            refused,
+            "the service content failed: The backend 'local' of ContentStorage is registered by \
+             the plugin content and again by the plugin local",
+            "the content's own named as its plugin's"
         );
     }
 }

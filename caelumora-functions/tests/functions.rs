@@ -6,7 +6,7 @@ use caelumora_domain::component::ComponentDescriptor;
 use caelumora_domain::config::AppConfig;
 use caelumora_functions::calculator::CALCULATOR_KIND;
 use caelumora_functions::echo::ECHO_KIND;
-use caelumora_functions::library::FunctionsLibrary;
+use caelumora_functions::plugin::FunctionsPlugin;
 use caelumora_kernel::testing::World;
 use std::sync::Arc;
 
@@ -18,13 +18,9 @@ async fn the_calculator_among_the_commands_is_a_persons_calculate() {
         let calculator = ComponentDescriptor::new("calculator", CALCULATOR_KIND);
         config.commands.component_nodes.push(calculator);
     };
-    let world = World::configured(
-        Vec::new(),
-        vec![Arc::new(FunctionsLibrary)],
-        |_| Ok(()),
-        with_calculator,
-    )
-    .await;
+    let world =
+        World::configured(Vec::new(), vec![Arc::new(FunctionsPlugin)], |_| Ok(()), with_calculator)
+            .await;
     let session = world.shared_session(&[], &[]).await;
     let main = Arc::clone(&session.channels()[0]);
     let alice = main.user_actor(world.alice).unwrap();
@@ -44,8 +40,7 @@ async fn echo_among_the_commands_tells_its_message() {
         config.commands.component_nodes.push(ComponentDescriptor::new("echo", ECHO_KIND));
     };
     let world =
-        World::configured(Vec::new(), vec![Arc::new(FunctionsLibrary)], |_| Ok(()), with_echo)
-            .await;
+        World::configured(Vec::new(), vec![Arc::new(FunctionsPlugin)], |_| Ok(()), with_echo).await;
     let session = world.shared_session(&[], &[]).await;
     let main = Arc::clone(&session.channels()[0]);
     let alice = main.user_actor(world.alice).unwrap();

@@ -1,20 +1,43 @@
-# How prose is read, in a Markdown document or in a comment of Rust or TypeScript, by the rules of
+# How prose is read, in a Markdown document or in a comment of code, by the rules of
 # docs/CODING-GUIDELINES.md, "Comments and documentation": a line, a code span, the first sentence
-# of a text, a heading and its anchor - loaded with `awk -f` beside a program; it defines functions only. A
-# comment's lines are read as Markdown.
+# of a text, the first paragraph of a Rust file's module docs, a heading and its anchor. It is
+# loaded with `awk -f` beside a program and defines functions only. A comment's lines are read as
+# Markdown.
 
-# Reads `l`, a line of a file of `kind` ("md", "rs" or "ts"), and returns whether it can hold
-# prose: any line of a document, the line of a comment in code. It sets `P_marker`, what the line
-# begins with before its prose - its indentation and comment marker, nothing in a document -,
-# `P_comment`, the marker alone (`*` for every line of a TypeScript block comment), `P_indent`, the
-# columns of space after the marker, `P_item`, the columns of a list marker and the space after it
-# (0 for none), `P_text`, what follows, and `P_kind`, what the line is if it is no line of a
-# paragraph (`kind_of`), else "".
+# Whether the rules of prose cover the file at `path`, relative to the top of the repository: the
+# Markdown documents of `docs/`, `issues/` and `.claude/agents/`, AGENTS.md, and the files of code
+# whose comments `read_line` reads, but for the TypeScript outside the web UI's sources.
+function covered(path) {
+    if (path ~ /^(docs|issues|\.claude\/agents)\/.*\.md$/ || path == "AGENTS.md") return 1
+    if (file_kind(path) == "ts") return path ~ /^caelumora-web-ui\/src\//
+    return file_kind(path) ~ /^(rs|sh)$/
+}
+
+# The kind of the file at `path`, as `read_line` reads its lines: "md" for a Markdown document, "rs"
+# for Rust, "ts" for TypeScript, "sh" for a file whose comments begin with `#` (a shell or awk
+# script, TOML, a hook of `.githooks/`); "" for any other.
+function file_kind(path) {
+    if (path ~ /\.md$/) return "md"
+    if (path ~ /\.rs$/) return "rs"
+    if (path ~ /\.tsx?$/) return "ts"
+    if (path ~ /\.(sh|awk|toml)$/ || path ~ /(^|\/)\.githooks\/[^\/]+$/) return "sh"
+    return ""
+}
+
+# Reads `l`, a line of a file of `kind` (`file_kind`), and returns whether it can hold prose: any
+# line of a document, the line of a comment in code. It sets `P_marker`, what the line begins with
+# before its prose (its indentation and comment marker, nothing in a document), `P_comment`, the
+# marker alone (`*` for every line of a TypeScript block comment), `P_indent`, the columns of space
+# after the marker, `P_item`, the columns of a list marker and the space after it (0 for none),
+# `P_text`, what follows, and `P_kind`, what the line is if it is no line of a paragraph
+# (`kind_of`), else "".
 function read_line(l, kind,    rest) {
     P_marker = P_comment = P_text = P_kind = ""
     P_indent = P_item = 0
+    if (kind == "") return 0
     if (kind == "rs" && !match(l, /^[ \t]*\/\/[\/!]?/)) return 0
     if (kind == "ts" && !match(l, /^[ \t]*(\/\/|\/\*\*?|\*)/)) return 0
+    if (kind == "sh" && (!match(l, /^[ \t]*#/) || l ~ /^#!/)) return 0
     if (kind != "md") {
         P_marker = substr(l, 1, RLENGTH)
         P_comment = P_marker
@@ -41,14 +64,15 @@ function read_line(l, kind,    rest) {
 # What a line whose prose begins with `text` is if it is no line of a paragraph: a code block's
 # fence, a heading, a table row, a field line of an issue, a quote, a tag, a rule or a heading's
 # underline, a link's reference, a tag of a TypeScript comment (`@param`); "" for a line of a
-# paragraph. A field line is one only outside a list item, and a line indented by a tab, whose
-# columns Markdown counts otherwise, is none of a paragraph either (`read_line`).
+# paragraph. A field line is one of the fields of issues/README.md, and one only outside a list
+# item (`read_line`); a paragraph that begins with another title in bold is a paragraph. A line
+# indented by a tab, whose columns Markdown counts otherwise, is none of a paragraph either.
 function kind_of(text, kind) {
     if (text ~ /^(```|~~~)/) return "a fence"
     if (text ~ /^#+([ \t]|$)/) return "a heading"
     if (text ~ /^\|/ || text ~ /\|/ && text ~ /^:?-+:?[ \t]*(\|[ \t]*:?-+:?[ \t]*)*\|?[ \t]*$/)
         return "a table row"
-    if (text ~ /^\*\*[A-Za-z ]+:\*\*/) return "a field line"
+    if (text ~ /^\*\*(Status|Type|Priority|Area|Epic|Summary):\*\*/) return "a field line"
     if (text ~ /^>/) return "a quote"
     if (text ~ /^</) return "a tag"
     if (text ~ /^(=+|-+|(\*[ \t]*){3,}|(_[ \t]*){3,}|(-[ \t]*){3,})[ \t]*$/)
@@ -96,27 +120,63 @@ function spans_closed(s,    i, n) {
     return 1
 }
 
+# The length of what begins at `i` of `s` and is not broken: a code span where `spans`, whether
+# all of them close in `s` (`spans_closed`), or a link; 0 where neither does.
+function unbreakable_at(s, i, spans,    n) {
+    n = spans ? span_at(s, i) : 0
+    if (!n && substr(s, i, 1) == "[" && match(substr(s, i), /^\[[^]]*\]\([^)]*\)/)) n = RLENGTH
+    return n
+}
+
 # `s` with the spaces in its links, and in its code spans where all of them close in `s`, replaced
 # by `\001`: neither is broken.
 function unbroken(s,    joined, part, spans, i, n) {
     spans = spans_closed(s)
     joined = ""
     for (i = 1; i <= length(s); i += n) {
-        n = spans ? span_at(s, i) : 0
-        if (n) {
-            part = substr(s, i, n)
-        } else if (substr(s, i, 1) == "[" && match(substr(s, i), /^\[[^]]*\]\([^)]*\)/)) {
-            n = RLENGTH
-            part = substr(s, i, n)
-        } else {
+        n = unbreakable_at(s, i, spans)
+        if (!n) {
             n = 1
             joined = joined substr(s, i, 1)
             continue
         }
+        part = substr(s, i, n)
         gsub(/ /, "\001", part)
         joined = joined part
     }
     return joined
+}
+
+# Starts reading a Rust file for the first paragraph of its module docs (`read_module_docs`).
+function begin_module_docs() {
+    P_docs = ""
+    P_docs_lines = P_docs_done = 0
+}
+
+# Reads `l`, line `n` of a Rust file, for the first paragraph of its module docs: the first run of
+# `//!` lines that hold text, the lines before it passed over. The lines are read in order from the
+# file's first, after `begin_module_docs`. It sets:
+#
+# - `P_docs`, the paragraph's text as far as read, its lines joined by a space.
+# - `P_docs_lines`, how many lines it has.
+# - `P_docs_line[i]`, the number of its line `i`.
+# - `P_docs_end[i]`, the length of `P_docs` up to the end of line `i`.
+# - `P_docs_done`, once the paragraph has ended.
+function read_module_docs(l, n,    text) {
+    if (P_docs_done) return
+    if (l !~ /^\/\/!/) {
+        if (P_docs != "") P_docs_done = 1
+        return
+    }
+    text = l
+    sub(/^\/\/! ?/, "", text)
+    if (text == "") {
+        if (P_docs != "") P_docs_done = 1
+        return
+    }
+    P_docs = P_docs == "" ? text : P_docs " " text
+    P_docs_line[++P_docs_lines] = n
+    P_docs_end[P_docs_lines] = length(P_docs)
 }
 
 # The first sentence of `text`: up to the first full stop outside code spans that ends it or is

@@ -117,15 +117,15 @@ approval follows from that:
     whether it asks, `true` or `false`, over what the component says
     ([TOOLS.md](TOOLS.md#openapi-servers)).
 *   **Changing the session** by its operations needs it (issue 645): an agent's call of
-    `channel_create`, `delete`, `join`, `leave`, `rename`, `summary`, `briefing`,
-    `participant_add`, `remove`, `agent_create` or `delete` - each declares it, which only a model's
-    call reads; a person's own command of the session is the policy's alone. Reading the session -
-    `channel_list`, `describe`, `participant_list`, `agent_list`, `agent_usage` - asks nobody
-    ([COMMANDS.md](COMMANDS.md#the-sessions-operations-for-agents)). The approval is obtained on
-    the agent's side, by its `ToolExecutor` as for every tool, before the operation is invoked: the
+    `channel_create`, `delete`, `join`, `leave`, `rename`, `summary`, `briefing`, `participant_add`,
+    `remove`, `agent_create` or `delete` - each declares it, which only a model's call reads; a
+    person's own command of the session is the policy's alone. Reading the session - `channel_list`,
+    `describe`, `participant_list`, `agent_list`, `agent_usage` - asks nobody
+    ([COMMANDS.md](COMMANDS.md#the-sessions-operations-for-agents)). The approval is obtained on the
+    agent's side, by its `ToolExecutor` as for every tool, before the operation is invoked: the
     kernel carries out what it is asked to (`SessionOperationsWriter::invoke`) and does not check
-    that the call was approved - a library is trusted for its honesty (issue 516), and an external
-    agent invokes no operation of the session.
+    that the call was approved. The agent side is trusted for its honesty (issue 516), and an
+    external agent invokes no operation of the session.
 *   **Releasing** a note, a private note or something remembered to a wider circle needs it.
 *   **Writing into the workspace** an attachment heard needs it: `copy_attachment` is always asked,
     as a write there is. Showing an attachment again, reading one or attaching it to the answer

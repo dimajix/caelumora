@@ -30,7 +30,7 @@ use caelumora_kernel::component::ComponentRegistry;
 use caelumora_kernel::session::view::Viewer;
 use caelumora_kernel::testing::{Checks, World};
 use caelumora_tool_workspace::component::WORKSPACE_KIND;
-use caelumora_tool_workspace::library::WorkspaceToolLibrary;
+use caelumora_tool_workspace::plugin::WorkspaceToolPlugin;
 use caelumora_workspaces::WorkspaceSpec;
 use serde_json::Value;
 use std::sync::Arc;
@@ -48,7 +48,7 @@ async fn asked_for_a_call_on_the_workspace(
     owner: fn(&World) -> UserId,
 ) -> Checks {
     let world =
-        World::with(Vec::new(), vec![Arc::new(InternalAgents), Arc::new(WorkspaceToolLibrary)], {
+        World::with(Vec::new(), vec![Arc::new(InternalAgents), Arc::new(WorkspaceToolPlugin)], {
             let call = calling(function, arguments);
             move |registry| register_scripted(registry, ONCE_MODEL_KIND, vec![call])
         })
@@ -146,7 +146,7 @@ async fn an_agent_is_offered_the_workspace_tools_its_list_lets_it_call_in_its_ch
         calling("write_file", serde_json::json!({ "path": "notes/a.md", "content": "written" }));
     let world = World::with(
         Vec::new(),
-        vec![Arc::new(InternalAgents), Arc::new(WorkspaceToolLibrary)],
+        vec![Arc::new(InternalAgents), Arc::new(WorkspaceToolPlugin)],
         |registry| register_scripted(registry, ONCE_MODEL_KIND, vec![write]),
     )
     .await;
@@ -279,7 +279,7 @@ async fn an_agent_is_offered_the_workspace_tools_its_list_lets_it_call_in_its_ch
 async fn a_person_does_not_have_an_agent_carry_out_a_tool_of_the_workspace() {
     let world = World::with(
         Vec::new(),
-        vec![Arc::new(InternalAgents), Arc::new(WorkspaceToolLibrary)],
+        vec![Arc::new(InternalAgents), Arc::new(WorkspaceToolPlugin)],
         |registry| {
             register_scripted(registry, ONCE_MODEL_KIND, Vec::new())?;
             register_greeting(registry)

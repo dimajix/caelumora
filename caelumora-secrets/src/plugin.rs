@@ -4,7 +4,7 @@
 use crate::{env, file, SecretBackend, SecretManager, Vault};
 use caelumora_domain::config::SecretsConfig;
 use caelumora_factory::type_map::TypeMap;
-use caelumora_factory::{BackendError, BackendFactories, Backends, Origin, RegisteredTwice};
+use caelumora_factory::{BackendError, BackendFactories, Backends, RegisteredTwice, Registrar};
 use caelumora_microkernel::{
     Plugin, PluginBuilder, Provided, Reach, ServiceDecl, Trust, Wiring, WiringError,
 };
@@ -56,7 +56,7 @@ impl SecretsPlugin {
 
 impl Plugin for SecretsPlugin {
     fn name(&self) -> &'static str {
-        "secrets"
+        SECRETS
     }
 
     /// Registers the service `secrets`, which collects the backends of the secrets the plugins
@@ -92,10 +92,8 @@ impl Plugin for SecretsPlugin {
 /// be made, or the vaults cannot be used together.
 fn configured(wiring: &Wiring<'_>, config: &SecretsConfig) -> Result<SecretManager, WiringError> {
     let plugins = wiring.collected::<dyn BackendFactories<dyn SecretBackend>>()?;
-    let plugins = plugins.into_iter().map(|each| (Origin::Plugin(each.plugin), each.value));
-    let plugins: Vec<_> = plugins.collect();
-    let mut backends = Backends::new();
-    register_backends("the secrets", &mut backends)
+    let mut backends = Backends::new(Registrar::Platform(SECRETS));
+    register_backends(&mut backends)
         .and_then(|()| backends.collect(&plugins))
         .map_err(|e| wiring.failed(e))?;
     let policies = wiring.get::<Policies>()?;
@@ -115,13 +113,10 @@ fn configured(wiring: &Wiring<'_>, config: &SecretsConfig) -> Result<SecretManag
     SecretManager::new(vaults, Arc::clone(policies.access_policy())).map_err(|e| wiring.failed(e))
 }
 
-/// Registers the backends of the secrets `file` and `env` with `backends`, as `origin`.
-fn register_backends(
-    origin: &str,
-    backends: &mut Backends<dyn SecretBackend>,
-) -> Result<(), RegisteredTwice> {
-    file::register_backend(origin, backends)?;
-    env::register_backend(origin, backends)
+/// Registers the backends of the secrets `file` and `env` with `backends`.
+fn register_backends(backends: &mut Backends<dyn SecretBackend>) -> Result<(), RegisteredTwice> {
+    file::register_backend(backends)?;
+    env::register_backend(backends)
 }
 
 #[cfg(test)]
@@ -193,12 +188,10 @@ mod tests {
     impl BackendFactories<dyn SecretBackend> for Remote {
         fn register(
             &self,
-            origin: &str,
             backends: &mut Backends<dyn SecretBackend>,
         ) -> Result<(), RegisteredTwice> {
-            backends.register(origin, self.0, |_, config: RemoteConfig, _| {
-                Ok(Arc::new(Told(config.secret)))
-            })
+            backends
+                .register(self.0, |_, config: RemoteConfig, _| Ok(Arc::new(Told(config.secret))))
         }
     }
 
@@ -342,7 +335,7 @@ mod tests {
         let refused = provided_beside(configured_as(&[]), &policies, &["env"]).await;
         let refused = refused.expect_err("the secrets' own");
         assert!(
-            refused.contains("is registered by the secrets and again by the plugin env"),
+            refused.contains("is registered by the plugin secrets and again by the plugin env"),
             "{refused}"
         );
     }

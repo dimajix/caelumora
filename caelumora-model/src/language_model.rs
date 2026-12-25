@@ -17,7 +17,7 @@
 //! parameter is refused, so that a misspelt one does not silently fall back to its default.
 
 use crate::manager::ModelManager;
-use caelumora_api::component::{ComponentFacets, ComponentKind, LibraryComponents, Params};
+use caelumora_api::component::{ComponentFacets, ComponentKind, ComponentRegistration, Params};
 use caelumora_api::error::RegisteredTwice;
 use caelumora_api::model::{LanguageModelClient, ModelProfileProvider};
 use caelumora_domain::context::{
@@ -78,7 +78,7 @@ impl ModelProfileProvider for Framing {
 ///
 /// # Errors
 /// `RegisteredTwice` if what it registers is registered already.
-pub(crate) fn register_all(kinds: &mut LibraryComponents<'_>) -> Result<(), RegisteredTwice> {
+pub(crate) fn register_all(kinds: &mut ComponentRegistration<'_>) -> Result<(), RegisteredTwice> {
     kinds.single::<dyn LanguageModelClient>(Some(LANGUAGE_MODEL_KIND))?;
     kinds.single::<dyn ModelProfileProvider>(Some(LANGUAGE_MODEL_KIND))?;
     kinds.register_async(

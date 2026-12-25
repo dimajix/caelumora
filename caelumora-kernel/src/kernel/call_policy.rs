@@ -29,7 +29,7 @@
 //! person's: a call said to be a person's is admitted only as the one the request answered by its
 //! work stands for, which the channel's door admitted of them, with the arguments read of their
 //! line (`ChannelLoop::take_invocation`) - else it is forbidden. To whom the call is given whole,
-//! its invoker, is the library's word, as its visibility is (SECURITY.md).
+//! its invoker, is the word of the plugin of the agent side, as its visibility is (SECURITY.md).
 
 use super::ParticipantRuntime;
 use caelumora_api::runtime::CallPermit;

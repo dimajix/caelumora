@@ -205,7 +205,7 @@ mod tests {
     use caelumora_domain::tool::{ToolCall, ToolResultStatus};
     use caelumora_domain::work::Work;
     use caelumora_kernel::testing::World;
-    use caelumora_tool_attachment::library::AttachmentToolLibrary;
+    use caelumora_tool_attachment::plugin::AttachmentToolPlugin;
     use std::sync::Arc;
     use std::time::Duration;
     use tokio::net::TcpListener;
@@ -433,7 +433,7 @@ mod tests {
         ];
         let world = World::with(
             Vec::new(),
-            vec![Arc::new(InternalAgents), Arc::new(AttachmentToolLibrary)],
+            vec![Arc::new(InternalAgents), Arc::new(AttachmentToolPlugin)],
             |registry| {
                 register_scripted(registry, ONCE_MODEL_KIND, answers)?;
                 registry.register(

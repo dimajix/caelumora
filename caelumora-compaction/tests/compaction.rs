@@ -1,5 +1,5 @@
-//! Compaction through the whole kernel (issues 16, 284, 464): the library joined to the world of
-//! the security suite - the ownership policy, recording what it is asked, and alice, bob and carol
+//! Compaction through the whole kernel: its plugin joined to the world of the security suite - the
+//! ownership policy, recording what it is asked, and alice, bob and carol
 //! (`caelumora_kernel::testing`) - with the agents whose model runs here (`InternalAgents`). An
 //! agent compacts on its own as an activity before a model call, and when its owner asks with
 //! `/compact`.
@@ -15,7 +15,7 @@ use caelumora_agent_internal::testing::{
 };
 use caelumora_agent_internal::tool::sleep::SLEEP_KIND;
 use caelumora_compaction::component::COMPACTION_KIND;
-use caelumora_compaction::library::CompactionLibrary;
+use caelumora_compaction::plugin::CompactionPlugin;
 use caelumora_domain::actor::{ActorEvent, ActorId};
 use caelumora_domain::agent::{AgentId, Personality};
 use caelumora_domain::channel::ThreadId;
@@ -54,7 +54,7 @@ fn measured(prompt: u64, message: Message) -> Message {
 async fn world(answers: Vec<Message>) -> World {
     World::with(
         Vec::new(),
-        vec![Arc::new(InternalAgents), Arc::new(CompactionLibrary)],
+        vec![Arc::new(InternalAgents), Arc::new(CompactionPlugin)],
         |registry| register_scripted(registry, "scripted", answers),
     )
     .await

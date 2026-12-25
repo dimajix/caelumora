@@ -1,4 +1,4 @@
-//! How the Postgres store is joined to a program: as a plugin of the microkernel that brings a
+//! How the Postgres store is joined to a program: as a plugin of the platform that brings a
 //! backend of the stores alone.
 
 use crate::connection::Connections;
@@ -41,11 +41,10 @@ pub(crate) struct PostgresStores {
 impl BackendFactories<dyn PersistenceBackend> for PostgresStores {
     fn register(
         &self,
-        origin: &str,
         backends: &mut Backends<dyn PersistenceBackend>,
     ) -> Result<(), RegisteredTwice> {
         let connections = Arc::clone(&self.connections);
-        backends.register(origin, "postgres", move |_, config: PostgresStoreConfig, services| {
+        backends.register("postgres", move |_, config: PostgresStoreConfig, services| {
             let secrets = service_of::<SecretManager>(services)?;
             Ok(Arc::new(PostgresStore::new(connections.of(&config, secrets))))
         })

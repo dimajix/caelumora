@@ -82,7 +82,7 @@ mod tests {
     use crate::session::command::CommandExecutor;
     use crate::testing::{permissions, TestKernel, World};
     use anyhow::Result;
-    use caelumora_api::component::{ComponentFacets, ComponentKind, LibraryComponents};
+    use caelumora_api::component::{ComponentFacets, ComponentKind, ComponentRegistration};
     use caelumora_api::error::RegisteredTwice;
     use caelumora_api::function::{FixedFunctions, FunctionResult};
     use caelumora_api::operation;
@@ -122,7 +122,8 @@ mod tests {
         }
     }
 
-    /// A library that brings the functions `double`, and `secret`, its model's alone.
+    /// A plugin of the agent side that brings the functions `double`, and `secret`, its model's
+    /// alone.
     #[derive(Debug)]
     struct Doubling;
 
@@ -138,7 +139,7 @@ mod tests {
     }
 
     impl ComponentFactories for Doubling {
-        fn register(&self, kinds: &mut LibraryComponents<'_>) -> Result<(), RegisteredTwice> {
+        fn register(&self, kinds: &mut ComponentRegistration<'_>) -> Result<(), RegisteredTwice> {
             let kind = ComponentKind::new("doubling").provides::<dyn FunctionProvider>();
             kinds.register(kind, |_, _| {
                 // Optional to the line, so that the function itself refuses a call without one.
@@ -162,9 +163,9 @@ mod tests {
         }
     }
 
-    /// Issue 645: a library's function configured among the commands is given by a person as a
-    /// command - seen and run as every command is (`ShowCommand`, `ExecuteCommand`), its result
-    /// told to them alone, its failure as the command's -; one its model's alone is none.
+    /// A function of a plugin of the agent side configured among the commands is given by a person
+    /// as a command, seen and run as every command is (`ShowCommand`, `ExecuteCommand`), its result
+    /// told to them alone, its failure as the command's; one its model's alone is none.
     #[tokio::test]
     async fn a_function_among_the_commands_is_given_by_a_person_as_one() {
         let with_doubling = |config: &mut AppConfig| {
@@ -211,7 +212,7 @@ mod tests {
     #[tokio::test]
     async fn functions_and_commands_stand_as_they_are_configured() {
         let kernel =
-            TestKernel { libraries: vec![Arc::new(Doubling)], ..Default::default() }.build();
+            TestKernel { agent_side: vec![Arc::new(Doubling)], ..Default::default() }.build();
         let context =
             Acting::given(SecurityContext::system()).build_context(kernel.services().clone());
         let config = make_components(&[("doubling", "doubling"), ("help", HELP_KIND)]);
@@ -231,7 +232,7 @@ mod tests {
     #[tokio::test]
     async fn a_function_a_person_may_not_give_takes_its_name_among_the_commands() {
         let kernel =
-            TestKernel { libraries: vec![Arc::new(Doubling)], ..Default::default() }.build();
+            TestKernel { agent_side: vec![Arc::new(Doubling)], ..Default::default() }.build();
         let context =
             Acting::given(SecurityContext::system()).build_context(kernel.services().clone());
         let config = make_components(&[("doubling", "doubling")]);

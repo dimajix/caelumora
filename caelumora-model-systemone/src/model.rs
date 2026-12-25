@@ -204,27 +204,22 @@ impl DecisionModelBackend for SystemOneModel {
 /// # Errors
 /// `RegisteredTwice` if what it registers is registered already.
 pub(crate) fn register_backend(
-    origin: &str,
     backends: &mut Backends<dyn DecisionModelBackend>,
 ) -> Result<(), RegisteredTwice> {
-    backends.register::<SystemOneModelConfig, _>(
-        origin,
-        SYSTEMONE_BACKEND,
-        |_, params, services| {
-            let http = Client::builder()
-                .timeout(params.endpoint.timeout_or(DEFAULT_TIMEOUT))
-                .build()
-                .map_err(|e| FactoryError::InvalidParams(describe_request_error(e)))?;
-            Ok(Arc::new(SystemOneModel {
-                http,
-                endpoint: params.endpoint,
-                model: params.model,
-                keep_alive: params.keep_alive,
-                destination: params.destination.unwrap_or(Classification::PUBLIC),
-                secret_manager: Arc::clone(service_of::<SecretManager>(services)?),
-            }))
-        },
-    )
+    backends.register::<SystemOneModelConfig, _>(SYSTEMONE_BACKEND, |_, params, services| {
+        let http = Client::builder()
+            .timeout(params.endpoint.timeout_or(DEFAULT_TIMEOUT))
+            .build()
+            .map_err(|e| FactoryError::InvalidParams(describe_request_error(e)))?;
+        Ok(Arc::new(SystemOneModel {
+            http,
+            endpoint: params.endpoint,
+            model: params.model,
+            keep_alive: params.keep_alive,
+            destination: params.destination.unwrap_or(Classification::PUBLIC),
+            secret_manager: Arc::clone(service_of::<SecretManager>(services)?),
+        }))
+    })
 }
 
 #[cfg(test)]

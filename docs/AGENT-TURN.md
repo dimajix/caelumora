@@ -942,22 +942,22 @@ produces a new context that came from the old one but does not continue it:
 *   **Counted once.** The tokens used count a message kept where it was first recorded.
 
 The mechanism takes the replacement and the first entry kept, and whose the replacement is
-(`BranchReplacement`); components decide the rest - those of the library `caelumora-compaction`,
-which reads the branch it is given (`Branch`) and changes nothing itself. When the agent compacts,
-where its context is cut and what is given again is its `compaction` component's; what stands in the
-place of the part cut off, its one `CompactionStrategy`'s (issue 413), so that the rules every
-compaction keeps cannot be exchanged with the strategy. The component is asked by two triggers with
-the same code: the agent itself before a model call, by an activity of the component that invokes
-its operation `compact` (issues 284, 464, 645), and `/compact`, a person's call of that operation
-in a call turn of the agent ([A call turn](#a-call-turn)). An agent whose personality does
-not list `compaction` does not compact at all. Before every call of a turn - the first of the next
-turn as well, with what was heard since - the activity is due once the context fills `threshold` of
-the model's context size, as soon as a call made on the branch measured it; a model that
-reports no context size gives nothing to measure against, which the component says once. The agent
-then compacts in the state `Busy` (see [In a turn](#in-a-turn)); the strategy's calls do not count
-against `MAX_MODEL_CALLS`. A compaction that fails gives the turn up: the call it was to make room
-for would not fit - told by why it failed. `/compact` tells of itself as a person's call does: its
-result, and its failure, in the call's message.
+(`BranchReplacement`); components decide the rest - those of `caelumora-compaction`, which reads the
+branch it is given (`Branch`) and changes nothing itself. When the agent compacts, where its context
+is cut and what is given again is its `compaction` component's; what stands in the place of the part
+cut off, its one `CompactionStrategy`'s (issue 413), so that the rules every compaction keeps cannot
+be exchanged with the strategy. The component is asked by two triggers with the same code: the agent
+itself before a model call, by an activity of the component that invokes its operation `compact`
+(issues 284, 464, 645), and `/compact`, a person's call of that operation in a call turn of the
+agent ([A call turn](#a-call-turn)). An agent whose personality does not list `compaction` does not
+compact at all. Before every call of a turn - the first of the next turn as well, with what was
+heard since - the activity is due once the context fills `threshold` of the model's context size, as
+soon as a call made on the branch measured it; a model that reports no context size gives nothing to
+measure against, which the component says once. The agent then compacts in the state `Busy` (see
+[In a turn](#in-a-turn)); the strategy's calls do not count against `MAX_MODEL_CALLS`. A compaction
+that fails gives the turn up: the call it was to make room for would not fit - told by why it
+failed. `/compact` tells of itself as a person's call does: its result, and its failure, in the
+call's message.
 
 A compaction keeps `keep` of the model's context size as it stands, less than `threshold`, or it
 would free too little. It cuts only before a message, by the positions the resolver measured
@@ -1022,12 +1022,12 @@ that says nothing is no part. The personality's own system prompt stays as writt
 What the prompt parts say is kept apart from the code that fills them in, in the prompt catalogue
 (`PromptCatalogue` in `caelumora-domain`, issue 57), so that a text can be tuned without a change of
 code. Every crate brings its texts in a YAML file it compiles in - the prompt parts'
-`caelumora-agent-body/src/prompts.yaml` - under its namespace: its plugin of the microkernel or its
-library provides them (`NamespaceTexts`), which the kernel collects:
-`agent_body.channel_participants` is the roster. The catalogue is a service of the kernel. The
-kernel's texts are the namespace `kernel` (`caelumora-domain/src/prompts.yaml`): what the
-`ContextResolver` tells the model as it resolves a context - a turn given up, who joined or left -
-and how the messages of others are marked (`ModelProfile::framing_explanation`).
+`caelumora-agent-body/src/prompts.yaml` - under its namespace: its plugin of either trust provides
+them (`NamespaceTexts`), which the kernel collects: `agent_body.channel_participants` is the roster.
+The catalogue is a service of the kernel. The kernel's texts are the namespace `kernel`
+(`caelumora-domain/src/prompts.yaml`): what the `ContextResolver` tells the model as it resolves a
+context - a turn given up, who joined or left - and how the messages of others are marked
+(`ModelProfile::framing_explanation`).
 
 **Variants.** The configuration may name variants of the texts (`prompts`, see
 [CONFIGURATION.md](CONFIGURATION.md#the-texts-given-to-models)), and a model's component the one its
@@ -1109,7 +1109,7 @@ an agent has, so the same providers serve an external agent as well. What only r
 `Situation`; a tool's call and an activity read the turn's view and bring what they
 change with their output (issue 667).
 
-The agents bring four parts of their own, which a personality wires in as components. They go into
+The agents bring four parts of their own, which a personality includes as components. They go into
 the system prompt by default, since they change rarely.
 
 An external agent's remote agent keeps its conversation, so it is given a part only when it changed,
@@ -1180,28 +1180,28 @@ The channel's name is part of the channel, so the part is classified as the chan
 its session and its channel carries their ids, so that an agent asked what went wrong can search for
 them there with a shell that reaches the file. Where the log lies only the program knows - its
 `logging.file`, or its own default ([CONFIGURATION.md](CONFIGURATION.md)) -, so the kind is not
-`AgentBodyLibrary`'s but `ProgramLibrary`'s, which the program builds with the file it logs to: the
+`AgentBodyPlugin`'s but `ProgramPlugin`'s, which the program builds with the file it logs to: the
 terminal lists it, the REST server none. The log holds every session, user and channel of the
-program, so the part comes only where a personality wires it, and says so.
+program, so the part comes only where a personality lists it, and says so.
 
 ### Where the program keeps its data
 
 `store_directories` tells the agent the directory the program keeps its data below, and those of its
-session and its channel, so that an agent asked how something was kept can look there with a
-shell that reaches them. The layout is the store's: a backend beside it tells where it keeps what
-lies in a scope ([STORAGE.md](STORAGE.md#in-a-home-directory)), and the kernel binds what the
-work is told of it as a reader of its own, as it binds the workspace's
-([PLUGINS.md](PLUGINS.md#what-a-system-service-offers-an-agents-work)). Where no backend tells
-such directories - `json`, `postgres`, the stores in memory -, the part is empty. Below
-the data directory lies every session, user and channel of the program, so the part comes only
-where a personality wires it, says so, and says that the files are the program's to write.
+session and its channel, so that an agent asked how something was kept can look there with a shell
+that reaches them. The layout is the store's: a backend beside it tells where it keeps what lies in
+a scope ([STORAGE.md](STORAGE.md#in-a-home-directory)), and the kernel binds what the work is told
+of it as a reader of its own, as it binds the workspace's
+([PLUGINS.md](PLUGINS.md#what-a-system-service-offers-an-agents-work)). Where no backend tells such
+directories - `json`, `postgres`, the stores in memory -, the part is empty. Below the data
+directory lies every session, user and channel of the program, so the part comes only where a
+personality lists it, says so, and says that the files are the program's to write.
 
 ### Its workspace
 
 The prompt part of `workspace` describes the workspace the agent may use in its channel and names
 the instruction files at its root (`AGENTS.md`, `CLAUDE.md`) for the agent to read - by name only,
 so that the prompt does not change with their content. It is one kind with the tools it names, in
-the library `caelumora-tool-workspace` ([TOOLS.md](TOOLS.md#the-workspace)).
+`caelumora-tool-workspace` ([TOOLS.md](TOOLS.md#the-workspace)).
 
 ### Instructions within a turn
 

@@ -1,4 +1,4 @@
-//! How sub-agents are joined to a program: as a plugin of the microkernel that brings their texts
+//! How sub-agents are joined to a program: as a plugin of the platform that brings their texts
 //! and the session's component `subagents`.
 //!
 //! The commands of the component start, ask and end sub-agents within the limits of the plugin's
@@ -7,7 +7,7 @@
 
 use crate::giver::SubAgentsConfig;
 use crate::{command, NAMESPACE, PROMPTS, SUBAGENTS};
-use caelumora_api::component::LibraryComponents;
+use caelumora_api::component::ComponentRegistration;
 use caelumora_api::error::RegisteredTwice;
 use caelumora_domain::prompt_catalogue::NamespaceTexts;
 use caelumora_kernel::component::ComponentFactories;
@@ -43,7 +43,7 @@ struct Kinds {
 }
 
 impl ComponentFactories for Kinds {
-    fn register(&self, kinds: &mut LibraryComponents<'_>) -> Result<(), RegisteredTwice> {
+    fn register(&self, kinds: &mut ComponentRegistration<'_>) -> Result<(), RegisteredTwice> {
         command::register(kinds, self.limits)
     }
 }

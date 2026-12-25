@@ -1,7 +1,7 @@
 //! What making, registering and finding a backend or a component fails with (`FactoryError`), as
 //! far as it is not the made thing's own.
 
-use std::fmt;
+use crate::registration::Registrar;
 
 /// Why a backend or a component could not be made of its configuration.
 #[derive(Debug, thiserror::Error)]
@@ -27,19 +27,18 @@ pub struct StorageGone(pub String);
 
 /// A registration under a key that is taken: of a component kind, a single, a service, a section or
 /// a backend. The first is kept, so that what a program is built of does not depend on the order
-/// its plugins and libraries register in. Its message names what was
-/// registered and who registered it each time.
+/// its plugins register in. Its message names what was registered and who registered it each time.
 #[derive(Debug, thiserror::Error)]
 #[error("{what} is registered by {first} and again by {again}")]
 pub struct RegisteredTwice {
     what: String,
-    first: String,
-    again: String,
+    first: Registrar,
+    again: Registrar,
 }
 
 impl RegisteredTwice {
     /// `what`, such as "The component kind 'echo'", registered by `first` and again by `again`.
-    pub fn new(what: String, first: impl fmt::Display, again: impl fmt::Display) -> Self {
-        Self { what, first: first.to_string(), again: again.to_string() }
+    pub fn new(what: String, first: Registrar, again: Registrar) -> Self {
+        Self { what, first, again }
     }
 }

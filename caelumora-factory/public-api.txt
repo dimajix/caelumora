@@ -97,21 +97,27 @@ pub fn caelumora_factory::component::ComponentPlan::default_for(&self, core::any
 pub async fn caelumora_factory::component::ComponentPlan::new(&alloc::rcs::arc::Arc<caelumora_factory::component::ComponentRegistry>, &caelumora_factory::component::ComponentConfig, &caelumora_factory::component::ComponentConfig, &[caelumora_factory::type_map::TypeKey], &dyn caelumora_factory::component::Bundles) -> caelumora_factory::component::ComponentResult<Self>
 pub fn caelumora_factory::component::ComponentPlan::planned(&self) -> &[caelumora_factory::component::Planned]
 pub fn caelumora_factory::component::ComponentPlan::registry(&self) -> &caelumora_factory::component::ComponentRegistry
+pub struct caelumora_factory::component::ComponentRegistration<'a>
+impl<'a> caelumora_factory::component::ComponentRegistration<'a>
+pub fn caelumora_factory::component::ComponentRegistration<'a>::new(alloc::boxed::Box<(dyn caelumora_factory::component::ComponentKinds + 'a)>) -> Self
+pub fn caelumora_factory::component::ComponentRegistration<'a>::register<F>(&mut self, caelumora_factory::component::ComponentKind, F) -> core::result::Result<(), caelumora_factory::RegisteredTwice> where F: core::ops::function::Fn(&caelumora_factory::component::ComponentDescriptor, &caelumora_factory::component::ComponentContext) -> caelumora_factory::component::ComponentResult<caelumora_factory::component::ComponentFacets> + core::marker::Send + core::marker::Sync + 'static
+pub fn caelumora_factory::component::ComponentRegistration<'a>::register_async<F, Fut>(&mut self, caelumora_factory::component::ComponentKind, F) -> core::result::Result<(), caelumora_factory::RegisteredTwice> where F: core::ops::function::Fn(caelumora_factory::component::ComponentDescriptor, caelumora_factory::component::ComponentContext) -> Fut + core::marker::Send + core::marker::Sync + 'static, Fut: core::future::future::Future<Output = caelumora_factory::component::ComponentResult<caelumora_factory::component::ComponentFacets>> + core::marker::Send + 'static
+pub fn caelumora_factory::component::ComponentRegistration<'a>::single<T: ?core::marker::Sized + 'static>(&mut self, core::option::Option<&str>) -> core::result::Result<(), caelumora_factory::RegisteredTwice>
 pub struct caelumora_factory::component::ComponentRegistry
 impl caelumora_factory::component::ComponentRegistry
-pub fn caelumora_factory::component::ComponentRegistry::collect(&mut self, &[(caelumora_factory::Origin, alloc::rcs::arc::Arc<dyn caelumora_factory::component::ComponentFactories>)]) -> core::result::Result<(), caelumora_factory::RegisteredTwice>
+pub fn caelumora_factory::component::ComponentRegistry::collect(&mut self, &[(caelumora_factory::Registrar, alloc::rcs::arc::Arc<dyn caelumora_factory::component::ComponentFactories>)]) -> core::result::Result<(), caelumora_factory::RegisteredTwice>
 pub fn caelumora_factory::component::ComponentRegistry::default_for(&self, core::any::TypeId, &std::collections::hash::map::HashMap<core::any::TypeId, caelumora_factory::component::ComponentDescriptor>) -> core::option::Option<caelumora_factory::component::ComponentDescriptor>
 pub fn caelumora_factory::component::ComponentRegistry::defaults_of(&self, &caelumora_factory::component::ComponentConfig) -> caelumora_factory::component::ComponentResult<std::collections::hash::map::HashMap<core::any::TypeId, caelumora_factory::component::ComponentDescriptor>>
 pub fn caelumora_factory::component::ComponentRegistry::dispatch(&self, caelumora_factory::component::ComponentDescriptor, &caelumora_factory::component::Services, alloc::rcs::arc::Arc<dyn caelumora_factory::component::ComponentGraph>) -> caelumora_factory::component::ComponentResult<futures_core::future::BoxFuture<'static, caelumora_factory::component::ComponentResult<caelumora_factory::component::ComponentFacets>>>
 pub fn caelumora_factory::component::ComponentRegistry::extensions_declared(&self) -> impl core::iter::traits::iterator::Iterator<Item = (&str, caelumora_factory::component::Face, caelumora_factory::type_map::TypeKey)>
 pub fn caelumora_factory::component::ComponentRegistry::is_single(&self, core::any::TypeId) -> bool
-pub fn caelumora_factory::component::ComponentRegistry::keeps_libraries_to_their_side(&self, &[caelumora_factory::type_map::TypeKey], &[caelumora_factory::type_map::TypeKey], impl core::ops::function::Fn(&caelumora_factory::type_map::TypeKey) -> bool) -> anyhow::Result<()>
 pub fn caelumora_factory::component::ComponentRegistry::kind(&self, &str) -> core::option::Option<&caelumora_factory::component::ComponentKind>
 pub fn caelumora_factory::component::ComponentRegistry::kind_of<T: ?core::marker::Sized + 'static>(&self, &caelumora_factory::component::ComponentConfig) -> core::option::Option<alloc::string::String>
-pub fn caelumora_factory::component::ComponentRegistry::library_components(&mut self) -> caelumora_factory::component::LibraryComponents<'_>
 pub fn caelumora_factory::component::ComponentRegistry::on_default(&self, &caelumora_factory::component::ComponentDescriptor, &std::collections::hash::map::HashMap<core::any::TypeId, caelumora_factory::component::ComponentDescriptor>) -> caelumora_factory::component::ComponentResult<caelumora_factory::component::ComponentDescriptor>
 pub fn caelumora_factory::component::ComponentRegistry::register<F>(&mut self, caelumora_factory::component::ComponentKind, F) -> core::result::Result<(), caelumora_factory::RegisteredTwice> where F: core::ops::function::Fn(&caelumora_factory::component::ComponentDescriptor, &caelumora_factory::component::ComponentContext) -> caelumora_factory::component::ComponentResult<caelumora_factory::component::ComponentFacets> + core::marker::Send + core::marker::Sync + 'static
 pub fn caelumora_factory::component::ComponentRegistry::register_async<F, Fut>(&mut self, caelumora_factory::component::ComponentKind, F) -> core::result::Result<(), caelumora_factory::RegisteredTwice> where F: core::ops::function::Fn(caelumora_factory::component::ComponentDescriptor, caelumora_factory::component::ComponentContext) -> Fut + core::marker::Send + core::marker::Sync + 'static, Fut: core::future::future::Future<Output = caelumora_factory::component::ComponentResult<caelumora_factory::component::ComponentFacets>> + core::marker::Send + 'static
+pub fn caelumora_factory::component::ComponentRegistry::registration(&mut self) -> caelumora_factory::component::ComponentRegistration<'_>
+pub fn caelumora_factory::component::ComponentRegistry::require_agent_side_apart_from_the_kernel(&self, &[caelumora_factory::type_map::TypeKey], &[caelumora_factory::type_map::TypeKey], impl core::ops::function::Fn(&caelumora_factory::type_map::TypeKey) -> bool) -> anyhow::Result<()>
 pub fn caelumora_factory::component::ComponentRegistry::set_defaults(&mut self, &caelumora_factory::component::ComponentConfig) -> caelumora_factory::component::ComponentResult<()>
 pub fn caelumora_factory::component::ComponentRegistry::single<T: ?core::marker::Sized + 'static>(&mut self, core::option::Option<&str>) -> core::result::Result<(), caelumora_factory::RegisteredTwice>
 pub fn caelumora_factory::component::ComponentRegistry::singles(&self) -> impl core::iter::traits::iterator::Iterator<Item = &caelumora_factory::type_map::TypeKey>
@@ -128,12 +134,6 @@ pub fn caelumora_factory::component::Graph::asked(&self) -> &[caelumora_factory:
 pub fn caelumora_factory::component::Graph::built(&self) -> alloc::vec::Vec<alloc::rcs::arc::Arc<caelumora_factory::component::BuiltComponent>>
 pub fn caelumora_factory::component::Graph::components(&self) -> caelumora_factory::component::ComponentConfig
 pub fn caelumora_factory::component::Graph::one_of<'life0, 'async_trait>(alloc::rcs::arc::Arc<Self>, caelumora_factory::type_map::TypeKey, core::option::Option<&'life0 str>) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = caelumora_factory::component::ComponentResult<alloc::rcs::arc::Arc<caelumora_factory::component::BuiltComponent>>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait
-pub struct caelumora_factory::component::LibraryComponents<'a>
-impl<'a> caelumora_factory::component::LibraryComponents<'a>
-pub fn caelumora_factory::component::LibraryComponents<'a>::new(alloc::boxed::Box<(dyn caelumora_factory::component::ComponentKinds + 'a)>) -> Self
-pub fn caelumora_factory::component::LibraryComponents<'a>::register<F>(&mut self, caelumora_factory::component::ComponentKind, F) -> core::result::Result<(), caelumora_factory::RegisteredTwice> where F: core::ops::function::Fn(&caelumora_factory::component::ComponentDescriptor, &caelumora_factory::component::ComponentContext) -> caelumora_factory::component::ComponentResult<caelumora_factory::component::ComponentFacets> + core::marker::Send + core::marker::Sync + 'static
-pub fn caelumora_factory::component::LibraryComponents<'a>::register_async<F, Fut>(&mut self, caelumora_factory::component::ComponentKind, F) -> core::result::Result<(), caelumora_factory::RegisteredTwice> where F: core::ops::function::Fn(caelumora_factory::component::ComponentDescriptor, caelumora_factory::component::ComponentContext) -> Fut + core::marker::Send + core::marker::Sync + 'static, Fut: core::future::future::Future<Output = caelumora_factory::component::ComponentResult<caelumora_factory::component::ComponentFacets>> + core::marker::Send + 'static
-pub fn caelumora_factory::component::LibraryComponents<'a>::single<T: ?core::marker::Sized + 'static>(&mut self, core::option::Option<&str>) -> core::result::Result<(), caelumora_factory::RegisteredTwice>
 pub struct caelumora_factory::component::Planned
 pub caelumora_factory::component::Planned::descriptor: caelumora_factory::component::ComponentDescriptor
 pub caelumora_factory::component::Planned::provides: alloc::vec::Vec<caelumora_factory::type_map::TypeKey>
@@ -144,7 +144,7 @@ pub const caelumora_factory::component::COMPONENT_DEFAULT_KIND: &str
 pub trait caelumora_factory::component::Bundles: core::marker::Send + core::marker::Sync
 pub fn caelumora_factory::component::Bundles::bundle_for<'life0, 'life1, 'async_trait>(&'life0 self, &'life1 caelumora_factory::component::ComponentDescriptor) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = caelumora_factory::component::ComponentResult<caelumora_factory::component::ComponentConfig>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait, 'life1: 'async_trait
 pub trait caelumora_factory::component::ComponentFactories: core::marker::Send + core::marker::Sync
-pub fn caelumora_factory::component::ComponentFactories::register(&self, &mut caelumora_factory::component::LibraryComponents<'_>) -> core::result::Result<(), caelumora_factory::RegisteredTwice>
+pub fn caelumora_factory::component::ComponentFactories::register(&self, &mut caelumora_factory::component::ComponentRegistration<'_>) -> core::result::Result<(), caelumora_factory::RegisteredTwice>
 pub trait caelumora_factory::component::ComponentGraph: core::marker::Send + core::marker::Sync + core::fmt::Debug
 pub fn caelumora_factory::component::ComponentGraph::all_of<'life0, 'async_trait>(alloc::rcs::arc::Arc<Self>, caelumora_factory::type_map::TypeKey, core::option::Option<&'life0 str>) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = caelumora_factory::component::ComponentResult<alloc::vec::Vec<alloc::rcs::arc::Arc<caelumora_factory::component::BuiltComponent>>>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait
 pub fn caelumora_factory::component::ComponentGraph::asked(&self) -> &[caelumora_factory::type_map::TypeKey]
@@ -203,14 +203,14 @@ pub caelumora_factory::FactoryError::InvalidParams(alloc::string::String)
 pub caelumora_factory::FactoryError::NoService(alloc::string::String)
 impl core::convert::From<caelumora_factory::FactoryError> for caelumora_factory::component::ComponentError
 pub fn caelumora_factory::component::ComponentError::from(caelumora_factory::FactoryError) -> Self
-pub enum caelumora_factory::Origin
-pub caelumora_factory::Origin::Kernel
-pub caelumora_factory::Origin::Library(&'static str)
-pub caelumora_factory::Origin::Plugin(&'static str)
-impl caelumora_factory::Origin
-pub fn caelumora_factory::Origin::is_library(self) -> bool
-impl core::fmt::Display for caelumora_factory::Origin
-pub fn caelumora_factory::Origin::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+pub enum caelumora_factory::Registrar
+pub caelumora_factory::Registrar::AgentSide(&'static str)
+pub caelumora_factory::Registrar::Kernel
+pub caelumora_factory::Registrar::Platform(&'static str)
+impl caelumora_factory::Registrar
+pub fn caelumora_factory::Registrar::is_agent_side(self) -> bool
+impl core::fmt::Display for caelumora_factory::Registrar
+pub fn caelumora_factory::Registrar::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 pub enum caelumora_factory::Unchosen
 pub caelumora_factory::Unchosen::Unknown(alloc::string::String)
 pub caelumora_factory::Unchosen::Unnamed
@@ -222,15 +222,13 @@ pub fn caelumora_factory::BackendConfig::new(&str, serde_json::value::Value) -> 
 pub struct caelumora_factory::BackendError
 pub struct caelumora_factory::Backends<T: ?core::marker::Sized>
 impl<T: ?core::marker::Sized + 'static> caelumora_factory::Backends<T>
-pub fn caelumora_factory::Backends<T>::collect(&mut self, &[(caelumora_factory::Origin, alloc::rcs::arc::Arc<dyn caelumora_factory::BackendFactories<T>>)]) -> core::result::Result<(), caelumora_factory::RegisteredTwice>
+pub fn caelumora_factory::Backends<T>::collect(&mut self, &[(caelumora_factory::Registrar, alloc::rcs::arc::Arc<dyn caelumora_factory::BackendFactories<T>>)]) -> core::result::Result<(), caelumora_factory::RegisteredTwice>
 pub fn caelumora_factory::Backends<T>::knows(&self, &str) -> bool
 pub fn caelumora_factory::Backends<T>::make_chain(&self, &str, &[caelumora_factory::BackendConfig], &caelumora_factory::type_map::TypeMap) -> core::result::Result<alloc::vec::Vec<alloc::rcs::arc::Arc<T>>, caelumora_factory::BackendError>
 pub fn caelumora_factory::Backends<T>::make_named(&self, &str, &alloc::collections::btree::map::BTreeMap<alloc::string::String, caelumora_factory::BackendConfig>, &caelumora_factory::type_map::TypeMap) -> core::result::Result<caelumora_factory::NamedBackends<T>, caelumora_factory::BackendError>
 pub fn caelumora_factory::Backends<T>::make_one(&self, &str, &str, &caelumora_factory::BackendConfig, &caelumora_factory::type_map::TypeMap) -> core::result::Result<alloc::rcs::arc::Arc<T>, caelumora_factory::BackendError>
-pub fn caelumora_factory::Backends<T>::new() -> Self
-pub fn caelumora_factory::Backends<T>::register<C, F>(&mut self, &str, &str, F) -> core::result::Result<(), caelumora_factory::RegisteredTwice> where C: caelumora_factory::Params + 'static, F: core::ops::function::Fn(&str, C, &caelumora_factory::type_map::TypeMap) -> caelumora_factory::FactoryResult<alloc::rcs::arc::Arc<T>> + core::marker::Send + core::marker::Sync + 'static
-impl<T: ?core::marker::Sized> core::default::Default for caelumora_factory::Backends<T>
-pub fn caelumora_factory::Backends<T>::default() -> Self
+pub fn caelumora_factory::Backends<T>::new(caelumora_factory::Registrar) -> Self
+pub fn caelumora_factory::Backends<T>::register<C, F>(&mut self, &str, F) -> core::result::Result<(), caelumora_factory::RegisteredTwice> where C: caelumora_factory::Params + 'static, F: core::ops::function::Fn(&str, C, &caelumora_factory::type_map::TypeMap) -> caelumora_factory::FactoryResult<alloc::rcs::arc::Arc<T>> + core::marker::Send + core::marker::Sync + 'static
 pub struct caelumora_factory::NamedBackends<T: ?core::marker::Sized>(_)
 impl<T: ?core::marker::Sized> caelumora_factory::NamedBackends<T>
 pub fn caelumora_factory::NamedBackends<T>::chosen(&self, core::option::Option<&str>) -> core::result::Result<core::option::Option<(&str, &alloc::rcs::arc::Arc<T>)>, caelumora_factory::Unchosen>
@@ -247,24 +245,24 @@ pub fn caelumora_factory::NoParams::check(&self) -> caelumora_factory::FactoryRe
 pub fn caelumora_factory::NoParams::read(&serde_json::value::Value) -> caelumora_factory::FactoryResult<Self>
 pub struct caelumora_factory::RegisteredTwice
 impl caelumora_factory::RegisteredTwice
-pub fn caelumora_factory::RegisteredTwice::new(alloc::string::String, impl core::fmt::Display, impl core::fmt::Display) -> Self
+pub fn caelumora_factory::RegisteredTwice::new(alloc::string::String, caelumora_factory::Registrar, caelumora_factory::Registrar) -> Self
 pub struct caelumora_factory::Registrations<K, V>
 impl<K: core::cmp::Eq + core::hash::Hash, V> caelumora_factory::Registrations<K, V>
 pub fn caelumora_factory::Registrations<K, V>::contains<Q>(&self, &Q) -> bool where K: core::borrow::Borrow<Q>, Q: core::cmp::Eq + core::hash::Hash + ?core::marker::Sized
 pub fn caelumora_factory::Registrations<K, V>::get<Q>(&self, &Q) -> core::option::Option<&V> where K: core::borrow::Borrow<Q>, Q: core::cmp::Eq + core::hash::Hash + ?core::marker::Sized
-pub fn caelumora_factory::Registrations<K, V>::insert(&mut self, K, V, caelumora_factory::Origin) -> core::result::Result<(), caelumora_factory::RegisteredTwice>
+pub fn caelumora_factory::Registrations<K, V>::insert(&mut self, K, V, caelumora_factory::Registrar) -> core::result::Result<(), caelumora_factory::RegisteredTwice>
 pub fn caelumora_factory::Registrations<K, V>::is_empty(&self) -> bool
-pub fn caelumora_factory::Registrations<K, V>::iter(&self) -> impl core::iter::traits::iterator::Iterator<Item = (&K, &V, caelumora_factory::Origin)>
+pub fn caelumora_factory::Registrations<K, V>::iter(&self) -> impl core::iter::traits::iterator::Iterator<Item = (&K, &V, caelumora_factory::Registrar)>
 pub fn caelumora_factory::Registrations<K, V>::len(&self) -> usize
 pub fn caelumora_factory::Registrations<K, V>::new(fn(&K) -> alloc::string::String) -> Self
-pub fn caelumora_factory::Registrations<K, V>::origin_of<Q>(&self, &Q) -> core::option::Option<caelumora_factory::Origin> where K: core::borrow::Borrow<Q>, Q: core::cmp::Eq + core::hash::Hash + ?core::marker::Sized
+pub fn caelumora_factory::Registrations<K, V>::registrar_of<Q>(&self, &Q) -> core::option::Option<caelumora_factory::Registrar> where K: core::borrow::Borrow<Q>, Q: core::cmp::Eq + core::hash::Hash + ?core::marker::Sized
 impl<K, V> core::iter::traits::collect::IntoIterator for caelumora_factory::Registrations<K, V>
-pub type caelumora_factory::Registrations<K, V>::IntoIter = core::iter::adapters::map::Map<std::collections::hash::map::IntoIter<K, (V, caelumora_factory::Origin)>, fn((K, (V, caelumora_factory::Origin))) -> (K, V)>
+pub type caelumora_factory::Registrations<K, V>::IntoIter = core::iter::adapters::map::Map<std::collections::hash::map::IntoIter<K, (V, caelumora_factory::Registrar)>, fn((K, (V, caelumora_factory::Registrar))) -> (K, V)>
 pub type caelumora_factory::Registrations<K, V>::Item = (K, V)
 pub fn caelumora_factory::Registrations<K, V>::into_iter(self) -> Self::IntoIter
 pub struct caelumora_factory::StorageGone(pub alloc::string::String)
 pub trait caelumora_factory::BackendFactories<T: ?core::marker::Sized>: core::marker::Send + core::marker::Sync
-pub fn caelumora_factory::BackendFactories::register(&self, &str, &mut caelumora_factory::Backends<T>) -> core::result::Result<(), caelumora_factory::RegisteredTwice>
+pub fn caelumora_factory::BackendFactories::register(&self, &mut caelumora_factory::Backends<T>) -> core::result::Result<(), caelumora_factory::RegisteredTwice>
 pub trait caelumora_factory::Params: serde_core::de::DeserializeOwned
 pub fn caelumora_factory::Params::check(&self) -> caelumora_factory::FactoryResult<()>
 pub fn caelumora_factory::Params::read(&serde_json::value::Value) -> caelumora_factory::FactoryResult<Self>

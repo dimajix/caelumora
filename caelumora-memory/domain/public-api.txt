@@ -1,0 +1,65 @@
+pub mod caelumora_memory_domain
+pub mod caelumora_memory_domain::extension
+pub trait caelumora_memory_domain::extension::MemoryReader: core::marker::Send + core::marker::Sync
+pub fn caelumora_memory_domain::extension::MemoryReader::digest(&self) -> core::option::Option<caelumora_domain::digest::Digest>
+pub fn caelumora_memory_domain::extension::MemoryReader::recalled(&self) -> &[caelumora_memory_domain::memory::Memory]
+pub trait caelumora_memory_domain::extension::MemoryWriter: caelumora_api::staging::Committing<caelumora_memory_domain::memory::MemoryChange>
+pub fn caelumora_memory_domain::extension::MemoryWriter::may_reclassify<'life0, 'life1, 'async_trait>(&'life0 self, &'life1 caelumora_domain::confidentiality::classification::Classification) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = bool> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait, 'life1: 'async_trait
+pub fn caelumora_memory_domain::extension::MemoryWriter::reserve_id<'life0, 'async_trait>(&'life0 self) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = caelumora_domain::store::StoreResult<caelumora_memory_domain::memory::MemoryId>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait
+pub mod caelumora_memory_domain::memory
+pub enum caelumora_memory_domain::memory::Memories
+impl caelumora_domain::ledger::LedgerKind for caelumora_memory_domain::memory::Memories
+pub type caelumora_memory_domain::memory::Memories::Id = caelumora_memory_domain::memory::MemoryId
+pub type caelumora_memory_domain::memory::Memories::Origin = caelumora_memory_domain::memory::MemoryOrigin
+pub const caelumora_memory_domain::memory::Memories::ORIGIN_DIGESTED: bool
+pub const caelumora_memory_domain::memory::Memories::SCHEME: &'static str
+pub struct caelumora_memory_domain::memory::AgentMemory
+pub caelumora_memory_domain::memory::AgentMemory::id: caelumora_memory_domain::memory::AgentMemoryId
+pub caelumora_memory_domain::memory::AgentMemory::ledger: caelumora_memory_domain::memory::MemoryLedger
+pub caelumora_memory_domain::memory::AgentMemory::record: caelumora_domain::store::StoreRecord
+pub caelumora_memory_domain::memory::AgentMemory::security_attributes: caelumora_domain::security::attributes::SecurityAttributes
+impl caelumora_memory_domain::memory::AgentMemory
+pub fn caelumora_memory_domain::memory::AgentMemory::new(caelumora_domain::agent::AgentId, caelumora_domain::actor::ActorId) -> Self
+impl caelumora_domain::security::attributes::Secured for caelumora_memory_domain::memory::AgentMemory
+pub fn caelumora_memory_domain::memory::AgentMemory::security_attributes(&self) -> &caelumora_domain::security::attributes::SecurityAttributes
+impl caelumora_domain::store::Stored for caelumora_memory_domain::memory::AgentMemory
+pub type caelumora_memory_domain::memory::AgentMemory::Field = caelumora_domain::query::field::NoField
+pub type caelumora_memory_domain::memory::AgentMemory::Id = caelumora_memory_domain::memory::AgentMemoryId
+pub type caelumora_memory_domain::memory::AgentMemory::Parent = caelumora_domain::store::NoEntity
+pub const caelumora_memory_domain::memory::AgentMemory::KIND: caelumora_domain::store::EntityKind
+pub fn caelumora_memory_domain::memory::AgentMemory::address(&self) -> caelumora_memory_domain::memory::AgentMemoryId
+pub fn caelumora_memory_domain::memory::AgentMemory::id(&self) -> caelumora_memory_domain::memory::AgentMemoryId
+pub fn caelumora_memory_domain::memory::AgentMemory::record(&self) -> &caelumora_domain::store::StoreRecord
+pub fn caelumora_memory_domain::memory::AgentMemory::record_mut(&mut self) -> &mut caelumora_domain::store::StoreRecord
+pub struct caelumora_memory_domain::memory::AgentMemoryId(pub uuid::Uuid)
+impl caelumora_memory_domain::memory::AgentMemoryId
+pub fn caelumora_memory_domain::memory::AgentMemoryId::new() -> Self
+impl caelumora_memory_domain::memory::AgentMemoryId
+pub fn caelumora_memory_domain::memory::AgentMemoryId::of(caelumora_domain::agent::AgentId) -> Self
+impl core::convert::From<caelumora_memory_domain::memory::AgentMemoryId> for caelumora_domain::query::field::FieldValue
+pub fn caelumora_domain::query::field::FieldValue::from(caelumora_memory_domain::memory::AgentMemoryId) -> Self
+impl core::convert::From<caelumora_memory_domain::memory::AgentMemoryId> for uuid::Uuid
+pub fn uuid::Uuid::from(caelumora_memory_domain::memory::AgentMemoryId) -> Self
+impl core::convert::From<uuid::Uuid> for caelumora_memory_domain::memory::AgentMemoryId
+pub fn caelumora_memory_domain::memory::AgentMemoryId::from(uuid::Uuid) -> Self
+impl core::fmt::Display for caelumora_memory_domain::memory::AgentMemoryId
+pub fn caelumora_memory_domain::memory::AgentMemoryId::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::str::traits::FromStr for caelumora_memory_domain::memory::AgentMemoryId
+pub type caelumora_memory_domain::memory::AgentMemoryId::Err = uuid::error::Error
+pub fn caelumora_memory_domain::memory::AgentMemoryId::from_str(&str) -> core::result::Result<Self, Self::Err>
+pub struct caelumora_memory_domain::memory::MemoryChange(pub caelumora_domain::ledger::Change<caelumora_memory_domain::memory::MemoryId>)
+impl caelumora_domain::turn::StagedChange for caelumora_memory_domain::memory::MemoryChange
+pub const caelumora_memory_domain::memory::MemoryChange::KIND: &'static str
+pub struct caelumora_memory_domain::memory::MemoryId(pub u32)
+impl core::convert::From<caelumora_memory_domain::memory::MemoryId> for u32
+pub fn u32::from(caelumora_memory_domain::memory::MemoryId) -> Self
+impl core::convert::From<u32> for caelumora_memory_domain::memory::MemoryId
+pub fn caelumora_memory_domain::memory::MemoryId::from(u32) -> Self
+impl core::fmt::Display for caelumora_memory_domain::memory::MemoryId
+pub fn caelumora_memory_domain::memory::MemoryId::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+pub struct caelumora_memory_domain::memory::MemoryOrigin
+pub caelumora_memory_domain::memory::MemoryOrigin::channel: caelumora_domain::channel::ChannelId
+pub caelumora_memory_domain::memory::MemoryOrigin::session: caelumora_domain::privacy::SessionPrivacy
+pub type caelumora_memory_domain::memory::Memory = caelumora_domain::ledger::Item<caelumora_memory_domain::memory::Memories>
+pub type caelumora_memory_domain::memory::MemoryLedger = caelumora_domain::ledger::Ledger<caelumora_memory_domain::memory::Memories>
+pub const caelumora_memory_domain::MEMORY: &str

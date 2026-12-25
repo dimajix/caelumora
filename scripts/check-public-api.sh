@@ -2,17 +2,18 @@
 # Keeps the public API of the crates at the trust boundary in snapshots (CODING-GUIDELINES.md,
 # "Visibility"): what the agent side is given is a list of grants, and a change of it shows in a
 # commit as a change of the snapshot. `caelumora-api` is that crate, with `caelumora-factory`, whose
-# items it re-exports, and `caelumora-microkernel`, which every plugin of the agent side registers
-# with. The snapshot of each is its `public-api.txt`, written by `cargo public-api`, which reads
-# rustdoc's JSON and so needs a nightly toolchain beside the stable one. Without arguments the API
-# of the working tree is compared with the snapshot as it is staged, and a difference is printed
-# and fails; with `--update` the snapshot is written.
+# items it re-exports, `caelumora-microkernel`, which every plugin of the agent side registers with,
+# and the domain of each subject of both trusts (`caelumora-skills/domain`), which both sides name.
+# The snapshot of each is the `public-api.txt` of its directory, written by `cargo public-api`,
+# which reads rustdoc's JSON and so needs a nightly toolchain beside the stable one. Without
+# arguments the API of the working tree is compared with the snapshot as it is staged, and a
+# difference is printed and fails; with `--update` the snapshot is written.
 #
 #   check-public-api.sh [--update]
 set -eu
 
-crates='caelumora-api caelumora-factory caelumora-microkernel'
 cd "$(git rev-parse --show-toplevel)"
+directories=$(echo caelumora-api caelumora-factory caelumora-microkernel caelumora-*/domain)
 if ! cargo public-api --version > /dev/null 2>&1 || ! rustup run nightly rustc --version \
     > /dev/null 2>&1; then
     echo "check-public-api.sh: needs cargo-public-api and a nightly toolchain:" >&2
@@ -25,8 +26,9 @@ failed=0
 current=$(mktemp)
 staged=$(mktemp)
 trap 'rm -f "$current" "$staged"' EXIT
-for crate in $crates; do
-    snapshot=$crate/public-api.txt
+for directory in $directories; do
+    crate=$(sed -n 's/^name = "\(.*\)"$/\1/p' "$directory/Cargo.toml" | head -n 1)
+    snapshot=$directory/public-api.txt
     if ! cargo public-api -p "$crate" -sss --color never > "$current" 2> /dev/null; then
         echo "check-public-api.sh: cargo public-api failed for $crate; run it to see why" >&2
         exit 1

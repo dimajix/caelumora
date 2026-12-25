@@ -1,8 +1,8 @@
 //! The part of the security suite of an agent that runs elsewhere: what it does in someone's name,
 //! in the world of the kernel's suite.
 //!
-//! The calls it makes and the answers it brings in are tested with its libraries
-//! (`AgentBodyLibrary`, `ExternalAgentLibrary`). As the kernel's part: users with different
+//! The calls it makes and the answers it brings in are tested with its plugins of the agent side
+//! (`AgentBodyPlugin`, `ExternalAgentPlugin`). As the kernel's part: users with different
 //! permissions doing different things, through the whole kernel - the stores checking with the
 //! ownership policy, the `SessionRegister`, running channels and the views - as a frontend would.
 //! What the system starts from is put into the store as the system, as a setup would; everything a
@@ -17,11 +17,11 @@
 )]
 
 use async_trait::async_trait;
-use caelumora_agent_body::library::AgentBodyLibrary;
+use caelumora_agent_body::plugin::AgentBodyPlugin;
 use caelumora_agent_external::external::{
     ExternalAgent, ExternalAgentResult, ExternalEvent, ExternalStream, OutboundMessage,
 };
-use caelumora_agent_external::library::ExternalAgentLibrary;
+use caelumora_agent_external::plugin::ExternalAgentPlugin;
 use caelumora_api::component::{ComponentFacets, ComponentKind, Params};
 use caelumora_api::model::ModelProfileProvider;
 use caelumora_domain::actor::{ActorEvent, ActorId, Envelope};
@@ -192,7 +192,7 @@ async fn with_remote(
     let reaching = remote.clone();
     World::with(
         Vec::new(),
-        vec![Arc::new(AgentBodyLibrary), Arc::new(ExternalAgentLibrary)],
+        vec![Arc::new(AgentBodyPlugin), Arc::new(ExternalAgentPlugin)],
         |registry| {
             registry.register(
                 ComponentKind::new("remote_at_work")

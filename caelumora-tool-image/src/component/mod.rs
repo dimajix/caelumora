@@ -9,7 +9,7 @@ use crate::NAMESPACE;
 use caelumora_agent_body::prompt::{texts_of, writing_for_the_model};
 use caelumora_agent_internal::tool::{ApprovalMode, FixedTools, ToolProvider};
 use caelumora_api::component::{ComponentError, Params};
-use caelumora_api::component::{ComponentFacets, ComponentKind, LibraryComponents};
+use caelumora_api::component::{ComponentFacets, ComponentKind, ComponentRegistration};
 use caelumora_api::error::RegisteredTwice;
 use caelumora_api::image::ImageModelClient;
 use caelumora_api::operation::tool_text;
@@ -68,8 +68,8 @@ fn tools(
 ///
 /// # Errors
 /// `RegisteredTwice` if what it registers is registered already.
-pub(crate) fn register(registry: &mut LibraryComponents<'_>) -> Result<(), RegisteredTwice> {
-    registry.register_async(
+pub(crate) fn register(kinds: &mut ComponentRegistration<'_>) -> Result<(), RegisteredTwice> {
+    kinds.register_async(
         writing_for_the_model(
             ComponentKind::new(IMAGE_GENERATION_KIND)
                 .params::<ImageGenerationParams>()
@@ -102,7 +102,7 @@ pub(crate) fn register(registry: &mut LibraryComponents<'_>) -> Result<(), Regis
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::library::ImageToolLibrary;
+    use crate::plugin::ImageToolPlugin;
     use caelumora_agent_internal::testing::InternalAgents;
     use caelumora_kernel::component::testing::{built, descriptor};
     use caelumora_kernel::testing::TestKernel;
@@ -112,7 +112,7 @@ mod tests {
     #[tokio::test]
     async fn a_component_without_an_image_model_or_with_a_parameter_it_does_not_take_is_refused() {
         let kernel = TestKernel {
-            libraries: vec![Arc::new(InternalAgents), Arc::new(ImageToolLibrary)],
+            agent_side: vec![Arc::new(InternalAgents), Arc::new(ImageToolPlugin)],
             ..Default::default()
         }
         .build();

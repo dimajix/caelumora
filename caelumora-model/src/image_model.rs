@@ -6,7 +6,7 @@
 //! parameter is refused, so that a misspelt one does not silently fall back to its default.
 
 use crate::manager::ModelManager;
-use caelumora_api::component::{ComponentFacets, ComponentKind, LibraryComponents, Params};
+use caelumora_api::component::{ComponentFacets, ComponentKind, ComponentRegistration, Params};
 use caelumora_api::error::RegisteredTwice;
 use caelumora_api::image::ImageModelClient;
 use caelumora_kernel::kernel::Acting;
@@ -30,7 +30,7 @@ impl Params for ImageModelParams {}
 ///
 /// # Errors
 /// `RegisteredTwice` if what it registers is registered already.
-pub(crate) fn register_all(kinds: &mut LibraryComponents<'_>) -> Result<(), RegisteredTwice> {
+pub(crate) fn register_all(kinds: &mut ComponentRegistration<'_>) -> Result<(), RegisteredTwice> {
     kinds.register(
         ComponentKind::new(IMAGE_MODEL_KIND)
             .params::<ImageModelParams>()

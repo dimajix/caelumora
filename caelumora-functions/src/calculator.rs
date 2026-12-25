@@ -2,7 +2,7 @@
 
 use crate::{texts_of, NAMESPACE};
 use async_trait::async_trait;
-use caelumora_api::component::{ComponentFacets, ComponentKind, LibraryComponents};
+use caelumora_api::component::{ComponentFacets, ComponentKind, ComponentRegistration};
 use caelumora_api::error::RegisteredTwice;
 use caelumora_api::function::{
     FixedFunctions, Function, FunctionError, FunctionProvider, FunctionResult,
@@ -96,8 +96,8 @@ fn functions(prompts: &PromptTexts) -> Result<FixedFunctions, PromptError> {
 ///
 /// # Errors
 /// `RegisteredTwice` if it is registered already.
-pub(crate) fn register(registry: &mut LibraryComponents<'_>) -> Result<(), RegisteredTwice> {
-    registry.register_async(
+pub(crate) fn register(kinds: &mut ComponentRegistration<'_>) -> Result<(), RegisteredTwice> {
+    kinds.register_async(
         ComponentKind::new(CALCULATOR_KIND)
             .uses::<PromptCatalogue>()
             .provides::<dyn FunctionProvider>(),

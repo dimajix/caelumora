@@ -1,9 +1,9 @@
-//! How choosing by a decision model is joined to a program: as a plugin of the microkernel that
+//! How choosing by a decision model is joined to a program: as a plugin of the platform that
 //! brings the component kind `decision_policy` and its texts.
 
 use crate::policy;
 use crate::{NAMESPACE, PROMPTS};
-use caelumora_api::component::LibraryComponents;
+use caelumora_api::component::ComponentRegistration;
 use caelumora_api::error::RegisteredTwice;
 use caelumora_domain::prompt_catalogue::NamespaceTexts;
 use caelumora_kernel::component::ComponentFactories;
@@ -31,7 +31,7 @@ impl Plugin for DecisionPlugin {
 }
 
 impl ComponentFactories for DecisionPlugin {
-    fn register(&self, kinds: &mut LibraryComponents<'_>) -> Result<(), RegisteredTwice> {
+    fn register(&self, kinds: &mut ComponentRegistration<'_>) -> Result<(), RegisteredTwice> {
         policy::register(kinds)
     }
 }

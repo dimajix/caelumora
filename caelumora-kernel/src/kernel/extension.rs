@@ -15,7 +15,7 @@ use caelumora_api::staging::{CommitError, CommitResult, Committing};
 use caelumora_domain::message::MessageId;
 use caelumora_domain::turn::{StagedChange, StagedChanges};
 use caelumora_domain::type_map::{ErasedArc, TypeKey};
-use caelumora_factory::{Origin, Registrations};
+use caelumora_factory::{Registrar, Registrations};
 use futures::future;
 use futures::future::BoxFuture;
 use futures::FutureExt;
@@ -165,14 +165,14 @@ impl WorkExtensions {
 
 impl Extensions {
     /// Binds `T` as `face` to every piece of work by `bind`, given the work's session as the work
-    /// reads it, as `origin`'s.
+    /// reads it, as `registrar`'s.
     ///
     /// # Errors
     /// `RegisteredTwice` if `T` is bound already: what one binds no other replaces.
     pub fn insert<T, F, Fut>(
         &mut self,
         face: Face,
-        origin: Origin,
+        registrar: Registrar,
         bind: F,
     ) -> Result<(), RegisteredTwice>
     where
@@ -180,7 +180,7 @@ impl Extensions {
         F: Fn(SessionView) -> Fut + Send + Sync + 'static,
         Fut: Future<Output = Option<Arc<T>>> + Send + 'static,
     {
-        self.bindings.insert(TypeKey::of::<T>(), (face, binding(bind)), origin)
+        self.bindings.insert(TypeKey::of::<T>(), (face, binding(bind)), registrar)
     }
 
     /// Binds what each of `collected` brings, each as whom it names, in their order: its readers
@@ -188,20 +188,20 @@ impl Extensions {
     ///
     /// # Errors
     /// As `insert` and `committing`.
-    pub fn collect(&mut self, collected: &[(Origin, Arc<WorkExtensions>)]) -> Result<()> {
-        for &(origin, ref brought) in collected {
+    pub fn collect(&mut self, collected: &[(Registrar, Arc<WorkExtensions>)]) -> Result<()> {
+        for &(registrar, ref brought) in collected {
             for (key, face, binding) in &brought.bindings {
-                self.bindings.insert(*key, (*face, Arc::clone(binding)), origin)?;
+                self.bindings.insert(*key, (*face, Arc::clone(binding)), registrar)?;
             }
             for (kind, key, committer) in &brought.committers {
-                self.committing(kind, *key, Arc::clone(committer), origin)?;
+                self.committing(kind, *key, Arc::clone(committer), registrar)?;
             }
         }
         Ok(())
     }
 
     /// Lets the writer the type `key` names commit what a turn stages as `kind` by `committer`, as
-    /// `origin`'s.
+    /// `registrar`'s.
     ///
     /// # Errors
     /// If no writer is bound as that type; `RegisteredTwice` if what is staged as `kind` is
@@ -211,12 +211,12 @@ impl Extensions {
         kind: &'static str,
         key: TypeKey,
         committer: Committer,
-        origin: Origin,
+        registrar: Registrar,
     ) -> Result<()> {
         if !self.binds(Face::Writer, key) {
             bail!("No writer {} is bound to commit what is staged as '{kind}'", key.name());
         }
-        Ok(self.committers.insert(kind, (key, committer), origin)?)
+        Ok(self.committers.insert(kind, (key, committer), registrar)?)
     }
 
     /// Hands what a turn that ended with message `after` staged as `kind` in `staged` to the
@@ -293,9 +293,9 @@ mod tests {
         let again = WorkExtensions::new().commits::<Said, dyn Saying>();
         let mut extensions = Extensions::default();
         extensions
-            .collect(&[(Origin::Plugin("first"), Arc::new(first))])
+            .collect(&[(Registrar::Platform("first"), Arc::new(first))])
             .expect("its writer bound");
-        let refused = extensions.collect(&[(Origin::Plugin("again"), Arc::new(again))]);
+        let refused = extensions.collect(&[(Registrar::Platform("again"), Arc::new(again))]);
         let refused = refused.expect_err("committed already");
         assert_eq!(
             format!("{refused}"),
@@ -311,7 +311,7 @@ mod tests {
         let says = || async { Some(Arc::new(Says) as Arc<dyn Saying>) };
         let unbound = WorkExtensions::new().commits::<Said, dyn Saying>();
         let unbound =
-            Extensions::default().collect(&[(Origin::Plugin("first"), Arc::new(unbound))]);
+            Extensions::default().collect(&[(Registrar::Platform("first"), Arc::new(unbound))]);
         let unbound = unbound.expect_err("no writer brought");
         assert!(format!("{unbound}").starts_with("No writer"), "{unbound}");
         let brought = WorkExtensions::new()
@@ -321,15 +321,16 @@ mod tests {
         let brought = Arc::new(brought);
         let mut extensions = Extensions::default();
         extensions
-            .collect(&[(Origin::Plugin("first"), Arc::clone(&brought))])
+            .collect(&[(Registrar::Platform("first"), Arc::clone(&brought))])
             .expect("its writer brought first");
         let (saying, ledger) = (TypeKey::of::<dyn Saying>(), TypeKey::of::<dyn Ledger>());
         assert!(extensions.binds(Face::Writer, saying), "a writer bound as a writer");
         assert!(!extensions.binds(Face::Reader, saying), "and not as a reader");
         assert!(extensions.binds(Face::Reader, ledger), "a reader bound as a reader");
         assert!(!extensions.binds(Face::Writer, ledger), "and not as a writer");
-        let refused =
-            extensions.collect(&[(Origin::Plugin("again"), brought)]).expect_err("bound already");
+        let refused = extensions
+            .collect(&[(Registrar::Platform("again"), brought)])
+            .expect_err("bound already");
         assert_eq!(
             format!("{refused}"),
             "The extension Saying is registered by the plugin first and again by the plugin again"

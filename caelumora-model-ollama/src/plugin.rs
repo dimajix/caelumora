@@ -1,4 +1,4 @@
-//! How models served by Ollama are joined to a program: as a plugin of the microkernel that brings
+//! How models served by Ollama are joined to a program: as a plugin of the platform that brings
 //! backends of the models of the plugin `caelumora-model` alone. Which of them an agent talks to
 //! the configuration says, and the program where it says none.
 
@@ -35,10 +35,9 @@ impl Plugin for OllamaModelPlugin {
 impl BackendFactories<dyn LanguageModelBackend> for OllamaModelPlugin {
     fn register(
         &self,
-        origin: &str,
         backends: &mut Backends<dyn LanguageModelBackend>,
     ) -> Result<(), RegisteredTwice> {
-        client::register_backend(origin, backends)
+        client::register_backend(backends)
     }
 }
 

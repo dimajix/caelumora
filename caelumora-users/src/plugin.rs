@@ -6,7 +6,7 @@ use caelumora_domain::config::UsersConfig;
 use caelumora_domain::user::{User, UserProfile};
 use caelumora_events::bus::EventBus;
 use caelumora_factory::type_map::TypeMap;
-use caelumora_factory::{BackendFactories, Backends, Origin, RegisteredTwice};
+use caelumora_factory::{BackendFactories, Backends, RegisteredTwice, Registrar};
 use caelumora_microkernel::{
     Plugin, PluginBuilder, Provided, Reach, ServiceDecl, Trust, Wiring, WiringError,
 };
@@ -40,7 +40,7 @@ impl UsersPlugin {
 
 impl Plugin for UsersPlugin {
     fn name(&self) -> &'static str {
-        "users"
+        USERS
     }
 
     /// Registers the service `users`, which collects the backends of the users the plugins bring.
@@ -71,10 +71,8 @@ impl Plugin for UsersPlugin {
 /// users cannot be opened, or a backend cannot be made.
 fn configured(wiring: &Wiring<'_>, config: &UsersConfig) -> Result<UserManager, WiringError> {
     let plugins = wiring.collected::<dyn BackendFactories<dyn UserBackend>>()?;
-    let plugins = plugins.into_iter().map(|each| (Origin::Plugin(each.plugin), each.value));
-    let plugins: Vec<_> = plugins.collect();
-    let mut backends = Backends::new();
-    register_backends("the users", &mut backends)
+    let mut backends = Backends::new(Registrar::Platform(USERS));
+    register_backends(&mut backends)
         .and_then(|()| backends.collect(&plugins))
         .map_err(|e| wiring.failed(e))?;
     let persistence = wiring.get::<Persistence>()?;
@@ -92,13 +90,10 @@ fn configured(wiring: &Wiring<'_>, config: &UsersConfig) -> Result<UserManager, 
     Ok(UserManager::new(chain, users, profiles, events, &policies))
 }
 
-/// Registers the users' own backends with `backends`, `file` and `accept_any`, as `origin`.
-fn register_backends(
-    origin: &str,
-    backends: &mut Backends<dyn UserBackend>,
-) -> Result<(), RegisteredTwice> {
-    file::register_backend(origin, backends)?;
-    accept_any::register_backend(origin, backends)
+/// Registers the users' own backends with `backends`, `file` and `accept_any`.
+fn register_backends(backends: &mut Backends<dyn UserBackend>) -> Result<(), RegisteredTwice> {
+    file::register_backend(backends)?;
+    accept_any::register_backend(backends)
 }
 
 #[cfg(test)]
@@ -173,13 +168,11 @@ mod tests {
     impl BackendFactories<dyn UserBackend> for Known {
         fn register(
             &self,
-            origin: &str,
             backends: &mut Backends<dyn UserBackend>,
         ) -> Result<(), RegisteredTwice> {
             let name = self.0;
-            backends.register(origin, name, move |_, _: NoParams, _| {
-                Ok(Arc::new(KnownUser(make_user(name))))
-            })
+            backends
+                .register(name, move |_, _: NoParams, _| Ok(Arc::new(KnownUser(make_user(name)))))
         }
     }
 
@@ -276,7 +269,7 @@ mod tests {
     async fn a_backend_of_a_type_of_the_users_own_is_refused() {
         let refused = provided(chain_of(&[]), &["file"]).await.expect_err("the users' own");
         assert!(
-            refused.contains("is registered by the users and again by the plugin file"),
+            refused.contains("is registered by the plugin users and again by the plugin file"),
             "{refused}"
         );
     }
@@ -299,8 +292,8 @@ mod tests {
         configs: &[BackendConfig],
         services: &TypeMap,
     ) -> anyhow::Result<Vec<Arc<dyn UserBackend>>> {
-        let mut backends = Backends::new();
-        register_backends("the users", &mut backends).unwrap();
+        let mut backends = Backends::new(Registrar::Platform(USERS));
+        register_backends(&mut backends).unwrap();
         Ok(backends.make_chain("user backend", configs, services)?)
     }
 

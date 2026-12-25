@@ -6,7 +6,7 @@ use crate::{Persistence, PersistenceBackend};
 use async_trait::async_trait;
 use caelumora_domain::config::{BackendConfig, PersistenceConfig};
 use caelumora_factory::type_map::TypeMap;
-use caelumora_factory::{BackendFactories, Backends, NoParams, Origin, RegisteredTwice};
+use caelumora_factory::{BackendFactories, Backends, NoParams, RegisteredTwice, Registrar};
 use caelumora_microkernel::{
     Opens, Plugin, PluginBuilder, Provided, Reach, ServiceDecl, Trust, Wiring, WiringError,
 };
@@ -59,7 +59,7 @@ impl StorePlugin {
 
 impl Plugin for StorePlugin {
     fn name(&self) -> &'static str {
-        "stores"
+        STORES
     }
 
     /// Registers the service `stores`, which collects the backends of the stores the plugins bring
@@ -91,10 +91,8 @@ impl Plugin for StorePlugin {
 /// cannot be made, or that of the states keeps none.
 fn configured(wiring: &Wiring<'_>, config: &PersistenceConfig) -> Result<Persistence, WiringError> {
     let plugins = wiring.collected::<dyn BackendFactories<dyn PersistenceBackend>>()?;
-    let plugins = plugins.into_iter().map(|each| (Origin::Plugin(each.plugin), each.value));
-    let plugins: Vec<_> = plugins.collect();
-    let mut backends = Backends::new();
-    in_memory("the stores", &mut backends)
+    let mut backends = Backends::new(Registrar::Platform(STORES));
+    in_memory(&mut backends)
         .and_then(|()| backends.collect(&plugins))
         .map_err(|e| wiring.failed(e))?;
     let (policies, secrets) = (wiring.get::<Policies>()?, wiring.get::<SecretManager>()?);
@@ -116,12 +114,9 @@ fn opened(persistence: Persistence) -> Provided {
     Provided::new().with(Arc::new(persistence)).opens(backing)
 }
 
-/// Registers the backend of the stores `memory` with `backends`, as `origin`.
-fn in_memory(
-    origin: &str,
-    backends: &mut Backends<dyn PersistenceBackend>,
-) -> Result<(), RegisteredTwice> {
-    backends.register(origin, "memory", |_, _: NoParams, _| Ok(Arc::new(MemoryStore::new())))
+/// Registers the backend of the stores `memory` with `backends`.
+fn in_memory(backends: &mut Backends<dyn PersistenceBackend>) -> Result<(), RegisteredTwice> {
+    backends.register("memory", |_, _: NoParams, _| Ok(Arc::new(MemoryStore::new())))
 }
 
 /// Opens the backends of the stores, which by then know every kind.
@@ -188,19 +183,49 @@ mod tests {
     impl BackendFactories<dyn PersistenceBackend> for Noting {
         fn register(
             &self,
-            origin: &str,
             backends: &mut Backends<dyn PersistenceBackend>,
         ) -> Result<(), RegisteredTwice> {
-            backends.register(origin, self.0, |_, _: NoParams, _| Ok(Arc::new(MemoryStore::new())))
+            backends.register(self.0, |_, _: NoParams, _| Ok(Arc::new(MemoryStore::new())))
+        }
+    }
+
+    /// A plugin that brings the backend of the stores of its name, kept in memory (`Noting`).
+    struct Brings(&'static str);
+
+    impl Plugin for Brings {
+        fn name(&self) -> &'static str {
+            self.0
+        }
+
+        fn register(&self, builder: &mut PluginBuilder<'_>) -> Result<(), WiringError> {
+            builder.service(
+                ServiceDecl::given(self.0).offers::<dyn BackendFactories<dyn PersistenceBackend>>(
+                    Arc::new(Noting(self.0)),
+                    Reach::SERVICES,
+                ),
+            )
         }
     }
 
     /// The stores `stores` provide beside the platform, checked by `policies`, or why they could
     /// not be made.
     async fn provided(stores: StorePlugin, policies: &Policies) -> Result<Persistence, String> {
+        provided_beside(stores, policies, &[]).await
+    }
+
+    /// The stores `stores` provide beside the platform and the plugins that bring a backend of
+    /// each of `brought`, checked by `policies`, or why they could not be made.
+    async fn provided_beside(
+        stores: StorePlugin,
+        policies: &Policies,
+        brought: &[&'static str],
+    ) -> Result<Persistence, String> {
         let used = Arc::new(Mutex::new(None));
         let platform = Platform { policies: policies.clone(), used: Arc::clone(&used) };
-        let plugins: Vec<Arc<dyn Plugin>> = vec![Arc::new(platform), Arc::new(stores)];
+        let brings = brought.iter().map(|name| Arc::new(Brings(name)) as Arc<dyn Plugin>);
+        let mut plugins: Vec<Arc<dyn Plugin>> = vec![Arc::new(platform)];
+        plugins.extend(brings);
+        plugins.push(Arc::new(stores));
         let wired = MicrokernelBuilder::new(Sections::default()).with_platform(plugins).build();
         let wired = wired.map_err(|e| describe_chain(&e))?;
         wired.open().await.map_err(|e| describe_chain(&e))?;
@@ -245,6 +270,20 @@ mod tests {
         assert!(
             refused.contains("the entity store (json)") && refused.contains("known are: memory"),
             "without its plugin: {refused}"
+        );
+    }
+
+    /// A plugin that brings a backend of a type the stores have of their own is refused, naming
+    /// both.
+    #[tokio::test]
+    async fn a_backend_of_a_type_of_the_stores_own_is_refused() {
+        let policies = Policies::permitting_all();
+        let stores = configured_as("memory", json!(null));
+        let refused = provided_beside(stores, &policies, &["memory"]).await.map(drop);
+        let refused = refused.expect_err("the stores' own");
+        assert!(
+            refused.contains("is registered by the plugin stores and again by the plugin memory"),
+            "{refused}"
         );
     }
 

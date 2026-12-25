@@ -1,11 +1,11 @@
-//! What the program running the agents tells them of itself (issue 577), as a library
-//! (`ProgramLibrary`): the kind `program_log`, which tells an agent where the program writes its
-//! log and what the log's lines about its session and its channel carry.
+//! What the program running the agents tells them of itself, as a plugin of the agent side
+//! (`ProgramPlugin`): the kind `program_log`, which tells an agent where the program writes its log
+//! and what the log's lines about its session and its channel carry.
 //!
-//! Where the log lies is the program's to know - its configuration's `logging.file`, or its own
-//! default -, so the program builds the library with it when it lists it; a program that writes no
-//! log to a file lists none. The log holds every session, user and channel of the program, so the
-//! part comes only where a personality wires the kind, and says so. It never changes: in the system
+//! Where the log lies is the program's to know, by its configuration's `logging.file` or its own
+//! default, so the program builds the plugin with it when it lists it; a program that writes no log
+//! to a file lists none. The log holds every session, user and channel of the program, so the part
+//! comes only where a personality lists the kind, and says so. It never changes: in the system
 //! prompt by default (parameter `position`). It names the ids of the session and the channel, and
 //! is classified as the channel.
 
@@ -16,7 +16,7 @@ use crate::prompt::{
 use crate::situation::Situation;
 use async_trait::async_trait;
 use caelumora_api::component::{
-    ComponentFacets, ComponentFactories, ComponentKind, LibraryComponents,
+    ComponentFacets, ComponentFactories, ComponentKind, ComponentRegistration,
 };
 use caelumora_api::error::RegisteredTwice;
 use caelumora_domain::prompt_catalogue::{context, NamespaceTexts, PromptTexts};
@@ -26,7 +26,7 @@ use std::sync::Arc;
 
 pub const PROGRAM_LOG_KIND: &str = "program_log";
 
-/// The name of the library, and the namespace of its texts in the prompt catalogue.
+/// The name of the plugin, and the namespace of its texts in the prompt catalogue.
 const NAMESPACE: &str = "program";
 
 /// Its texts, added to the catalogue under `NAMESPACE`.
@@ -35,20 +35,21 @@ const PROMPTS: &str = include_str!("program_prompts.yaml");
 /// The text of `program_log` in the prompt catalogue.
 const LOG_TEXT: &str = "program.program_log";
 
-/// What the program running the agents tells them of itself, as a library: the kind `program_log`.
+/// What the program running the agents tells them of itself, as a plugin of the agent side: the
+/// kind `program_log`.
 #[derive(Debug)]
-pub struct ProgramLibrary {
+pub struct ProgramPlugin {
     log: PathBuf,
 }
 
-impl ProgramLibrary {
-    /// The library of a program that writes its log to the file `log`.
+impl ProgramPlugin {
+    /// The plugin of a program that writes its log to the file `log`.
     pub fn new(log: PathBuf) -> Self {
         Self { log }
     }
 }
 
-impl Plugin for ProgramLibrary {
+impl Plugin for ProgramPlugin {
     fn name(&self) -> &'static str {
         NAMESPACE
     }
@@ -65,8 +66,8 @@ impl Plugin for ProgramLibrary {
     }
 }
 
-impl ComponentFactories for ProgramLibrary {
-    fn register(&self, kinds: &mut LibraryComponents<'_>) -> Result<(), RegisteredTwice> {
+impl ComponentFactories for ProgramPlugin {
+    fn register(&self, kinds: &mut ComponentRegistration<'_>) -> Result<(), RegisteredTwice> {
         let log = self.log.clone();
         kinds.register_async(
             writing_for_the_model(
@@ -122,7 +123,7 @@ impl PromptProvider for ProgramLogComponent {
 mod tests {
     use super::*;
     use crate::agent_channel::AgentChannel;
-    use crate::library::AgentBodyLibrary;
+    use crate::plugin::AgentBodyPlugin;
     use crate::testing::TurnWork;
     use caelumora_domain::actor::{ActorId, EventContext};
     use caelumora_domain::agent::AgentId;
@@ -136,14 +137,14 @@ mod tests {
     use caelumora_kernel::testing::TestKernel;
     use caelumora_security::SecurityContext;
 
-    /// The part a personality wires of the kernel with the library names the file the library was
+    /// The part a personality lists of the kernel with the plugin names the file the plugin was
     /// built with, says that it holds more than the agent's session, and gives the ids of the
     /// session and the channel to look for, classified as the channel.
     #[tokio::test]
     async fn the_log_the_program_writes_to_is_named_with_the_ids_to_look_for() {
-        let program = ProgramLibrary::new(PathBuf::from("/var/log/caelumora/tui.log"));
+        let program = ProgramPlugin::new(PathBuf::from("/var/log/caelumora/tui.log"));
         let kernel = TestKernel {
-            libraries: vec![Arc::new(AgentBodyLibrary), Arc::new(program)],
+            agent_side: vec![Arc::new(AgentBodyPlugin), Arc::new(program)],
             ..Default::default()
         }
         .build();

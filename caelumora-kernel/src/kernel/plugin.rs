@@ -4,7 +4,6 @@
 //! a program of the sections of its configuration, which the plugins claim.
 
 use super::{Kernel, KernelBuilder, WorkExtensions};
-use crate::backend::brought;
 use crate::component::{ComponentFactories, ComponentRegistry};
 use crate::seed::SeedSection;
 use anyhow::Result;
@@ -26,7 +25,7 @@ use caelumora_entity::dependent::Dependent;
 use caelumora_entity::lifecycle::Lifecycle;
 use caelumora_entity::scoped::{HeldKind, ScopeHolders};
 use caelumora_events::bus::EventBus;
-use caelumora_factory::{BackendError, BackendFactories, Backends, NamedBackends};
+use caelumora_factory::{BackendError, BackendFactories, Backends, NamedBackends, Registrar};
 use caelumora_groups::{GroupManager, ParticipantGroups};
 use caelumora_locks::{ProcedureExecutor, SessionLeases, SessionLocks};
 use caelumora_microkernel::{
@@ -109,7 +108,9 @@ impl caelumora_microkernel::Plugin for KernelPlugin {
 pub(crate) fn locks(config: &AppConfig) -> ServiceDecl {
     let config = config.clone();
     ServiceDecl::new(LOCKS, move |wiring| {
-        let backends = brought::<dyn SessionLocks>(wiring)?;
+        let plugins = wiring.collected::<dyn BackendFactories<dyn SessionLocks>>()?;
+        let mut backends = Backends::new(Registrar::Kernel);
+        backends.collect(&plugins).map_err(|e| wiring.failed(e))?;
         let leases = session_leases(&backends, &config);
         let leases = Arc::new(leases.map_err(|e| wiring.failed(e))?);
         let executor = Arc::new(ProcedureExecutor::new(Arc::clone(&leases)));
@@ -157,11 +158,11 @@ fn kernel(config: &Arc<AppConfig>) -> ServiceDecl {
 
 /// The service `kernel`, made by `factory`, with what it uses, collects and provides: the services
 /// the kernel is made of, the backends of what it serves, the component kinds, the services, the
-/// texts the plugins of the platform and the libraries bring, the kinds of agent the libraries
-/// bring, the extensions of the work, the kinds held in scopes, the sections of the seed and the
-/// dependents of channels the plugins of the platform bring, what its builder provides to the
-/// services beside the kernel (`KernelBuilder::scope_holders`), and the registry of the kinds of
-/// components, which the kernel provides once it is built.
+/// texts the plugins of the platform and of the agent side bring, the kinds of agent the plugins of
+/// the agent side bring, the extensions of the work, the kinds held in scopes, the sections of the
+/// seed and the dependents of channels the plugins of the platform bring, what its builder provides
+/// to the services beside the kernel (`KernelBuilder::scope_holders`), and the registry of the
+/// kinds of components, which the kernel provides once it is built.
 pub(crate) fn kernel_service(
     factory: impl Fn(&Wiring<'_>) -> Result<Provided, WiringError> + Send + Sync + 'static,
 ) -> ServiceDecl {
@@ -337,16 +338,14 @@ mod tests {
         let stores = Arc::new(StorePlugin::new(config.persistence.clone()));
         let plugin = Arc::new(KernelPlugin::new(config));
         let noted = Arc::clone(&log);
-        let noting = Arc::new(BackendPlugin::<dyn PersistenceBackend>::new(
-            "noting",
-            move |origin, backends| {
+        let noting =
+            Arc::new(BackendPlugin::<dyn PersistenceBackend>::new("noting", move |backends| {
                 let log = Arc::clone(&noted);
-                backends.register(origin, "noting", move |_, _: NoParams, _| {
+                backends.register("noting", move |_, _: NoParams, _| {
                     let memory = Arc::new(MemoryStore::new());
                     Ok(Arc::new(Noting { log: Arc::clone(&log), memory }))
                 })
-            },
-        ));
+            }));
 
         let platform: Vec<Arc<dyn caelumora_microkernel::Plugin>> = vec![
             Arc::new(EventsPlugin),
@@ -394,9 +393,9 @@ mod tests {
         assert!(message.contains("nowhere"), "{message}");
     }
 
-    /// A section of a library none claims is refused by its name, as the programs refuse it.
+    /// A section of the agent side none claims is refused by its name, as the programs refuse it.
     #[tokio::test]
-    async fn a_section_of_a_library_none_claims_is_refused() {
+    async fn a_section_of_the_agent_side_none_claims_is_refused() {
         let config = AppConfig::from_yaml("libraries:\n  x: {}\n").unwrap();
         let refused = kernel_of(config, Vec::new()).await.map(drop).unwrap_err();
         assert_eq!(
@@ -406,10 +405,10 @@ mod tests {
         );
     }
 
-    /// Where a plugin's and a library's section are both unclaimed, the plugin's is named, whatever
-    /// their names.
+    /// Where a section of the platform and one of the agent side are both unclaimed, the platform's
+    /// is named, whatever their names.
     #[test]
-    fn a_plugin_s_section_is_named_before_a_library_s() {
+    fn the_platforms_sections_are_named_before_the_agent_sides() {
         let config = AppConfig::from_yaml("plugins:\n  y: {}\nlibraries:\n  x: {}\n").unwrap();
         let refused = microkernel_of(&config).build().map(drop).unwrap_err();
         assert_eq!(
@@ -464,8 +463,8 @@ mod tests {
     /// `probe`, kept in memory, can be made only with them, as a database that connects by one.
     #[tokio::test]
     async fn a_backend_of_the_stores_is_given_the_secrets() {
-        let probe = BackendPlugin::<dyn PersistenceBackend>::new("probe", |origin, backends| {
-            backends.register(origin, "probe", |_, _: NoParams, services| {
+        let probe = BackendPlugin::<dyn PersistenceBackend>::new("probe", |backends| {
+            backends.register("probe", |_, _: NoParams, services| {
                 service_of::<SecretManager>(services)?;
                 Ok(Arc::new(MemoryStore::new()))
             })
@@ -501,12 +500,11 @@ mod tests {
     #[tokio::test]
     async fn a_backend_of_the_entities_alone_is_no_state_store() {
         let ledger = || {
-            let ledger =
-                BackendPlugin::<dyn PersistenceBackend>::new("ledger", |origin, backends| {
-                    backends.register(origin, "ledger", |_, _: NoParams, _| {
-                        Ok(Arc::new(EntitiesAlone(MemoryStore::new())))
-                    })
-                });
+            let ledger = BackendPlugin::<dyn PersistenceBackend>::new("ledger", |backends| {
+                backends.register("ledger", |_, _: NoParams, _| {
+                    Ok(Arc::new(EntitiesAlone(MemoryStore::new())))
+                })
+            });
             vec![Arc::new(ledger) as Arc<dyn caelumora_microkernel::Plugin>]
         };
         let beside = AppConfig::from_yaml(

@@ -19,9 +19,9 @@ sentence each, are in [MODULES.md](MODULES.md).
 | `caelumora-security` | Who may do what and what may flow where: `SecurityContext`, `ActionType`, the policies (`AccessPolicy`, `ConfidentialityPolicy`, `PrivacyPolicy`, `Policies`); the service `policies`, which makes them as the configuration chooses and binds the memberships of the groups (`PoliciesPlugin`). See [SECURITY.md](SECURITY.md). |
 | `caelumora-secrets` | The secrets of a process: its vaults (`Vault`), each over a backend (`SecretBackend`), and the `SecretManager`, which asks the access policy whether a vault may be used (`USE`) before it reads it; the service `secrets`, which makes the vaults the configuration names (`SecretsPlugin`), over the environment, files and the backends the plugins bring. See [SECURITY.md](SECURITY.md#secrets). |
 | `caelumora-store` | The stores behind one checked interface (`EntityStore`, the state, history and transcript stores), opened from a backend; the store in memory and the suite every backend runs. See [STORAGE.md](STORAGE.md). |
-| `caelumora-entity` | The machinery every kind of entity is built on: its `Lifecycle` with what goes with a document, the writing of its document (`LiveDocument`, `StoredDocument`, `Writing`), the `LiveRegistry` and the shared controllers of a kind (`SharedControllers`). It knows no kind: what it needs of one it asks through a trait the kind's owner answers. The kernel and the plugins build their kinds on it; a library does not link it. |
+| `caelumora-entity` | The machinery every kind of entity is built on: its `Lifecycle` with what goes with a document, the writing of its document (`LiveDocument`, `StoredDocument`, `Writing`), the `LiveRegistry` and the shared controllers of a kind (`SharedControllers`). It knows no kind: what it needs of one it asks through a trait the kind's owner answers. The kernel and the plugins of the platform build their kinds on it. |
 | `caelumora-commons` | Small generic functions that know no subject of Caelumora, each used by several crates: an error described with its causes (`error`), files on Caelumora's host written whole or not at all (`file`), locks taken also when a panic poisoned them (`sync`). It links no crate of the workspace, and every crate may link it. |
-| `caelumora-microkernel` | Makes the services of a program of each other, by type and by reach, and opens them; hands each plugin its section among those of its trust and refuses one none claimed. It knows no subject and links no crate of the workspace. See [The microkernel](#the-microkernel). |
+| `caelumora-microkernel` | Makes the services of a program of each other, by type and by reach, and opens them; hands each plugin its section among those of its trust and refuses one none claimed. It knows no subject and links the factory alone. See [The microkernel](#the-microkernel). |
 | `caelumora-events` | The event bus: changes of entities, announced to whoever follows them and may read them. See [EVENTS.md](EVENTS.md). |
 | `caelumora-locks` | What keeps procedures apart: the trait `Procedure`, the `ProcedureExecutor`, which carries one out while it holds the objects it locks, the proof of a key held that a step takes (`Locked`), and the leases of sessions against the other processes (`SessionLeases`, `SessionLocks`). It holds no subject: the objects it locks and the sessions it leases are named by the domain (`Key`, `SessionId`). See [Managers and controllers](#managers-and-controllers). |
 | `caelumora-users` | The users: the sources of their identities (`UserBackend`), the verification of their credentials (`Credential`), their controllers (`UserController`) and the `UserManager`, which asks the backends in their order and keeps the records of the users; the service `users`, which makes the manager over the chain the configuration names (`UsersPlugin`), of files, the acceptance of anyone and the backends the plugins bring. See [SECURITY.md](SECURITY.md#users). |
@@ -32,22 +32,22 @@ sentence each, are in [MODULES.md](MODULES.md).
 | `caelumora-components` | The service `components`, which makes the `ComponentBuilder` and the lifecycle of the component bundles (`ComponentsPlugin`). The builder binds the registry of the kinds the kernel registers, resolves the `ref`s of a configuration in the store of the bundles and asks the `SecretManager` whether its credentials may be used; the factory plans and builds the graph. See [COMPONENTS.md](COMPONENTS.md). |
 | `caelumora-workspaces` | The workspaces, the places where files lie and processes run, as entities: the `WorkspaceManager`, which makes, deletes, restores and purges them each with its place, their controllers (`WorkspaceController`), and their storages (`WorkspaceStorage`) with the backends `local` and `directory`; the service `workspaces`, which makes their manager over their lifecycle and the storages the configuration names, and binds the holders of scopes from the kernel (`WorkspacesPlugin`). How sessions use them, and the reaper of their processes, are the kernel's. See [WORKSPACE.md](WORKSPACE.md). |
 | `caelumora-content` | Where binary content lies: the storages of content (`ContentStorage`), which keep bytes under keys and ask nothing, with the backend `local` (`LocalContentStorage`); the service `content`, which makes the storages the configuration names over the backends the plugins bring (`ContentPlugin`). See [STORAGE.md](STORAGE.md#content). |
-| `caelumora-kernel` | Where everything runs, [by subject](#the-kernels-modules): sessions with their channels and the actors in them, how they use workspaces, the procedures of projects, and beneath them the registry of the components' kinds and the binding of the procedures to the kernel. Its centre is the `Kernel`, built once by the `KernelBuilder`. |
-| `caelumora-api` | What a library is given and brings: `ActorRuntime`, `WorkRuntime`, the readers, the components, the kinds of agent (`AgentKind`), the facets of the models, and the errors they answer in. It depends on the domain and the factory alone. |
-| `caelumora-agent-body` | What every agent is in a channel, of either kind: its body, how it takes in what it hears, the one owner of its state in a channel (`AgentChannel`), the facets of its prompt and its message stages, and the prompt parts any agent may be given. Its library (`AgentBodyLibrary`) and those of the kinds are essential; without them the program is a chat between users. |
-| `caelumora-agent-internal` | The kind of agent whose model runs here: its actor, the turn, its tools and activities, and the built-in components only it is given (`InternalAgentLibrary`). |
-| `caelumora-agent-external` | The kind of agent that runs elsewhere: its actor and the facet it reaches its agent through (`ExternalAgentLibrary`). |
+| `caelumora-kernel` | The service `kernel`, where what is left runs until issue 696, [by subject](#the-kernels-modules): sessions with their channels and the actors in them, how they use workspaces, the procedures of projects, and beneath them the registry of the components' kinds and the binding of the procedures to the kernel. Its centre is the `Kernel`, built once by the `KernelBuilder`. |
+| `caelumora-api` | What a plugin of the agent side is given and brings: `ActorRuntime`, `WorkRuntime`, the readers, the components, the kinds of agent (`AgentKind`), the facets of the models, and the errors they answer in. It depends on the domain and the factory alone. |
+| `caelumora-agent-body` | What every agent is in a channel, of either kind: its body, how it takes in what it hears, the one owner of its state in a channel (`AgentChannel`), the facets of its prompt and its message stages, and the prompt parts any agent may be given. Its plugin (`AgentBodyPlugin`) and those of the kinds are essential; without them the program is a chat between users. |
+| `caelumora-agent-internal` | The kind of agent whose model runs here: its actor, the turn, its tools and activities, and the built-in components only it is given (`InternalAgentPlugin`). |
+| `caelumora-agent-external` | The kind of agent that runs elsewhere: its actor and the facet it reaches its agent through (`ExternalAgentPlugin`). |
 | `caelumora-rest-api` | The wire of the REST API, so that a client reads it without the server. |
 | `caelumora-rest-server` | The REST API and the event streams, with authentication. It maps the kernel's answers and decides nothing. See [REST-SERVER.md](REST-SERVER.md). |
-| `caelumora-app` | The program: lists plugins and libraries, starts the kernel through the microkernel, serves the API and the web UI. |
+| `caelumora-app` | The program: lists the plugins by trust, starts the kernel through the microkernel, serves the API and the web UI. |
 | `caelumora-tui` | A terminal frontend that runs the kernel in its own process. |
 | `caelumora-web-ui` | The browser frontend (React, TypeScript). See [WEB-UI.md](WEB-UI.md). |
 | `caelumora-logging` | The one setup of the `tracing` subscriber, from `AppConfig::logging`. |
-| `caelumora-skills`, `-artifacts`, `-memory`, `-notes` | Plugins with a library beside them, cut into layers by Cargo features: a kind with its manager, views, routes and components. See [SKILLS.md](SKILLS.md), [TOOLS.md](TOOLS.md#artifacts), [MEMORY.md](MEMORY.md). |
-| `caelumora-subagents`, `-decision` | Plugins of the microkernel that bring one component: a session's sub-agents ([COMMANDS.md](COMMANDS.md#sub-agents)), a channel's `decision_policy` ([CHANNELS.md](CHANNELS.md#choosing-by-what-was-said)) with its texts. |
-| `caelumora-model`, `-model-ollama`, `-model-comfyui`, `-model-systemone` | The models the platform offers (language, image, decision) and their backends, as plugins of the microkernel. See [CONFIGURATION.md](CONFIGURATION.md#the-model). |
-| `caelumora-store-json`, `-store-home`, `-store-postgres`, `-open-terminal` | Plugins of the microkernel that bring backends alone: of the stores ([STORAGE.md](STORAGE.md)), of the storages of content ([STORAGE.md](STORAGE.md#content)) and of the storages of workspaces ([WORKSPACE.md](WORKSPACE.md#storages)). |
-| `caelumora-tool-*`, `-a2a`, `-compaction`, `-functions` | Libraries that bring component kinds alone: tools, external agents, compaction, functions. See [TOOLS.md](TOOLS.md), [AGENT-TURN.md](AGENT-TURN.md#compaction). |
+| `caelumora-skills/*`, `-artifacts/*`, `-notes/*`, `-memory/*` | A subject of both trusts, cut by boundary: a kind with its manager, views, routes and components. See [SKILLS.md](SKILLS.md), [TOOLS.md](TOOLS.md#artifacts), [MEMORY.md](MEMORY.md). |
+| `caelumora-subagents`, `-decision` | Plugins of the platform that bring one component: a session's sub-agents ([COMMANDS.md](COMMANDS.md#sub-agents)), a channel's `decision_policy` ([CHANNELS.md](CHANNELS.md#choosing-by-what-was-said)) with its texts. |
+| `caelumora-model`, `-model-ollama`, `-model-comfyui`, `-model-systemone` | The models the platform offers (language, image, decision) and their backends, as plugins of the platform. See [CONFIGURATION.md](CONFIGURATION.md#the-model). |
+| `caelumora-store-json`, `-store-home`, `-store-postgres`, `-open-terminal` | Plugins of the platform that bring backends alone: of the stores ([STORAGE.md](STORAGE.md)), of the storages of content ([STORAGE.md](STORAGE.md#content)) and of the storages of workspaces ([WORKSPACE.md](WORKSPACE.md#storages)). |
+| `caelumora-tool-*`, `-a2a`, `-compaction`, `-functions` | Plugins of the agent side that bring component kinds alone: tools, external agents, compaction, functions. See [TOOLS.md](TOOLS.md), [AGENT-TURN.md](AGENT-TURN.md#compaction). |
 
 ### The kernel's modules
 
@@ -67,11 +67,11 @@ subjects and is called by none. `kernel` builds it all and is what the rest is r
 
 ## The microkernel
 
-A program starts by the **microkernel**: it lists its plugins, of the platform or of the agent side,
-each of which registers **services**. A service declares the interfaces it provides, each with the
-**reach** of the clients it may be handed to (a role, `Service` or `Frontend`, and the trust its
-code is given), and those it uses. An interface a service **collects** is an extension point: any
-number of services its collector admits provide it, and it is handed to that service alone
+A program starts by the **microkernel**: it lists its plugins, each in a **trust** (the platform or
+the agent side), which register **services**. A service declares the **interfaces** it provides,
+each with the **reach** of the clients it may be handed to (a **role**, `Service` or `Frontend`, of
+a trust), and those it uses. An interface a service **collects** is an extension point: any number
+of services its collector admits provide it, and it is handed to that service alone
 (`Wiring::collected`). Every other interface has one provider and is handed to whom its reach
 admits. One a service **binds** is handed to it as a `Binding`, bound once the provider is made,
 which may be made of the service: the one cycle between services there may be. Any number of
@@ -95,26 +95,26 @@ the content (`ContentPlugin`), the kernel, which loads its seed as it opens and 
 services bind (`KernelPlugin`), and those of the plugins, which provide their factories to the
 service they serve (`BackendFactories`), or what the kernel or the agents collect (`decision`,
 `subagents`, `model`, which collects the models' backends, `artifacts`, `skills`, `notes`,
-`memory`), and the libraries. The kernel reaches the frontends alone. What leaves the kernel, and
-when, is epic [692](../issues/692-epic-a-service-architecture.md).
+`memory`), and those of the agent side. The kernel reaches the frontends alone. What leaves the
+kernel, and when, is epic [692](../issues/692-epic-a-service-architecture.md).
 
 ## Plugins
 
-A **plugin** is a crate linked into the program that brings a subject the kernel does not know: a
-kind with its manager, components, views and routes, or a service. It is a plugin of the
-microkernel, provides what it brings to the extension points the services collect, and answers the
-kernel in the kernel's error types. What runs an agent or serves its facets is a **library**
-instead, a plugin of the microkernel of the agent side, which reaches nothing of the platform. A
-**system service** (workspace, skills, artifacts, memory, notes) decides by its manager and the
-kernel's policies, and offers an agent's work a reader and a writer. Which program links which
-plugin, and which crate is trusted how, is in [PLUGINS.md](PLUGINS.md).
+A **plugin** is a crate the **program**, of no trust itself, lists in one trust; it registers its
+services there, which provide what it brings. One of the platform brings a subject the kernel does
+not know: a kind with its manager, components, views and routes, or a service. One of the agent side
+runs an agent or serves its facets, and reaches nothing of the platform. A **library** registers
+nothing and lies where its links place it: the domain beside the trusts, the entity machinery on the
+platform. A **system service** (workspace, skills, artifacts, memory, notes) decides by its manager
+and the kernel's policies, and offers an agent's work a reader and a writer. Details:
+[PLUGINS.md](PLUGINS.md).
 
 ## Backends
 
 Some services are served by one of a choice of **backends**, named in the configuration by their
 `type`: the stores, the storages of workspaces and of content, the vaults of secrets, the user
 sources, and the models. A backend is made by the factory registered for its type, the service's own
-or one a plugin of the microkernel brings to the service it serves, once, as that service is made. A
+or one a plugin of the platform brings to the service it serves, once, as that service is made. A
 backend serves the whole process and lives in no container, which is why it is no component.
 Details: [CONFIGURATION.md](CONFIGURATION.md#backends), [STORAGE.md](STORAGE.md#the-entity-store).
 
@@ -165,9 +165,9 @@ rewritten, and nothing forks. Details: [AGENT-TURN.md](AGENT-TURN.md), [CHANNELS
 A personality lists **components**; each offers **facets**, traits through which it takes part in
 the turn: tools (`ToolProvider`), prompt text (`PromptProvider`), stages for incoming messages. Of
 some facets an agent has exactly one, such as its language model and its `ContextProvider`.
-Components are wired by type. Tool calls are run by the agent's `ToolExecutor`, which is no
-component, so that what it checks is never a personality's choice; what is the kernel's to decide it
-asks the kernel. A command and a tool are the two surfaces of one operation. Details:
+Components are handed to each other by type. Tool calls are run by the agent's `ToolExecutor`, which
+is no component, so that what it checks is never a personality's choice; what is the kernel's to
+decide it asks the kernel. A command and a tool are the two surfaces of one operation. Details:
 [COMPONENTS.md](COMPONENTS.md), [TOOLS.md](TOOLS.md), [APPROVALS.md](APPROVALS.md),
 [COMMANDS.md](COMMANDS.md).
 
@@ -329,16 +329,15 @@ of [PATTERNS.md](PATTERNS.md); these need the overall picture.
     system's kernel is to user space. Its own services are sessions, channels with their history and
     attachments, the approver, actors and their state, persistence, security, the event bus and
     projects. A plugin that brings what is the kernel's (a backend, a kind with its manager, a
-    component of a channel) is trusted as the kernel. A library of the agent side sees the kernel
+    component of a channel) is trusted as the kernel. A plugin of the agent side sees the kernel
     through its API alone: an actor its `ActorRuntime`, a component its `ComponentContext` and
     `Turn`. It builds no `SecurityContext`, asks no policy and holds no manager, store or
-    controller. `scripts/check-library-deps.sh` holds what it may link, so the compiler refuses it
+    controller. `scripts/check-crate-links.sh` holds what it may link, so the compiler refuses it
     what decides.
-*   **The kernel enforces, a library is trusted for its honesty.** The kernel enforces access to
-    its resources where they are touched, in the name of the actor it gave its API to. Within those
-    bounds, what a library states and does on its side is its word, and it is reviewed as kernel
-    code is. The separation is thought of as a process boundary: every method of the API passes the
-    test "would this work across a process boundary?". That boundary is not built (a library could
+*   **The kernel enforces, the agent side is trusted for its honesty.** The kernel enforces access
+    to its resources where they are touched, in the name of the actor it gave its API to. Within
+    those bounds, what the agent side states and does is its word, and it is reviewed as kernel code
+    is. The separation is thought of as a process boundary: every method of the API passes the test
+    "would this work across a process boundary?". That boundary is not built (the agent side could
     read the kernel's memory, files and environment), which is why the second level is trust. Which
-    check belongs to which level is in
-    [SECURITY.md](SECURITY.md#where-permission-checks-go).
+    check belongs to which level is in [SECURITY.md](SECURITY.md#where-permission-checks-go).

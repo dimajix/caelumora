@@ -23,10 +23,17 @@ caelumora-agent-internal.workspace = true
 caelumora-agent-external.workspace = true
 caelumora-logging.workspace = true
 caelumora-rest-server.workspace = true
-caelumora-skills = { workspace = true, default-features = true }
-caelumora-artifacts = { workspace = true, default-features = true }
-caelumora-memory = { workspace = true, default-features = true }
-caelumora-notes = { workspace = true, default-features = true }
+caelumora-skills.workspace = true
+caelumora-skills-agent.workspace = true
+caelumora-skills-rest.workspace = true
+caelumora-artifacts.workspace = true
+caelumora-artifacts-agent.workspace = true
+caelumora-artifacts-rest.workspace = true
+caelumora-memory.workspace = true
+caelumora-memory-agent.workspace = true
+caelumora-notes.workspace = true
+caelumora-notes-agent.workspace = true
+caelumora-notes-rest.workspace = true
 caelumora-subagents.workspace = true
 caelumora-tool-mcp.workspace = true
 caelumora-tool-openapi.workspace = true
@@ -65,6 +72,7 @@ rust-embed = { workspace = true, optional = true }
 mime_guess = { workspace = true, optional = true }
 
 [dev-dependencies]
+caelumora-skills-domain.workspace = true
 caelumora-security = { workspace = true, features = ["test-support"] }
 caelumora-microkernel = { workspace = true, features = ["test-support"] }
 caelumora-store = { workspace = true, features = ["test-support"] }

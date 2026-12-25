@@ -14,8 +14,8 @@
 )]
 
 use crate::agent_channel::AgentChannel;
-use crate::library::AgentBodyLibrary;
 use crate::message::{MessageProcessor, PerceiveInProcessor, ProcessingError};
+use crate::plugin::AgentBodyPlugin;
 use crate::prompt::{ContextError, PositionParams, Prompt};
 use crate::prompt::{PromptPosition, PromptProvider};
 use crate::situation::Situation;
@@ -69,13 +69,13 @@ use tokio::sync::broadcast::Receiver;
 use tokio::task::JoinHandle;
 use tokio::time;
 
-/// The world with what every agent is given (`AgentBodyLibrary`) and the kernel's stand-ins for
-/// both kinds of agent, whose agents answer nothing (`Script::Hangs`).
+/// The world with what every agent is given (`AgentBodyPlugin`) and the kernel's stand-ins for both
+/// kinds of agent, whose agents answer nothing (`Script::Hangs`).
 #[cfg(test)]
 pub(crate) async fn world() -> World {
-    let libraries: Vec<Arc<dyn caelumora_microkernel::Plugin>> =
-        vec![Arc::new(AgentBodyLibrary), Arc::new(ScriptedAgents(Script::Hangs))];
-    World::with(Vec::new(), libraries, |_| Ok(())).await
+    let agent_side: Vec<Arc<dyn caelumora_microkernel::Plugin>> =
+        vec![Arc::new(AgentBodyPlugin), Arc::new(ScriptedAgents(Script::Hangs))];
+    World::with(Vec::new(), agent_side, |_| Ok(())).await
 }
 
 /// A turn of `agent`, of `owner`, in the first channel of `session`, begun in `agent_channel` on
@@ -176,10 +176,10 @@ pub fn detached_actor_runtime(agent: AgentId) -> Arc<dyn ActorRuntime> {
 
 /// The runtime of the participant `agent` in a channel of no running session, never attached, as
 /// the kernel's (`caelumora_kernel::session::testing`), with what every agent is given
-/// (`AgentBodyLibrary`), and so its texts: of `detached_participant_of`.
+/// (`AgentBodyPlugin`), and so its texts: of `detached_participant_of`.
 pub(crate) fn detached_participant(agent: AgentId) -> ParticipantRuntime {
     let kernel =
-        TestKernel { libraries: vec![Arc::new(AgentBodyLibrary)], ..Default::default() }.build();
+        TestKernel { agent_side: vec![Arc::new(AgentBodyPlugin)], ..Default::default() }.build();
     detached_participant_of(kernel, agent)
 }
 
@@ -206,8 +206,8 @@ pub fn work_for(initiator: ActorId, classification: Classification) -> Work {
     Work { event_context, classification, ..Work::default() }
 }
 
-/// The prompt catalogue with the kernel's texts and the body's, as the kernel and
-/// `AgentBodyLibrary` add them - for what resolves a context in a test.
+/// The prompt catalogue with the kernel's texts and the body's, as the kernel and `AgentBodyPlugin`
+/// add them, for what resolves a context in a test.
 #[cfg(test)]
 pub(crate) fn catalogue() -> Arc<PromptCatalogue> {
     catalogue_of(&[])
@@ -221,7 +221,7 @@ pub(crate) fn prompts() -> PromptTexts {
 }
 
 /// The prompt catalogue with the kernel's texts, the body's and `more`, each its namespace and its
-/// texts, as the kernel and the libraries add them.
+/// texts, as the kernel and the plugins of the agent side add them.
 pub fn catalogue_of(more: &[(&str, &str)]) -> Arc<PromptCatalogue> {
     let mut catalogue = PromptCatalogue::new();
     // The texts are compiled in; that they can be read is what this tests too.

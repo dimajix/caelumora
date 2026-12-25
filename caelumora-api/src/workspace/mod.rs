@@ -1,6 +1,6 @@
-//! The workspace as a library is handed it (issues 251, 516): as an agent's work uses it, cut into
-//! a reader - what of the workspace of its session the work may use in its channel it reads, and
-//! its files to read (`WorkspaceReader`) - and a writer - its files to change and its shell
+//! The workspace as a plugin of the agent side is handed it: as an agent's work uses it, cut into a
+//! reader - what of the workspace of its session the work may use in its channel it reads, and its
+//! files to read (`WorkspaceReader`) - and a writer - its files to change and its shell
 //! (`WorkspaceWriter`) -, what using a workspace fails with (`WorkspaceError`), its files (`files`)
 //! and its processes (`shell`), and what its storage answers them with (`StorageError`). The kernel
 //! binds the reader and the writer to every piece of work and asks in the work's context at every

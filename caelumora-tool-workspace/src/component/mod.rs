@@ -18,7 +18,7 @@ use caelumora_agent_body::prompt::{
     texts_of, writing_for_the_model, PromptPosition, PromptProvider,
 };
 use caelumora_agent_internal::tool::{ApprovalMode, ToolProvider};
-use caelumora_api::component::{ComponentFacets, ComponentKind, LibraryComponents};
+use caelumora_api::component::{ComponentFacets, ComponentKind, ComponentRegistration};
 use caelumora_api::component::{FactoryError, FactoryResult, Params};
 use caelumora_api::error::RegisteredTwice;
 use caelumora_api::operation::tool_text;
@@ -141,8 +141,8 @@ impl WorkspaceComponent {
 ///
 /// # Errors
 /// `RegisteredTwice` if what it registers is registered already.
-pub(crate) fn register(registry: &mut LibraryComponents<'_>) -> Result<(), RegisteredTwice> {
-    registry.register_async(
+pub(crate) fn register(kinds: &mut ComponentRegistration<'_>) -> Result<(), RegisteredTwice> {
+    kinds.register_async(
         writing_for_the_model(
             ComponentKind::new(WORKSPACE_KIND)
                 .params::<WorkspaceParams>()
@@ -186,7 +186,7 @@ mod tests {
         let mut registry = ComponentRegistry::default();
         // The agents' kinds, with a model whose profile names the variant.
         with_agent_kinds(&mut registry);
-        register(&mut registry.library_components()).expect("registered once");
+        register(&mut registry.registration()).expect("registered once");
         let config = make_components(&[("workspace", WORKSPACE_KIND)]);
         let world = session_with_workspace().await;
         // The world runs the kernel alone: the texts of these tools are added.

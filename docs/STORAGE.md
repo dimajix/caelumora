@@ -225,10 +225,10 @@ and states as the JSON store does (`FileDocuments`, `JsonStates`), in places of 
     `locks/sessions/<id>` (`SessionLocks`, see [Several instances](#several-instances)), which stays
     until the session is purged, or its creation is rolled back.
 *   **It tells where it keeps what lies in a scope** (`StoreDirectories`, the backend `home` of its
-    own beside the store's, made with the entity store's configuration): the data directory, and
-    the directory of a session or a channel. The kernel tells an agent's work its session's and its
+    own beside the store's, made with the entity store's configuration): the data directory, and the
+    directory of a session or a channel. The kernel tells an agent's work its session's and its
     channel's by a reader of its own (`StoreDirectoriesReader`), which the kind `store_directories`
-    puts into the prompt where a personality wires it (see
+    puts into the prompt where a personality lists it (see
     [AGENT-TURN.md](AGENT-TURN.md#where-the-program-keeps-its-data)); `json` and `postgres` tell
     nothing.
 *   **Content lies with what it belongs to** (`HomeContent`, the storage of content `home`): a key

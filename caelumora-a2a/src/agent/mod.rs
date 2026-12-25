@@ -29,7 +29,7 @@ use caelumora_agent_external::external::{
     ExternalAgent, ExternalAgentResult, ExternalStream, OutboundMessage,
 };
 use caelumora_api::component::{ComponentError, Params};
-use caelumora_api::component::{ComponentFacets, ComponentKind, LibraryComponents};
+use caelumora_api::component::{ComponentFacets, ComponentKind, ComponentRegistration};
 use caelumora_api::error::RegisteredTwice;
 use caelumora_api::model::ModelProfileProvider;
 use caelumora_domain::confidentiality::Classification;
@@ -292,8 +292,8 @@ impl ModelProfileProvider for A2aAgent {
     }
 }
 
-pub fn register(registry: &mut LibraryComponents<'_>) -> Result<(), RegisteredTwice> {
-    registry.register(
+pub fn register(kinds: &mut ComponentRegistration<'_>) -> Result<(), RegisteredTwice> {
+    kinds.register(
         ComponentKind::new(A2A_AGENT_KIND)
             .extracts(|params: &A2aAgentParams| vec![&params.endpoint])
             .provides::<dyn ExternalAgent>()

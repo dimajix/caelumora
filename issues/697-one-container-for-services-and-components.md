@@ -56,3 +56,8 @@ Two engines that do the same are two ways of doing one thing.
   [696](696-the-subjects-into-crates-of-their-own.md) leave with their kinds; the configuration's
   `component_defaults`; and a test's kinds and fallback model registered after the plugins'.
   *Done when* says so.
+- **2026-12-25** — From step 1b of [725](725-the-words-of-the-cut.md), where `Backends` takes its
+  owner as it is made (`Backends::new(owner)`), since each service owns its own backends: when the
+  service `components` collects the kinds, the registry takes its owner as `Backends` does, the
+  plugin of `components`, in place of beginning with the kernel. That also ends the fixed return of
+  `register_as_test` to the kernel.

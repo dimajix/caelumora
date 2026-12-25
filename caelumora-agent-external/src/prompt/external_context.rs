@@ -18,7 +18,7 @@ use caelumora_agent_body::prompt::{
 };
 use caelumora_agent_body::situation::Situation;
 use caelumora_api::component::ComponentImpl;
-use caelumora_api::component::{ComponentFacets, ComponentKind, LibraryComponents};
+use caelumora_api::component::{ComponentFacets, ComponentKind, ComponentRegistration};
 use caelumora_api::error::RegisteredTwice;
 use caelumora_domain::agent::AgentChannelState;
 use caelumora_domain::confidentiality::Classification;
@@ -78,8 +78,8 @@ fn part(
     }
 }
 
-pub fn register(registry: &mut LibraryComponents<'_>) -> Result<(), RegisteredTwice> {
-    registry.register_async(
+pub fn register(kinds: &mut ComponentRegistration<'_>) -> Result<(), RegisteredTwice> {
+    kinds.register_async(
         ComponentKind::new(EXTERNAL_CONTEXT_KIND)
             .provides::<dyn ContextProvider>()
             .needs::<dyn PromptProvider>(),

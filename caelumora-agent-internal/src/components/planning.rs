@@ -10,7 +10,7 @@ use caelumora_agent_body::prompt::{
     PromptProvider,
 };
 use caelumora_agent_body::situation::Situation;
-use caelumora_api::component::{ComponentFacets, ComponentKind, LibraryComponents};
+use caelumora_api::component::{ComponentFacets, ComponentKind, ComponentRegistration};
 use caelumora_api::error::RegisteredTwice;
 use caelumora_api::operation::{arguments, described, tool_text, Operation};
 use caelumora_domain::confidentiality::Classification;
@@ -187,8 +187,8 @@ impl Tool for CreatePlanTool {
     }
 }
 
-pub fn register(registry: &mut LibraryComponents<'_>) -> Result<(), RegisteredTwice> {
-    registry.register_async(
+pub fn register(kinds: &mut ComponentRegistration<'_>) -> Result<(), RegisteredTwice> {
+    kinds.register_async(
         writing_for_the_model(
             ComponentKind::new(PLANNING_KIND)
                 .params::<PositionParams>()

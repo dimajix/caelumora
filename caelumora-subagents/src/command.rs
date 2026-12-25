@@ -10,7 +10,7 @@ use async_trait::async_trait;
 use caelumora_agents::AgentManager;
 use caelumora_api::command::{CommandError, CommandResult};
 use caelumora_api::component::{
-    ComponentFacets, ComponentKind, FactoryError, FactoryResult, LibraryComponents, Params,
+    ComponentFacets, ComponentKind, ComponentRegistration, FactoryError, FactoryResult, Params,
 };
 use caelumora_api::error::RegisteredTwice;
 use caelumora_api::operation::{arguments, described, tool_text, Operation};
@@ -471,14 +471,14 @@ fn commands(
     ])
 }
 
-/// Registers the kind `subagents` with `registry`: a session's component that brings the
+/// Registers the kind `subagents` with `kinds`: a session's component that brings the
 /// operations on sub-agents, starting them within `limits` by the kernel's agents' manager, their
 /// texts from the catalogue in its default variant - built once for the session, not for a model.
 ///
 /// # Errors
 /// `RegisteredTwice` if what it registers is registered already.
 pub(crate) fn register(
-    kinds: &mut LibraryComponents<'_>,
+    kinds: &mut ComponentRegistration<'_>,
     limits: SubAgentsConfig,
 ) -> Result<(), RegisteredTwice> {
     kinds.register(

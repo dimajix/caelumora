@@ -1,19 +1,19 @@
 //! What a component is declared, configured and built as (`ComponentKind`): its kind with its
 //! factory and the parameters it takes, and what a component is built with and held as.
 //!
-//! A kind is registered with its factory (`ComponentKind`, `ComponentFactory`), a library's through
-//! `LibraryComponents`, the kinds a plugin of the platform brings as `ComponentFactories`, and its
-//! components are written down (`ComponentConfig`). The registry holds the kinds and the singles
-//! with their defaults (`ComponentRegistry`). A configuration is planned and checked against them
-//! (`ComponentPlan`), the bundles its `ref`s name given by `Bundles`, and the graph builds a plan
-//! on demand: a component is built with a `ComponentContext`, its owner holds the graph as a
+//! A kind is registered with its factory (`ComponentKind`, `ComponentFactory`), those a plugin
+//! brings as `ComponentFactories` through `ComponentRegistration`, and its components are written
+//! down (`ComponentConfig`). The registry holds the kinds and the singles with their defaults
+//! (`ComponentRegistry`). A configuration is planned and checked against them (`ComponentPlan`),
+//! the bundles its `ref`s name given by `Bundles`, and the graph builds a plan on demand: a
+//! component is built with a `ComponentContext`, its owner holds the graph as a
 //! `ComponentContainer` and is handed a built component as one of its facets (`ComponentImpl`).
 //! What building one fails with is a `ComponentError`.
 //!
-//! Components are wired the way Spring Boot wires beans: a component kind declares, when it is
+//! Components are joined the way Spring Boot wires beans: a component kind declares, when it is
 //! registered, which facets it provides; what a component needs, its factory asks its context for
 //! by type while it is built (`context.all::<dyn PromptProvider>()`), which builds the components
-//! that provide it on demand. Nothing is wired by hand, so nothing can be forgotten.
+//! that provide it on demand. Nothing is joined by hand, so nothing can be forgotten.
 //!
 //! Of most facets there may be any number. Of some there is exactly one per container
 //! (`ComponentRegistry::single`, such as what assembles the model's context): two components
@@ -198,8 +198,8 @@ where
 pub type ComponentFacets = TypeMap;
 
 /// The services a graph of components is built with, by type: the policies, the secrets, the
-/// managers components use and what the plugins and the libraries provide. A component is given
-/// those its kind uses (`ComponentKind::uses`).
+/// managers components use and what the plugins of the platform and of the agent side provide. A
+/// component is given those its kind uses (`ComponentKind::uses`).
 pub type Services = TypeMap;
 
 /// A component kind as it is registered: its name, the parameters it takes and the values of a type
@@ -420,10 +420,10 @@ where
     Box::new(move |descriptor, context| Box::pin(build(descriptor, context)))
 }
 
-/// The kinds of components a library registers with (issue 516): the kernel's registry. The kernel
-/// marks what a library registers as the library's as it registers the library, so that the kernel
-/// is not built where one provides a facet the kernel builds in its own name or uses a service of
-/// the kernel.
+/// The kinds of components a plugin registers with: the kernel's registry. The kernel marks what a
+/// plugin of the agent side registers as that plugin's as it registers it, so that the kernel is
+/// not built where one provides a facet the kernel builds in its own name or uses a service of the
+/// kernel.
 pub trait ComponentKinds {
     /// Registers `kind`, built by `factory`.
     ///
@@ -436,7 +436,7 @@ pub trait ComponentKinds {
     ) -> Result<(), RegisteredTwice>;
 
     /// Makes `facet` one of which there is exactly one per container, built from `default_kind`
-    /// where no component provides it, as a library declares it.
+    /// where no component provides it, as a plugin declares it.
     ///
     /// # Errors
     /// `RegisteredTwice` if `facet` is declared a single already: the first declaration is kept.
@@ -447,24 +447,24 @@ pub trait ComponentKinds {
     ) -> Result<(), RegisteredTwice>;
 }
 
-/// The component kinds a plugin of the platform or a library brings, each with its factory: what it
-/// provides to the service that collects them, which registers them (`ComponentRegistry::collect`).
+/// The component kinds a plugin of the platform or of the agent side brings, each with its factory:
+/// what it provides to the service that collects them, which registers them
+/// (`ComponentRegistry::collect`).
 pub trait ComponentFactories: Send + Sync {
     /// Registers each with `kinds`.
     ///
     /// # Errors
     /// `RegisteredTwice` if one is of a name registered already, or a single is declared again.
-    fn register(&self, kinds: &mut LibraryComponents<'_>) -> Result<(), RegisteredTwice>;
+    fn register(&self, kinds: &mut ComponentRegistration<'_>) -> Result<(), RegisteredTwice>;
 }
 
-/// The component kinds a library or a plugin of the platform registers, typed over the registration
-/// of the registry (`ComponentKinds`): what either is handed for its `ComponentFactories`, never
-/// the registry.
-pub struct LibraryComponents<'a> {
+/// The right to register component kinds that every plugin is handed for its `ComponentFactories`:
+/// typed over the registration of the registry (`ComponentKinds`), never the registry.
+pub struct ComponentRegistration<'a> {
     kinds: Box<dyn ComponentKinds + 'a>,
 }
 
-impl<'a> LibraryComponents<'a> {
+impl<'a> ComponentRegistration<'a> {
     /// The kinds registered through `kinds`.
     pub fn new(kinds: Box<dyn ComponentKinds + 'a>) -> Self {
         Self { kinds }
@@ -612,8 +612,8 @@ impl ComponentContext {
         Self { services, needs, graph, component }
     }
 
-    /// The service `T` of its graph, such as the texts (`PromptCatalogue`) or a service of a
-    /// library, for a component whose kind declares it uses it.
+    /// The service `T` of its graph, such as the texts (`PromptCatalogue`) or a service of a plugin
+    /// of the agent side, for a component whose kind declares it uses it.
     ///
     /// # Errors
     /// `ComponentError::NoService` if the kind does not declare it, or the graph has none.

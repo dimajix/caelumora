@@ -11,12 +11,12 @@ use crate::{
     decision_model, image_model, language_model, DecisionModelBackend, ImageModelBackend,
     LanguageModelBackend,
 };
-use caelumora_api::component::LibraryComponents;
+use caelumora_api::component::ComponentRegistration;
 use caelumora_api::error::RegisteredTwice;
 use caelumora_domain::config::{AppConfig, BackendConfig};
 use caelumora_factory::component::Services;
 use caelumora_factory::type_map::TypeMap;
-use caelumora_factory::{BackendFactories, Backends, NamedBackends, Origin};
+use caelumora_factory::{BackendFactories, Backends, NamedBackends, Registrar};
 use caelumora_kernel::component::ComponentFactories;
 use caelumora_microkernel::{
     Plugin, PluginBuilder, Provided, Reach, ServiceDecl, Trust, Wiring, WiringError,
@@ -61,7 +61,7 @@ struct ModelConfig {
 /// | `model` | `Policies`, `SecretManager` | `dyn ComponentFactories`, `Services` |
 ///
 /// It provides its kinds and, as `Services`, their `ModelManager`, which the kernel offers every
-/// kind that is not a library's, the views and the routes.
+/// kind that is not of the agent side, the views and the routes.
 ///
 /// A backend of a model may ask for the policies and the secrets. The plugin claims its section
 /// (`plugins.model`); left out, it offers no model.
@@ -126,9 +126,7 @@ fn named<T: ?Sized + 'static>(
     services: &TypeMap,
 ) -> Result<NamedBackends<T>, WiringError> {
     let plugins = wiring.collected::<dyn BackendFactories<T>>()?;
-    let plugins = plugins.into_iter().map(|each| (Origin::Plugin(each.plugin), each.value));
-    let plugins: Vec<_> = plugins.collect();
-    let mut backends = Backends::new();
+    let mut backends = Backends::new(Registrar::Platform(MODEL));
     backends.collect(&plugins).map_err(|e| wiring.failed(e))?;
     backends.make_named(what, configs, services).map_err(|e| wiring.failed(e))
 }
@@ -137,7 +135,7 @@ fn named<T: ?Sized + 'static>(
 struct ModelKinds;
 
 impl ComponentFactories for ModelKinds {
-    fn register(&self, kinds: &mut LibraryComponents<'_>) -> Result<(), RegisteredTwice> {
+    fn register(&self, kinds: &mut ComponentRegistration<'_>) -> Result<(), RegisteredTwice> {
         language_model::register_all(kinds)?;
         image_model::register_all(kinds)?;
         decision_model::register_all(kinds)

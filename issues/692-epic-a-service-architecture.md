@@ -175,3 +175,9 @@ it stays with epic 632.
   an extension point has one service, its collector. What a service needed as an extension point
   it collects (`ServiceDecl::collects`, `Wiring::collected`), so that the word says what sets it
   apart from a use and a binding.
+- **2026-12-25** — Step 8 is done (issue [725](725-the-words-of-the-cut.md)): trust, role,
+  interface, plugin, library and program each have one word, in the code and the documents; who
+  registered something is the factory's `Registrar`, derived by the microkernel from the
+  provider's trust; CRATES.md draws the crates by where they lie, from the lists the check of
+  their links reads. Under step 5, the subjects on both sides lie in a crate per boundary
+  ([728](728-the-subjects-on-both-sides-into-a-crate-per-boundary.md)).

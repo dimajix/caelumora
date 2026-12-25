@@ -74,10 +74,9 @@ impl Params for SharedStorageConfig {
 /// # Errors
 /// `RegisteredTwice` if what it registers is registered already.
 pub(crate) fn register_backend(
-    origin: &str,
     backends: &mut Backends<dyn WorkspaceStorage>,
 ) -> Result<(), RegisteredTwice> {
-    backends.register(origin, "open_terminal_shared", |_, config: SharedStorageConfig, services| {
+    backends.register("open_terminal_shared", |_, config: SharedStorageConfig, services| {
         let secrets = Arc::clone(service_of::<SecretManager>(services)?);
         let storage = SharedStorage::new(
             config.endpoint.clone(),

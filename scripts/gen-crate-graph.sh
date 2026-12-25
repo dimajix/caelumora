@@ -11,12 +11,17 @@
 # The programs, the crates with a binary, and `commons` of `scripts/crates.sh`, which every crate
 # may link, are left out of the graph, as their arrows would reach every crate. The table names what
 # each program depends on directly, said against the graph, and where it takes a crate with other
-# features than its default ones, or only with a feature of its own. The libraries, the crates that
-# stand on both levels and the plugins of `scripts/crates.sh` are drawn as boxes: an arrow from a
-# box stands for the arrows from each crate in it, drawn so where every one of them has it. An
-# optional dependency is dashed and named by the feature that brings it. The crates and the arrows
-# are written in the order of their names, the crates in a box in that of `scripts/crates.sh`.
+# features than its default ones, or only with a feature of its own. Every other crate is drawn
+# where `scripts/crates.sh` says it lies: in the microkernel, in the box of a trust, the platform's
+# with a box within it for what its crates bring (services, backends, components, routes and its
+# libraries), in outside's wire, or among the libraries beside them. An arrow from a box stands for
+# the arrows from each crate in it, drawn so where every one of them has it, and from the platform's
+# box rather than a box within it where all of the platform's crates have it. An optional dependency
+# is dashed and named by the feature that brings it. The arrows are written in the order of their
+# names, the crates in a box in that of `scripts/crates.sh`. A crate in no list or in two, or one
+# listed that is no crate of the graph, fails the run.
 #
+# The lists are read from the file `CRATES` names, by default `scripts/crates.sh`, for the tests.
 # The document is read from `document`, by default docs/CRATES.md, which is written; the pre-commit
 # hook in .githooks passes a copy of the document as it is staged. With --check nothing is written:
 # the script fails if the document is not what it would write. A mark missing, given twice or not
@@ -24,7 +29,8 @@
 set -eu
 
 cd "$(git rev-parse --show-toplevel)"
-. scripts/crates.sh
+crates="${CRATES:-scripts/crates.sh}"
+. "$crates"
 check=
 if [ "${1:-}" = --check ]; then
     check=1
@@ -33,13 +39,28 @@ fi
 document="${1:-docs/CRATES.md}"
 
 metadata=$(cargo metadata --format-version 1 --no-deps)
-groups=$(jq -n --arg both "$both_levels" --arg plugins "$plugins" --arg libraries "$libraries" '
+groups=$(jq -n --arg microkernel "$microkernel" --arg services "$platform_services" \
+    --arg backends "$platform_backends" --arg components "$platform_components" \
+    --arg routes "$platform_routes" --arg platform_libraries "$platform_libraries" \
+    --arg agent_side "$agent_side" --arg outside "$outside" --arg libraries "$libraries" '
     def crates: [splits("[[:space:]]+") | select(. != "")];
-    [
-        {id: "both", title: "Plugin and library", members: ($both | crates)},
-        {id: "plugins", title: "Plugins", members: ($plugins | crates)},
+    def within($parent): map(. + {parent: $parent});
+    ([
+        {id: "services", title: "Services", members: ($services | crates)},
+        {id: "backends", title: "Backends", members: ($backends | crates)},
+        {id: "components", title: "Components", members: ($components | crates)},
+        {id: "routes", title: "Routes", members: ($routes | crates)},
+        {id: "platform_libraries", title: "Libraries", members: ($platform_libraries | crates)}
+    ] | within("platform")) as $platform
+    | [
+        {id: "the_microkernel", title: "The microkernel", members: ($microkernel | crates)},
+        {id: "platform", title: "The platform", boxes: true,
+            members: ([$platform[].members[]])}
+      ] + $platform + [
+        {id: "agent_side", title: "The agent side", members: ($agent_side | crates)},
+        {id: "outside", title: "Outside", members: ($outside | crates)},
         {id: "libraries", title: "Libraries", members: ($libraries | crates)}
-    ]')
+      ]')
 
 # What both parts read of the metadata: the programs, and the crates of the graph with their names.
 common='
@@ -47,6 +68,24 @@ common='
     | ([.packages[] | select(.name | IN($programs[], $commons) | not)] | sort_by(.name)) as $crates
     | [$crates[].name] as $names
 '
+
+# Every crate of the workspace but the programs and `commons` lies in exactly one list of
+# `scripts/crates.sh` that is drawn as a box, and each listed crate is one of the graph: a crate
+# left out, listed twice, or listed but a program or none of the workspace fails the run.
+unlisted=$(printf '%s' "$metadata" | jq -r --arg commons "$commons" --argjson groups "$groups" \
+    "$common"'
+    | [$groups[] | select(has("boxes") | not) | .members[]] as $listed
+    | ($names[] | . as $n | [$listed[] | select(. == $n)] | length
+        | if . == 0 then "\($n) is in no list" elif . > 1 then "\($n) is in \(.) lists"
+          else empty end),
+      ($listed | unique[] | select(IN($names[]) | not) | "\(.) is no crate of the graph"),
+      (if any(.packages[].name; . == $commons) then empty
+       else "\($commons) is no crate of the workspace" end)
+')
+if [ -n "$unlisted" ]; then
+    printf '%s\n' "$unlisted" | sed "s|^|gen-crate-graph.sh: $crates: |" >&2
+    exit 1
+fi
 
 graph=$(printf '%s' "$metadata" | jq -r --arg commons "$commons" --argjson groups "$groups" \
     "$common"'
@@ -63,11 +102,14 @@ graph=$(printf '%s' "$metadata" | jq -r --arg commons "$commons" --argjson group
                 else null end)
         }] | unique as $edges
     | ($groups | map(select(.members | length > 0))) as $groups
-    | [$groups[] | .id as $id | .members as $members
+    | [$groups[] | .id as $id | .members as $members | .parent as $parent
         | [$edges[] | select((.from | IN($members[])) and (.to | IN($members[]) | not))]
         | group_by([.to, .feature])[]
         | select(length == ($members | length))
-        | {from: [$id], to: .[0].to, feature: .[0].feature, members: $members}] as $boxed
+        | {from: [$id], to: .[0].to, feature: .[0].feature, members: $members, parent: $parent}]
+        as $every
+    | [$every[] | . as $box | select($box.parent == null or (any($every[]; .from[0] == $box.parent
+        and .to == $box.to and .feature == $box.feature) | not))] as $boxed
     | [$edges[] | . as $edge
         | select(any($boxed[]; . as $box | $box.to == $edge.to and $box.feature == $edge.feature
             and ($edge.from | IN($box.members[]))) | not)] as $loose
@@ -75,15 +117,20 @@ graph=$(printf '%s' "$metadata" | jq -r --arg commons "$commons" --argjson group
     | ($box_ids + $names) as $order
     | def position: . as $n | $order | index($n);
       def place: (.from[0] | if IN($box_ids[]) then . else (. as $c
-        | first($groups[] | select(.members | index($c)) | .id) // $c) end | position);
+        | first($groups[] | select((has("boxes") | not) and (.members | index($c))) | .id))
+        end | position);
       ([$loose | group_by([.to, .feature])[]
         | {from: map(.from), to: .[0].to, feature: .[0].feature}] + $boxed) as $arrows
     | "```mermaid",
       "flowchart TD",
-      ($groups[] | "    subgraph \(.id)[\"\(.title)\"]", (.members[] | "        \(node)[\"\(.)\"]"),
-        "    end", ""),
-      ($names[] | select(IN($groups[].members[]) | not) | "    \(node)[\"\(.)\"]"),
-      "",
+      ($groups[] | select(.parent == null) | . as $group
+        | "    subgraph \(.id)[\"\(.title)\"]",
+          (if has("boxes") then
+              ($groups[] | select(.parent == $group.id)
+                  | "        subgraph \(.id)[\"\(.title)\"]",
+                    (.members[] | "            \(node)[\"\(.)\"]"), "        end")
+           else (.members[] | "        \(node)[\"\(.)\"]") end),
+          "    end", ""),
       ($arrows | sort_by([place, (.to | position), .feature // ""])[]
         | (.from | map(if IN($box_ids[]) then . else node end) | join(" & ")) as $from
         | (.to | node) as $to

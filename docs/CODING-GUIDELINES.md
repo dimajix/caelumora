@@ -30,13 +30,12 @@ reported.
     ([Services are held](#services-are-held-not-fetched)).
 *   A pure access question is `AccessQuestions::may` with a verb; an act checks its own permission
     by `Enforcement::require` before asking anything of others; a frontend never asks the
-    `AccessPolicy` (see [SECURITY.md](SECURITY.md)). A plugin asks about its kind by `may`, gives
-    it an `EntityView`, extends `Views` by a trait of its own, and adds nothing about its kind to
-    the kernel ([PLUGINS.md](PLUGINS.md)).
-*   A library of the agent side links `caelumora-api`, the domain, the microkernel and other
-    libraries, never the kernel, `caelumora-security` or `caelumora-store` (but as dev-dependency
-    for its tests). It asks through `ActorRuntime`, `WorkRuntime`, `Situation` and `Turn`, and
-    reads through the readers.
+    `AccessPolicy` (see [SECURITY.md](SECURITY.md)). A plugin with a kind asks about it by `may`,
+    gives it an `EntityView`, extends `Views` by a trait of its own, and adds nothing about its kind
+    to the kernel ([PLUGINS.md](PLUGINS.md)).
+*   A plugin of the agent side links nothing that decides: not the kernel, `caelumora-security` or
+    `caelumora-store` (`scripts/check-crate-links.sh`). It asks through `ActorRuntime`,
+    `WorkRuntime`, `Situation` and `Turn`, and reads through the readers.
 *   A new act in someone's name, or a change of what an act asks, comes with its test in the
     security suite (`caelumora-kernel/tests/security_suite.rs`, an agent's in the
     `tests/security_suite.rs` of its kind's crate; a plugin's in its own tests in the suite's world,
@@ -63,10 +62,12 @@ by hand or with another tool.
 | Code is laid out by rustfmt (`rustfmt.toml`) | `cargo fmt --all --check` |
 | Code within 100 characters, also what rustfmt leaves as written | `scripts/check-code-width.sh` |
 | Prose in comments and Markdown within 100 characters, no line of it starting with a dash | `scripts/check-wrapping.sh` |
+| A module's first sentence in two lines of `//!`, where a change edits its first paragraph | `scripts/check-module-docs.sh` |
 | Imports: one block after `mod` and `pub use`, none after code | `scripts/check-import-blocks.sh` |
 | A tuple binding on one line of at most 100 characters | `scripts/check-tuple-bindings.sh` |
-| What a library of the agent side may link | `scripts/check-library-deps.sh` |
+| What a crate may link by its trust | `scripts/check-crate-links.sh` |
 | No issue number in a comment a change adds | `scripts/check-comment-issues.sh` |
+| No dash set off by spaces, em or en dash, that a change brings into prose outside `issues/` | `scripts/check-asides.sh` |
 | No method or field a change adds with a reach of its own | `scripts/check-member-visibility.sh` |
 | The public API of what the agent side is given, as its snapshots say | `scripts/check-public-api.sh` |
 | The rulebook within its budget | `scripts/check-rules-size.sh` |
@@ -114,23 +115,24 @@ What no tool checks:
 *   **Doc comments** (`///`) on public items. The first sentence says what it is or does and stands
     alone. Then only what the signature does not say: preconditions, invariants, order, errors
     (`# Errors`). A parameter or return value only where its name and type do not say it.
-*   **Plain sentences.** One statement per sentence, main clause first. No asides between dashes
-    (` - … -`); a list instead of a chain of semicolons. A doc comment longer than its code is a
-    sign the concept is not clear.
-*   **Module docs** (`//!`): the first sentence names the module's one responsibility, without
-    "and also"; details follow. It is the module's line in [MODULES.md](MODULES.md), which is
-    searched to find where something lies. So the first sentence stands alone, says the concept in
-    the words the documents use for it, names the module's main type if it has one, and fits in
-    two lines of `//!`. A change after which it no longer holds is a
-    [finding](../AGENTS.md#findings). A module without such a sentence gets it when its content
-    changes anyway; a mechanical change across many modules does not count.
+*   **Plain sentences.** One statement per sentence, main clause first. No asides between dashes: no
+    dash set off by spaces, em or en dash; a list instead of a chain of semicolons. A doc comment
+    longer than its code is a sign the concept is not clear.
+*   **Module docs** (`//!`): the first sentence names the module's one responsibility, without "and
+    also"; details follow. It is the module's line in [MODULES.md](MODULES.md), which is searched to
+    find where something lies. So the first sentence stands alone, says the concept in the words the
+    documents use for it, names the module's main type if it has one, and fits in two lines of
+    `//!`. A change after which it no longer holds is a [finding](../AGENTS.md#findings). A module
+    without such a sentence gets it when its content changes anyway; a mechanical change across many
+    modules does not count. A change of the first paragraph, a mechanical one too, keeps it in two
+    lines (`scripts/check-module-docs.sh`).
 *   **Plain comments** (`//`) say why, where the code does not show it.
-*   **Wrapping:** prose in comments (Rust and TypeScript) and in Markdown (`docs/`, `issues/`,
-    `AGENTS.md`, `.claude/agents/`) wraps at 100 characters. Headings, table rows, code blocks,
-    field lines (`**Status:**`) and links that do not fit stay on one line; a link or a code span is
-    not broken. No line of prose starts with a dash: rustdoc and Markdown read it as a list item.
-    Wrap so that the dash ends the line before. Older comments are rewrapped when they are changed
-    anyway.
+*   **Wrapping:** prose in comments (Rust, TypeScript, scripts, TOML) and in Markdown (`docs/`,
+    `issues/`, `AGENTS.md`, `.claude/agents/`) wraps at 100 characters. Headings, table rows, code
+    blocks, field lines (`**Status:**`) and links that do not fit stay on one line; a link or a code
+    span is not broken. No line of prose starts with a dash: rustdoc and Markdown read it as a list
+    item. Wrap so that the dash ends the line before. Older comments are rewrapped when they are
+    changed anyway.
 
 ### What goes where
 
@@ -167,8 +169,8 @@ imports as one block that rustfmt sorts; imports are not grouped by origin.
 
 *   **Compatibility inside the workspace:** a change of `caelumora-domain` keeps the kernel
     compatible; a change of the REST API keeps `caelumora-web-ui` compatible.
-*   **Components:** a new kind is registered in the `ComponentRegistry`, a plugin's or a library's
-    through a `LibraryComponents` ([COMPONENTS.md](COMPONENTS.md)).
+*   **Components:** a new kind is registered in the `ComponentRegistry`, a plugin's through a
+    `ComponentRegistration` ([COMPONENTS.md](COMPONENTS.md)).
 *   **A new crate** takes `version`, `edition` and `license` from `[workspace.package]` and its
     lints from `[workspace.lints]` (`[lints] workspace = true`).
 *   **Dependencies** are declared once in `[workspace.dependencies]` with version,
@@ -198,8 +200,8 @@ A type is the unit of its interface, as a class is:
     value made of it (`SecurityContext::with_roles`) is no change: the one handed out stays as made.
     So with building: what builds is done before what it built is used, and a runtime holds no
     builder; what is to be built while others run is built by a factory (`AgentBuilder`).
-*   **What the agent side is given** (`caelumora-api`, the `caelumora-factory` it re-exports,
-    `caelumora-microkernel`) is kept in a snapshot of its public API: a change of it is a change of
+*   **What the agent side is given** (`caelumora-api`, `caelumora-factory`, `caelumora-microkernel`,
+    a subject's `-domain`) is kept in a snapshot of its public API: a change of it is a change of
     the grants, made with `scripts/check-public-api.sh --update` and reviewed as such. The script
     needs a nightly toolchain and `cargo-public-api`.
 
@@ -313,8 +315,8 @@ A running object (`SessionLoop`, `ChannelLoop`, `ParticipantRuntime`) and the en
     undo holds what the undo touches, but an undo that is itself such an action holds the kernel
     (`session::procedure::record_creation`).
 *   A type or function that asks both policies takes and holds `Policies` (`may_reach`,
-    `channel_reading`). A kernel component takes each policy from its `ComponentContext`; a
-    library's component holds none.
+    `channel_reading`). A kernel component takes each policy from its `ComponentContext`; one of the
+    agent side holds none.
 *   No service is held or passed beside the object that holds it: the function becomes its method
     (a controller asks its kind's own verbs of its document, `StoredDocument::require`).
 *   Accessors lend (`&Arc<dyn …>`, `&dyn …`); a keeper clones with `Arc::clone`.
@@ -383,9 +385,9 @@ the kernel's with the reason, never the failure's message; of a failed tool call
 
 ### REST errors
 
-*   Errors pass on with `?`; an error type that reaches a handler implements `From<…> for
-    ApiError`, answering each variant with a status and a code
-    ([REST-SERVER.md](REST-SERVER.md#errors)).
+*   Errors pass on with `?`; an error type that reaches a handler is converted beside the handlers,
+    each variant to a status and a code: by `From<…> for ApiError` if their crate owns it, else a
+    function ([REST-SERVER.md](REST-SERVER.md#errors)).
 *   A refusal carries the `Refused` of `Enforcement::require` as `#[source]`, never
     `#[error(transparent)]` around it. Exception: `CommandError::PermissionDenied`, a plugin's
     refusal as text.
@@ -440,9 +442,9 @@ is a [finding](../AGENTS.md#findings), and no visibility is widened for it.
     (`actor::testing::context_in`, or `EventContext::new`), never `EventContext::default()`.
     Store fixtures are `caelumora_store::testing`'s, policies `caelumora_security::testing`'s.
 *   **A kernel** is built with `testing::TestKernel`, naming only what differs:
-    `TestKernel { libraries: vec![Arc::new(InternalAgents)], ..Default::default() }.build()`
-    (`try_build()` for one that must fail). It checks by the policies of its stores (`store`):
-    what a test writes before it runs what it tests, it writes through them as the system. Only
+    `TestKernel { agent_side: vec![Arc::new(InternalAgents)], ..Default::default() }.build()`
+    (`try_build()` for one that must fail). It checks by the policies of its stores (`store`): what
+    a test writes before it runs what it tests, it writes through them as the system. Only
     `TestKernel` and `KernelPlugin` call `KernelBuilder::new`. A test of the configuration goes
     through the microkernel, as the programs do (`testing::kernel_of`); one of a program's kernel
     through the program's `kernel_of`. Most tests share `session::testing::test_kernel()` and

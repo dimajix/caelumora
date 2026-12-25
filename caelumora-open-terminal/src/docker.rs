@@ -135,26 +135,21 @@ impl Params for DockerStorageConfig {
 /// # Errors
 /// `RegisteredTwice` if what it registers is registered already.
 pub(crate) fn register_backend(
-    origin: &str,
     backends: &mut Backends<dyn WorkspaceStorage>,
 ) -> Result<(), RegisteredTwice> {
-    backends.register(
-        origin,
-        "open_terminal_docker",
-        |storage_name, config: DockerStorageConfig, _| {
-            let storage = DockerStorage::new(
-                storage_name,
-                &config.image,
-                &config.network,
-                Duration::from_secs(config.idle_stop_secs),
-                Duration::from_secs(config.max_run_secs),
-                config.max_file_bytes,
-                config.destination,
-            )
-            .map_err(|e| FactoryError::InvalidParams(e.to_string()))?;
-            Ok(Arc::new(storage))
-        },
-    )
+    backends.register("open_terminal_docker", |storage_name, config: DockerStorageConfig, _| {
+        let storage = DockerStorage::new(
+            storage_name,
+            &config.image,
+            &config.network,
+            Duration::from_secs(config.idle_stop_secs),
+            Duration::from_secs(config.max_run_secs),
+            config.max_file_bytes,
+            config.destination,
+        )
+        .map_err(|e| FactoryError::InvalidParams(e.to_string()))?;
+        Ok(Arc::new(storage))
+    })
 }
 
 /// The instance of a workspace while it runs here: its client, or none.
@@ -643,6 +638,7 @@ mod tests {
     use caelumora_domain::config::BackendConfig;
     use caelumora_domain::testing::eventually;
     use caelumora_domain::workspace::ProcessStatus;
+    use caelumora_factory::Registrar;
     use caelumora_workspaces::storage::DEFAULT_MAX_RUN_SECS;
     use futures::stream;
     use serde_json::json;
@@ -870,8 +866,9 @@ mod tests {
             BackendConfig::new("open_terminal_docker", json!({ "image": "x", "max_run_secs": 0 })),
         )]
         .into();
-        let mut backends = Backends::<dyn WorkspaceStorage>::new();
-        register_backend("the plugin open_terminal", &mut backends).unwrap();
+        let mut backends =
+            Backends::<dyn WorkspaceStorage>::new(Registrar::Platform("open_terminal"));
+        register_backend(&mut backends).unwrap();
         let refused = backends
             .make_named("storage of workspaces", &storages, &Services::empty())
             .map(|_| ())

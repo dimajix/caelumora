@@ -1,5 +1,5 @@
 //! How decision models reached through `/v1/systemone` are joined to a program: as a plugin of the
-//! microkernel that brings backends of the decision models of the plugin `caelumora-model` alone.
+//! platform that brings backends of the decision models of the plugin `caelumora-model` alone.
 
 use crate::model;
 use caelumora_api::error::RegisteredTwice;
@@ -30,9 +30,8 @@ impl Plugin for SystemOneModelPlugin {
 impl BackendFactories<dyn DecisionModelBackend> for SystemOneModelPlugin {
     fn register(
         &self,
-        origin: &str,
         backends: &mut Backends<dyn DecisionModelBackend>,
     ) -> Result<(), RegisteredTwice> {
-        model::register_backend(origin, backends)
+        model::register_backend(backends)
     }
 }

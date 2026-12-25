@@ -1,7 +1,7 @@
 //! The part of the security suite of an agent whose model runs here: what it does in someone's
 //! name, in the world of the kernel's suite.
 //!
-//! Its tool calls, commands and readings are tested with its libraries
+//! Its tool calls, commands and readings are tested with its plugins of the agent side
 //! (`caelumora_agent_internal::testing`). As the kernel's part: users with different permissions
 //! doing different things, through the whole kernel - the stores checking with the ownership
 //! policy, the `SessionRegister`, running channels and the views - as a frontend would. What the
@@ -79,7 +79,7 @@ use caelumora_domain::value::operation_name::OperationName;
 use caelumora_domain::work::TurnId;
 use caelumora_domain::workspace::WorkspaceChoice;
 use caelumora_functions::echo::ECHO_KIND;
-use caelumora_functions::library::FunctionsLibrary;
+use caelumora_functions::plugin::FunctionsPlugin;
 use caelumora_kernel::component::BUNDLE_REF_KIND;
 use caelumora_kernel::session::actor::user::ChannelWatch;
 use caelumora_kernel::session::channel::testing::as_command_error;
@@ -2745,7 +2745,7 @@ async fn an_agent_asked_by_an_agent_acts_for_its_own_owner() {
     };
     let world = World::with(
         Vec::new(),
-        vec![Arc::new(InternalAgents), Arc::new(FunctionsLibrary)],
+        vec![Arc::new(InternalAgents), Arc::new(FunctionsPlugin)],
         |registry| {
             register_scripted(registry, "relaying", vec![relayed])?;
             register_scripted(registry, "calling", vec![call])?;
@@ -3276,7 +3276,7 @@ async fn bob_speaks_while_alices_turn_works(
         given: Default::default(),
     });
     let world =
-        World::with(Vec::new(), vec![Arc::new(InternalAgents), Arc::new(FunctionsLibrary)], {
+        World::with(Vec::new(), vec![Arc::new(InternalAgents), Arc::new(FunctionsPlugin)], {
             let model = Arc::clone(&model);
             move |registry| {
                 registry.register(

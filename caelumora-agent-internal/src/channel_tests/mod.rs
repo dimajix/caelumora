@@ -49,7 +49,7 @@ use caelumora_domain::testing::eventually;
 use caelumora_domain::tool::testing::make_tool_description;
 use caelumora_domain::user::UserId;
 use caelumora_domain::value::operation_name::OperationName;
-use caelumora_functions::library::FunctionsLibrary;
+use caelumora_functions::plugin::FunctionsPlugin;
 use caelumora_kernel::component::ComponentRegistry;
 use caelumora_kernel::kernel::Kernel;
 use caelumora_kernel::session::actor::user::ChannelWatch;
@@ -200,7 +200,7 @@ pub(super) fn agent_kernel(store: Persistence, model: Arc<dyn TestModel>) -> Arc
         store,
         config,
         components: Box::new(components),
-        libraries: vec![Arc::new(InternalAgents), Arc::new(FunctionsLibrary)],
+        agent_side: vec![Arc::new(InternalAgents), Arc::new(FunctionsPlugin)],
         ..Default::default()
     }
     .build()

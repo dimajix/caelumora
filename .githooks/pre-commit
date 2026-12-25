@@ -1,5 +1,5 @@
 #!/bin/sh
-# Eighteen checks before a commit, enabled per clone with `git config core.hooksPath .githooks`:
+# Nineteen checks before a commit, enabled per clone with `git config core.hooksPath .githooks`:
 #
 # - issues/INDEX.md and issues/OPEN.md are kept in step with the issue files: whenever something in
 #   issues/ is part of a commit, both are generated from the issue files as they are staged and
@@ -15,9 +15,8 @@
 #   pass, or the commit is refused. It checks the working tree, so changes that are not staged
 #   count too.
 # - Prose is wrapped by the rules of docs/CODING-GUIDELINES.md: `scripts/check-wrapping.sh` must
-#   find no line too long, and none beginning with a dash, in the Markdown, Rust and TypeScript
-#   files a commit adds or changes, read whole from the working tree; files the commit leaves out
-#   are not checked.
+#   find no line too long, and none beginning with a dash, in the files it covers that a commit adds
+#   or changes, read whole from the working tree; files the commit leaves out are not checked.
 # - Code that rustfmt leaves as written is broken within 100 characters (docs/CODING-GUIDELINES.md,
 #   "Code is laid out by rustfmt"): `scripts/check-code-width.sh` must find no line of it longer in
 #   the Rust files a commit adds or changes, read whole from the working tree.
@@ -29,33 +28,40 @@
 #   (docs/CODING-GUIDELINES.md, "Imports"): `scripts/check-import-blocks.sh` must find none out of
 #   order, no split block and no import after code in the Rust files a commit adds or changes, read
 #   whole from the working tree.
-# - A library links nothing that decides (issues 516, 517): whenever a Cargo manifest or
-#   `scripts/crates.sh` is part of a commit, `scripts/check-library-deps.sh` must find neither a
-#   library nor the library side of a crate that stands on both levels with `caelumora-kernel`,
-#   `caelumora-security` or `caelumora-store` among its normal dependencies, nor the domain with a
-#   crate of Caelumora but the factory, nor `caelumora-api` with one but the domain and the
-#   factory, nor `caelumora-microkernel`, `caelumora-factory` or `caelumora-commons` with any; a
-#   link to `caelumora-commons`, which every crate may link, is not counted.
-# - The crates that stand on both levels stay cut (issue 516): whenever Rust code, a Cargo manifest
-#   or `scripts/crates.sh` is part of a commit, the crates of `scripts/crates.sh` that stand on
-#   both levels must build without features - what a client reads -, with the feature `library`
-#   alone - the agent side without the plugin - and with `kernel` alone - the plugin without the
-#   agents.
+# - A crate links by its trust in `scripts/crates.sh` (docs/CRATES.md): whenever a Cargo manifest
+#   or `scripts/crates.sh` is part of a commit, `scripts/check-crate-links.sh` must find no crate of
+#   the agent side with `caelumora-kernel`, `caelumora-security` or `caelumora-store` among its
+#   normal dependencies, nor a crate of the platform with one of the agent side, nor the domain
+#   with a crate of Caelumora but the factory, nor `caelumora-api` with one but the domain and the
+#   factory, nor `caelumora-microkernel` with one but the factory, nor a subject's domain with one
+#   but the domain, the API, the REST API and the factory, nor `caelumora-factory` or
+#   `caelumora-commons` with any; a link to `caelumora-commons`, which every crate may link, is not
+#   counted.
 # - The graph of the crates is kept in step with the manifests (docs/CRATES.md): whenever a Cargo
 #   manifest, the binary of a crate, docs/CRATES.md or a script it is written by is part of a
 #   commit, `scripts/gen-crate-graph.sh --check` must find the document as it is staged as it would
-#   write it, or the commit is refused. It reads the manifests of the working tree, as clippy
-#   does.
+#   write it, and every crate but the programs in one list of `scripts/crates.sh`, or the commit is
+#   refused. It reads the manifests of the working tree, as clippy does.
 # - No issue number in a comment a commit adds (docs/CODING-GUIDELINES.md, "Comments and
 #   documentation"): `scripts/check-comment-issues.sh --cached` must find none in the Rust and
 #   TypeScript lines staged.
+# - No dash set off by spaces, nor an em or en dash, that a commit brings into prose
+#   (docs/CODING-GUIDELINES.md, "Comments and documentation"): `scripts/check-asides.sh --cached`
+#   must find none in the lines staged of the files whose prose the rules cover, but for the issues.
+#   A dash's key is the dash with up to two words on each side, and a dash whose key is in the lines
+#   the commit removes was there before.
+# - A module's first sentence takes at most two lines of `//!` (docs/CODING-GUIDELINES.md,
+#   "Comments and documentation"): `scripts/check-module-docs.sh --cached` must find none longer in
+#   the Rust files whose first paragraph of module docs a commit adds or changes, read as staged.
+#   A file the commit only moves is not checked.
 # - No method or field a commit adds with a reach of its own (docs/CODING-GUIDELINES.md,
 #   "Visibility"): `scripts/check-member-visibility.sh --cached` must find none in the Rust lines
 #   staged.
 # - The public API of the crates at the trust boundary is the snapshot committed with it
 #   (docs/CODING-GUIDELINES.md, "Visibility"): whenever caelumora-api, the factory, the
-#   microkernel, the domain, a Cargo manifest or the script is part of a commit,
-#   `scripts/check-public-api.sh` must find the API of the working tree as the snapshot is staged.
+#   microkernel, the domain, a file of a subject's domain (`caelumora-*/domain/*`), a Cargo manifest
+#   or the script is part of a commit, `scripts/check-public-api.sh` must find the API of the
+#   working tree as the snapshot is staged.
 # - Every document of docs/ is linked from AGENTS.md, "Documentation", and every document linked
 #   there exists: whenever AGENTS.md, a document of docs/ or scripts/check-documents.sh is part of a
 #   commit, `scripts/check-documents.sh` must find none missing.
@@ -68,10 +74,8 @@
 # - The rulebook stays within its budget (AGENTS.md, "The rulebook"): whenever one of its files is
 #   part of a commit, `scripts/check-rules-size.sh` must find the sum within it.
 #
-# `git commit --no-verify` skips all eighteen.
+# `git commit --no-verify` skips all nineteen.
 set -eu
-
-. scripts/crates.sh
 
 if ! git diff --cached --quiet -- issues/; then
     staged=$(mktemp -d)
@@ -102,7 +106,7 @@ if ! git diff --cached --quiet -- '*.rs' '*Cargo.toml' Cargo.lock clippy.toml; t
 fi
 
 if ! git diff --cached --quiet -- '*Cargo.toml' Cargo.lock scripts/crates.sh; then
-    scripts/check-library-deps.sh
+    scripts/check-crate-links.sh
 fi
 
 if ! git diff --cached --quiet -- '*Cargo.toml' '*/src/main.rs' '*/src/bin/*' docs/CRATES.md \
@@ -116,16 +120,8 @@ if ! git diff --cached --quiet -- '*Cargo.toml' '*/src/main.rs' '*/src/bin/*' do
     rm -f "$document"
 fi
 
-if ! git diff --cached --quiet -- '*.rs' '*Cargo.toml' Cargo.lock scripts/crates.sh; then
-    for crate in $both_levels; do
-        cargo check --quiet -p "$crate" --no-default-features
-        for side in library kernel; do
-            cargo check --quiet -p "$crate" --no-default-features --features "$side"
-        done
-    done
-fi
-
-committed=$(git diff --cached --name-only --diff-filter=ACMR -- '*.md' '*.rs' '*.ts' '*.tsx')
+committed=$(git diff --cached --name-only --diff-filter=ACMR -- '*.md' '*.rs' '*.ts' '*.tsx' \
+    '*.sh' '*.awk' '*.toml' '.githooks/*')
 if [ -n "$committed" ]; then
     scripts/check-wrapping.sh $committed
 fi
@@ -141,12 +137,16 @@ if ! git diff --cached --quiet -- '*.rs' '*.ts' '*.tsx'; then
     scripts/check-comment-issues.sh --cached
 fi
 
+scripts/check-asides.sh --cached
+
 if ! git diff --cached --quiet -- '*.rs'; then
+    scripts/check-module-docs.sh --cached
     scripts/check-member-visibility.sh --cached
 fi
 
 if ! git diff --cached --quiet -- caelumora-api caelumora-factory caelumora-microkernel \
-    caelumora-domain '*Cargo.toml' Cargo.lock scripts/check-public-api.sh; then
+    caelumora-domain 'caelumora-*/domain/*' '*Cargo.toml' Cargo.lock \
+    scripts/check-public-api.sh; then
     scripts/check-public-api.sh
 fi
 

@@ -157,3 +157,7 @@ microkernel checks hold for the kernel's own subjects.
   [726](726-the-workspaces-into-a-service-of-their-own.md)), which provides their manager,
   lifecycle and storages; how the sessions use them, the extension and the reaper of processes,
   stays in the kernel until the sessions' step.
+- **2026-12-25** — The four subjects on both sides lie in a crate per boundary (issue
+  [728](728-the-subjects-on-both-sides-into-a-crate-per-boundary.md)): the service, the domain
+  every trust links, the agent side and the routes, with no feature cutting a crate into sides;
+  what the builds of each side held, `scripts/check-crate-links.sh` holds.

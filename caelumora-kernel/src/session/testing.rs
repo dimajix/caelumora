@@ -86,8 +86,8 @@ pub fn owned_kernel_under(confidentiality: Arc<dyn ConfidentialityPolicy>) -> Ar
 /// The stores of the entities in `entities` and of the states in `states` under the ownership
 /// policy, with `confidentiality` beside it, and the memberships the policy learns who belongs to a
 /// group from, bound to what the groups of the stores tell (`TestKernel::memberships`): for a
-/// kernel that checks as `owned_kernel`'s does, which a test names more of - the plugins and the
-/// libraries it runs with, what it writes before.
+/// kernel that checks as `owned_kernel`'s does, which a test names more of - the plugins of the
+/// platform and of the agent side it runs with, what it writes before.
 pub fn owned_stores(
     entities: Arc<dyn PersistenceBackend>,
     states: Arc<dyn PersistenceBackend>,
@@ -274,25 +274,18 @@ impl caelumora_microkernel::Plugin for SharedStore {
 }
 
 impl BackendFactories<dyn SessionLocks> for SharedStore {
-    fn register(
-        &self,
-        origin: &str,
-        backends: &mut Backends<dyn SessionLocks>,
-    ) -> Result<(), RegisteredTwice> {
+    fn register(&self, backends: &mut Backends<dyn SessionLocks>) -> Result<(), RegisteredTwice> {
         let locks = Arc::clone(&self.locks);
-        backends.register(origin, SHARED, move |_, _: NoParams, _| {
-            Ok(Arc::<SharedLocks>::clone(&locks))
-        })
+        backends.register(SHARED, move |_, _: NoParams, _| Ok(Arc::<SharedLocks>::clone(&locks)))
     }
 }
 
 impl BackendFactories<dyn StoreDirectories> for SharedStore {
     fn register(
         &self,
-        origin: &str,
         backends: &mut Backends<dyn StoreDirectories>,
     ) -> Result<(), RegisteredTwice> {
-        backends.register(origin, SHARED, |_, _: NoParams, _| Ok(Arc::new(HomeLikeDirectories)))
+        backends.register(SHARED, |_, _: NoParams, _| Ok(Arc::new(HomeLikeDirectories)))
     }
 }
 

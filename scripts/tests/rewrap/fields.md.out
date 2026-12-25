@@ -1,0 +1,4 @@
+**Summary:** A field line of an issue stays on one line, however long it is, since the overviews read it whole.
+
+**Not:** a paragraph that begins with a word in bold is no field line, and is wrapped as every
+paragraph is.

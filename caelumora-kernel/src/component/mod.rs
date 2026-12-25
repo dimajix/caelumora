@@ -3,8 +3,8 @@
 //!
 //! The registry is the factory's (`caelumora_factory::component`), the builder the service
 //! `components` makes (`caelumora_components`); a plugin, which does not link the factory, names
-//! the registry here, a plugin of the microkernel what it brings its kinds as
-//! (`ComponentFactories`), and tests a kind it registers through a kernel (`testing`).
+//! the registry here, a plugin of either trust what it brings its kinds as (`ComponentFactories`),
+//! and tests a kind it registers through a kernel (`testing`).
 
 #[cfg(any(test, feature = "test-support"))]
 pub mod testing;

@@ -1,4 +1,4 @@
-//! The processes of a workspace as a library is handed them (issue 251): its `Shell`, how a
+//! The processes of a workspace as a plugin of the agent side is handed them: its `Shell`, how a
 //! command is run - the one way, for a person's `/workspace run` and an agent's `run_command` alike
 //! (`run`, issue 645) -, and how running one is called (`RUN_COMMAND`, `run_description`), shown
 //! (`SHELL_PRESENTATION`) and answered - by its `ProcessState` with the end of its output

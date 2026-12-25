@@ -493,7 +493,7 @@ pub(crate) mod testing {
         let kernel = TestKernel {
             config,
             platform,
-            libraries: vec![Arc::new(ScriptedAgents(agents))],
+            agent_side: vec![Arc::new(ScriptedAgents(agents))],
             ..Default::default()
         }
         .build();

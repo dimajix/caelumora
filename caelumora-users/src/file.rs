@@ -78,10 +78,9 @@ impl FileUserConfig {
 /// # Errors
 /// `RegisteredTwice` if what it registers is registered already.
 pub(super) fn register_backend(
-    origin: &str,
     backends: &mut Backends<dyn UserBackend>,
 ) -> Result<(), RegisteredTwice> {
-    backends.register(origin, "file", |_, config: FileUserConfig, services| {
+    backends.register("file", |_, config: FileUserConfig, services| {
         let roles = service_of::<dyn ConfidentialityPolicy>(services)?.roles();
         let backend =
             config.backend(roles).map_err(|e| FactoryError::InvalidParams(e.to_string()))?;

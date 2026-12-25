@@ -1,16 +1,16 @@
-//! The kind of agent whose model runs here (`AgentActor`): its actor and its machine (`actor`),
-//! its turn (`turn`), its tools (`tool`) and what it does of its own accord (`activity`). It is
-//! built on what every agent shares (`caelumora-agent-body`), with the built-in kinds of its
-//! components (`components`), the prompt parts only it is given (`prompt`), its texts
-//! (`NAMESPACE`) and its library (`library::InternalAgentLibrary`). Compacting its context is the
-//! library `caelumora-compaction`'s; the model's facet is the API's (`caelumora_api::model`).
+//! The kind of agent whose model runs here (`AgentActor`): its actor and its machine (`actor`), its
+//! turn (`turn`), its tools (`tool`) and what it does of its own accord (`activity`). It is built
+//! on what every agent shares (`caelumora-agent-body`), with the built-in kinds of its components
+//! (`components`), the prompt parts only it is given (`prompt`), its texts (`NAMESPACE`) and its
+//! plugin (`plugin::InternalAgentPlugin`). Compacting its context is `caelumora-compaction`'s; the
+//! model's facet is the API's (`caelumora_api::model`).
 
 pub mod activity;
 mod actor;
 #[cfg(test)]
 mod channel_tests;
 pub mod components;
-pub mod library;
+pub mod plugin;
 mod prompt;
 #[cfg(any(test, feature = "test-support"))]
 pub mod testing;

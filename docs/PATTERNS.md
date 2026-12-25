@@ -35,7 +35,7 @@ Each layer uses what its row names, through what that offers.
 | **Running objects** (`SessionLoop`, `ChannelLoop`, actors) | the controllers of their own objects | acting on other resources for callers; a second account of what a controller holds |
 | **Managers and controllers** | stores, event bus, policies, held | a view or a loop as parameter |
 | **Stores** | backends, the `Policies` | |
-| **Agent side** (libraries) | the kernel's API: `ActorRuntime`, `WorkRuntime`, `ComponentContext`, `Situation`, `Turn`, readers and writers | the kernel, `caelumora-security`, `caelumora-store` |
+| **Agent side** | the kernel's API: `ActorRuntime`, `WorkRuntime`, `ComponentContext`, `Situation`, `Turn`, readers and writers | the kernel, `caelumora-security`, `caelumora-store` |
 
 Who makes a procedure (a frontend, a command, a plugin's writer, the session follower) has the
 `KernelExecutor` carry it out. Details: [ARCHITECTURE.md](ARCHITECTURE.md).
@@ -242,20 +242,20 @@ name (`SecurityContext::system`) for their own acts and for consequences of an a
 
 ## Kernel and agent side
 
-### Kernel and library
+### Enforced or trusted
 
-The kernel enforces access in the name of the actor it gave its API to; a library of the agent side
-is trusted for its honesty and designed as if it ran in a process of its own.
-**Not:** a library holding a manager, store, controller or policy, or building a `SecurityContext`.
-[PLUGINS.md](PLUGINS.md#what-a-library-is)
+The kernel enforces access in the name of the actor it gave its API to; the agent side is trusted
+for its honesty and designed as if it ran in a process of its own.
+**Not:** the agent side holding a manager, store, controller or policy, or building a
+`SecurityContext`.
+[PLUGINS.md](PLUGINS.md#what-a-plugin-of-the-agent-side-is)
 
 ### Component and facet
 
-An agent is made of components wired by type; a capability is a facet (`…Provider`), and what uses
-the ready providers has the permissions checked (`ToolExecutor`, `CommandExecutor`).
-**Not:** a capability beside this pattern; a facet built in the system's name for a library (but a
-`FunctionProvider`, which reaches nothing but its arguments).
-[COMPONENTS.md](COMPONENTS.md)
+An agent is made of components handed to each other by type; a capability is a facet (`…Provider`),
+and what uses the ready providers has the permissions checked (`ToolExecutor`, `CommandExecutor`).
+**Not:** a capability beside this pattern; a facet built in the system's name for the agent side
+(but a `FunctionProvider`, which reaches nothing but its arguments). [COMPONENTS.md](COMPONENTS.md)
 
 ### System service
 
@@ -267,7 +267,7 @@ writer, bound per work.
 
 ### A plugin extends
 
-A plugin asks about its kind by `may`, gives it an `EntityView`, adds views and conditions by
+A plugin with a kind asks about it by `may`, gives it an `EntityView`, adds views and conditions by
 extension traits on `Views` and `Filter<…Field>`, and answers in the kernel's error types.
 **Not:** a plugin's kind named in the kernel.
 [PLUGINS.md](PLUGINS.md)

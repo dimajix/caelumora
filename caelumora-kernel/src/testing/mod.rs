@@ -384,14 +384,14 @@ pub type Registering =
     Box<dyn FnOnce(&mut ComponentRegistry) -> Result<(), RegisteredTwice> + Send>;
 
 /// A kernel of a test, built from its parts by the `KernelBuilder`: each part has a default, and a
-/// test names only those it differs in, as `TestKernel { libraries: Vec::new(),
-/// ..Default::default() }`. It is built as a program builds it, as the service `kernel` of a
-/// microkernel, and nothing of it is opened. Its secrets are always the vaults `test`, granted to
-/// everyone, `withheld`, the system's alone, and `bound`, whose secrets go to
-/// `https://bound.example` alone, none of which has a key (`SecretManager::of_test_vaults`), under
-/// the access policy of its stores. Its stores and its secrets are given, so that a plugin of the
-/// platform that brings backends of them goes unused: a test of such a backend builds the kernel by
-/// `kernel_of`.
+/// test names only those it differs in, as
+/// `TestKernel { agent_side: Vec::new(), ..Default::default() }`. It is built as a program builds
+/// it, as the service `kernel` of a microkernel, and nothing of it is opened. Its secrets are
+/// always the vaults `test`, granted to everyone, `withheld`, the system's alone, and `bound`,
+/// whose secrets go to `https://bound.example` alone, none of which has a key
+/// (`SecretManager::of_test_vaults`), under the access policy of its stores. Its stores and its
+/// secrets are given, so that a plugin of the platform that brings backends of them goes unused: a
+/// test of such a backend builds the kernel by `kernel_of`.
 pub struct TestKernel {
     /// What the entities and the states are kept in, and the policies the kernel checks by: new,
     /// empty stores in memory, permitting everything by the default rules.
@@ -402,15 +402,15 @@ pub struct TestKernel {
     /// The default configuration.
     pub config: AppConfig,
     /// Registers the component kinds of the test after the built-in ones and those the plugins of
-    /// the microkernel and the libraries bring; none. After them, a model that is not to be asked
+    /// the platform and of the agent side bring; none. After them, a model that is not to be asked
     /// is registered where none of them declares one (`with_unasked_language_model`).
     pub components: Registering,
-    /// The plugins of the microkernel beside the kernel, such as one that brings backends, which
+    /// The plugins of the platform beside the kernel, such as one that brings backends, which
     /// claim their sections of `config` as they register; none.
     pub platform: Vec<Arc<dyn caelumora_microkernel::Plugin>>,
     /// Agents that answer "ok" (`ScriptedAgents`): the plugins of the agent side, listed after the
-    /// platform, as a program lists its libraries.
-    pub libraries: Vec<Arc<dyn caelumora_microkernel::Plugin>>,
+    /// platform, as a program lists them.
+    pub agent_side: Vec<Arc<dyn caelumora_microkernel::Plugin>>,
 }
 
 impl Default for TestKernel {
@@ -421,7 +421,7 @@ impl Default for TestKernel {
             config: AppConfig::default(),
             components: Box::new(|_| Ok(())),
             platform: Vec::new(),
-            libraries: vec![Arc::new(ScriptedAgents(Script::Answers("ok".to_string())))],
+            agent_side: vec![Arc::new(ScriptedAgents(Script::Answers("ok".to_string())))],
         }
     }
 }
@@ -437,7 +437,7 @@ impl TestKernel {
     /// # Errors
     /// As `MicrokernelBuilder::build`, `KernelBuilder::new` and `build`.
     pub fn try_build(self) -> Result<Arc<Kernel>> {
-        let Self { store, memberships, config, components, mut platform, libraries } = self;
+        let Self { store, memberships, config, components, mut platform, agent_side } = self;
         let microkernel = microkernel_of(&config);
         let built = Arc::new(Mutex::new(None));
         let policies = store.policies().clone();
@@ -458,7 +458,7 @@ impl TestKernel {
             components: Arc::new(Mutex::new(Some(components))),
             built: Arc::clone(&built),
         }));
-        let wired = with_events(microkernel, platform).with_agent_side(libraries).build();
+        let wired = with_events(microkernel, platform).with_agent_side(agent_side).build();
         let built = built.lock().unwrap().take();
         match built {
             Some(Ok(kernel)) => {
@@ -475,7 +475,7 @@ impl TestKernel {
     }
 }
 
-/// The plugin of the microkernel a `TestKernel` is built by: the service `locks`, and the service
+/// The plugin of the platform a `TestKernel` is built by: the service `locks`, and the service
 /// `kernel`, which puts the kernel it builds, or why it could not, into `built`. It holds the parts
 /// of the `TestKernel` but its policies, its secrets, its users, its groups, its storages of
 /// content, its stores and its platform, which are plugins of their own.
@@ -515,9 +515,9 @@ impl caelumora_microkernel::Plugin for Parts {
     }
 }
 
-/// The kernel `config` describes, without libraries, beside the plugins of the microkernel
-/// `platform`, which claim their sections of `config`, made and opened as a program does it: by
-/// the microkernel.
+/// The kernel `config` describes, without plugins of the agent side, beside the plugins of the
+/// platform `platform`, which claim their sections of `config`, made and opened as a program does
+/// it: by the microkernel.
 ///
 /// # Errors
 /// As `MicrokernelBuilder::build`, such as for a section of `config` none claims, and
@@ -609,24 +609,25 @@ impl World {
         below(&self.files.path().join("content").join("attachments"))
     }
 
-    /// The world with the plugins of the microkernel `platform`, the libraries `libraries` and the
-    /// component kinds `register` adds besides the built-in ones. Their sections are left out, the
-    /// world's configuration having none. It runs no agent unless a library brings them: in the
-    /// agents' tests, the kinds' own (`InternalAgentLibrary`, `ExternalAgentLibrary`) do.
+    /// The world with the plugins of the platform `platform`, the plugins of the agent side
+    /// `agent_side` and the component kinds `register` adds besides the built-in ones. Their
+    /// sections are left out, the world's configuration having none. It runs no agent unless a
+    /// plugin of the agent side brings them: in the agents' tests, the kinds' own
+    /// (`InternalAgentPlugin`, `ExternalAgentPlugin`) do.
     pub async fn with(
         platform: Vec<Arc<dyn caelumora_microkernel::Plugin>>,
-        libraries: Vec<Arc<dyn caelumora_microkernel::Plugin>>,
+        agent_side: Vec<Arc<dyn caelumora_microkernel::Plugin>>,
         register: impl FnOnce(&mut ComponentRegistry) -> Result<(), RegisteredTwice> + Send + 'static,
     ) -> Self {
-        Self::configured(platform, libraries, register, |_| {}).await
+        Self::configured(platform, agent_side, register, |_| {}).await
     }
 
-    /// The world `with` makes, with the plugins of the microkernel `platform`. They claim their
+    /// The world `with` makes, with the plugins of the platform `platform`. They claim their
     /// sections of its configuration. `configure` changes it before the kernel is built: to one
     /// without a storage of content, say.
     pub async fn configured(
         mut platform: Vec<Arc<dyn caelumora_microkernel::Plugin>>,
-        libraries: Vec<Arc<dyn caelumora_microkernel::Plugin>>,
+        agent_side: Vec<Arc<dyn caelumora_microkernel::Plugin>>,
         register: impl FnOnce(&mut ComponentRegistry) -> Result<(), RegisteredTwice> + Send + 'static,
         configure: impl FnOnce(&mut AppConfig),
     ) -> Self {
@@ -680,7 +681,7 @@ impl World {
             config,
             components: Box::new(register),
             platform,
-            libraries,
+            agent_side,
         }
         .build();
         let followed = SessionFollower::spawn(&kernel);

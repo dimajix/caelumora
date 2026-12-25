@@ -1,12 +1,12 @@
 //! What an agent is given to work on the session's workspace (issues 428, 532): the component kind
 //! `workspace` (`component`), with the tools on its files and those of its shell, and the prompt
-//! part that tells the agent which workspace it works on, and the library that registers it
-//! (`library`). Workspaces themselves are the kernel's (issue 333); this is built on the public API
+//! part that tells the agent which workspace it works on, and the plugin of the agent side that
+//! registers it (`plugin`). Workspaces themselves are the kernel's; this is built on the public API
 //! of `caelumora_api::workspace` and the agents' tools and prompt parts, as the tools of any other
 //! subject are.
 
 pub mod component;
-pub mod library;
+pub mod plugin;
 #[cfg(test)]
 mod testing;
 
@@ -14,5 +14,5 @@ mod testing;
 /// catalogue (issue 57).
 pub(crate) const NAMESPACE: &str = "tool_workspace";
 
-/// Their texts, added to the catalogue under `NAMESPACE` by the library.
+/// Their texts, added to the catalogue under `NAMESPACE` by the plugin of the agent side.
 pub(crate) const PROMPTS: &str = include_str!("prompts.yaml");

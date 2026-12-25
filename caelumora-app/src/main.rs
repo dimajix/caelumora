@@ -1,6 +1,6 @@
-//! Caelumora as one program (issue 323): the composition root that lists the plugins and the
-//! libraries (issue 516), builds the kernel with them, serves the REST API with the plugins' routes
-//! under `/api` and - with the feature `web-ui` - the web UI at `/`, from the binary.
+//! Caelumora as one program: the composition root that lists the plugins of the platform and of the
+//! agent side, builds the kernel with them, serves the REST API with the plugins' routes under
+//! `/api` and - with the feature `web-ui` - the web UI at `/`, from the binary.
 
 #[cfg(feature = "web-ui")]
 mod web_ui;
@@ -11,35 +11,37 @@ use axum::middleware;
 #[cfg(feature = "web-ui")]
 use axum::routing;
 use axum::Router;
-use caelumora_a2a::library::A2aLibrary;
-use caelumora_agent_body::library::AgentBodyLibrary;
-use caelumora_agent_external::library::ExternalAgentLibrary;
-use caelumora_agent_internal::library::InternalAgentLibrary;
+use caelumora_a2a::plugin::A2aPlugin;
+use caelumora_agent_body::plugin::AgentBodyPlugin;
+use caelumora_agent_external::plugin::ExternalAgentPlugin;
+use caelumora_agent_internal::plugin::InternalAgentPlugin;
 use caelumora_agents::plugin::AgentsPlugin;
-use caelumora_artifacts::library::ArtifactsLibrary;
 use caelumora_artifacts::plugin::ArtifactsPlugin;
-use caelumora_compaction::library::CompactionLibrary;
+use caelumora_artifacts_agent::plugin::ArtifactsAgentPlugin;
+use caelumora_artifacts_rest::ArtifactsRoutes;
+use caelumora_compaction::plugin::CompactionPlugin;
 use caelumora_components::plugin::ComponentsPlugin;
 use caelumora_content::plugin::ContentPlugin;
 use caelumora_decision::plugin::DecisionPlugin;
 use caelumora_domain::config::AppConfig;
 use caelumora_events::plugin::EventsPlugin;
-use caelumora_functions::library::FunctionsLibrary;
+use caelumora_functions::plugin::FunctionsPlugin;
 use caelumora_groups::plugin::GroupsPlugin;
 use caelumora_kernel::kernel::{microkernel_of, Kernel, KernelPlugin};
 use caelumora_kernel::lock::KernelExecutor;
 use caelumora_kernel::session::procedure;
 use caelumora_kernel::session::procedure::follower::SessionFollower;
 use caelumora_logging::{init, LogTarget};
-use caelumora_memory::library::MemoryLibrary;
 use caelumora_memory::plugin::MemoryPlugin;
+use caelumora_memory_agent::plugin::MemoryAgentPlugin;
 use caelumora_microkernel::{self as microkernel, FrontendDecl};
 use caelumora_model::plugin::ModelPlugin;
 use caelumora_model_comfyui::plugin::ComfyUiModelPlugin;
 use caelumora_model_ollama::plugin::{with_local_model, OllamaModelPlugin};
 use caelumora_model_systemone::plugin::SystemOneModelPlugin;
-use caelumora_notes::library::NotesLibrary;
 use caelumora_notes::plugin::NotesPlugin;
+use caelumora_notes_agent::plugin::NotesAgentPlugin;
+use caelumora_notes_rest::NotesRoutes;
 use caelumora_open_terminal::plugin::OpenTerminalPlugin;
 use caelumora_projects::plugin::ProjectsPlugin;
 use caelumora_rest_server::auth::{Auth, TokenService};
@@ -49,19 +51,20 @@ use caelumora_rest_server::routes;
 use caelumora_rest_server::state::AppState;
 use caelumora_secrets::plugin::SecretsPlugin;
 use caelumora_security::plugin::PoliciesPlugin;
-use caelumora_skills::library::SkillsLibrary;
 use caelumora_skills::plugin::SkillsPlugin;
+use caelumora_skills_agent::plugin::SkillsAgentPlugin;
+use caelumora_skills_rest::SkillsRoutes;
 use caelumora_store::plugin::StorePlugin;
 use caelumora_store_json::plugin::JsonStorePlugin;
 use caelumora_store_postgres::plugin::PostgresStorePlugin;
 use caelumora_subagents::plugin::SubAgentsPlugin;
 use caelumora_templates::plugin::TemplatesPlugin;
-use caelumora_tool_attachment::library::AttachmentToolLibrary;
-use caelumora_tool_image::library::ImageToolLibrary;
-use caelumora_tool_mcp::library::McpToolLibrary;
-use caelumora_tool_openapi::library::OpenApiToolLibrary;
-use caelumora_tool_web::library::WebToolLibrary;
-use caelumora_tool_workspace::library::WorkspaceToolLibrary;
+use caelumora_tool_attachment::plugin::AttachmentToolPlugin;
+use caelumora_tool_image::plugin::ImageToolPlugin;
+use caelumora_tool_mcp::plugin::McpToolPlugin;
+use caelumora_tool_openapi::plugin::OpenApiToolPlugin;
+use caelumora_tool_web::plugin::WebToolPlugin;
+use caelumora_tool_workspace::plugin::WorkspaceToolPlugin;
 use caelumora_users::plugin::UsersPlugin;
 use caelumora_workspaces::plugin::WorkspacesPlugin;
 use clap::Parser;
@@ -89,9 +92,9 @@ struct Args {
     config: Option<PathBuf>,
 }
 
-/// The kernel of the program, as `config` describes it, with the program's libraries, under the
-/// policies of `policies`, over the stores of `stores`: built, its stores opened and its seed
-/// loaded.
+/// The kernel of the program, as `config` describes it, with the program's plugins of the agent
+/// side, under the policies of `policies`, over the stores of `stores`: built, its stores opened
+/// and its seed loaded.
 ///
 /// # Errors
 /// As `MicrokernelBuilder::build`, such as for a section a plugin cannot read or `config` has and
@@ -122,7 +125,7 @@ async fn kernel_of(
         Arc::new(plugin),
     ];
     let microkernel = microkernel_of(config).with_platform([events]).with_platform(platform());
-    let microkernel = microkernel.with_platform(kernel).with_agent_side(libraries());
+    let microkernel = microkernel.with_platform(kernel).with_agent_side(agent_side());
     let wired = microkernel.build()?;
     let server = FrontendDecl::new("rest server", |wiring| wiring.get::<Kernel>());
     Ok(wired.open().await?.frontend(server.uses::<Kernel>())?)
@@ -251,13 +254,12 @@ async fn signalled() {
 
 /// The routes of the plugins of the program, which it builds its API with.
 fn plugin_routes() -> Vec<Arc<dyn PluginRoutes>> {
-    vec![Arc::new(SkillsPlugin), Arc::new(ArtifactsPlugin), Arc::new(NotesPlugin)]
+    vec![Arc::new(SkillsRoutes), Arc::new(ArtifactsRoutes), Arc::new(NotesRoutes)]
 }
 
-/// The plugins of the microkernel beside the services of the platform: those that bring backends of
-/// the kernel's services and of the models', component kinds and texts, and the services of the
-/// models, the artifacts, the skills, the notes and the memory. Those with a section claim it as
-/// they register.
+/// The plugins of the platform beside its services: those that bring backends of the kernel's
+/// services and of the models', component kinds and texts, and the services of the models, the
+/// artifacts, the skills, the notes and the memory. Those with a section claim it as they register.
 fn platform() -> Vec<Arc<dyn microkernel::Plugin>> {
     vec![
         Arc::new(DecisionPlugin),
@@ -276,26 +278,25 @@ fn platform() -> Vec<Arc<dyn microkernel::Plugin>> {
     ]
 }
 
-/// The libraries of the program, of the agent side (issues 252, 325, 326, 329, 428, 464, 516, 518,
-/// 525, 533, 544, 607, 645) - first the essential ones, the agents'.
-fn libraries() -> Vec<Arc<dyn microkernel::Plugin>> {
+/// The plugins of the agent side of the program: first the essential ones, the agents'.
+fn agent_side() -> Vec<Arc<dyn microkernel::Plugin>> {
     vec![
-        Arc::new(AgentBodyLibrary),
-        Arc::new(InternalAgentLibrary),
-        Arc::new(ExternalAgentLibrary),
-        Arc::new(FunctionsLibrary),
-        Arc::new(CompactionLibrary),
-        Arc::new(McpToolLibrary),
-        Arc::new(OpenApiToolLibrary),
-        Arc::new(A2aLibrary),
-        Arc::new(WorkspaceToolLibrary),
-        Arc::new(ImageToolLibrary),
-        Arc::new(AttachmentToolLibrary),
-        Arc::new(WebToolLibrary),
-        Arc::new(SkillsLibrary),
-        Arc::new(ArtifactsLibrary),
-        Arc::new(MemoryLibrary),
-        Arc::new(NotesLibrary),
+        Arc::new(AgentBodyPlugin),
+        Arc::new(InternalAgentPlugin),
+        Arc::new(ExternalAgentPlugin),
+        Arc::new(FunctionsPlugin),
+        Arc::new(CompactionPlugin),
+        Arc::new(McpToolPlugin),
+        Arc::new(OpenApiToolPlugin),
+        Arc::new(A2aPlugin),
+        Arc::new(WorkspaceToolPlugin),
+        Arc::new(ImageToolPlugin),
+        Arc::new(AttachmentToolPlugin),
+        Arc::new(WebToolPlugin),
+        Arc::new(SkillsAgentPlugin),
+        Arc::new(ArtifactsAgentPlugin),
+        Arc::new(MemoryAgentPlugin),
+        Arc::new(NotesAgentPlugin),
     ]
 }
 
@@ -337,7 +338,7 @@ mod tests {
     use caelumora_model_ollama::client::OLLAMA_BACKEND;
     use caelumora_security::confidentiality::ConfidentialityRules;
     use caelumora_security::{AllowAllPolicy, Policies, SecurityContext};
-    use caelumora_skills::skill::Skill;
+    use caelumora_skills_domain::skill::Skill;
     use caelumora_store::Persistence;
     use caelumora_tool_mcp::component::MCP_SERVER_KIND;
     use serde_json::{json, Value};
@@ -382,12 +383,12 @@ mod tests {
         seed
     }
 
-    /// The kernel of the program, with its plugins and libraries, over `store`, with the policy of
-    /// the example configuration, which knows the roles the example seed names, its models and its
-    /// component defaults, on which the example seed's models build (issue 445), its variants of
-    /// the texts, which they are given (issue 57), the workflows its image models run (issues
-    /// 512, 525) - read from where the program runs, the root of the sources -, and its vaults of
-    /// secrets, which the seed's components name (issue 310).
+    /// The kernel of the program, with its plugins of the platform and of the agent side, over
+    /// `store`, with the policy of the example configuration, which knows the roles the example
+    /// seed names, its models and its component defaults, on which the example seed's models build,
+    /// its variants of the texts, which they are given, the workflows its image models run, and its
+    /// vaults of secrets, which the seed's components name. The workflows are read from where the
+    /// program runs, the root of the sources.
     async fn kernel() -> (Arc<Kernel>, Persistence) {
         let config = AppConfig::load(example("config.yaml")).unwrap();
         let root = root();
@@ -414,8 +415,8 @@ mod tests {
         .await
     }
 
-    /// The kernel of the program, with its plugins and its libraries, as `config` configures it,
-    /// allowing every action, and its stores in memory.
+    /// The kernel of the program, with its plugins of the platform and of the agent side, as
+    /// `config` configures it, allowing every action, and its stores in memory.
     async fn kernel_over(config: &AppConfig) -> (Arc<Kernel>, Persistence) {
         let config = with_local_model(config.clone());
         let confidentiality = Arc::new(ConfidentialityRules::configured(&config));
@@ -741,8 +742,8 @@ mod tests {
         );
     }
 
-    /// A section of the configuration that none of the program's plugins and libraries claims keeps
-    /// the program from starting, naming it, before any service is made.
+    /// A section of the configuration that none of the program's plugins claims keeps the program
+    /// from starting, naming it, before any service is made.
     #[tokio::test]
     async fn a_section_none_of_the_program_claims_is_refused() {
         for key in ["plugins", "libraries"] {

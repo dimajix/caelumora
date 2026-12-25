@@ -10,6 +10,7 @@
 use crate::error::WiringError;
 use crate::opening::Opens;
 use crate::reach::{admits, reaches_beyond, Client, Reach, Trust};
+use caelumora_factory::Registrar;
 use std::any::{self, Any, TypeId};
 use std::collections::HashMap;
 use std::error::Error;
@@ -72,15 +73,6 @@ impl Collection {
     }
 }
 
-/// What one service provides to an extension point, with the plugin and the trust of the service.
-pub struct Contribution<I: ?Sized> {
-    /// The plugin of the service, as messages name it.
-    pub plugin: &'static str,
-    /// The trust of the service.
-    pub trust: Trust,
-    pub value: Arc<I>,
-}
-
 /// A service as it is registered.
 pub(crate) struct Service {
     /// Its name, as messages name it.
@@ -96,6 +88,14 @@ pub(crate) struct Service {
 }
 
 impl Service {
+    /// Who registered what it brings: its plugin, of its trust.
+    fn registrar(&self) -> Registrar {
+        match self.client.trust {
+            Trust::Platform => Registrar::Platform(self.plugin),
+            Trust::AgentSide => Registrar::AgentSide(self.plugin),
+        }
+    }
+
     /// Requires that what a service of the agent side provides reaches no client of another trust:
     /// the platform decides by what is its own, and the word of the agent side, trusted for its
     /// honesty alone, reaches the platform only where a collector admits it (`Collection`).
@@ -179,26 +179,21 @@ impl Wiring<'_> {
         })
     }
 
-    /// The interface `I` of every service providing it, each with that service's plugin and
-    /// trust, in the order the plugins were listed.
+    /// The interface `I` of every service providing it, each with who registered it, derived from
+    /// the service's trust, in the order the plugins were listed.
     ///
     /// # Errors
     /// `Uncollected` if the client did not declare that it collects it.
     pub fn collected<I: ?Sized + Send + Sync + 'static>(
         &self,
-    ) -> Result<Vec<Contribution<I>>, WiringError> {
+    ) -> Result<Vec<(Registrar, Arc<I>)>, WiringError> {
         let collects = self.collects.iter().map(|collection| &collection.interface);
         if !collects.copied().any(is::<I>) {
             let interface = Interface::of::<I>().name;
             return Err(WiringError::Uncollected { client: self.client.to_string(), interface });
         }
         let made = self.made::<I>().into_iter();
-        let contribution = |(made, value): (&MadeBy, _)| Contribution {
-            plugin: made.plugin,
-            trust: made.trust,
-            value,
-        };
-        Ok(made.map(contribution).collect())
+        Ok(made.map(|(made, value): (&MadeBy, _)| (made.registrar, value)).collect())
     }
 
     /// The binding of the interface `I`, bound once the service that provides it is made: by then,
@@ -293,10 +288,8 @@ fn is<I: ?Sized + 'static>(interface: Interface) -> bool {
 struct MadeBy {
     /// The place of the service among the services.
     service: usize,
-    /// The plugin of the service.
-    plugin: &'static str,
-    /// The trust of the service.
-    trust: Trust,
+    /// Who registered the service.
+    registrar: Registrar,
     value: Erased,
 }
 
@@ -350,8 +343,7 @@ impl Made {
             }
             let made = self.interfaces.entry(interface.id).or_default();
             let at = made.partition_point(|earlier| earlier.service < place);
-            let (plugin, trust) = (service.plugin, service.client.trust);
-            made.insert(at, MadeBy { service: place, plugin, trust, value });
+            made.insert(at, MadeBy { service: place, registrar: service.registrar(), value });
         }
         Ok(provided.opens)
     }

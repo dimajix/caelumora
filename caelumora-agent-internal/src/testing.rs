@@ -1,9 +1,9 @@
 //! What the tests of an agent whose model runs here share, behind the feature `test-support` as
 //! the kernel's `testing` is.
 //!
-//! It holds the world of the security suite (`caelumora_kernel::testing::World`) with the
-//! libraries of such an agent (`InternalAgents`), a turn to work in, the models of a test, and a
-//! call an agent makes in a workspace.
+//! It holds the world of the security suite (`caelumora_kernel::testing::World`) with the plugins
+//! of the agent side of such an agent (`InternalAgents`), a turn to work in, the models of a test,
+//! and a call an agent makes in a workspace.
 #![expect(
     clippy::unwrap_used,
     clippy::expect_used,
@@ -11,13 +11,13 @@
 )]
 
 use crate::activity::{self, ActivityProvider};
-use crate::library::{self, InternalAgentLibrary};
+use crate::plugin::{self, InternalAgentPlugin};
 use crate::tool::{Invocation, Tool, ToolError, ToolOutput, ToolProvider, ToolResult};
 use crate::turn::{TurnChanges, TurnUnderWay};
 use anyhow::Result;
 use async_trait::async_trait;
 use caelumora_agent_body::agent_channel::AgentChannel;
-use caelumora_agent_body::library::AgentBodyLibrary;
+use caelumora_agent_body::plugin::AgentBodyPlugin;
 use caelumora_agent_body::prompt;
 use caelumora_agent_body::telling::Telling;
 use caelumora_agent_body::testing::{
@@ -114,7 +114,7 @@ pub async fn offered_anywhere(
 /// and so their texts (`detached_participant_of`).
 pub fn detached_actor_runtime(agent: AgentId) -> Arc<dyn ActorRuntime> {
     let kernel =
-        TestKernel { libraries: vec![Arc::new(InternalAgents)], ..Default::default() }.build();
+        TestKernel { agent_side: vec![Arc::new(InternalAgents)], ..Default::default() }.build();
     agent_runtime(detached_participant_of(kernel, agent))
 }
 
@@ -238,8 +238,8 @@ pub fn prompts() -> PromptTexts {
     PromptTexts::new(catalogue(), None)
 }
 
-/// The prompt catalogue `catalogue` makes, with a library's `texts` under `namespace` as well -
-/// for what a library's test makes itself.
+/// The prompt catalogue `catalogue` makes, with the `texts` of a plugin of the agent side under
+/// `namespace` as well, for what that plugin's test makes itself.
 pub fn catalogue_with(namespace: &str, texts: &str) -> Arc<PromptCatalogue> {
     catalogue_of(&[(crate::NAMESPACE, crate::PROMPTS), (namespace, texts)])
 }
@@ -263,13 +263,13 @@ pub fn test_registry() -> ComponentRegistry {
 /// (`with_unasked_language_model`) - for tests that build components without a kernel, with the
 /// model a test's kernel gives its agents.
 pub fn with_agent_kinds(registry: &mut ComponentRegistry) {
-    prompt::register_all(&mut registry.library_components()).expect("registered once");
-    library::register_components(&mut registry.library_components()).expect("registered once");
+    prompt::register_all(&mut registry.registration()).expect("registered once");
+    plugin::register_components(&mut registry.registration()).expect("registered once");
     with_unasked_language_model(registry).expect("registered once");
 }
 
 /// The agents whose model runs here, as a program registers them: what every agent is given
-/// (`AgentBodyLibrary`) and their kind (`InternalAgentLibrary`).
+/// (`AgentBodyPlugin`) and their kind (`InternalAgentPlugin`).
 #[derive(Debug, Default)]
 pub struct InternalAgents;
 
@@ -280,8 +280,8 @@ impl Plugin for InternalAgents {
 
     /// Registers the services of both.
     fn register(&self, builder: &mut PluginBuilder<'_>) -> Result<(), WiringError> {
-        AgentBodyLibrary.register(builder)?;
-        InternalAgentLibrary.register(builder)
+        AgentBodyPlugin.register(builder)?;
+        InternalAgentPlugin.register(builder)
     }
 }
 

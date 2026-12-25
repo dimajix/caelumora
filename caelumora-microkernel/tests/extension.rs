@@ -27,8 +27,8 @@ impl Light for Candle {
     }
 }
 
-/// What the hall is made of: the lights collected, each with its plugin.
-struct Hall(Vec<(&'static str, u32)>);
+/// What the hall is made of: the lights collected, each as "who registered it: brightness".
+struct Hall(Vec<String>);
 
 /// The service `name`, which brings a light of `brightness` to whom `reach` admits.
 fn candle(name: &'static str, brightness: u32, reach: Reach) -> ServiceDecl {
@@ -39,7 +39,7 @@ fn candle(name: &'static str, brightness: u32, reach: Reach) -> ServiceDecl {
 fn hall(reach: Reach) -> ServiceDecl {
     ServiceDecl::new("hall", |wiring| {
         let lights = wiring.collected::<dyn Light>()?;
-        let lights = lights.iter().map(|light| (light.plugin, light.value.brightness()));
+        let lights = lights.iter().map(|(by, light)| format!("{by}: {}", light.brightness()));
         Ok(Provided::new().with(Arc::new(Hall(lights.collect()))))
     })
     .collects::<dyn Light>(&[Trust::Platform])
@@ -62,7 +62,7 @@ async fn an_extension_point_is_collected_from_every_provider_listed() {
     let house = Brings("house", || vec![hall(FRONTENDS), candle("wax", 3, Reach::SERVICES)]);
     let garden = Brings("garden", || vec![candle("torch", 5, Reach::SERVICES)]);
     let hall = hall_of(vec![Arc::new(house), Arc::new(garden)]).await;
-    let collected = [("house", 3), ("garden", 5)];
+    let collected = ["the plugin house: 3", "the plugin garden: 5"];
     assert_eq!(hall.0, collected, "registered first, made after both, in the order listed");
 }
 
@@ -86,7 +86,8 @@ async fn an_extension_point_is_collected_in_the_order_listed_not_made() {
         vec![oil.offers(Arc::new(Fuel), Reach::SERVICES)]
     });
     let hall = hall_of(vec![Arc::new(house), Arc::new(garden)]).await;
-    assert_eq!(hall.0, [("house", 5), ("garden", 2)], "the torch first, as its plugin is");
+    let collected = ["the plugin house: 5", "the plugin garden: 2"];
+    assert_eq!(hall.0, collected, "the torch first, as its plugin is");
 }
 
 /// Plugins listed by a later call come after those listed before.
@@ -100,7 +101,8 @@ async fn plugins_listed_later_are_collected_after() {
         MicrokernelBuilder::new(Sections::default()).with_platform(first).with_platform(later);
     let microkernel = builder.build().expect("wired").open().await.expect("opened");
     let hall = microkernel.frontend(visitor()).expect("the hall reaches the frontends");
-    assert_eq!(hall.0, [("house", 5), ("garden", 2)], "the garden after the house");
+    let collected = ["the plugin house: 5", "the plugin garden: 2"];
+    assert_eq!(hall.0, collected, "the garden after the house");
 }
 
 #[tokio::test]
@@ -217,15 +219,15 @@ fn a_provider_that_uses_its_collector_is_a_cycle() {
     );
 }
 
-/// Who brought the lights of a hall: each light's plugin, with its trust.
-struct Sides(Vec<(&'static str, Trust)>);
+/// Who brought the lights of a hall: who registered each light, as messages name it.
+struct Sides(Vec<String>);
 
 /// The service `hall`, which collects the lights of the services trusted as one of `from`, and
 /// provides who brought them to the frontends.
 fn hall_of_both(from: &'static [Trust]) -> ServiceDecl {
     ServiceDecl::new("hall", |wiring| {
         let lights = wiring.collected::<dyn Light>()?;
-        let sides = lights.iter().map(|light| (light.plugin, light.trust));
+        let sides = lights.iter().map(|(by, _)| by.to_string());
         Ok(Provided::new().with(Arc::new(Sides(sides.collect()))))
     })
     .collects::<dyn Light>(from)
@@ -243,7 +245,8 @@ fn built_of(
         .build()
 }
 
-/// A collector that admits the agent side is handed what it provides, each with its trust.
+/// A collector that admits the agent side is handed what it provides, each with who registered
+/// it, derived from its trust.
 #[tokio::test]
 async fn an_extension_point_is_collected_of_the_trusts_its_collector_admits() {
     let both = &[Trust::Platform, Trust::AgentSide];
@@ -255,7 +258,7 @@ async fn an_extension_point_is_collected_of_the_trusts_its_collector_admits() {
     let microkernel = built_of(house, agents).expect("wired").open().await.expect("opened");
     let looking = FrontendDecl::new("visitor", |wiring| wiring.get::<Sides>()).uses::<Sides>();
     let sides = microkernel.frontend(looking).expect("the sides reach the frontends");
-    let expected = [("house", Trust::Platform), ("agents", Trust::AgentSide)];
+    let expected = ["the plugin house", "the plugin agents of the agent side"];
     assert_eq!(sides.0, expected, "each light with its trust, the platform's first");
 }
 

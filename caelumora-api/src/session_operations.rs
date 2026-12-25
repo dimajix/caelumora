@@ -31,7 +31,7 @@ pub trait SessionOperationsReader: Send + Sync {
 /// issuer's context, reading as the issuer reads, as it is called - the session keeps nothing a
 /// turn changes until it completes. Whether an agent's call needed and got approval is decided on
 /// its side before it invokes, as for every tool: the writer carries out what it is asked to, a
-/// library being trusted for its honesty (issue 516).
+/// plugin of the agent side being trusted for its honesty.
 #[async_trait]
 pub trait SessionOperationsWriter: Send + Sync {
     /// Carries out the operation named `operation` - by its name, not an alias - with `arguments`,
