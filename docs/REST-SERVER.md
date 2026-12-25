@@ -53,13 +53,13 @@ everything it serves.
 
 A plugin that serves routes of its own (issue 323) has them served by a `PluginRoutes`, a trait of
 its own with `routes(state)`. A subject cut by boundary implements it on a type of its `-rest` crate
-(`SkillsRoutes`, `NotesRoutes`), any other plugin on itself. The routes are a `Router` built with
-the `AppState`, from which the plugin takes what its handlers need - its manager among the kernel's
-services - into a state of their own, so that a handler does not reach it through the kernel at
-every request. `routes::api` merges the routes of every plugin the program lists behind the same
-login as the kernel's (`require_auth`). A handler builds on the public modules of this crate -
-`auth`, `error`, `state`, `sse` -, answers its errors as the kernel's do ([Errors](#errors)), and
-its paths are the plugin's to choose, as long as no kernel route has them.
+(`SkillsRoutes`, `ArtifactsRoutes`, `NotesRoutes`), any other plugin on itself. The routes are a
+`Router` built with the `AppState`, from which the plugin takes what its handlers need - its manager
+among the kernel's services - into a state of their own, so that a handler does not reach it through
+the kernel at every request. `routes::api` merges the routes of every plugin the program lists
+behind the same login as the kernel's (`require_auth`). A handler builds on the public modules of
+this crate - `auth`, `error`, `state`, `sse` -, answers its errors as the kernel's do
+([Errors](#errors)), and its paths are the plugin's to choose, as long as no kernel route has them.
 
 ## How a handler works
 
@@ -125,7 +125,7 @@ list (`AccessEntry`), is a bare UUID.
 | `GET`, `POST /skills`; `GET`, `PATCH`, `DELETE /skills/{id}`; `PUT /skills/{id}/description`, `…/body`, `…/classification`; `POST /skills/{id}/restore`, `…/purge` | Skills, served by their routes `caelumora-skills-rest`: list without bodies, make, fetch with body, rename, delete, change, restore, purge |
 | `GET`, `POST /groups`; `GET`, `PATCH`, `DELETE /groups/{id}`; `PUT /groups/{id}/members`; `POST /groups/{id}/restore`, `…/purge` | Teams, and the groups of the participants of a session or channel, or of the members of a project (`scope: project`, `project_id`), the user reads: list, make, fetch, rename, delete, set a team's members, restore, purge |
 | `GET`, `POST /projects`; `GET`, `PATCH`, `DELETE /projects/{id}`; `GET /projects/{id}/sessions`; `PUT /projects/{id}/description`, `…/members`, `…/access`; `POST /projects/{id}/lift`, `…/restore`, `…/purge` | Projects (issue 467): list the shared ones the user reaches, make one, fetch any they read - a session's own too, `name: own` with its `session_id` -, list the sessions in it they read, rename, describe, set its members, share, lift a session's own into the user's scope or the global one, delete with its sessions and what lies in it, restore, purge. An access entry names a project's members as `kind: project` with the project's id |
-| `GET /artifacts`; `GET`, `DELETE /artifacts/{id}`; `PUT /artifacts/{id}/description`, `…/access`; `POST /artifacts/{id}/restore`, `…/purge`; `GET /projects/{id}/artifacts` | Artifacts, served by the plugin `caelumora-artifacts`: list the user's own and those shared with them, fetch, delete, describe, share, restore, purge; those that lie in a project (issue 467) |
+| `GET /artifacts`; `GET`, `DELETE /artifacts/{id}`; `PUT /artifacts/{id}/description`, `…/access`; `POST /artifacts/{id}/restore`, `…/purge`; `GET /projects/{id}/artifacts` | Artifacts, served by their routes `caelumora-artifacts-rest`: list the user's own and those shared with them, fetch, delete, describe, share, restore, purge; those that lie in a project (issue 467) |
 | `GET /artifacts/{id}/versions/{n}/content` | Download a version's content (the plugin's) |
 | `GET`, `POST …/channels`; `GET`, `DELETE …/channels/{cid}`; `POST …/channels/{cid}/restore` | Channels: list, create, fetch (with its former participants), delete, restore |
 | `PUT …/channels/{cid}/classification`, `…/language`, `…/purpose`, `…/uses-workspace`, `…/approval-rules` | Change a channel: reclassify it, its language, what it is for, whether it uses the session's workspace, what it restricts of tool calls |

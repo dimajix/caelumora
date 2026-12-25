@@ -7,7 +7,6 @@ mod tool;
 
 pub use tool::{ARTIFACT_PUBLISH_PRESENTATION, PUBLISH_ARTIFACT};
 
-use crate::extension::ArtifactPublisher;
 use crate::NAMESPACE;
 use caelumora_agent_body::prompt::{texts_of, writing_for_the_model};
 use caelumora_agent_internal::tool::{ApprovalMode, Tool, ToolProvider};
@@ -15,6 +14,7 @@ use caelumora_api::component::{ComponentFacets, ComponentKind, ComponentRegistra
 use caelumora_api::error::RegisteredTwice;
 use caelumora_api::operation::tool_text;
 use caelumora_api::workspace::WorkspaceReader;
+use caelumora_artifacts_domain::extension::ArtifactPublisher;
 use caelumora_domain::prompt_catalogue::{PromptError, PromptTexts};
 use serde::Deserialize;
 use std::sync::Arc;

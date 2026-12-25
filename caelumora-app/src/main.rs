@@ -16,8 +16,9 @@ use caelumora_agent_body::plugin::AgentBodyPlugin;
 use caelumora_agent_external::plugin::ExternalAgentPlugin;
 use caelumora_agent_internal::plugin::InternalAgentPlugin;
 use caelumora_agents::plugin::AgentsPlugin;
-use caelumora_artifacts::agent_plugin::ArtifactsAgentPlugin;
 use caelumora_artifacts::plugin::ArtifactsPlugin;
+use caelumora_artifacts_agent::plugin::ArtifactsAgentPlugin;
+use caelumora_artifacts_rest::ArtifactsRoutes;
 use caelumora_compaction::plugin::CompactionPlugin;
 use caelumora_components::plugin::ComponentsPlugin;
 use caelumora_content::plugin::ContentPlugin;
@@ -253,7 +254,7 @@ async fn signalled() {
 
 /// The routes of the plugins of the program, which it builds its API with.
 fn plugin_routes() -> Vec<Arc<dyn PluginRoutes>> {
-    vec![Arc::new(SkillsRoutes), Arc::new(ArtifactsPlugin), Arc::new(NotesRoutes)]
+    vec![Arc::new(SkillsRoutes), Arc::new(ArtifactsRoutes), Arc::new(NotesRoutes)]
 }
 
 /// The plugins of the platform beside its services: those that bring backends of the kernel's

@@ -1,22 +1,24 @@
-//! Artifacts as a viewer reaches them (issues 271, 23, 316): their own and those shared with them
-//! by name, among their artifacts; those published in a channel they read, through the channel;
-//! those that lie in a project they read, through the project (issue 467) - the node of an artifact
-//! (`ArtifactView`, an `EntityView` of the kernel's views, issue 640), and the plugin's extensions
-//! of the kernel's views (`ArtifactViews`), of the channel's view (`ArtifactChannelViews`, issue
-//! 328) and of the project's (`ArtifactProjectViews`); they serve the `ArtifactPublisher` an
-//! agent's work publishes through (`extension`, issue 516). An artifact is read by its list,
-//! wherever the viewer acts and cleared for its classification, with the versions whose own list
-//! they are read by as well (`Artifact::version_attributes`). Nothing of its content is reachable
-//! past it but through `content`, which hands out only a version it holds.
+//! Artifacts as a viewer reaches them: the node of an artifact (`ArtifactView`, an `EntityView` of
+//! the kernel's views) and the plugin's extensions of the views.
+//!
+//! A viewer reaches their own and those shared with them by name among their artifacts, those
+//! published in a channel they read through the channel, and those that lie in a project they read
+//! through the project: the plugin extends the kernel's views (`ArtifactViews`, for itself), the
+//! channel's (`ArtifactChannelViews`) and the project's (`ArtifactProjectViews`). What an agent's
+//! work publishes is the publisher's (`ArtifactsPublish`), in the context of the work's views. An
+//! artifact is read by its list, wherever the viewer acts and cleared for its classification, with
+//! the versions whose own list they are read by as well (`Artifact::version_attributes`). Nothing
+//! of its content is reachable past it but through `content`, which hands out only a version it
+//! holds.
 
-use crate::artifact::{
-    Artifact, ArtifactField, ArtifactSnapshot, ArtifactVersion, PublicationSnapshot,
-};
-use crate::extension::{ArtifactError, ArtifactPublisher, ArtifactResult};
 use crate::manager::ArtifactManager;
 use async_trait::async_trait;
 use caelumora_api::content::ByteStream;
 use caelumora_api::reader::{ViewError, ViewResult};
+use caelumora_artifacts_domain::artifact::{
+    Artifact, ArtifactField, ArtifactSnapshot, ArtifactVersion, PublicationSnapshot,
+};
+use caelumora_artifacts_domain::extension::{ArtifactError, ArtifactPublisher, ArtifactResult};
 use caelumora_domain::channel::Channel;
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::query::{Filter, Query};
@@ -32,10 +34,10 @@ use std::mem;
 use std::sync::Arc;
 use tracing::warn;
 
-/// What the kernel's `Views` offer of artifacts beside their nodes (issue 328), from the plugin:
-/// the artifacts themselves are reached as every stored kind is (`Views::entity`, `entities`,
-/// `deleted` with `ArtifactView`, issue 640).
-pub trait ArtifactViews {
+/// What the nodes and extensions of this module reach of artifacts through the kernel's `Views`:
+/// their manager. The artifacts themselves are reached as every stored kind is (`Views::entity`,
+/// `entities`, `deleted` with `ArtifactView`).
+pub(crate) trait ArtifactViews {
     /// The one owner of artifacts, which the plugin offers as a service.
     ///
     /// # Errors
@@ -276,9 +278,22 @@ impl ArtifactView {
     }
 }
 
-/// The publisher of the views of a piece of work, in their viewer's name: what the plugin binds.
+/// What a piece of work publishes as artifacts, in the name of its views' viewer: what the plugin
+/// binds.
+pub(crate) struct ArtifactsPublish {
+    views: Views,
+    manager: Arc<ArtifactManager>,
+}
+
+impl ArtifactsPublish {
+    /// What the work of `views` publishes into the artifacts `manager` keeps.
+    pub fn of_work(views: Views, manager: Arc<ArtifactManager>) -> Self {
+        Self { views, manager }
+    }
+}
+
 #[async_trait]
-impl ArtifactPublisher for Views {
+impl ArtifactPublisher for ArtifactsPublish {
     async fn publish(
         &self,
         channel: Address<Channel>,
@@ -287,7 +302,7 @@ impl ArtifactPublisher for Views {
         name: &ScopedName,
         description: Option<&str>,
     ) -> ArtifactResult<(Artifact, u32)> {
-        let artifacts = self.artifact_manager()?;
-        artifacts.publish(self.context(), channel, content, classification, name, description).await
+        let context = self.views.context();
+        self.manager.publish(context, channel, content, classification, name, description).await
     }
 }

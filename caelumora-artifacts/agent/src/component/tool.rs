@@ -1,17 +1,18 @@
-//! The tool of `artifacts` (issues 271, 584): `publish_artifact`, which publishes a
-//! file of the session's workspace as a version of an artifact: a fixed copy, kept beyond the
-//! workspace, downloaded at the message that published it. Beside it, `publish_file` of
-//! `workspace` offers a file as a link to it as it is now (issue 273).
+//! The tool of `artifacts`, `publish_artifact`: it publishes a file of the session's workspace as
+//! a version of an artifact.
+//!
+//! The version is a fixed copy, kept beyond the workspace, downloaded at the message that
+//! published it. Beside it, `publish_file` of `workspace` offers a file as a link to it as it is
+//! now.
 //!
 //! The workspace is reached as `workspace` reaches it to read, through the reader of it the
 //! situation hands out (`WorkspaceReader`, issues 344, 516); the file read is handed to the
-//! `ArtifactPublisher` the plugin binds to the turn's work (issue 516). Its tool is offered where a
-//! file can be published (issue 290): where the turn may use a workspace in its channel, and a
-//! storage of content is configured; a call is checked again all the same, and fails and says so.
-//! The result is classified as the artifact, which is classified as the workspace.
+//! `ArtifactPublisher` the platform binds to the turn's work. Its tool is offered where a file can
+//! be published: where the turn may use a workspace in its channel, and a storage of content is
+//! configured; a call is checked again all the same, and fails and says so. The result is
+//! classified as the artifact, which is classified as the workspace.
 
 use super::{ArtifactsComponent, ARTIFACTS_KIND};
-use crate::extension::{ArtifactError, ArtifactPublisher};
 use crate::NAMESPACE;
 use async_trait::async_trait;
 use caelumora_agent_body::situation::Situation;
@@ -22,6 +23,7 @@ use caelumora_agent_internal::turn::Turn;
 use caelumora_api::error::ContentError;
 use caelumora_api::operation::{self, described, Operation};
 use caelumora_api::workspace::files::WorkspacePath;
+use caelumora_artifacts_domain::extension::{ArtifactError, ArtifactPublisher};
 use caelumora_domain::operation::{CallPresentation, OperationDescription, Parameter, Parameters};
 use caelumora_domain::prompt_catalogue::{PromptError, PromptTexts};
 use caelumora_domain::scope::Scope;
@@ -80,24 +82,29 @@ impl PublishArtifactTool {
     }
 }
 
-/// What publishing failed of, as the model is told it: what it can correct - a name, a file, a
-/// label - is a parameter; the storage failing is not. A file that changed while it was kept is the
+/// What publishing failed of, as the model is told it: what it can correct (a name, a file, a
+/// label) is a parameter; the storage failing is not. A file that changed while it was kept is the
 /// storage's `Changed`, told with what the model can do about it.
-impl From<ArtifactError> for ToolError {
-    fn from(error: ArtifactError) -> Self {
-        match error {
-            ArtifactError::Invalid(_) | ArtifactError::ClassifiedOtherwise(_) => {
-                ToolError::InvalidParameter(error.to_string())
-            }
-            ArtifactError::Content(ContentError::Changed) => ToolError::InvalidParameter("the file changed while it was published; publish it again once it is written".to_string()),
-            ArtifactError::Content(e) => e.into(),
-            ArtifactError::StorageGone(e) => e.into(),
-            ArtifactError::Store(StoreError::NameTaken { .. }) => ToolError::InvalidParameter("an artifact of that name in this project is someone else's: publish under another name".to_string()),
-            ArtifactError::Store(StoreError::PermissionDenied(_)) => ToolError::PermissionDenied(
-                "publishing an artifact here".to_string()
-            ),
-            error => ToolError::ExecutionFailed(error.to_string()),
+fn tool_error(error: ArtifactError) -> ToolError {
+    match error {
+        ArtifactError::Invalid(_) | ArtifactError::ClassifiedOtherwise(_) => {
+            ToolError::InvalidParameter(error.to_string())
         }
+        ArtifactError::Content(ContentError::Changed) => ToolError::InvalidParameter(
+            "the file changed while it was published; publish it again once it is written"
+                .to_string(),
+        ),
+        ArtifactError::Content(e) => e.into(),
+        ArtifactError::StorageGone(e) => e.into(),
+        ArtifactError::Store(StoreError::NameTaken { .. }) => ToolError::InvalidParameter(
+            "an artifact of that name in this project is someone else's: publish under another \
+             name"
+                .to_string(),
+        ),
+        ArtifactError::Store(StoreError::PermissionDenied(_)) => {
+            ToolError::PermissionDenied("publishing an artifact here".to_string())
+        }
+        error => ToolError::ExecutionFailed(error.to_string()),
     }
 }
 
@@ -162,14 +169,17 @@ impl Tool for PublishArtifactTool {
             ToolError::ExecutionFailed("the turn is in no session to publish in".to_string())
         })?;
         let name = ScopedName::new(name, Scope::ProjectScope { project_id: session.project() })
-            .map_err(ArtifactError::from)?;
+            .map_err(|e| tool_error(ArtifactError::from(e)))?;
         let (workspace, files) = workspace_reader(&turn.situation()).await?.files().await?;
         let content = files.read(&at).await?;
-        let publisher =
-            turn.writer::<dyn ArtifactPublisher>().await.ok_or(ArtifactError::NotConfigured)?;
+        let publisher = turn
+            .writer::<dyn ArtifactPublisher>()
+            .await
+            .ok_or_else(|| tool_error(ArtifactError::NotConfigured))?;
         let (artifact, number) = publisher
             .publish(channel, content, &workspace.classification, &name, description)
-            .await?;
+            .await
+            .map_err(tool_error)?;
         let version = artifact.version(number).ok_or_else(|| {
             ToolError::ExecutionFailed(format!("version {number} of the artifact is missing"))
         })?;
@@ -186,5 +196,29 @@ impl Tool for PublishArtifactTool {
             result["description"] = json!(description.to_string());
         }
         Ok(ToolOutput::classified(result, artifact.classification.clone()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// What publishing failed of, as the tool tells its model: what a storage of content reported
+    /// as everywhere else, a file that changed with what the model can do about it.
+    #[test]
+    fn an_artifacts_errors_are_told_the_model_as_a_storages_are() {
+        assert!(matches!(
+            tool_error(ArtifactError::Content(ContentError::TooLarge { limit: 1 })),
+            ToolError::InvalidParameter(_)
+        ));
+        assert!(matches!(
+            tool_error(ArtifactError::Content(ContentError::Unavailable("broken".to_string()))),
+            ToolError::ExecutionFailed(_)
+        ));
+        let changed = tool_error(ArtifactError::Content(ContentError::Changed));
+        assert!(
+            matches!(&changed, ToolError::InvalidParameter(m) if m.contains("publish it again")),
+            "{changed}"
+        );
     }
 }

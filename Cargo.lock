@@ -549,6 +549,8 @@ dependencies = [
  "caelumora-agents",
  "caelumora-api",
  "caelumora-artifacts",
+ "caelumora-artifacts-agent",
+ "caelumora-artifacts-rest",
  "caelumora-compaction",
  "caelumora-components",
  "caelumora-content",
@@ -607,11 +609,10 @@ name = "caelumora-artifacts"
 version = "0.1.0"
 dependencies = [
  "async-trait",
- "axum",
  "bytes",
- "caelumora-agent-body",
- "caelumora-agent-internal",
  "caelumora-api",
+ "caelumora-artifacts",
+ "caelumora-artifacts-domain",
  "caelumora-content",
  "caelumora-domain",
  "caelumora-entity",
@@ -621,8 +622,6 @@ dependencies = [
  "caelumora-kernel",
  "caelumora-microkernel",
  "caelumora-projects",
- "caelumora-rest-api",
- "caelumora-rest-server",
  "caelumora-security",
  "caelumora-store",
  "caelumora-workspaces",
@@ -631,11 +630,64 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
+name = "caelumora-artifacts-agent"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "caelumora-agent-body",
+ "caelumora-agent-internal",
+ "caelumora-api",
+ "caelumora-artifacts",
+ "caelumora-artifacts-domain",
+ "caelumora-domain",
+ "caelumora-kernel",
+ "caelumora-microkernel",
+ "caelumora-workspaces",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
+name = "caelumora-artifacts-domain"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "caelumora-api",
+ "caelumora-domain",
+ "caelumora-rest-api",
+ "caelumora-security",
+ "caelumora-store",
+ "chrono",
+ "serde",
+ "serde_json",
  "thiserror",
+ "tokio",
+ "uuid",
+]
+
+[[package]]
+name = "caelumora-artifacts-rest"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "caelumora-api",
+ "caelumora-artifacts",
+ "caelumora-artifacts-domain",
+ "caelumora-domain",
+ "caelumora-kernel",
+ "caelumora-rest-api",
+ "caelumora-rest-server",
+ "caelumora-workspaces",
+ "serde_json",
  "tokio",
  "tower",
  "tracing",
- "uuid",
 ]
 
 [[package]]
@@ -1584,6 +1636,7 @@ dependencies = [
  "caelumora-agents",
  "caelumora-api",
  "caelumora-artifacts",
+ "caelumora-artifacts-agent",
  "caelumora-commons",
  "caelumora-compaction",
  "caelumora-components",

@@ -1,11 +1,13 @@
-//! The one owner of "an artifact and its content" (issue 271): it publishes versions - their
-//! content kept first, then the document, made with its first or added to by its controller
-//! (`ArtifactController`, issue 677), then announced -, deletes, restores and purges them - also
-//! with the project that holds their scope (`scoped`), by their `Lifecycle` -, hands their
-//! controllers out, and is the only code that keeps content in the key space `artifacts` of the
-//! storages of content (issue 282): a version under `artifacts/<project>/<artifact>/<content>` -
-//! a key of its publication's own, which the version names (issue 492) -, an artifact's versions
-//! under `artifacts/<project>/<artifact>`.
+//! The one owner of an artifact and its content (`ArtifactManager`): it publishes versions,
+//! deletes, restores and purges artifacts, and hands their controllers out.
+//!
+//! A version is published with its content kept first, then the document, made with its first
+//! version or added to by its controller (`ArtifactController`), then announced. Artifacts are
+//! deleted, restored and purged by their `Lifecycle`, also with the project that holds their scope
+//! (`scoped`). The manager is the only code that keeps content in the key space `artifacts` of the
+//! storages of content: a version under `artifacts/<project>/<artifact>/<content>`, a key of its
+//! publication's own, which the version names, and an artifact's versions under
+//! `artifacts/<project>/<artifact>`.
 //!
 //! An artifact is published into the scope of the project its session's results go to (issue 467),
 //! made with the first version of its name there and gone with the project: with the session where
@@ -13,13 +15,13 @@
 //! workspace's its first version was copied from; a later version from a workspace classified
 //! otherwise is refused.
 
-use crate::artifact::{Artifact, ArtifactId, ArtifactVersion};
 use crate::controller::ArtifactController;
-use crate::extension::{ArtifactError, ArtifactResult};
 use async_trait::async_trait;
 use caelumora_api::component::{ComponentError, ComponentResult};
 use caelumora_api::content::ByteStream;
 use caelumora_api::error::ContentError;
+use caelumora_artifacts_domain::artifact::{Artifact, ArtifactId, ArtifactVersion};
+use caelumora_artifacts_domain::extension::{ArtifactError, ArtifactResult};
 use caelumora_content::{keep_digested, ContentStorage};
 use caelumora_domain::channel::Channel;
 use caelumora_domain::confidentiality::Classification;
@@ -453,23 +455,25 @@ pub(crate) fn lifecycle_of_artifacts(
     storages: &Arc<NamedBackends<dyn ContentStorage>>,
     holders: &Arc<dyn ScopeHolders>,
 ) -> Lifecycle<Artifact> {
-    let content: Arc<dyn Dependent<Artifact>> =
-        Arc::<NamedBackends<dyn ContentStorage>>::clone(storages);
+    let content: Arc<dyn Dependent<Artifact>> = Arc::new(ArtifactContents(Arc::clone(storages)));
     let announcing = Arc::<EventBus>::clone(events);
     Lifecycle::new(store, announcing, policy).with_dependents(vec![content]).guarded(holders)
 }
 
+/// The content of artifacts, in the storages of content it lies in.
+struct ArtifactContents(Arc<NamedBackends<dyn ContentStorage>>);
+
 /// The content of an artifact goes with it - every version of it -: removed by the storage it lies
 /// in, as the artifact is purged or discarded.
 #[async_trait]
-impl Dependent<Artifact> for NamedBackends<dyn ContentStorage> {
+impl Dependent<Artifact> for ArtifactContents {
     /// # Errors
     /// As `StoreError::Backend`, a storage no longer configured or one that cannot remove it, or a
     /// document that could not be stored.
     async fn purge(&self, artifact: &Artifact) -> StoreResult<()> {
         let removed = async {
             let key = versions_key_of(artifact)?;
-            self.kept_in(&artifact.storage)?.remove_under(&key).await?;
+            self.0.kept_in(&artifact.storage)?.remove_under(&key).await?;
             Ok::<_, ArtifactError>(())
         };
         removed.await.map_err(|e| {

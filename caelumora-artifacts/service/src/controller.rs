@@ -3,8 +3,10 @@
 //! nothing holds an artifact live (`StoredDocument`). Its manager makes, deletes, restores and
 //! purges artifacts, and hands their controllers out.
 
-use crate::artifact::{Artifact, ArtifactUpdateEvent, ArtifactVersion, VersionAccess};
-use crate::extension::ArtifactResult;
+use caelumora_artifacts_domain::artifact::{
+    Artifact, ArtifactUpdateEvent, ArtifactVersion, VersionAccess,
+};
+use caelumora_artifacts_domain::extension::ArtifactResult;
 use caelumora_domain::event::GlobalEvent;
 use caelumora_domain::security::AclEntry;
 use caelumora_domain::store::StoreError;

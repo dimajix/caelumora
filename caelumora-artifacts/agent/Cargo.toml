@@ -1,0 +1,28 @@
+[package]
+name = "caelumora-artifacts-agent"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+caelumora-artifacts-domain.workspace = true
+caelumora-domain.workspace = true
+caelumora-api.workspace = true
+caelumora-microkernel.workspace = true
+caelumora-agent-body.workspace = true
+caelumora-agent-internal.workspace = true
+async-trait.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+# The tests run both plugins of the artifacts in a kernel: the service is linked by the tests alone.
+[dev-dependencies]
+caelumora-artifacts = { workspace = true, features = ["test-support"] }
+caelumora-agent-body = { workspace = true, features = ["test-support"] }
+caelumora-agent-internal = { workspace = true, features = ["test-support"] }
+caelumora-kernel = { workspace = true, features = ["test-support"] }
+caelumora-workspaces.workspace = true
+tokio = { workspace = true, features = ["full"] }
+
+[lints]
+workspace = true

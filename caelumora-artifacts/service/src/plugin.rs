@@ -6,11 +6,12 @@
 //! bound to every piece of work where a storage of content is configured, what the component
 //! publishes through.
 
-use crate::artifact::Artifact;
-use crate::extension::ArtifactPublisher;
 use crate::manager::{lifecycle_of_artifacts, ArtifactManager, ArtifactsConfig};
-use crate::ARTIFACTS;
+use crate::view::ArtifactsPublish;
 use caelumora_api::component::Services;
+use caelumora_artifacts_domain::artifact::Artifact;
+use caelumora_artifacts_domain::extension::ArtifactPublisher;
+use caelumora_artifacts_domain::ARTIFACTS;
 use caelumora_content::ContentStorage;
 use caelumora_domain::project::Project;
 use caelumora_entity::document::NamedGroups;
@@ -92,15 +93,19 @@ fn made(wiring: &Wiring<'_>, config: &ArtifactsConfig) -> Result<Provided, Wirin
         config,
     )
     .map_err(|e| wiring.failed(e))?;
+    let manager = Arc::new(manager);
     // Bound only where something can be published: a storage of content is configured.
-    let configured = manager.is_configured();
-    let extensions =
-        WorkExtensions::new().writer::<dyn ArtifactPublisher, _, _>(move |session| async move {
-            configured.then(|| Arc::new(session.views().clone()) as Arc<dyn ArtifactPublisher>)
-        });
+    let publishing = manager.is_configured().then(|| Arc::clone(&manager));
+    let extensions = WorkExtensions::new().writer::<dyn ArtifactPublisher, _, _>(move |session| {
+        let manager = publishing.clone();
+        async move {
+            let publish = ArtifactsPublish::of_work(session.views().clone(), manager?);
+            Some(Arc::new(publish) as Arc<dyn ArtifactPublisher>)
+        }
+    });
     let held: Arc<dyn HeldKind> = lifecycle;
     Ok(Provided::new()
-        .with(Arc::new(Services::empty().with(Arc::new(manager))))
+        .with(Arc::new(Services::empty().with(manager)))
         .with(held)
         .with(Arc::new(extensions)))
 }

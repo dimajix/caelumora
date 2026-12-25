@@ -32,7 +32,7 @@ members = [
     "caelumora-microkernel",
     "caelumora-notes/*",
     "caelumora-compaction",
-    "caelumora-artifacts",
+    "caelumora-artifacts/*",
     "caelumora-subagents",
     "caelumora-tool-mcp",
     "caelumora-tool-openapi",
@@ -164,7 +164,10 @@ caelumora-notes-agent = { path = "caelumora-notes/agent" }
 caelumora-notes-domain = { path = "caelumora-notes/domain" }
 caelumora-notes-rest = { path = "caelumora-notes/rest" }
 caelumora-compaction = { path = "caelumora-compaction" }
-caelumora-artifacts = { path = "caelumora-artifacts", default-features = false }
+caelumora-artifacts = { path = "caelumora-artifacts/service" }
+caelumora-artifacts-agent = { path = "caelumora-artifacts/agent" }
+caelumora-artifacts-domain = { path = "caelumora-artifacts/domain" }
+caelumora-artifacts-rest = { path = "caelumora-artifacts/rest" }
 caelumora-subagents = { path = "caelumora-subagents" }
 caelumora-tool-mcp = { path = "caelumora-tool-mcp" }
 caelumora-tool-openapi = { path = "caelumora-tool-openapi" }

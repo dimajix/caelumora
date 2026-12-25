@@ -7,12 +7,13 @@ use crate::plugin::SkillsPlugin;
 use caelumora_domain::agent::AgentId;
 use caelumora_kernel::session::SessionLoop;
 use caelumora_kernel::testing::World;
+use caelumora_microkernel::Plugin;
 use caelumora_skills_domain::skill::Skill;
 use caelumora_store::EntityStore;
 use std::sync::Arc;
 
 /// The plugins of the platform of a world with skills: theirs.
-pub fn platform() -> Vec<Arc<dyn caelumora_microkernel::Plugin>> {
+pub fn platform() -> Vec<Arc<dyn Plugin>> {
     vec![Arc::new(SkillsPlugin)]
 }
 

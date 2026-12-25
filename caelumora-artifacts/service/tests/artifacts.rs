@@ -1,84 +1,54 @@
-//! Artifacts through the whole kernel (issues 271, 23, 316, 328): the plugin joined to the world of
-//! the security suite - the ownership policy, recording what it is asked, and alice, bob and carol
-//! (`caelumora_kernel::testing`), whose storage of content "kept" lies beside the workspaces'
-//! files. The tests of an action that acts in someone's name assert what it asks, as the suite does
-//! for the kernel's.
-#![expect(
-    clippy::unwrap_used,
-    clippy::expect_used,
-    reason = "test code: what fails here fails the test that runs it"
-)]
+//! The service of artifacts through the whole kernel, without the plugin of their agent side.
+//!
+//! The plugin runs in the world of the security suite (`caelumora_kernel::testing`), with its
+//! ownership policy, recording what it is asked, and alice, bob and carol, whose storage of content
+//! "kept" lies beside the workspaces' files. The tests of an action that acts in someone's name
+//! assert what it asks, as the suite does for the kernel's.
+#![expect(clippy::unwrap_used, reason = "test code: what fails here fails the test that runs it")]
 
-use axum::body::{to_bytes, Body};
-use axum::http::header::{COOKIE, SET_COOKIE};
-use axum::http::{Request, StatusCode};
-use axum::response::IntoResponse;
-use axum::Router;
-use bytes::Bytes;
-use caelumora_agent_body::agent_channel::AgentChannel;
-use caelumora_agent_internal::testing::InternalAgents;
-use caelumora_agent_internal::testing::{
-    self as agent_testing, asked_as_a_call_on_the_workspace, asked_for_a_call, calling,
-    register_scripted, tool_named, ONCE_MODEL_KIND,
-};
-use caelumora_agent_internal::tool::{Invocation, ToolError, ToolProvider};
 use caelumora_api::content::ByteStream;
-use caelumora_api::error::ContentError;
-use caelumora_api::error::StorageGone;
 use caelumora_api::reader::ViewError;
 use caelumora_api::workspace::files::WorkspacePath;
-use caelumora_artifacts::agent_plugin::ArtifactsAgentPlugin;
-use caelumora_artifacts::artifact::{
+use caelumora_artifacts::manager::ArtifactManager;
+use caelumora_artifacts::testing::{file, manager, platform, publish, store};
+use caelumora_artifacts::view::ArtifactView;
+use caelumora_artifacts::view::{ArtifactChannelViews, ArtifactProjectViews};
+use caelumora_artifacts_domain::artifact::{
     Artifact, ArtifactId, ArtifactUpdateEvent, PublicationSnapshot, VersionAccess,
 };
-use caelumora_artifacts::component::{
-    ARTIFACTS_KIND, ARTIFACT_PUBLISH_PRESENTATION, PUBLISH_ARTIFACT,
-};
-use caelumora_artifacts::extension::ArtifactError;
-use caelumora_artifacts::manager::ArtifactManager;
-use caelumora_artifacts::plugin::ArtifactsPlugin;
-use caelumora_artifacts::view::{ArtifactChannelViews, ArtifactProjectViews, ArtifactView};
+use caelumora_artifacts_domain::extension::ArtifactError;
 use caelumora_domain::actor::ActorId;
-use caelumora_domain::agent::AgentId;
 use caelumora_domain::channel::ChannelId;
 use caelumora_domain::confidentiality::{Classification, Confidentiality};
-use caelumora_domain::config::{
-    AppConfig, AttachmentsConfig, AuthConfig, BackendConfig, ContentConfig,
-};
-use caelumora_domain::digest;
+use caelumora_domain::config::{AppConfig, AttachmentsConfig, BackendConfig, ContentConfig};
 use caelumora_domain::event::GlobalEvent;
 use caelumora_domain::group::{Group, GroupId};
 use caelumora_domain::project::Project;
+use caelumora_domain::scope::Holder;
+use caelumora_domain::scope::Scope;
 use caelumora_domain::scope::ScopeNotEmpty;
-use caelumora_domain::scope::{Holder, Scope};
-use caelumora_domain::security::{AclEntry, Grant, Refused, Secured, SecurityAttributes, Subject};
+use caelumora_domain::security::Secured;
+use caelumora_domain::security::{AclEntry, Grant, SecurityAttributes, Subject};
 use caelumora_domain::session::SessionId;
-use caelumora_domain::store::{StoreError, Stored};
+use caelumora_domain::store::StoreError;
+use caelumora_domain::store::Stored;
 use caelumora_domain::user::UserId;
 use caelumora_domain::value::name::ScopedName;
 use caelumora_domain::value::text::Description;
-use caelumora_domain::workspace::Workspace;
 use caelumora_events::bus::{EventSubscription, SubscriptionTopic};
 use caelumora_groups::GroupSpec;
-use caelumora_kernel::component::testing::{built, descriptor};
 use caelumora_kernel::kernel::Kernel;
+use caelumora_kernel::session::view::EntityView;
 use caelumora_kernel::session::view::ProjectView;
-use caelumora_kernel::session::view::{EntityView, Viewer};
+use caelumora_kernel::session::view::Viewer;
 use caelumora_kernel::session::{ChannelSpec, SessionError, SessionLoop};
-use caelumora_kernel::testing::{lines, permissions, quiet, TestKernel, World};
-use caelumora_kernel::workspace::testing::{files_in, reader_in};
-use caelumora_microkernel::Plugin;
+use caelumora_kernel::testing::{permissions, quiet, TestKernel, World};
+use caelumora_kernel::workspace::testing::files_in;
 use caelumora_projects::ProjectSpec;
-use caelumora_rest_server::auth::{Auth, TokenService};
-use caelumora_rest_server::error::ApiError;
-use caelumora_rest_server::plugin::PluginRoutes;
-use caelumora_rest_server::routes::api;
-use caelumora_rest_server::state::AppState;
 use caelumora_security::{Policies, SecurityContext};
 use caelumora_store::testing::ContendedStore;
-use caelumora_store::{EntityStore, Persistence};
+use caelumora_store::Persistence;
 use caelumora_workspaces::WorkspaceSpec;
-use futures::stream;
 use futures::StreamExt;
 use serde_json::{json, Value};
 use std::fs;
@@ -88,27 +58,10 @@ use std::sync::Arc;
 use std::time::Duration;
 use tempfile::TempDir;
 use tokio::time;
-use tower::ServiceExt;
 
-/// The plugins of the platform of a world with artifacts: theirs, which claims its section.
-fn artifacts() -> Vec<Arc<dyn caelumora_microkernel::Plugin>> {
-    vec![Arc::new(ArtifactsPlugin)]
-}
-
-/// The world with artifacts.
+/// The world with artifacts, without the plugin of their agent side.
 async fn world() -> World {
-    World::configured(
-        artifacts(),
-        vec![Arc::new(InternalAgents), Arc::new(ArtifactsAgentPlugin)],
-        |_| Ok(()),
-        |_| {},
-    )
-    .await
-}
-
-/// The one owner of artifacts of `world`.
-fn manager(world: &World) -> Arc<ArtifactManager> {
-    Arc::clone(world.kernel.services().get::<ArtifactManager>().expect("a service of the plugin"))
+    World::configured(platform(), Vec::new(), |_| Ok(()), |_| {}).await
 }
 
 /// Gives artifact `id` the access list `acl` on behalf of `ctx`, through its controller, handed on
@@ -121,15 +74,6 @@ async fn set_access(
     versions: VersionAccess,
 ) -> Result<(), ArtifactError> {
     manager(world).controller(ctx, id).await?.set_access(ctx, acl, versions).await
-}
-
-/// The store of artifacts of `world`, as the plugin has it.
-fn store(world: &World) -> Arc<dyn EntityStore<Artifact>> {
-    world.entity_store::<Artifact>()
-}
-
-fn file(text: &'static str) -> ByteStream {
-    Box::pin(stream::iter([Ok(Bytes::from_static(text.as_bytes()))]))
 }
 
 /// Waits until `events` has received each of `wanted`, in any order -
@@ -147,234 +91,8 @@ async fn hears<const N: usize>(events: &mut EventSubscription, wanted: [GlobalEv
     assert!(missing.is_empty(), "not heard: {missing:?}");
 }
 
-// --- The component --------------------------------------------------------
-
-/// A session of alice's and bob's with alice's agent `helper` and alice's
-/// workspace `docs` attached for writing, and the tool of a component
-/// configured with `params`.
-async fn with_the_tool(
-    world: &World,
-    params: Value,
-) -> (Arc<SessionLoop>, AgentId, Workspace, Arc<dyn ToolProvider>) {
-    let alice = World::as_user(world.alice);
-    let personality = world.personality("plain", None, &[]).await;
-    let helper = world.agent("helper", world.alice, &personality).await;
-    let docs = world
-        .kernel
-        .workspace_manager()
-        .create(
-            &alice,
-            WorkspaceSpec::new("docs", Scope::UserScope { user_id: world.alice }, "main"),
-        )
-        .await
-        .unwrap();
-    let session = world.shared_session(&[helper], &[]).await;
-    world.kernel.attach_workspace(&alice, session.id(), docs.id, Some(Grant::Write)).await.unwrap();
-    let tool =
-        built::<dyn ToolProvider>(&world.kernel, descriptor("artifacts", ARTIFACTS_KIND, params))
-            .await
-            .expect("parameters it takes");
-    (session, helper, docs, tool)
-}
-
-#[tokio::test]
-async fn a_file_is_published_as_versions_of_an_artifact_kept_apart_from_the_workspace() {
-    let world = world().await;
-    let (session, helper, docs, tool) = with_the_tool(&world, json!({})).await;
-    let mut agent_channel = AgentChannel::default();
-    let turn = agent_testing::turn(&session, helper, world.alice, &mut agent_channel);
-    let dir = world.files.path().join(docs.id.to_string());
-    fs::create_dir_all(dir.join("out")).unwrap();
-    fs::write(dir.join("out/report.csv"), "a,b").unwrap();
-
-    let (first, asked) = world
-        .asked(tool_named(tool.as_ref(), PUBLISH_ARTIFACT).execute(
-            &Invocation::by_model(
-                &json!({ "path": "out/report.csv", "description": "The figures" }),
-            ),
-            &turn.view(),
-        ))
-        .await;
-    let first = first.unwrap();
-    assert_eq!(
-        asked.lines(),
-        lines(&[
-            // The session read for its project.
-            "alice as helper: GetSession(alice's) yes",
-            // The workspace's reader handed out (issue 516): the session reached, and the
-            // workspace found usable in the channel...
-            "alice as helper: GetSession(alice's) yes",
-            "alice as helper: GetChannel(alice's) yes",
-            "alice as helper: GetWorkspace(alice's) yes",
-            "alice as helper: Publish yes",
-            "alice as helper: Publish yes",
-            // ...then reading the file asks again what using the workspace in the channel asks.
-            "alice as helper: GetSession(alice's) yes",
-            "alice as helper: GetChannel(alice's) yes",
-            "alice as helper: GetWorkspace(alice's) yes",
-            "alice as helper: Publish yes",
-            "alice as helper: Publish yes",
-            // The publisher handed out, then publishing.
-            "alice as helper: GetSession(alice's) yes",
-            "alice as helper: GetProject(alice's) yes",
-            "alice as helper: CreateArtifact(alice's) yes",
-            "alice as helper: CreateArtifact(alice's) yes",
-        ]),
-        "as its owner: the workspace found and read, then the artifact"
-    );
-    assert_eq!(
-        first.classification.as_ref(),
-        Some(&docs.classification),
-        "classified as the workspace"
-    );
-    let first = first.value;
-    assert_eq!(
-        (
-            first["name"].as_str(),
-            first["version"].as_u64(),
-            first["size"].as_u64(),
-            first["description"].as_str()
-        ),
-        (Some("report.csv"), Some(1), Some(3), Some("The figures"))
-    );
-    assert_eq!(first["digest"], digest::content(b"a,b").to_string());
-
-    fs::write(dir.join("out/report.csv"), "a,b\n1,2").unwrap();
-    let second = tool_named(tool.as_ref(), PUBLISH_ARTIFACT)
-        .execute(
-            &Invocation::by_model(&json!({ "path": "out/report.csv", "name": "report.csv" })),
-            &turn.view(),
-        )
-        .await
-        .unwrap()
-        .value;
-    assert_eq!(
-        (second["artifact"].clone(), second["version"].as_u64()),
-        (first["artifact"].clone(), Some(2)),
-        "a version of the same artifact"
-    );
-    let id: ArtifactId = first["artifact"].as_str().unwrap().parse().unwrap();
-    let artifact = store(&world).get(&World::system(), id).await.unwrap();
-    let project = artifact.project().unwrap().to_string();
-    let kept =
-        world.files.path().join("content").join("artifacts").join(project).join(id.to_string());
-    let content = |number: usize| kept.join(artifact.versions[number - 1].content.to_string());
-    assert_eq!(fs::read_to_string(content(1)).unwrap(), "a,b", "the first as it was");
-    assert_eq!(fs::read_to_string(content(2)).unwrap(), "a,b\n1,2");
-    fs::remove_file(dir.join("out/report.csv")).unwrap();
-    assert!(content(2).is_file(), "kept beyond the file");
-
-    let missing = tool_named(tool.as_ref(), PUBLISH_ARTIFACT)
-        .execute(&Invocation::by_model(&json!({ "path": "out/report.csv" })), &turn.view())
-        .await;
-    assert!(matches!(missing, Err(ToolError::InvalidParameter(_))), "{missing:?}");
-    let directory = tool_named(tool.as_ref(), PUBLISH_ARTIFACT)
-        .execute(&Invocation::by_model(&json!({ "path": "out" })), &turn.view())
-        .await;
-    assert!(matches!(directory, Err(ToolError::InvalidParameter(_))), "{directory:?}");
-    fs::write(dir.join("out/x.csv"), "x").unwrap();
-    let long = tool_named(tool.as_ref(), PUBLISH_ARTIFACT)
-        .execute(
-            &Invocation::by_model(&json!({ "path": "out/x.csv", "name": "x".repeat(101) })),
-            &turn.view(),
-        )
-        .await;
-    assert!(
-        matches!(long, Err(ToolError::InvalidParameter(_))),
-        "a name of at most 100 characters: {long:?}"
-    );
-    drop(turn);
-    world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();
-}
-
-/// Issue 290: the tool is offered where a file can be published - where
-/// the turn may use a workspace in its channel - and not where it may not,
-/// saying why.
-#[tokio::test]
-async fn the_tool_is_offered_where_the_channel_uses_a_workspace() {
-    let world = world().await;
-    let (session, helper, _, tool) = with_the_tool(&world, json!({})).await;
-    let mut agent_channel = AgentChannel::default();
-    let turn = agent_testing::turn(&session, helper, world.alice, &mut agent_channel);
-    assert_eq!(
-        tool.offered(&turn.situation()).await.map(|tools| tools.len()),
-        Ok(1),
-        "offered where it is used"
-    );
-    drop(turn);
-
-    let alice = World::as_user(world.alice);
-    session.channels()[0].controller().set_uses_workspace(&alice, false).await.unwrap();
-    let mut agent_channel = AgentChannel::default();
-    let turn = agent_testing::turn(&session, helper, world.alice, &mut agent_channel);
-    assert_eq!(
-        tool.offered(&turn.situation()).await.map(|tools| tools.len()),
-        Err("there is no workspace you can use in this channel".to_string()),
-        "not where the channel uses none"
-    );
-    drop(turn);
-    world.kernel.stop_session(&alice, session.id()).await.unwrap();
-}
-
-/// Issue 282: without a storage of content the tool is not offered, and says why - asked of the
-/// publisher the plugin binds to the work (issue 516), not of the session.
-#[tokio::test]
-async fn the_tool_is_not_offered_without_a_storage_of_content() {
-    let world = World::configured(
-        artifacts(),
-        vec![Arc::new(InternalAgents), Arc::new(ArtifactsAgentPlugin)],
-        |_| Ok(()),
-        |config| {
-            config.content = Default::default();
-        },
-    )
-    .await;
-    let (session, helper, _, tool) = with_the_tool(&world, json!({})).await;
-    let mut agent_channel = AgentChannel::default();
-    let turn = agent_testing::turn(&session, helper, world.alice, &mut agent_channel);
-    assert_eq!(
-        tool.offered(&turn.situation()).await.map(|tools| tools.len()),
-        Err("no storage of content is configured".to_string())
-    );
-    drop(turn);
-    world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();
-}
-
-#[tokio::test]
-async fn a_publication_is_approved_as_a_change_and_presented_as_one() {
-    let world = world().await;
-    let tool = |params: Value| {
-        built::<dyn ToolProvider>(&world.kernel, descriptor("artifacts", ARTIFACTS_KIND, params))
-    };
-    let asks = async |mode: Value| {
-        tool(json!({ "requires_approval": mode })).await.unwrap().tools()[0]
-            .description()
-            .requires_approval
-    };
-    assert!(
-        asks(json!(true)).await && asks(json!("unless_read_only")).await,
-        "it changes what is kept"
-    );
-    assert!(!asks(json!(false)).await);
-    let unconfigured = tool(json!({})).await.unwrap();
-    assert!(unconfigured.tools()[0].description().requires_approval, "unless configured");
-    assert_eq!(unconfigured.tools()[0].description().presentation, ARTIFACT_PUBLISH_PRESENTATION);
-    assert_eq!(
-        tool_named(unconfigured.as_ref(), PUBLISH_ARTIFACT)
-            .describe(&json!({ "path": "out/r.csv", "name": "Report.csv" }))
-            .unwrap()
-            .unwrap(),
-        "Publish 'out/r.csv' in the workspace as the artifact 'Report.csv'"
-    );
-    let refused = tool(json!({ "requires": true })).await.unwrap_err().to_string();
-    assert!(refused.contains("requires"), "nor parameters it does not take: {refused}");
-}
-
 // --- The plugin -----------------------------------------------------------
 
-/// A storage of content takes no version classified above its
-/// `destination` (`require_storable`, issue 282): refused before anything
-/// is kept.
 /// A kernel over `store` with the plugin and one storage of content, "kept", a local one whose
 /// destination is public: what a test of publishing into it needs.
 struct Kept {
@@ -398,14 +116,7 @@ async fn kept_in(store: Persistence) -> Kept {
     )]
     .into();
     let config = AppConfig { content: ContentConfig { storage }, ..Default::default() };
-    let kernel = TestKernel {
-        store,
-        config,
-        platform: artifacts(),
-        agent_side: vec![Arc::new(InternalAgents), Arc::new(ArtifactsAgentPlugin)],
-        ..Default::default()
-    }
-    .build();
+    let kernel = TestKernel { store, config, platform: platform(), ..Default::default() }.build();
     let manager = Arc::clone(kernel.services().get::<ArtifactManager>().unwrap());
     let owner = UserId::new();
     let alice = SecurityContext::new(ActorId::User(owner));
@@ -418,6 +129,9 @@ async fn kept_in(store: Persistence) -> Kept {
     Kept { files, manager, alice, name }
 }
 
+/// A storage of content takes no version classified above its
+/// `destination` (`require_storable`, issue 282): refused before anything
+/// is kept.
 #[tokio::test]
 async fn a_storage_of_content_takes_nothing_above_its_destination() {
     let Kept { files, manager, alice, name } =
@@ -475,14 +189,9 @@ async fn new_artifacts_go_to_the_storage_the_section_names_or_the_one_there_is()
             plugins: [("artifacts".to_string(), section)].into(),
             ..Default::default()
         };
-        TestKernel {
-            config,
-            platform: artifacts(),
-            agent_side: vec![Arc::new(InternalAgents), Arc::new(ArtifactsAgentPlugin)],
-            ..Default::default()
-        }
-        .try_build()
-        .map_err(|e| format!("{e:#}"))
+        TestKernel { config, platform: platform(), ..Default::default() }
+            .try_build()
+            .map_err(|e| format!("{e:#}"))
     }
     let configured = |kernel: Arc<Kernel>| {
         kernel.services().get::<ArtifactManager>().is_some_and(|manager| manager.is_configured())
@@ -501,247 +210,7 @@ async fn new_artifacts_go_to_the_storage_the_section_names_or_the_one_there_is()
     assert!(configured(built(&["a", "b"], json!({ "keep_in": "b" })).unwrap()));
 }
 
-/// What the API answers for what went wrong with an artifact: its status
-/// and its code.
-#[tokio::test]
-async fn an_artifacts_errors_answer_with_status_and_code() {
-    async fn answer(error: ArtifactError) -> (u16, String) {
-        let response = ApiError::from(error).into_response();
-        let status = response.status().as_u16();
-        let body: Value =
-            serde_json::from_slice(&to_bytes(response.into_body(), 1 << 16).await.unwrap())
-                .unwrap();
-        (status, body["code"].as_str().unwrap_or_default().to_string())
-    }
-    let refused = Refused { subject: "artifact", action: "UpdateArtifact".to_string() };
-    let artifact = ArtifactId::new();
-    assert_eq!(
-        answer(ArtifactError::NotFound(artifact)).await,
-        (404, "artifact_not_found".to_string())
-    );
-    let gone = StoreError::NotFound { entity: "project", id: "p1".to_string() };
-    assert_eq!(
-        answer(ArtifactError::Store(gone)).await,
-        (404, "project_not_found".to_string()),
-        "what is missing of another kind, named by it"
-    );
-    assert_eq!(
-        answer(ArtifactError::VersionNotFound { artifact, version: 2 }).await,
-        (404, "version_not_found".to_string())
-    );
-    assert_eq!(
-        answer(ArtifactError::ClassifiedOtherwise("r.csv".to_string())).await,
-        (409, "classified_otherwise".to_string())
-    );
-    assert_eq!(
-        answer(ArtifactError::Store(StoreError::PermissionDenied(refused))).await,
-        (403, "artifact_forbidden".to_string())
-    );
-    assert_eq!(
-        answer(ArtifactError::Store(StoreError::NameTaken { entity: "artifact" })).await,
-        (409, "name_taken".to_string())
-    );
-    let unavailable = (503, "storage_unavailable".to_string());
-    assert_eq!(
-        answer(ArtifactError::Content(ContentError::Unavailable("broken".to_string()))).await,
-        unavailable,
-        "as an attachment's storage, and a workspace's"
-    );
-    assert_eq!(
-        answer(ArtifactError::StorageGone(StorageGone("old".to_string()))).await,
-        unavailable,
-        "named by what is kept, not by the request"
-    );
-    assert_eq!(
-        answer(ArtifactError::Content(ContentError::TooLarge { limit: 1 })).await,
-        (413, "file_too_large".to_string())
-    );
-    assert_eq!(
-        answer(ArtifactError::Content(ContentError::Changed)).await,
-        (400, "changed".to_string())
-    );
-    assert_eq!(answer(ArtifactError::NotJoined).await.0, 500, "nor a kernel without the plugin");
-}
-
-/// What publishing failed of, as the artifact tool tells its model (issue 466): what a storage of
-/// content reported as everywhere else, a file that changed with what the model can do about it.
-#[test]
-fn an_artifacts_errors_are_told_the_model_as_a_storages_are() {
-    assert!(matches!(
-        ToolError::from(ArtifactError::Content(ContentError::TooLarge { limit: 1 })),
-        ToolError::InvalidParameter(_)
-    ));
-    assert!(matches!(
-        ToolError::from(ArtifactError::Content(ContentError::Unavailable("broken".to_string()))),
-        ToolError::ExecutionFailed(_)
-    ));
-    let changed = ToolError::from(ArtifactError::Content(ContentError::Changed));
-    assert!(
-        matches!(&changed, ToolError::InvalidParameter(m) if m.contains("publish it again")),
-        "{changed}"
-    );
-}
-
-// --- The routes -----------------------------------------------------------
-
-/// The API of `world` with the plugin's routes, whose kernel names the user backends.
-fn api_of(world: &World) -> Router {
-    let auth = Arc::new(Auth {
-        tokens: TokenService::new(b"0123456789abcdef0123456789abcdef", &AuthConfig::default())
-            .unwrap(),
-        users: Arc::clone(world.kernel.user_manager()),
-    });
-    let state = Arc::new(AppState {
-        auth,
-        kernel: Arc::clone(&world.kernel),
-        compartments: Default::default(),
-        shutdown: Default::default(),
-    });
-    let routes: [Arc<dyn PluginRoutes>; 1] = [Arc::new(ArtifactsPlugin)];
-    api(state, &routes)
-}
-
-/// The cookie `name` is logged in by.
-async fn logged_in(api: &Router, name: &str) -> String {
-    let login = Request::post("/auth/login")
-        .header("content-type", "application/json")
-        .body(Body::from(format!(r#"{{"username":"{name}","password":"x"}}"#)))
-        .unwrap();
-    let response = api.clone().oneshot(login).await.unwrap();
-    response
-        .headers()
-        .get(SET_COOKIE)
-        .and_then(|v| v.to_str().ok())
-        .and_then(|v| v.split(';').next())
-        .unwrap()
-        .to_string()
-}
-
-/// What `uri` answers whoever is logged in by `cookie`: its status and its
-/// body.
-async fn get(api: &Router, cookie: &str, uri: &str) -> (StatusCode, Vec<u8>) {
-    let response = api
-        .clone()
-        .oneshot(Request::get(uri).header(COOKIE, cookie).body(Body::empty()).unwrap())
-        .await
-        .unwrap();
-    let status = response.status();
-    (status, to_bytes(response.into_body(), 1 << 20).await.unwrap().to_vec())
-}
-
-/// The plugin's routes are served behind the kernel's login, under the paths and in the form the
-/// web UI knows: the artifacts of a user, one with where its versions were published, a version's
-/// content, and the artifacts of a channel.
-#[tokio::test]
-async fn the_routes_serve_artifacts_as_the_web_ui_knows_them() {
-    let agent_side: Vec<Arc<dyn Plugin>> =
-        vec![Arc::new(InternalAgents), Arc::new(ArtifactsAgentPlugin)];
-    let anybody_on_the_staff = |config: &mut AppConfig| {
-        let params = json!({ "default_roles": ["staff"] });
-        config.users.backends = vec![BackendConfig::new("accept_any", params)];
-    };
-    let world = World::configured(artifacts(), agent_side, |_| Ok(()), anybody_on_the_staff).await;
-    let api = api_of(&world);
-    let anonymous =
-        api.clone().oneshot(Request::get("/artifacts").body(Body::empty()).unwrap()).await.unwrap();
-    assert_eq!(anonymous.status(), StatusCode::UNAUTHORIZED);
-
-    let alice = World::as_user(world.alice);
-    let docs = world
-        .kernel
-        .workspace_manager()
-        .create(
-            &alice,
-            WorkspaceSpec::new("docs", Scope::UserScope { user_id: world.alice }, "main"),
-        )
-        .await
-        .unwrap();
-    let session = world.shared_session(&[], &[]).await;
-    world.kernel.attach_workspace(&alice, session.id(), docs.id, Some(Grant::Write)).await.unwrap();
-    let (session_id, main) = (session.id(), session.channels()[0].id());
-    let (_, files) = files_in(&session, main, &alice).await.unwrap();
-    let at = WorkspacePath::parse("report.csv").unwrap();
-    files.write(&at, file("a,b")).await.unwrap();
-    let (artifact, _) =
-        publish(&world, &alice, session_id, main, &at, "report.csv", Some("The figures"))
-            .await
-            .unwrap();
-
-    let cookie = logged_in(&api, "alice").await;
-    let (status, body) = get(&api, &cookie, "/artifacts").await;
-    let listed: Value = serde_json::from_slice(&body).unwrap();
-    assert_eq!(
-        (status, listed[0]["id"].clone(), listed[0]["can_change"].clone()),
-        (StatusCode::OK, json!(artifact.id), json!(true)),
-        "{listed}"
-    );
-    assert!(
-        listed[0]["versions"][0].get("channel_name").is_none(),
-        "not where it was published, where artifacts are listed"
-    );
-    let (_, body) = get(&api, &cookie, &format!("/artifacts/{}", artifact.id)).await;
-    let one: Value = serde_json::from_slice(&body).unwrap();
-    assert_eq!(
-        (one["versions"][0]["channel_name"].clone(), one["versions"][0]["description"].clone()),
-        (json!("main"), json!("The figures")),
-        "{one}"
-    );
-    let (status, content) =
-        get(&api, &cookie, &format!("/artifacts/{}/versions/1/content", artifact.id)).await;
-    assert_eq!((status, content), (StatusCode::OK, b"a,b".to_vec()));
-
-    let his = logged_in(&api, "bob").await;
-    let (status, body) =
-        get(&api, &his, &format!("/sessions/{session_id}/channels/{main}/artifacts")).await;
-    let in_channel: Value = serde_json::from_slice(&body).unwrap();
-    assert_eq!(
-        (status, in_channel[0]["id"].clone(), in_channel[0]["can_change"].clone()),
-        (StatusCode::OK, json!(artifact.id), json!(false)),
-        "{in_channel}"
-    );
-    let (status, body) =
-        get(&api, &cookie, &format!("/projects/{}/artifacts", session.session().project)).await;
-    let in_project: Value = serde_json::from_slice(&body).unwrap();
-    assert_eq!(
-        (status, in_project[0]["id"].clone(), in_project[0]["project_id"].clone()),
-        (StatusCode::OK, json!(artifact.id), json!(session.session().project)),
-        "{in_project}"
-    );
-    let (status, body) = get(&api, &his, &format!("/artifacts/{}", ArtifactId::new())).await;
-    let problem: Value = serde_json::from_slice(&body).unwrap();
-    assert_eq!(
-        (status, problem["code"].clone()),
-        (StatusCode::NOT_FOUND, json!("artifact_not_found"))
-    );
-    world.kernel.stop_session(&alice, session_id).await.unwrap();
-}
-
 // --- Who may do what (issues 271, 23, 316, the security suite) -------------
-
-/// Publishes the file `at` of the workspace of channel `channel` as a
-/// version of the artifact `name`, in `ctx`'s name, as the component
-/// `artifacts` does (issue 296): the workspace reached there for reading, the file read, and
-/// what was read handed to the `ArtifactManager`, named in the scope of the
-/// session's project (issue 467).
-async fn publish(
-    world: &World,
-    ctx: &SecurityContext,
-    session: SessionId,
-    channel: ChannelId,
-    at: &WorkspacePath,
-    name: &str,
-    description: Option<&str>,
-) -> Result<(Artifact, u32), ArtifactError> {
-    let running = world.kernel.open_session(&World::system(), session).await.expect("the session");
-    let name =
-        ScopedName::new(name, Scope::ProjectScope { project_id: running.session().project })?;
-    let (workspace, files) =
-        reader_in(&running, channel, ctx).await.expect("the workspace, to read");
-    let content = files.read(at).await.expect("the file");
-    manager(world)
-        .publish(ctx, (session, channel), content, &workspace.classification, &name, description)
-        .await
-}
 
 /// G4 (issue 308): an artifact shared with a team is among the artifacts
 /// of its participants while they are participants - with its versions where it was
@@ -1656,33 +1125,6 @@ async fn a_change_drops_a_gone_group_from_the_versions_too() {
     assert!(!changed.versions[0].acl.contains(&gone), "and from its version's");
 }
 
-/// An agent's publication of an artifact (issue 271) asks what a call on
-/// the workspace asks, and makes the artifact its owner's - asked in the
-/// same context, `CreateArtifact` for alice.
-#[tokio::test]
-async fn an_agents_artifact_is_published_for_its_owner() {
-    let call = calling(PUBLISH_ARTIFACT, json!({ "path": "notes/a.md" }));
-    let world = World::configured(
-        artifacts(),
-        vec![Arc::new(InternalAgents), Arc::new(ArtifactsAgentPlugin)],
-        |registry| register_scripted(registry, ONCE_MODEL_KIND, vec![call]),
-        |_| {},
-    )
-    .await;
-    let kept = |files: &Path, _: &Path| {
-        fs::read_dir(files.join("content").join("artifacts"))
-            .is_ok_and(|mut entries| entries.next().is_some())
-    };
-    let asked = asked_for_a_call(&world, ARTIFACTS_KIND, &["notes/a.md"], kept, world.alice).await;
-    asked_as_a_call_on_the_workspace(&asked);
-    assert!(
-        asked
-            .lines()
-            .contains(&"alice as helper, asked by bob: CreateArtifact(alice's) yes".to_string()),
-        "its owner's: {asked:?}"
-    );
-}
-
 /// Every file under `root`, by its content.
 fn files_under(root: &Path) -> Vec<Vec<u8>> {
     let mut found = Vec::new();
@@ -1766,13 +1208,9 @@ async fn a_purge_that_fails_between_is_restored_by_nobody_and_finished_by_the_ne
         .unwrap();
     assert!(manager.delete(&alice, artifact.id).await.unwrap());
     // Another instance, which keeps content nowhere: its content cannot be removed there.
-    let elsewhere = TestKernel {
-        store: persistence.clone(),
-        platform: artifacts(),
-        agent_side: vec![Arc::new(InternalAgents), Arc::new(ArtifactsAgentPlugin)],
-        ..Default::default()
-    }
-    .build();
+    let elsewhere =
+        TestKernel { store: persistence.clone(), platform: platform(), ..Default::default() }
+            .build();
     let stranded = Arc::clone(elsewhere.services().get::<ArtifactManager>().unwrap());
     let system = SecurityContext::system();
 
@@ -1786,23 +1224,4 @@ async fn a_purge_that_fails_between_is_restored_by_nobody_and_finished_by_the_ne
     let refused = manager.restore(&system, artifact.id).await;
     assert!(matches!(refused, Err(ArtifactError::NotFound(_))), "restored by nobody: {refused:?}");
     assert!(manager.purge(&system, artifact.id).await.expect("finished"), "purged");
-}
-
-/// The plugin of the agent side brings the tool, the plugin of the platform what it publishes
-/// through: the plugin of the agent side alone keeps the kernel from being built, as no plugin
-/// binds the publisher.
-#[test]
-fn the_plugin_of_the_agent_side_needs_the_platforms() {
-    let alone =
-        TestKernel { agent_side: vec![Arc::new(ArtifactsAgentPlugin)], ..Default::default() }
-            .try_build()
-            .expect_err("no plugin binds the publisher");
-    let message = format!("{alone:#}");
-    assert!(message.contains("ArtifactPublisher, which no plugin binds"), "{message}");
-    let both = TestKernel {
-        platform: artifacts(),
-        agent_side: vec![Arc::new(ArtifactsAgentPlugin)],
-        ..Default::default()
-    };
-    both.try_build().expect("both");
 }

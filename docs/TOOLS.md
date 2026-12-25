@@ -803,11 +803,11 @@ them is built on the agents' tools and turn, as the tools of any other subject a
 
 ### Artifacts
 
-`publish_artifact` (component `artifacts`, of the plugin of the agent side of `caelumora-artifacts`,
-issue 328) publishes a file of the session's workspace as a version of an artifact: a fixed copy,
-kept in a storage of content beyond the workspace, downloaded at the message that published it.
-`publish_file` offers a link to a file as it is now; a model is told the difference in their
-descriptions - a link for a look now, an artifact for a result to be kept.
+`publish_artifact` (component `artifacts`, of the plugin of the agent side of the artifacts in
+`caelumora-artifacts-agent`) publishes a file of the session's workspace as a version of an
+artifact: a fixed copy, kept in a storage of content beyond the workspace, downloaded at the message
+that published it. `publish_file` offers a link to a file as it is now; a model is told the
+difference in their descriptions - a link for a look now, an artifact for a result to be kept.
 
 It is offered where a file can be published: where the turn may use a workspace in its channel and a
 storage of content is configured. The file is read from the workspace as the file tools read it and

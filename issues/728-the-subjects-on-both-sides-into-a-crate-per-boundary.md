@@ -157,3 +157,33 @@ Steps:
   - **Visibility.** What the agent crates use alone is no longer public: the notes' components,
     the names of their tools, `NOTE_LIST_PRESENTATION`, and `NAMESPACE` and `PROMPTS` of the notes
     and the skills.
+- 2026-12-25 — Step 3, the artifacts as the skills: `caelumora-artifacts/` holds `service/`
+  (`caelumora-artifacts`: `manager`, `controller`, `view`, `plugin`), `domain/`
+  (`caelumora-artifacts-domain`: `artifact`, `extension`, `wire`, with `ARTIFACTS`), `agent/`
+  (`caelumora-artifacts-agent`: the component, `ArtifactsAgentPlugin` in `plugin`, the texts) and
+  `rest/` (`caelumora-artifacts-rest`: the routes, `ArtifactsRoutes`); their features are gone. The
+  plugin name and the namespace stay `artifacts`. No behaviour changes.
+  - **The orphan rule.** The publisher of a work is `ArtifactsPublish` (`view`), made with the
+    views of the work and the manager the plugin holds, as `SkillsWrite` is, where
+    `ArtifactPublisher` was implemented on the kernel's `Views`; the plugin binds it only where a
+    storage of content is configured, as before. The content of artifacts, the dependent that
+    removes it as an artifact goes, is `ArtifactContents` over the storages of content (`manager`),
+    where `Dependent<Artifact>` was implemented on `NamedBackends<dyn ContentStorage>`. The routes
+    answer an `ArtifactError` by `api_error`, the tool by `tool_error`.
+  - **The tests.** The four of the component and the two in which an agent publishes or the plugin
+    of the agent side is joined alone lie in the agent crate's `tests/artifacts.rs`; the routes'
+    test in the routes crate's; the tests of the two conversions beside them, as unit tests; the
+    store's refusal of a version that names an agent stays with the entity, the domain linking the
+    store and the policies for its tests alone. The rest runs the service alone, its worlds without
+    any agent side. What they share (`platform`, `manager`, `store`, `file`, `publish`) is the
+    service's `testing`. The artifacts' 32 tests are kept.
+  - **Visibility.** `ArtifactViews`, which gives the module `view` the manager, is the service's
+    alone. `ArtifactError::NotJoined` stays: the service's nodes reach the manager through `Views`.
+  - **The routes crate links the kernel** for the views it reads by, `EntityView` and
+    `ProjectView`.
+  - **Documented** in [PLUGINS.md](../docs/PLUGINS.md#what-a-plugin-of-the-agent-side-is), as the
+    maintainer asked: the agent as an entity has its one writer, `AgentController`, held by the
+    service `agents` and by the runtime of each of its actors. The code that runs a turn holds no
+    controller, only the work's faces: readers, writers handed what the turn staged, and writers
+    that decide at once. A controller's setters take the caller's `SecurityContext`, and no method
+    of a face takes one, so no controller reaches the agent side.

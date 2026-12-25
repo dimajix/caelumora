@@ -612,11 +612,12 @@ mod tests {
         );
     }
 
-    /// Issue 641: the store asks whom an entry may grant a right of a version's list too.
+    /// The store asks whom an entry may grant a right of a version's list too: a version's list
+    /// that names an agent is refused as the artifact's own would be.
     #[tokio::test]
     async fn the_store_refuses_a_version_that_names_an_agent() {
         let policies = Policies::by_default_rules(Arc::new(OwnershipPolicy::new()));
-        let store = Persistence::in_memory(policies.clone()).entity_store::<Artifact>().unwrap();
+        let store = Persistence::in_memory(policies).entity_store::<Artifact>().unwrap();
         let mut made =
             artifact(Scope::ProjectScope { project_id: ProjectId::new() }, UserId::new());
         let agents = Subject::Actor(ActorId::Agent(AgentId::new()));

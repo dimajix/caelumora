@@ -165,23 +165,43 @@ is in [ARCHITECTURE.md](ARCHITECTURE.md#crates). A file whose line is empty has 
 | `caelumora-app/src/main.rs` | Caelumora as one program: the composition root that lists the plugins of the platform and of the agent side, builds the kernel with them, serves the REST API with the plugins' routes under `/api` and - with the feature `web-ui` - the web UI at `/`, from the binary. |
 | `caelumora-app/src/web_ui.rs` | The web UI, served from the binary (issue 323): what `npm run build` made in `caelumora-web-ui/dist`, embedded in a release build and read from there in a debug build, so that a new build of the UI needs no new build of the program while it is developed. |
 
-## caelumora-artifacts
+## caelumora-artifacts/agent
 
 | File | Responsibility |
 |---|---|
-| `caelumora-artifacts/src/agent_plugin.rs` | Artifacts as a plugin of the agent side: the `artifacts` component, which publishes through the `ArtifactPublisher` the plugin binds, and its texts. |
-| `caelumora-artifacts/src/artifact.rs` | An artifact (issue 271): a result an agent published, kept as fixed versions beyond the workspace it was copied from. |
-| `caelumora-artifacts/src/component/mod.rs` | The component kind `artifacts` (issues 271, 534): what it is configured with - whether a publication is asked for, what its tool set is for -; its tool `publish_artifact`, which publishes a file of the session's workspace as a version of an artifact, is `tool`'s; the component is its `ToolProvider`, which offers it where a file can be published. |
-| `caelumora-artifacts/src/component/tool.rs` | The tool of `artifacts` (issues 271, 584): `publish_artifact`, which publishes a file of the session's workspace as a version of an artifact: a fixed copy, kept beyond the workspace, downloaded at the message that published it. |
-| `caelumora-artifacts/src/controller.rs` | `ArtifactController`: the one writer of an artifact's attributes (issue 677) - what it says it is, who may read and change it, and the versions published of it -, writing it as stored, since nothing holds an artifact live (`StoredDocument`). |
-| `caelumora-artifacts/src/extension.rs` | The part of the kernel's API that is artifacts': what an agent's work does with them, and what that fails with. |
-| `caelumora-artifacts/src/lib.rs` | Artifacts: results an agent published, kept as fixed versions beyond the workspace they were copied from, a service of the platform and a plugin of the agent side. |
-| `caelumora-artifacts/src/manager.rs` | The one owner of "an artifact and its content" (issue 271): it publishes versions - their content kept first, then the document, made with its first or added to by its controller (`ArtifactController`, issue 677), then announced -, deletes, restores and purges them - also with the project that holds their scope (`scoped`), by their `Lifecycle` -, hands their controllers out, and is the only code that keeps content in the key space `artifacts` of the storages of content (issue 282): a version under `artifacts/<project>/<artifact>/<content>` - a key of its publication's own, which the version names (issue 492) -, an artifact's versions under `artifacts/<project>/<artifact>`. |
-| `caelumora-artifacts/src/plugin.rs` | How artifacts are joined to a program: as the service `artifacts` of the microkernel, which makes their `ArtifactManager` as its section of the configuration says (`ArtifactsPlugin`). |
-| `caelumora-artifacts/src/routes.rs` | Artifacts (issue 271) in the API: their owner describes, shares, deletes and restores theirs; whoever the artifact's list lets read it reads the versions whose own list lets them as well (issues 23, 316), by the artifact, never through a channel - a channel lists what was published in it, a project what lies in it (issue 467). |
-| `caelumora-artifacts/src/view.rs` | Artifacts as a viewer reaches them (issues 271, 23, 316): their own and those shared with them by name, among their artifacts; those published in a channel they read, through the channel; those that lie in a project they read, through the project (issue 467) - the node of an artifact (`ArtifactView`, an `EntityView` of the kernel's views, issue 640), and the plugin's extensions of the kernel's views (`ArtifactViews`), of the channel's view (`ArtifactChannelViews`, issue 328) and of the project's (`ArtifactProjectViews`); they serve the `ArtifactPublisher` an agent's work publishes through (`extension`, issue 516). |
-| `caelumora-artifacts/src/wire.rs` | The wire of artifacts (issue 271): as their owner or a reader of a channel sees them, and how they are kept. |
-| `caelumora-artifacts/tests/artifacts.rs` | Artifacts through the whole kernel (issues 271, 23, 316, 328): the plugin joined to the world of the security suite - the ownership policy, recording what it is asked, and alice, bob and carol (`caelumora_kernel::testing`), whose storage of content "kept" lies beside the workspaces' files. |
+| `caelumora-artifacts/agent/src/component/mod.rs` | The component kind `artifacts` (issues 271, 534): what it is configured with - whether a publication is asked for, what its tool set is for -; its tool `publish_artifact`, which publishes a file of the session's workspace as a version of an artifact, is `tool`'s; the component is its `ToolProvider`, which offers it where a file can be published. |
+| `caelumora-artifacts/agent/src/component/tool.rs` | The tool of `artifacts`, `publish_artifact`: it publishes a file of the session's workspace as a version of an artifact. |
+| `caelumora-artifacts/agent/src/lib.rs` | Artifacts on the agent side: the `artifacts` component, which publishes through the `ArtifactPublisher` the platform binds, and the plugin that registers it with its texts. |
+| `caelumora-artifacts/agent/src/plugin.rs` | How artifacts are joined to the agent side: the plugin that registers the `artifacts` component and its texts (`ArtifactsAgentPlugin`). |
+| `caelumora-artifacts/agent/tests/artifacts.rs` | Artifacts through the whole kernel as an agent publishes them, with both plugins of artifacts. |
+
+## caelumora-artifacts/domain
+
+| File | Responsibility |
+|---|---|
+| `caelumora-artifacts/domain/src/artifact.rs` | An artifact (issue 271): a result an agent published, kept as fixed versions beyond the workspace it was copied from. |
+| `caelumora-artifacts/domain/src/extension.rs` | The part of the kernel's API that is artifacts': what an agent's work does with them, and what that fails with. |
+| `caelumora-artifacts/domain/src/lib.rs` | What every trust names of artifacts: the artifact, what an agent's work publishes through, and the wire. |
+| `caelumora-artifacts/domain/src/wire.rs` | The wire of artifacts (issue 271): as their owner or a reader of a channel sees them, and how they are kept. |
+
+## caelumora-artifacts/rest
+
+| File | Responsibility |
+|---|---|
+| `caelumora-artifacts/rest/src/lib.rs` | Artifacts in the API, the routes of the REST server: their owner describes, shares, deletes and restores theirs. |
+| `caelumora-artifacts/rest/tests/artifacts.rs` | The routes of artifacts through the whole kernel, served behind its login as the web UI reads them. |
+
+## caelumora-artifacts/service
+
+| File | Responsibility |
+|---|---|
+| `caelumora-artifacts/service/src/controller.rs` | `ArtifactController`: the one writer of an artifact's attributes (issue 677) - what it says it is, who may read and change it, and the versions published of it -, writing it as stored, since nothing holds an artifact live (`StoredDocument`). |
+| `caelumora-artifacts/service/src/lib.rs` | Artifacts: results an agent published, kept as fixed versions beyond the workspace they were copied from, as the service of the platform that keeps them. |
+| `caelumora-artifacts/service/src/manager.rs` | The one owner of an artifact and its content (`ArtifactManager`): it publishes versions, deletes, restores and purges artifacts, and hands their controllers out. |
+| `caelumora-artifacts/service/src/plugin.rs` | How artifacts are joined to a program: as the service `artifacts` of the microkernel, which makes their `ArtifactManager` as its section of the configuration says (`ArtifactsPlugin`). |
+| `caelumora-artifacts/service/src/testing.rs` | What the tests of artifacts share, behind the feature `test-support` as the kernel's `testing` is: the plugins of the platform, the artifacts' manager and store, a file, and publishing one. |
+| `caelumora-artifacts/service/src/view.rs` | Artifacts as a viewer reaches them: the node of an artifact (`ArtifactView`, an `EntityView` of the kernel's views) and the plugin's extensions of the views. |
+| `caelumora-artifacts/service/tests/artifacts.rs` | The service of artifacts through the whole kernel, without the plugin of their agent side. |
 
 ## caelumora-commons
 

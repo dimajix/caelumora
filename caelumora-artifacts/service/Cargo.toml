@@ -1,0 +1,44 @@
+[package]
+name = "caelumora-artifacts"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+caelumora-artifacts-domain.workspace = true
+caelumora-domain.workspace = true
+caelumora-api.workspace = true
+caelumora-kernel.workspace = true
+caelumora-content.workspace = true
+caelumora-entity.workspace = true
+caelumora-events.workspace = true
+caelumora-factory.workspace = true
+caelumora-groups.workspace = true
+caelumora-microkernel.workspace = true
+caelumora-store.workspace = true
+caelumora-security.workspace = true
+async-trait.workspace = true
+tracing.workspace = true
+serde.workspace = true
+chrono.workspace = true
+bytes = { workspace = true, optional = true }
+futures = { workspace = true, optional = true }
+
+[features]
+# What the tests of artifacts share (`testing`), on the world of the security suite.
+test-support = ["caelumora-kernel/test-support", "dep:bytes", "dep:futures"]
+
+[dev-dependencies]
+caelumora-artifacts = { workspace = true, features = ["test-support"] }
+caelumora-projects.workspace = true
+caelumora-security = { workspace = true, features = ["test-support"] }
+caelumora-store = { workspace = true, features = ["test-support"] }
+caelumora-kernel = { workspace = true, features = ["test-support"] }
+caelumora-workspaces.workspace = true
+tokio = { workspace = true, features = ["full"] }
+tempfile.workspace = true
+serde_json.workspace = true
+futures.workspace = true
+
+[lints]
+workspace = true

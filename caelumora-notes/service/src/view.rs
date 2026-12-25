@@ -175,7 +175,7 @@ pub(crate) struct NotesRead {
 impl NotesRead {
     /// What the work that reads `session` reads of notes; `None` for a work of no agent's, that
     /// reads from no place, or whose agent's notes cannot be read - which is logged.
-    pub(crate) async fn of_work(session: SessionView, manager: Arc<NotesManager>) -> Option<Self> {
+    pub async fn of_work(session: SessionView, manager: Arc<NotesManager>) -> Option<Self> {
         let (agent, here) = work_of(&session)?;
         let notes = manager.controller(agent, here.channel).await;
         let own = match notes.read(session.views().context()).await {
@@ -257,7 +257,7 @@ pub(crate) struct NotesUse {
 impl NotesUse {
     /// The notes the work that reads `session` changes, of its agent in its channel; `None` as for
     /// `NotesRead::of_work`.
-    pub(crate) async fn of_work(session: SessionView, manager: &NotesManager) -> Option<Self> {
+    pub async fn of_work(session: SessionView, manager: &NotesManager) -> Option<Self> {
         let (agent, here) = work_of(&session)?;
         let notes = manager.controller(agent, here.channel).await;
         Some(Self { session, agent, here, notes })

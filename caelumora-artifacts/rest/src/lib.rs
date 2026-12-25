@@ -1,21 +1,22 @@
-//! Artifacts (issue 271) in the API: their owner describes, shares, deletes and restores theirs;
-//! whoever the artifact's list lets read it reads the versions whose own list lets them as well
-//! (issues 23, 316), by the artifact, never through a channel - a channel lists what was published
-//! in it, a project what lies in it (issue 467). A version is downloaded as an attachment
-//! (`routes::attachment_response`), named as its artifact. Served behind the kernel's login
-//! (`PluginRoutes`), each handler with the `ArtifactManager` in its state.
+//! Artifacts in the API, the routes of the REST server: their owner describes, shares, deletes and
+//! restores theirs.
+//!
+//! Whoever the artifact's list lets read it reads the versions whose own list lets them as well,
+//! by the artifact, never through a channel: a channel lists what was published in it, a project
+//! what lies in it. A version is downloaded as an attachment (`routes::attachment_response`), named
+//! as its artifact. Served behind the kernel's login (`ArtifactsRoutes`, a `PluginRoutes`), each
+//! handler with the `ArtifactManager` in its state.
 
-use crate::artifact::{ArtifactId, VersionAccess};
-use crate::extension::ArtifactError;
-use crate::manager::ArtifactManager;
-use crate::plugin::ArtifactsPlugin;
-use crate::view::{ArtifactChannelViews, ArtifactProjectViews, ArtifactView};
-use crate::wire::{ArtifactResponse, ShareOptions};
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post, put};
 use axum::Router;
+use caelumora_artifacts::manager::ArtifactManager;
+use caelumora_artifacts::view::{ArtifactChannelViews, ArtifactProjectViews, ArtifactView};
+use caelumora_artifacts_domain::artifact::{ArtifactId, VersionAccess};
+use caelumora_artifacts_domain::extension::ArtifactError;
+use caelumora_artifacts_domain::wire::{ArtifactResponse, ShareOptions};
 use caelumora_domain::channel::ChannelId;
 use caelumora_domain::project::ProjectId;
 use caelumora_domain::session::SessionId;
@@ -39,7 +40,11 @@ struct Artifacts {
     manager: Arc<ArtifactManager>,
 }
 
-impl PluginRoutes for ArtifactsPlugin {
+/// The routes of the artifacts, which the program serves among those of its plugins.
+#[derive(Debug, Default)]
+pub struct ArtifactsRoutes;
+
+impl PluginRoutes for ArtifactsRoutes {
     fn routes(&self, app: Arc<AppState>) -> Router {
         // Without the plugin joined to the program there are no artifacts to serve.
         let Some(manager) = app.kernel.services().get::<ArtifactManager>().map(Arc::clone) else {
@@ -63,24 +68,22 @@ impl PluginRoutes for ArtifactsPlugin {
 }
 
 /// How the API answers what went wrong with an artifact.
-impl From<ArtifactError> for ApiError {
-    fn from(error: ArtifactError) -> Self {
-        let detail = error.to_string();
-        match error {
-            ArtifactError::NotFound(_) => Self::not_found("artifact_not_found", detail),
-            ArtifactError::VersionNotFound { .. } => Self::not_found("version_not_found", detail),
-            ArtifactError::NotConfigured => Self::bad_request("artifacts_not_configured", detail),
-            ArtifactError::StorageNotCleared(_) => Self::bad_request("storage_not_cleared", detail),
-            ArtifactError::ClassifiedOtherwise(_) => Self::conflict("classified_otherwise", detail),
-            ArtifactError::Invalid(e) => e.into(),
-            ArtifactError::Content(e) => e.into(),
-            ArtifactError::StorageGone(e) => e.into(),
-            ArtifactError::Store(e) => e.into(),
-            // A name not in a project's scope - which the publisher vouches for, and which a stored
-            // document has -, a kernel without artifacts: not the client's request.
-            ArtifactError::InvalidScope | ArtifactError::NotJoined => {
-                Self::internal("internal_error", "the request", &error.into())
-            }
+fn api_error(error: ArtifactError) -> ApiError {
+    let detail = error.to_string();
+    match error {
+        ArtifactError::NotFound(_) => ApiError::not_found("artifact_not_found", detail),
+        ArtifactError::VersionNotFound { .. } => ApiError::not_found("version_not_found", detail),
+        ArtifactError::NotConfigured => ApiError::bad_request("artifacts_not_configured", detail),
+        ArtifactError::StorageNotCleared(_) => ApiError::bad_request("storage_not_cleared", detail),
+        ArtifactError::ClassifiedOtherwise(_) => ApiError::conflict("classified_otherwise", detail),
+        ArtifactError::Invalid(e) => e.into(),
+        ArtifactError::Content(e) => e.into(),
+        ArtifactError::StorageGone(e) => e.into(),
+        ArtifactError::Store(e) => e.into(),
+        // A name not in a project's scope (which the publisher vouches for, and which a stored
+        // document has), a kernel without artifacts: not the client's request.
+        ArtifactError::InvalidScope | ArtifactError::NotJoined => {
+            ApiError::internal("internal_error", "the request", &error.into())
         }
     }
 }
@@ -118,7 +121,7 @@ async fn download_version(
     user: AuthenticatedUser,
 ) -> Result<Response, ApiError> {
     let artifact = views(&state.app, &user).entity::<ArtifactView>(artifact_id).await?;
-    let (size, content) = artifact.content(number).await?;
+    let (size, content) = artifact.content(number).await.map_err(api_error)?;
     Ok(attachment_response(size, content, artifact.entity().name.as_str()))
 }
 
@@ -130,8 +133,8 @@ async fn describe_artifact(
     Json(request): Json<ItemDescriptionRequest>,
 ) -> Result<Json<ArtifactResponse>, ApiError> {
     let ctx = user.security_context();
-    let artifact = state.manager.controller(&ctx, artifact_id).await?;
-    artifact.set_description(&ctx, request.description.as_deref()).await?;
+    let artifact = state.manager.controller(&ctx, artifact_id).await.map_err(api_error)?;
+    artifact.set_description(&ctx, request.description.as_deref()).await.map_err(api_error)?;
     Ok(Json(owned(&state, &user, artifact_id).await?))
 }
 
@@ -141,7 +144,8 @@ async fn delete_artifact(
     Path(artifact_id): Path<ArtifactId>,
     user: AuthenticatedUser,
 ) -> Result<StatusCode, ApiError> {
-    let deleted = state.manager.delete(&user.security_context(), artifact_id).await?;
+    let deleted =
+        state.manager.delete(&user.security_context(), artifact_id).await.map_err(api_error)?;
     match deleted {
         true => Ok(StatusCode::NO_CONTENT),
         false => Err(ApiError::not_found(
@@ -157,7 +161,7 @@ async fn restore_artifact(
     Path(artifact_id): Path<ArtifactId>,
     user: AuthenticatedUser,
 ) -> Result<Json<ArtifactResponse>, ApiError> {
-    state.manager.restore(&user.security_context(), artifact_id).await?;
+    state.manager.restore(&user.security_context(), artifact_id).await.map_err(api_error)?;
     Ok(Json(owned(&state, &user, artifact_id).await?))
 }
 
@@ -168,7 +172,8 @@ async fn purge_artifact(
     Path(artifact_id): Path<ArtifactId>,
     user: AuthenticatedUser,
 ) -> Result<StatusCode, ApiError> {
-    let purged = state.manager.purge(&user.security_context(), artifact_id).await?;
+    let purged =
+        state.manager.purge(&user.security_context(), artifact_id).await.map_err(api_error)?;
     match purged {
         true => Ok(StatusCode::NO_CONTENT),
         false => Err(ApiError::not_found(
@@ -214,9 +219,9 @@ async fn set_access(
     let acl =
         AccessEntry::acl_of(entries).map_err(|e| ApiError::bad_request("invalid_access", e))?;
     let ctx = user.security_context();
-    let artifact = state.manager.controller(&ctx, artifact_id).await?;
+    let artifact = state.manager.controller(&ctx, artifact_id).await.map_err(api_error)?;
     let versions = if options.versions { VersionAccess::Handed } else { VersionAccess::Kept };
-    artifact.set_access(&ctx, acl, versions).await?;
+    artifact.set_access(&ctx, acl, versions).await.map_err(api_error)?;
     Ok(Json(owned(&state, &user, artifact_id).await?))
 }
 
@@ -238,4 +243,79 @@ async fn owned(
 ) -> Result<ArtifactResponse, ApiError> {
     let artifact = views(&state.app, user).entity::<ArtifactView>(id).await?;
     Ok(ArtifactResponse::from(artifact.snapshot_with_publications().await))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::body::to_bytes;
+    use caelumora_api::error::{ContentError, StorageGone};
+    use caelumora_domain::security::Refused;
+    use caelumora_domain::store::StoreError;
+    use serde_json::Value;
+
+    /// What the API answers for what went wrong with an artifact: its status and its code.
+    #[tokio::test]
+    async fn an_artifacts_errors_answer_with_status_and_code() {
+        async fn answer(error: ArtifactError) -> (u16, String) {
+            let response = api_error(error).into_response();
+            let status = response.status().as_u16();
+            let body: Value =
+                serde_json::from_slice(&to_bytes(response.into_body(), 1 << 16).await.unwrap())
+                    .unwrap();
+            (status, body["code"].as_str().unwrap_or_default().to_string())
+        }
+        let refused = Refused { subject: "artifact", action: "UpdateArtifact".to_string() };
+        let artifact = ArtifactId::new();
+        assert_eq!(
+            answer(ArtifactError::NotFound(artifact)).await,
+            (404, "artifact_not_found".to_string())
+        );
+        let gone = StoreError::NotFound { entity: "project", id: "p1".to_string() };
+        assert_eq!(
+            answer(ArtifactError::Store(gone)).await,
+            (404, "project_not_found".to_string()),
+            "what is missing of another kind, named by it"
+        );
+        assert_eq!(
+            answer(ArtifactError::VersionNotFound { artifact, version: 2 }).await,
+            (404, "version_not_found".to_string())
+        );
+        assert_eq!(
+            answer(ArtifactError::ClassifiedOtherwise("r.csv".to_string())).await,
+            (409, "classified_otherwise".to_string())
+        );
+        assert_eq!(
+            answer(ArtifactError::Store(StoreError::PermissionDenied(refused))).await,
+            (403, "artifact_forbidden".to_string())
+        );
+        assert_eq!(
+            answer(ArtifactError::Store(StoreError::NameTaken { entity: "artifact" })).await,
+            (409, "name_taken".to_string())
+        );
+        let unavailable = (503, "storage_unavailable".to_string());
+        assert_eq!(
+            answer(ArtifactError::Content(ContentError::Unavailable("broken".to_string()))).await,
+            unavailable,
+            "as an attachment's storage, and a workspace's"
+        );
+        assert_eq!(
+            answer(ArtifactError::StorageGone(StorageGone("old".to_string()))).await,
+            unavailable,
+            "named by what is kept, not by the request"
+        );
+        assert_eq!(
+            answer(ArtifactError::Content(ContentError::TooLarge { limit: 1 })).await,
+            (413, "file_too_large".to_string())
+        );
+        assert_eq!(
+            answer(ArtifactError::Content(ContentError::Changed)).await,
+            (400, "changed".to_string())
+        );
+        assert_eq!(
+            answer(ArtifactError::NotJoined).await.0,
+            500,
+            "nor a kernel without the plugin"
+        );
+    }
 }

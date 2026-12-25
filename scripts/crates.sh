@@ -7,10 +7,10 @@
 libraries='caelumora-agent-body caelumora-agent-internal caelumora-agent-external caelumora-a2a
 caelumora-compaction caelumora-tool-attachment caelumora-tool-image caelumora-tool-mcp
 caelumora-tool-openapi caelumora-tool-web caelumora-tool-workspace caelumora-functions
-caelumora-skills-agent caelumora-notes-agent'
-both_levels='caelumora-artifacts caelumora-memory'
+caelumora-skills-agent caelumora-artifacts-agent caelumora-notes-agent'
+both_levels='caelumora-memory'
 plugins='caelumora-decision caelumora-events caelumora-model caelumora-model-ollama
 caelumora-model-comfyui caelumora-model-systemone caelumora-subagents
 caelumora-open-terminal caelumora-store-json caelumora-store-home caelumora-store-postgres
-caelumora-skills caelumora-notes'
+caelumora-skills caelumora-artifacts caelumora-notes'
 commons='caelumora-commons'

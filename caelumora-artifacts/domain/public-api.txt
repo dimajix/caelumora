@@ -1,0 +1,155 @@
+pub mod caelumora_artifacts_domain
+pub mod caelumora_artifacts_domain::artifact
+pub enum caelumora_artifacts_domain::artifact::ArtifactField
+pub caelumora_artifacts_domain::artifact::ArtifactField::Acl
+pub caelumora_artifacts_domain::artifact::ArtifactField::Owner
+pub caelumora_artifacts_domain::artifact::ArtifactField::Scope
+pub caelumora_artifacts_domain::artifact::ArtifactField::Subject
+pub caelumora_artifacts_domain::artifact::ArtifactField::VersionAcl
+pub caelumora_artifacts_domain::artifact::ArtifactField::VersionChannel
+pub caelumora_artifacts_domain::artifact::ArtifactField::VersionSession
+pub caelumora_artifacts_domain::artifact::ArtifactField::Versions
+impl caelumora_domain::query::field::Field for caelumora_artifacts_domain::artifact::ArtifactField
+pub fn caelumora_artifacts_domain::artifact::ArtifactField::path(self) -> &'static [&'static str]
+impl caelumora_domain::scope::ScopedField for caelumora_artifacts_domain::artifact::ArtifactField
+pub const caelumora_artifacts_domain::artifact::ArtifactField::SCOPE: Self
+pub enum caelumora_artifacts_domain::artifact::ArtifactUpdateEvent
+pub caelumora_artifacts_domain::artifact::ArtifactUpdateEvent::VersionPublished(u32)
+pub enum caelumora_artifacts_domain::artifact::VersionAccess
+pub caelumora_artifacts_domain::artifact::VersionAccess::Handed
+pub caelumora_artifacts_domain::artifact::VersionAccess::Kept
+pub struct caelumora_artifacts_domain::artifact::Artifact
+pub caelumora_artifacts_domain::artifact::Artifact::classification: caelumora_domain::confidentiality::classification::Classification
+pub caelumora_artifacts_domain::artifact::Artifact::created_at: chrono::datetime::DateTime<chrono::offset::utc::Utc>
+pub caelumora_artifacts_domain::artifact::Artifact::description: core::option::Option<caelumora_domain::value::text::Description>
+pub caelumora_artifacts_domain::artifact::Artifact::id: caelumora_artifacts_domain::artifact::ArtifactId
+pub caelumora_artifacts_domain::artifact::Artifact::name: caelumora_domain::value::name::ScopedName
+pub caelumora_artifacts_domain::artifact::Artifact::record: caelumora_domain::store::StoreRecord
+pub caelumora_artifacts_domain::artifact::Artifact::security_attributes: caelumora_domain::security::attributes::SecurityAttributes
+pub caelumora_artifacts_domain::artifact::Artifact::storage: alloc::string::String
+pub caelumora_artifacts_domain::artifact::Artifact::updated_at: chrono::datetime::DateTime<chrono::offset::utc::Utc>
+pub caelumora_artifacts_domain::artifact::Artifact::versions: alloc::vec::Vec<caelumora_artifacts_domain::artifact::ArtifactVersion>
+impl caelumora_artifacts_domain::artifact::Artifact
+pub fn caelumora_artifacts_domain::artifact::Artifact::add_version(&mut self, caelumora_artifacts_domain::artifact::ArtifactVersion) -> u32
+pub fn caelumora_artifacts_domain::artifact::Artifact::grant_reading(&mut self, caelumora_domain::security::attributes::Subject)
+pub fn caelumora_artifacts_domain::artifact::Artifact::latest(&self) -> core::option::Option<&caelumora_artifacts_domain::artifact::ArtifactVersion>
+pub fn caelumora_artifacts_domain::artifact::Artifact::new(caelumora_artifacts_domain::artifact::ArtifactId, caelumora_domain::value::name::ScopedName, impl core::convert::Into<alloc::string::String>, caelumora_domain::confidentiality::classification::Classification, caelumora_domain::actor::ActorId, caelumora_artifacts_domain::artifact::ArtifactVersion) -> Self
+pub fn caelumora_artifacts_domain::artifact::Artifact::project(&self) -> core::option::Option<caelumora_domain::project::ProjectId>
+pub fn caelumora_artifacts_domain::artifact::Artifact::set_acl(&mut self, &[caelumora_domain::security::attributes::AclEntry], caelumora_artifacts_domain::artifact::VersionAccess)
+pub fn caelumora_artifacts_domain::artifact::Artifact::version(&self, u32) -> core::option::Option<&caelumora_artifacts_domain::artifact::ArtifactVersion>
+pub fn caelumora_artifacts_domain::artifact::Artifact::version_attributes(&self, &caelumora_artifacts_domain::artifact::ArtifactVersion) -> caelumora_domain::security::attributes::SecurityAttributes
+impl caelumora_domain::scope::Scoped for caelumora_artifacts_domain::artifact::Artifact
+pub fn caelumora_artifacts_domain::artifact::Artifact::scoped_name(&self) -> caelumora_domain::value::name::ScopedName
+impl caelumora_domain::security::attributes::Secured for caelumora_artifacts_domain::artifact::Artifact
+pub fn caelumora_artifacts_domain::artifact::Artifact::access_lists(&self) -> impl core::iter::traits::iterator::Iterator<Item = &[caelumora_domain::security::attributes::AclEntry]>
+pub fn caelumora_artifacts_domain::artifact::Artifact::security_attributes(&self) -> &caelumora_domain::security::attributes::SecurityAttributes
+impl caelumora_domain::security::attributes::SecuredMut for caelumora_artifacts_domain::artifact::Artifact
+pub fn caelumora_artifacts_domain::artifact::Artifact::access_lists_mut(&mut self) -> impl core::iter::traits::iterator::Iterator<Item = &mut alloc::vec::Vec<caelumora_domain::security::attributes::AclEntry>>
+pub fn caelumora_artifacts_domain::artifact::Artifact::security_attributes_mut(&mut self) -> &mut caelumora_domain::security::attributes::SecurityAttributes
+impl caelumora_domain::store::Stored for caelumora_artifacts_domain::artifact::Artifact
+pub type caelumora_artifacts_domain::artifact::Artifact::Field = caelumora_artifacts_domain::artifact::ArtifactField
+pub type caelumora_artifacts_domain::artifact::Artifact::Id = caelumora_artifacts_domain::artifact::ArtifactId
+pub type caelumora_artifacts_domain::artifact::Artifact::Parent = caelumora_domain::store::NoEntity
+pub const caelumora_artifacts_domain::artifact::Artifact::KIND: caelumora_domain::store::EntityKind
+pub fn caelumora_artifacts_domain::artifact::Artifact::address(&self) -> caelumora_artifacts_domain::artifact::ArtifactId
+pub fn caelumora_artifacts_domain::artifact::Artifact::classification(&self) -> core::option::Option<&caelumora_domain::confidentiality::classification::Classification>
+pub fn caelumora_artifacts_domain::artifact::Artifact::id(&self) -> caelumora_artifacts_domain::artifact::ArtifactId
+pub fn caelumora_artifacts_domain::artifact::Artifact::part_announced(&self, &caelumora_domain::event::EntityChange) -> core::option::Option<caelumora_domain::security::attributes::SecurityAttributes>
+pub fn caelumora_artifacts_domain::artifact::Artifact::record(&self) -> &caelumora_domain::store::StoreRecord
+pub fn caelumora_artifacts_domain::artifact::Artifact::record_mut(&mut self) -> &mut caelumora_domain::store::StoreRecord
+pub fn caelumora_artifacts_domain::artifact::Artifact::touch(&mut self, chrono::datetime::DateTime<chrono::offset::utc::Utc>)
+pub fn caelumora_artifacts_domain::artifact::Artifact::unique_name(&self) -> core::option::Option<caelumora_domain::value::name::ScopedName>
+pub fn caelumora_artifacts_domain::artifact::Artifact::validate(&self) -> core::result::Result<(), alloc::string::String>
+impl caelumora_domain::value::text::Described for caelumora_artifacts_domain::artifact::Artifact
+pub fn caelumora_artifacts_domain::artifact::Artifact::describe(&mut self, core::option::Option<caelumora_domain::value::text::Description>) -> core::result::Result<(), caelumora_domain::value::ValueError>
+pub struct caelumora_artifacts_domain::artifact::ArtifactId(pub uuid::Uuid)
+impl caelumora_artifacts_domain::artifact::ArtifactId
+pub fn caelumora_artifacts_domain::artifact::ArtifactId::new() -> Self
+impl core::convert::From<caelumora_artifacts_domain::artifact::ArtifactId> for caelumora_domain::query::field::FieldValue
+pub fn caelumora_domain::query::field::FieldValue::from(caelumora_artifacts_domain::artifact::ArtifactId) -> Self
+impl core::convert::From<caelumora_artifacts_domain::artifact::ArtifactId> for uuid::Uuid
+pub fn uuid::Uuid::from(caelumora_artifacts_domain::artifact::ArtifactId) -> Self
+impl core::convert::From<uuid::Uuid> for caelumora_artifacts_domain::artifact::ArtifactId
+pub fn caelumora_artifacts_domain::artifact::ArtifactId::from(uuid::Uuid) -> Self
+impl core::fmt::Display for caelumora_artifacts_domain::artifact::ArtifactId
+pub fn caelumora_artifacts_domain::artifact::ArtifactId::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::str::traits::FromStr for caelumora_artifacts_domain::artifact::ArtifactId
+pub type caelumora_artifacts_domain::artifact::ArtifactId::Err = uuid::error::Error
+pub fn caelumora_artifacts_domain::artifact::ArtifactId::from_str(&str) -> core::result::Result<Self, Self::Err>
+pub struct caelumora_artifacts_domain::artifact::ArtifactSnapshot
+pub caelumora_artifacts_domain::artifact::ArtifactSnapshot::access: alloc::vec::Vec<caelumora_domain::snapshot::AccessSnapshot>
+pub caelumora_artifacts_domain::artifact::ArtifactSnapshot::artifact: caelumora_artifacts_domain::artifact::Artifact
+pub caelumora_artifacts_domain::artifact::ArtifactSnapshot::can_change: bool
+pub caelumora_artifacts_domain::artifact::ArtifactSnapshot::can_write: bool
+pub caelumora_artifacts_domain::artifact::ArtifactSnapshot::publications: alloc::collections::btree::map::BTreeMap<u32, caelumora_artifacts_domain::artifact::PublicationSnapshot>
+pub caelumora_artifacts_domain::artifact::ArtifactSnapshot::version_access: alloc::collections::btree::map::BTreeMap<u32, alloc::vec::Vec<caelumora_domain::snapshot::AccessSnapshot>>
+impl core::convert::From<caelumora_artifacts_domain::artifact::ArtifactSnapshot> for caelumora_artifacts_domain::wire::ArtifactResponse
+pub fn caelumora_artifacts_domain::wire::ArtifactResponse::from(caelumora_artifacts_domain::artifact::ArtifactSnapshot) -> Self
+pub struct caelumora_artifacts_domain::artifact::ArtifactVersion
+pub caelumora_artifacts_domain::artifact::ArtifactVersion::acl: alloc::vec::Vec<caelumora_domain::security::attributes::AclEntry>
+pub caelumora_artifacts_domain::artifact::ArtifactVersion::channel_id: caelumora_domain::channel::ChannelId
+pub caelumora_artifacts_domain::artifact::ArtifactVersion::content: caelumora_domain::content::ContentId
+pub caelumora_artifacts_domain::artifact::ArtifactVersion::description: core::option::Option<caelumora_domain::value::text::Description>
+pub caelumora_artifacts_domain::artifact::ArtifactVersion::digest: caelumora_domain::digest::Digest
+pub caelumora_artifacts_domain::artifact::ArtifactVersion::media_type: core::option::Option<alloc::string::String>
+pub caelumora_artifacts_domain::artifact::ArtifactVersion::number: u32
+pub caelumora_artifacts_domain::artifact::ArtifactVersion::published_at: chrono::datetime::DateTime<chrono::offset::utc::Utc>
+pub caelumora_artifacts_domain::artifact::ArtifactVersion::published_by: caelumora_domain::actor::ActorId
+pub caelumora_artifacts_domain::artifact::ArtifactVersion::session_id: caelumora_domain::session::SessionId
+pub caelumora_artifacts_domain::artifact::ArtifactVersion::size: u64
+impl caelumora_artifacts_domain::artifact::ArtifactVersion
+pub fn caelumora_artifacts_domain::artifact::ArtifactVersion::grant_reading(&mut self, caelumora_domain::security::attributes::Subject)
+pub struct caelumora_artifacts_domain::artifact::PublicationSnapshot
+pub caelumora_artifacts_domain::artifact::PublicationSnapshot::channel_name: alloc::string::String
+pub caelumora_artifacts_domain::artifact::PublicationSnapshot::published_by: core::option::Option<alloc::string::String>
+pub caelumora_artifacts_domain::artifact::PublicationSnapshot::session_name: alloc::string::String
+pub mod caelumora_artifacts_domain::extension
+pub enum caelumora_artifacts_domain::extension::ArtifactError
+pub caelumora_artifacts_domain::extension::ArtifactError::ClassifiedOtherwise(alloc::string::String)
+pub caelumora_artifacts_domain::extension::ArtifactError::Content(caelumora_api::error::ContentError)
+pub caelumora_artifacts_domain::extension::ArtifactError::Invalid(caelumora_domain::value::ValueError)
+pub caelumora_artifacts_domain::extension::ArtifactError::InvalidScope
+pub caelumora_artifacts_domain::extension::ArtifactError::NotConfigured
+pub caelumora_artifacts_domain::extension::ArtifactError::NotFound(caelumora_artifacts_domain::artifact::ArtifactId)
+pub caelumora_artifacts_domain::extension::ArtifactError::NotJoined
+pub caelumora_artifacts_domain::extension::ArtifactError::StorageGone(caelumora_factory::error::StorageGone)
+pub caelumora_artifacts_domain::extension::ArtifactError::StorageNotCleared(alloc::string::String)
+pub caelumora_artifacts_domain::extension::ArtifactError::Store(caelumora_domain::store::StoreError)
+pub caelumora_artifacts_domain::extension::ArtifactError::VersionNotFound
+pub caelumora_artifacts_domain::extension::ArtifactError::VersionNotFound::artifact: caelumora_artifacts_domain::artifact::ArtifactId
+pub caelumora_artifacts_domain::extension::ArtifactError::VersionNotFound::version: u32
+impl core::convert::From<caelumora_domain::store::StoreError> for caelumora_artifacts_domain::extension::ArtifactError
+pub fn caelumora_artifacts_domain::extension::ArtifactError::from(caelumora_domain::store::StoreError) -> Self
+pub trait caelumora_artifacts_domain::extension::ArtifactPublisher: core::marker::Send + core::marker::Sync
+pub fn caelumora_artifacts_domain::extension::ArtifactPublisher::publish<'life0, 'life1, 'life2, 'life3, 'async_trait>(&'life0 self, caelumora_domain::store::Address<caelumora_domain::channel::Channel>, (u64, caelumora_api::content::ByteStream), &'life1 caelumora_domain::confidentiality::classification::Classification, &'life2 caelumora_domain::value::name::ScopedName, core::option::Option<&'life3 str>) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = caelumora_artifacts_domain::extension::ArtifactResult<(caelumora_artifacts_domain::artifact::Artifact, u32)>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait, 'life1: 'async_trait, 'life2: 'async_trait, 'life3: 'async_trait
+pub type caelumora_artifacts_domain::extension::ArtifactResult<T> = core::result::Result<T, caelumora_artifacts_domain::extension::ArtifactError>
+pub mod caelumora_artifacts_domain::wire
+pub struct caelumora_artifacts_domain::wire::ArtifactResponse
+pub caelumora_artifacts_domain::wire::ArtifactResponse::access: alloc::vec::Vec<caelumora_rest_api::access::AccessEntry>
+pub caelumora_artifacts_domain::wire::ArtifactResponse::can_change: bool
+pub caelumora_artifacts_domain::wire::ArtifactResponse::can_write: bool
+pub caelumora_artifacts_domain::wire::ArtifactResponse::classification: caelumora_domain::confidentiality::classification::Classification
+pub caelumora_artifacts_domain::wire::ArtifactResponse::description: core::option::Option<caelumora_domain::value::text::Description>
+pub caelumora_artifacts_domain::wire::ArtifactResponse::id: caelumora_artifacts_domain::artifact::ArtifactId
+pub caelumora_artifacts_domain::wire::ArtifactResponse::name: alloc::string::String
+pub caelumora_artifacts_domain::wire::ArtifactResponse::project_id: core::option::Option<caelumora_domain::project::ProjectId>
+pub caelumora_artifacts_domain::wire::ArtifactResponse::versions: alloc::vec::Vec<caelumora_artifacts_domain::wire::ArtifactVersionResponse>
+impl core::convert::From<caelumora_artifacts_domain::artifact::ArtifactSnapshot> for caelumora_artifacts_domain::wire::ArtifactResponse
+pub fn caelumora_artifacts_domain::wire::ArtifactResponse::from(caelumora_artifacts_domain::artifact::ArtifactSnapshot) -> Self
+pub struct caelumora_artifacts_domain::wire::ArtifactVersionResponse
+pub caelumora_artifacts_domain::wire::ArtifactVersionResponse::access: alloc::vec::Vec<caelumora_rest_api::access::AccessEntry>
+pub caelumora_artifacts_domain::wire::ArtifactVersionResponse::channel_id: caelumora_domain::channel::ChannelId
+pub caelumora_artifacts_domain::wire::ArtifactVersionResponse::channel_name: core::option::Option<alloc::string::String>
+pub caelumora_artifacts_domain::wire::ArtifactVersionResponse::description: core::option::Option<caelumora_domain::value::text::Description>
+pub caelumora_artifacts_domain::wire::ArtifactVersionResponse::digest: caelumora_domain::digest::Digest
+pub caelumora_artifacts_domain::wire::ArtifactVersionResponse::media_type: core::option::Option<alloc::string::String>
+pub caelumora_artifacts_domain::wire::ArtifactVersionResponse::number: u32
+pub caelumora_artifacts_domain::wire::ArtifactVersionResponse::published_at: chrono::datetime::DateTime<chrono::offset::utc::Utc>
+pub caelumora_artifacts_domain::wire::ArtifactVersionResponse::published_by: caelumora_domain::actor::ActorId
+pub caelumora_artifacts_domain::wire::ArtifactVersionResponse::published_by_name: core::option::Option<alloc::string::String>
+pub caelumora_artifacts_domain::wire::ArtifactVersionResponse::session_id: caelumora_domain::session::SessionId
+pub caelumora_artifacts_domain::wire::ArtifactVersionResponse::session_name: core::option::Option<alloc::string::String>
+pub caelumora_artifacts_domain::wire::ArtifactVersionResponse::size: u64
+pub struct caelumora_artifacts_domain::wire::ShareOptions
+pub caelumora_artifacts_domain::wire::ShareOptions::versions: bool
+pub const caelumora_artifacts_domain::ARTIFACTS: &str

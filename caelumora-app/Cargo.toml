@@ -26,7 +26,9 @@ caelumora-rest-server.workspace = true
 caelumora-skills.workspace = true
 caelumora-skills-agent.workspace = true
 caelumora-skills-rest.workspace = true
-caelumora-artifacts = { workspace = true, default-features = true }
+caelumora-artifacts.workspace = true
+caelumora-artifacts-agent.workspace = true
+caelumora-artifacts-rest.workspace = true
 caelumora-memory = { workspace = true, default-features = true }
 caelumora-notes.workspace = true
 caelumora-notes-agent.workspace = true
