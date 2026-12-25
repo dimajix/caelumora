@@ -13,7 +13,7 @@ use caelumora_domain::config::{parse_yaml, unread_fields};
 use caelumora_domain::store::{StoreResult, StoreResultExt, Stored};
 use caelumora_domain::template::SessionTemplate;
 use caelumora_domain::value::name::ScopedName;
-use caelumora_factory::{Origin, Registrations};
+use caelumora_factory::{Registrar, Registrations};
 use caelumora_security::confidentiality::ConfidentialityPolicy;
 use caelumora_security::SecurityContext;
 use caelumora_store::{EntityStore, EntityStores};
@@ -33,12 +33,12 @@ use tracing::{info, warn};
 /// `RegisteredTwice` if two plugins bring a section of one name, naming both: which of them seeded
 /// it would depend on the order the plugins are listed in.
 pub fn sections(
-    collected: Vec<(Origin, Arc<dyn SeedSection>)>,
+    collected: Vec<(Registrar, Arc<dyn SeedSection>)>,
 ) -> Result<BTreeMap<String, Arc<dyn SeedSection>>, RegisteredTwice> {
     let mut sections =
         Registrations::new(|name: &String| format!("The section '{name}' of the seed"));
-    for (origin, section) in collected {
-        sections.insert(section.name().to_string(), section, origin)?;
+    for (registrar, section) in collected {
+        sections.insert(section.name().to_string(), section, registrar)?;
     }
     Ok(sections.into_iter().collect())
 }

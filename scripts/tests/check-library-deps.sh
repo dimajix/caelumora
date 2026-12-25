@@ -1,7 +1,9 @@
 #!/bin/sh
-# Tests `scripts/check-library-deps.sh` against a `cargo` that fails: the check fails too, and does
-# not pass on the empty lists a failed `cargo tree` leaves. Silent where it passes, it prints what
-# the check did otherwise, and fails.
+# Tests `scripts/check-library-deps.sh` against a `cargo` of its own: one that fails, which fails
+# the check too, as it does not pass on the empty lists a failed `cargo tree` leaves; and one whose
+# tree of each crate is that crate alone but for the microkernel, which links what `LINKS` names:
+# the factory passes, the kernel fails. Silent where it passes, it prints what the check did
+# otherwise, and fails.
 #
 #   scripts/tests/check-library-deps.sh
 set -eu
@@ -9,12 +11,40 @@ set -eu
 check=$(cd "$(dirname "$0")/.." && pwd -P)/check-library-deps.sh
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
+
+# Fails unless the check run with `cargo` of `$work` ended with the status `$1`, as `$2` says, and
+# its report holds the line `$3`, where one is given.
+expect() {
+    status=0
+    PATH="$work:$PATH" "$check" >"$work/reported" 2>&1 || status=$?
+    if [ "$status" -ne "$1" ] || { [ -n "${3-}" ] && ! grep -qxF "$3" "$work/reported"; }; then
+        echo "$2: the check ended with $status, reported:" >&2
+        cat "$work/reported" >&2
+        exit 1
+    fi
+}
+
 printf '#!/bin/sh\necho "cargo fails" >&2\nexit 1\n' >"$work/cargo"
 chmod +x "$work/cargo"
-status=0
-PATH="$work:$PATH" "$check" >"$work/reported" 2>&1 || status=$?
-if [ "$status" -eq 0 ]; then
-    echo "a failing cargo tree: the check passed, reported:" >&2
-    cat "$work/reported" >&2
-    exit 1
+expect 1 "a failing cargo tree"
+
+cat >"$work/cargo" <<'EOF'
+#!/bin/sh
+while [ $# -gt 0 ]; do
+    if [ "$1" = -p ]; then
+        crate=$2
+    fi
+    shift
+done
+echo "$crate v0.1.0"
+if [ "$crate" = caelumora-microkernel ]; then
+    for each in $LINKS; do
+        echo "$each v0.1.0"
+    done
 fi
+EOF
+export LINKS=caelumora-factory
+expect 0 "the microkernel linking the factory"
+LINKS=caelumora-kernel
+expect 1 "the microkernel linking the kernel" \
+    "check-library-deps.sh: caelumora-microkernel depends on a crate of Caelumora but the factory"

@@ -76,7 +76,7 @@ fn made(wiring: &Wiring<'_>) -> Result<Provided, WiringError> {
     let controllers = Arc::new(LiveRegistry::default());
     let states = persistence.state_store();
     let collected = wiring.collected::<dyn Dependent<Agent>>()?;
-    let dependents = collected.into_iter().map(|dependent| dependent.value).collect();
+    let dependents = collected.into_iter().map(|(_, dependent)| dependent).collect();
     let holders: Arc<dyn ScopeHolders> = Arc::new(wiring.binding::<dyn ScopeHolders>()?);
     let policy = Arc::clone(&access_policy);
     let lifecycle =

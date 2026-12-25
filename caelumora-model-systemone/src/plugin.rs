@@ -30,9 +30,9 @@ impl Plugin for SystemOneModelPlugin {
 impl BackendFactories<dyn DecisionModelBackend> for SystemOneModelPlugin {
     fn register(
         &self,
-        origin: &str,
+        registrar: &str,
         backends: &mut Backends<dyn DecisionModelBackend>,
     ) -> Result<(), RegisteredTwice> {
-        model::register_backend(origin, backends)
+        model::register_backend(registrar, backends)
     }
 }

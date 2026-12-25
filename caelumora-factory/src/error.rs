@@ -27,8 +27,7 @@ pub struct StorageGone(pub String);
 
 /// A registration under a key that is taken: of a component kind, a single, a service, a section or
 /// a backend. The first is kept, so that what a program is built of does not depend on the order
-/// its plugins and libraries register in. Its message names what was
-/// registered and who registered it each time.
+/// its plugins register in. Its message names what was registered and who registered it each time.
 #[derive(Debug, thiserror::Error)]
 #[error("{what} is registered by {first} and again by {again}")]
 pub struct RegisteredTwice {

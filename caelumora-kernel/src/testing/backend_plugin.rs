@@ -5,7 +5,7 @@ use caelumora_factory::{BackendFactories, Backends};
 use caelumora_microkernel::{Plugin, PluginBuilder, Reach, ServiceDecl, WiringError};
 use std::sync::Arc;
 
-/// How a `BackendPlugin` registers its backends of `T`, under the origin it is given.
+/// How a `BackendPlugin` registers its backends of `T`, as the registrar it is given.
 type Registration<T> = dyn Fn(&str, &mut Backends<T>) -> Result<(), RegisteredTwice> + Send + Sync;
 
 /// Brings the backends of `T` that `register` registers, by one service of its `name`.
@@ -37,7 +37,7 @@ impl<T: ?Sized + 'static> Plugin for BackendPlugin<T> {
 }
 
 impl<T: ?Sized + 'static> BackendFactories<T> for BackendPlugin<T> {
-    fn register(&self, origin: &str, backends: &mut Backends<T>) -> Result<(), RegisteredTwice> {
-        (self.register)(origin, backends)
+    fn register(&self, registrar: &str, backends: &mut Backends<T>) -> Result<(), RegisteredTwice> {
+        (self.register)(registrar, backends)
     }
 }

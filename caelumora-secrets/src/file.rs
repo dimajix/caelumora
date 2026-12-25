@@ -35,10 +35,10 @@ impl Params for FileSecretConfig {}
 /// # Errors
 /// `RegisteredTwice` if what it registers is registered already.
 pub(super) fn register_backend(
-    origin: &str,
+    registrar: &str,
     backends: &mut Backends<dyn SecretBackend>,
 ) -> Result<(), RegisteredTwice> {
-    backends.register(origin, "file", |_, config: FileSecretConfig, _| {
+    backends.register(registrar, "file", |_, config: FileSecretConfig, _| {
         Ok(Arc::new(FileSecretBackend::new(config.path)))
     })
 }

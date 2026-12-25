@@ -929,6 +929,7 @@ name = "caelumora-microkernel"
 version = "0.1.0"
 dependencies = [
  "async-trait",
+ "caelumora-factory",
  "serde",
  "serde_json",
  "thiserror",

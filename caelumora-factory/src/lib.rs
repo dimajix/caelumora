@@ -4,7 +4,7 @@
 //! A made thing takes parameters, read and checked (`Params`), and the services it is made with,
 //! found by their type (`TypeMap`, `service_of`). The backends of a service are registered and
 //! made (`Backends`). The components are declared, configured, registered and built as a graph
-//! (`component`). What is registered is kept with who registered it (`Registrations`, `Origin`).
+//! (`component`). What is registered is kept with who registered it (`Registrations`, `Registrar`).
 //! Beside them lie the errors of making, registering and finding one (`FactoryError`,
 //! `BackendError`, `RegisteredTwice`, `StorageGone`).
 //!
@@ -24,5 +24,5 @@ pub use backend::{
 };
 pub use error::{FactoryError, FactoryResult, RegisteredTwice, StorageGone};
 pub use params::{NoParams, Params};
-pub use registration::{Origin, Registrations};
+pub use registration::{Registrar, Registrations};
 pub use service::service_of;

@@ -2,8 +2,8 @@
 //! them.
 //!
 //! It knows services, interfaces, trust, roles and the sections of the configuration, never a
-//! subject: it links no crate of the workspace. A program starts in three steps, each a type that
-//! offers the next alone:
+//! subject: it links the factory alone, for who registered what a service collects (`Registrar`). A
+//! program starts in three steps, each a type that offers the next alone:
 //!
 //! 1. A `MicrokernelBuilder`, made of the sections of the configuration of each trust (`Sections`),
 //!    lists the plugins, each of the platform or of the agent side, which register their services
@@ -33,4 +33,4 @@ pub use opening::Opens;
 pub use plugin::{Plugin, PluginBuilder, ServiceDecl};
 pub use reach::{Reach, Role, Trust};
 pub use section::Sections;
-pub use wiring::{Binding, Contribution, Provided, Wiring};
+pub use wiring::{Binding, Provided, Wiring};

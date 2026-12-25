@@ -101,10 +101,10 @@ impl ImageModelBackend for ComfyUiModel {
 /// # Errors
 /// `RegisteredTwice` if what it registers is registered already.
 pub(crate) fn register_backend(
-    origin: &str,
+    registrar: &str,
     backends: &mut Backends<dyn ImageModelBackend>,
 ) -> Result<(), RegisteredTwice> {
-    backends.register::<ComfyUiModelConfig, _>(origin, COMFYUI_BACKEND, |name, params, _| {
+    backends.register::<ComfyUiModelConfig, _>(registrar, COMFYUI_BACKEND, |name, params, _| {
         let workflow = Workflow::read(&params.workflow)
             .map_err(|e| FactoryError::InvalidParams(format!("'workflow': {e}")))?;
         Ok(Arc::new(ComfyUiModel {

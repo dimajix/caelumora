@@ -23,10 +23,10 @@ impl EnvSecretBackend {
 /// # Errors
 /// `RegisteredTwice` if what it registers is registered already.
 pub(super) fn register_backend(
-    origin: &str,
+    registrar: &str,
     backends: &mut Backends<dyn SecretBackend>,
 ) -> Result<(), RegisteredTwice> {
-    backends.register(origin, "env", |_, _: NoParams, _| Ok(Arc::new(EnvSecretBackend::new())))
+    backends.register(registrar, "env", |_, _: NoParams, _| Ok(Arc::new(EnvSecretBackend::new())))
 }
 
 #[async_trait]

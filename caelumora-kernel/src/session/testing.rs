@@ -276,11 +276,11 @@ impl caelumora_microkernel::Plugin for SharedStore {
 impl BackendFactories<dyn SessionLocks> for SharedStore {
     fn register(
         &self,
-        origin: &str,
+        registrar: &str,
         backends: &mut Backends<dyn SessionLocks>,
     ) -> Result<(), RegisteredTwice> {
         let locks = Arc::clone(&self.locks);
-        backends.register(origin, SHARED, move |_, _: NoParams, _| {
+        backends.register(registrar, SHARED, move |_, _: NoParams, _| {
             Ok(Arc::<SharedLocks>::clone(&locks))
         })
     }
@@ -289,10 +289,10 @@ impl BackendFactories<dyn SessionLocks> for SharedStore {
 impl BackendFactories<dyn StoreDirectories> for SharedStore {
     fn register(
         &self,
-        origin: &str,
+        registrar: &str,
         backends: &mut Backends<dyn StoreDirectories>,
     ) -> Result<(), RegisteredTwice> {
-        backends.register(origin, SHARED, |_, _: NoParams, _| Ok(Arc::new(HomeLikeDirectories)))
+        backends.register(registrar, SHARED, |_, _: NoParams, _| Ok(Arc::new(HomeLikeDirectories)))
     }
 }
 

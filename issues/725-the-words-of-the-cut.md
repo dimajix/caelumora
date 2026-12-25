@@ -102,3 +102,20 @@ The words, as proposed (to be settled in the work, each with its glossary entry)
   [727](727-the-kernels-plugins-into-plugins-of-the-microkernel.md): the derivation of the
   `Registrar` by the microkernel, which links the factory and not the other way round
   (*Considerations*, "Who registered, derived once").
+- 2026-12-25 — The plan of the first part approved by the maintainer, in three steps: the
+  `Registrar`, the names of the agent side, the words in the documents; the crate graph by trust
+  follows after issue [728](728-the-subjects-on-both-sides-into-a-crate-per-boundary.md). Decided
+  with it: a type of a crate of the agent side alone is named `…Plugin`, its module `plugin.rs`
+  (`WebToolPlugin`, `ProgramPlugin`); in the four crates on both sides `…AgentPlugin`, its module
+  `agent_plugin.rs`, its services `<subject>_agent`. `LibraryComponents` becomes
+  `ComponentRegistration`. A message names a plugin of the agent side "the plugin X of the agent
+  side". The features `kernel` and `library` keep their names until 728 removes them, and the key
+  `libraries` of the configuration until issue [696](696-the-kernel-dissolved-into-services.md).
+- 2026-12-25 — Step 1: the factory's `Origin` is the `Registrar` (`Kernel`, `Platform`,
+  `AgentSide`, `Test`; `is_agent_side` for `is_library`, `Registrations::registrar_of` for
+  `origin_of`), and what registers a backend names its registrar so too. The microkernel links the
+  factory and hands what a service collects as `(Registrar, Arc<I>)`; `Contribution`, the kernel's
+  `with_origins` and its module `backend` (`brought`) are gone, and each collector of backends hands
+  `wiring.collected()` to `Backends::collect` as it is. `scripts/check-library-deps.sh` lets the
+  microkernel link the factory, its checks of what a crate may link made one (`links_only`).
+  Messages that named "the library X" name "the plugin X of the agent side".

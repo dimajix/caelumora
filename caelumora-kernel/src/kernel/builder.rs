@@ -9,7 +9,6 @@
 use super::directories::WorkDirectories;
 use super::extension::{Extensions, WorkExtensions};
 use super::Kernel;
-use crate::backend::brought;
 use crate::component::{ComponentFactories, ComponentRegistry};
 use crate::dependent::{SessionChannels, States};
 use crate::lock;
@@ -53,11 +52,10 @@ use caelumora_entity::dependent::Dependent;
 use caelumora_entity::lifecycle::Lifecycle;
 use caelumora_entity::scoped::{HeldKind, ScopeHolders, ScopedEntities};
 use caelumora_events::bus::EventBus;
-use caelumora_factory::NamedBackends;
-use caelumora_factory::{Origin, Registrations};
+use caelumora_factory::{BackendFactories, Backends, NamedBackends, Registrar, Registrations};
 use caelumora_groups::{GroupManager, ParticipantGroups};
 use caelumora_locks::{ProcedureExecutor, SessionLeases};
-use caelumora_microkernel::{Trust, Wiring, WiringError};
+use caelumora_microkernel::Wiring;
 use caelumora_projects::{OwnProject, ProjectManager};
 use caelumora_secrets::SecretManager;
 use caelumora_security::Policies;
@@ -229,7 +227,9 @@ impl KernelBuilder {
             .with(Arc::clone(&secret_manager));
         // What goes with the entity store, of its configuration, where its type has it.
         let entity_store = &config.persistence.entity_store;
-        let beside = brought::<dyn StoreDirectories>(wiring)?;
+        let plugins = wiring.collected::<dyn BackendFactories<dyn StoreDirectories>>()?;
+        let mut beside = Backends::new();
+        beside.collect(&plugins).map_err(|e| wiring.failed(e))?;
         let directories = beside
             .knows(&entity_store.kind)
             .then(|| {
@@ -257,32 +257,32 @@ impl KernelBuilder {
             ErasedArc::of(Arc::clone(&attachments)),
         ];
         for service in kernel_services {
-            services.insert(service.key(), service, Origin::Kernel)?;
+            services.insert(service.key(), service, Registrar::Kernel)?;
         }
-        for (origin, offered) in with_origins::<Services>(wiring)? {
+        for (registrar, offered) in wiring.collected::<Services>()? {
             for service in offered.values() {
-                services.insert(service.key(), service.clone(), origin)?;
+                services.insert(service.key(), service.clone(), registrar)?;
             }
         }
         // The kernel's texts and kinds, then what the plugins of the microkernel and the libraries
         // bring, before a test adds its own.
         let mut prompts = PromptCatalogue::new();
         prompts.add(KERNEL, KERNEL_PROMPTS)?;
-        prompts.collect(&with_origins::<NamespaceTexts>(wiring)?)?;
+        prompts.collect(&wiring.collected::<NamespaceTexts>()?)?;
         let mut component_registry = ComponentRegistry::default();
         session::register_all(&mut component_registry)?;
-        component_registry.collect(&with_origins::<dyn ComponentFactories>(wiring)?)?;
+        component_registry.collect(&wiring.collected::<dyn ComponentFactories>()?)?;
         let mut agent_kinds = AgentKinds::default();
-        for (origin, kind) in with_origins::<AgentKind>(wiring)? {
-            agent_kinds.register(kind, origin)?;
+        for (registrar, kind) in wiring.collected::<AgentKind>()? {
+            agent_kinds.register(kind, registrar)?;
         }
         let mut extensions = Self::kernel_extensions(directories)?;
-        extensions.collect(&with_origins::<WorkExtensions>(wiring)?)?;
+        extensions.collect(&wiring.collected::<WorkExtensions>()?)?;
         let held = wiring.collected::<dyn HeldKind>()?;
-        let held = held.into_iter().map(|held| held.value).collect();
-        let seed_sections = seed::sections(with_origins::<dyn SeedSection>(wiring)?)?;
+        let held = held.into_iter().map(|(_, held)| held).collect();
+        let seed_sections = seed::sections(wiring.collected::<dyn SeedSection>()?)?;
         let channel_dependents = wiring.collected::<dyn Dependent<Channel>>()?;
-        let channel_dependents = channel_dependents.into_iter().map(|each| each.value).collect();
+        let channel_dependents = channel_dependents.into_iter().map(|(_, each)| each).collect();
         Ok(Self {
             persistence,
             procedures,
@@ -329,7 +329,7 @@ impl KernelBuilder {
     /// a reader bound also where there is none, which is offered nowhere then.
     fn kernel_extensions(directories: Option<Arc<dyn StoreDirectories>>) -> Result<Extensions> {
         let mut extensions = Extensions::default();
-        let kernel = Origin::Kernel;
+        let kernel = Registrar::Kernel;
         extensions.insert::<dyn StoreDirectoriesReader, _, _>(
             Face::Reader,
             kernel,
@@ -387,7 +387,7 @@ impl KernelBuilder {
         service: Arc<T>,
     ) -> Result<(), RegisteredTwice> {
         let service = ErasedArc::of(service);
-        self.services.insert(service.key(), service, Origin::Kernel)
+        self.services.insert(service.key(), service, Registrar::Kernel)
     }
 
     /// The lifecycle of the documents of a kernel's kind in `store`, asked by the kernel's policy
@@ -485,7 +485,7 @@ impl KernelBuilder {
         let needless = CommandExecutor::LIBRARY_FACETS;
         self.component_registry.keeps_libraries_to_their_side(&asked, needless, |service| {
             service.id == texts.id
-                || self.services.origin_of(service).is_some_and(Origin::is_library)
+                || self.services.registrar_of(service).is_some_and(Registrar::is_agent_side)
         })
     }
 
@@ -636,7 +636,7 @@ impl KernelBuilder {
 /// component kinds of their own, such as stand-ins of a model.
 #[cfg(any(test, feature = "test-support"))]
 impl KernelBuilder {
-    /// Registers the component kinds of a test with `register`, as the test's (`Origin::Test`);
+    /// Registers the component kinds of a test with `register`, as the test's (`Registrar::Test`);
     /// what is registered after it is the kernel's again.
     ///
     /// # Errors
@@ -647,22 +647,6 @@ impl KernelBuilder {
     ) -> Result<(), RegisteredTwice> {
         self.component_registry.register_as_test(register)
     }
-}
-
-/// What the services bring to the extension point `I` the kernel collects, in the order their
-/// plugins were listed, each with whom brought it: a plugin of the platform, or a library.
-///
-/// # Errors
-/// `Uncollected` if `wiring` is not of a service that declares it collects `I`.
-fn with_origins<I: ?Sized + Send + Sync + 'static>(
-    wiring: &Wiring<'_>,
-) -> Result<Vec<(Origin, Arc<I>)>, WiringError> {
-    let origin = |plugin, trust| match trust {
-        Trust::Platform => Origin::Plugin(plugin),
-        Trust::AgentSide => Origin::Library(plugin),
-    };
-    let collected = wiring.collected::<I>()?;
-    Ok(collected.into_iter().map(|each| (origin(each.plugin, each.trust), each.value)).collect())
 }
 
 #[cfg(test)]
@@ -678,8 +662,7 @@ mod tests {
     use caelumora_domain::agent::PersonalityKind;
     use caelumora_domain::command::HELP_KIND;
     use caelumora_domain::prompt_catalogue::PromptVariant;
-    use caelumora_factory::BackendFactories;
-    use caelumora_microkernel::{PluginBuilder, Reach, ServiceDecl};
+    use caelumora_microkernel::{PluginBuilder, Reach, ServiceDecl, WiringError};
     use caelumora_security::{AccessPolicy, AllowAllPolicy};
     use caelumora_store::PersistenceBackend;
     use serde_json::Value;
@@ -758,9 +741,15 @@ mod tests {
                         kind.provides::<dyn FunctionProvider>().needs::<dyn LanguageModelClient>()
                     })
                 }),
-                "needs LanguageModelClient",
+                "The component kind 'brought' of the plugin brings of the agent side provides \
+                 FunctionProvider, which the kernel builds in its own name, and needs \
+                 LanguageModelClient, which would be built so with it",
             ),
-            (Brings(|c| brought(c, |kind| kind.provides::<dyn Moderator>())), "provides Moderator"),
+            (
+                Brings(|c| brought(c, |kind| kind.provides::<dyn Moderator>())),
+                "The component kind 'brought' of the plugin brings of the agent side provides \
+                 Moderator, which the kernel builds in its own name",
+            ),
             (
                 Brings(|c| brought(c, |kind| kind.provides::<dyn ResponderPolicy>())),
                 "provides ResponderPolicy",
@@ -769,7 +758,11 @@ mod tests {
                 Brings(|c| brought(c, |kind| kind.provides::<dyn CommandProvider>())),
                 "provides CommandProvider",
             ),
-            (Brings(|c| brought(c, |kind| kind.uses::<dyn AccessPolicy>())), "uses AccessPolicy"),
+            (
+                Brings(|c| brought(c, |kind| kind.uses::<dyn AccessPolicy>())),
+                "The component kind 'brought' of the plugin brings of the agent side uses \
+                 AccessPolicy, a service of the kernel",
+            ),
             (
                 Brings(|c| {
                     let kind = ComponentKind::new("brought").uses::<SecretManager>();
@@ -779,7 +772,7 @@ mod tests {
             ),
             (
                 Brings(|c| c.single::<dyn CommandProvider>(None)),
-                "the library brings declares CommandProvider a single",
+                "the plugin brings of the agent side declares CommandProvider a single",
             ),
         ];
         for (brings, what) in refusing {
@@ -820,8 +813,8 @@ mod tests {
             .expect_err("the kernel's policy stays");
         assert!(
             format!("{refused:#}").contains(
-                "The service AccessPolicy is registered by the kernel and again by the library \
-                 replaces"
+                "The service AccessPolicy is registered by the kernel and again by the plugin \
+                 replaces of the agent side"
             ),
             "{refused:#}"
         );
@@ -872,12 +865,12 @@ mod tests {
             (
                 |c| c.register(ComponentKind::new("twice"), |_, _| unreachable!()),
                 "The component kind 'twice' is registered by the plugin registers and again by \
-                 the library again",
+                 the plugin again of the agent side",
             ),
             (
                 |c| c.single::<dyn Twice>(None),
-                "The single Twice is registered by the plugin registers and again by the library \
-                 again",
+                "The single Twice is registered by the plugin registers and again by the plugin \
+                 again of the agent side",
             ),
         ];
         for (again, what) in refusing {
@@ -949,8 +942,8 @@ mod tests {
             .expect_err("registered twice");
         assert_eq!(
             format!("{refused:#}"),
-            "The kind of agent Internal is registered by the library first and again by the \
-             library second",
+            "The kind of agent Internal is registered by the plugin first of the agent side and \
+             again by the plugin second of the agent side",
             "{refused:#}"
         );
         let platform = vec![Arc::new(Kind("platform")) as _];

@@ -4,7 +4,7 @@
 use crate::{local, ContentStorage};
 use caelumora_domain::config::ContentConfig;
 use caelumora_factory::type_map::TypeMap;
-use caelumora_factory::{BackendFactories, Backends, NamedBackends, Origin, RegisteredTwice};
+use caelumora_factory::{BackendFactories, Backends, NamedBackends, RegisteredTwice};
 use caelumora_microkernel::{
     Plugin, PluginBuilder, Provided, Reach, ServiceDecl, Trust, Wiring, WiringError,
 };
@@ -66,8 +66,6 @@ fn configured(
     config: &ContentConfig,
 ) -> Result<NamedBackends<dyn ContentStorage>, WiringError> {
     let plugins = wiring.collected::<dyn BackendFactories<dyn ContentStorage>>()?;
-    let plugins = plugins.into_iter().map(|each| (Origin::Plugin(each.plugin), each.value));
-    let plugins: Vec<_> = plugins.collect();
     let mut backends = Backends::new();
     register_backends("the content", &mut backends)
         .and_then(|()| backends.collect(&plugins))
@@ -81,12 +79,12 @@ fn configured(
     storages.map_err(|e| wiring.failed(e))
 }
 
-/// Registers the content's own backend with `backends`, `local`, as `origin`.
+/// Registers the content's own backend with `backends`, `local`, as `registrar`.
 fn register_backends(
-    origin: &str,
+    registrar: &str,
     backends: &mut Backends<dyn ContentStorage>,
 ) -> Result<(), RegisteredTwice> {
-    local::register_backend(origin, backends)
+    local::register_backend(registrar, backends)
 }
 
 #[cfg(test)]
@@ -161,10 +159,10 @@ mod tests {
     impl BackendFactories<dyn ContentStorage> for Remote {
         fn register(
             &self,
-            origin: &str,
+            registrar: &str,
             backends: &mut Backends<dyn ContentStorage>,
         ) -> Result<(), RegisteredTwice> {
-            backends.register(origin, self.0, |_, config: RemoteConfig, services| {
+            backends.register(registrar, self.0, |_, config: RemoteConfig, services| {
                 let given = services.get::<dyn AccessPolicy>().is_some()
                     && services.get::<dyn ConfidentialityPolicy>().is_some()
                     && services.get::<SecretManager>().is_some();

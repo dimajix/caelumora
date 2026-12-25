@@ -52,10 +52,10 @@ impl Plugin for HomeStorePlugin {
 impl BackendFactories<dyn PersistenceBackend> for HomeStorePlugin {
     fn register(
         &self,
-        origin: &str,
+        registrar: &str,
         backends: &mut Backends<dyn PersistenceBackend>,
     ) -> Result<(), RegisteredTwice> {
-        backends.register(origin, HOME, |_, config: HomeStoreConfig, _| {
+        backends.register(registrar, HOME, |_, config: HomeStoreConfig, _| {
             let store =
                 HomeStore::new(&config).map_err(|e| FactoryError::InvalidParams(e.to_string()))?;
             Ok(Arc::new(store))
@@ -66,10 +66,10 @@ impl BackendFactories<dyn PersistenceBackend> for HomeStorePlugin {
 impl BackendFactories<dyn SessionLocks> for HomeStorePlugin {
     fn register(
         &self,
-        origin: &str,
+        registrar: &str,
         backends: &mut Backends<dyn SessionLocks>,
     ) -> Result<(), RegisteredTwice> {
-        backends.register(origin, HOME, |_, config: HomeStoreConfig, _| {
+        backends.register(registrar, HOME, |_, config: HomeStoreConfig, _| {
             let locks =
                 HomeLocks::new(&config).map_err(|e| FactoryError::InvalidParams(e.to_string()))?;
             Ok(Arc::new(locks))
@@ -80,21 +80,22 @@ impl BackendFactories<dyn SessionLocks> for HomeStorePlugin {
 impl BackendFactories<dyn StoreDirectories> for HomeStorePlugin {
     fn register(
         &self,
-        origin: &str,
+        registrar: &str,
         backends: &mut Backends<dyn StoreDirectories>,
     ) -> Result<(), RegisteredTwice> {
-        backends
-            .register(origin, HOME, |_, config: HomeStoreConfig, _| Ok(Arc::new(config.places())))
+        backends.register(registrar, HOME, |_, config: HomeStoreConfig, _| {
+            Ok(Arc::new(config.places()))
+        })
     }
 }
 
 impl BackendFactories<dyn ContentStorage> for HomeStorePlugin {
     fn register(
         &self,
-        origin: &str,
+        registrar: &str,
         backends: &mut Backends<dyn ContentStorage>,
     ) -> Result<(), RegisteredTwice> {
-        backends.register(origin, HOME, |_, config: HomeContentConfig, _| {
+        backends.register(registrar, HOME, |_, config: HomeContentConfig, _| {
             Ok(Arc::new(HomeContent::new(&config)))
         })
     }

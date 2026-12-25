@@ -4,7 +4,6 @@
 //! a program of the sections of its configuration, which the plugins claim.
 
 use super::{Kernel, KernelBuilder, WorkExtensions};
-use crate::backend::brought;
 use crate::component::{ComponentFactories, ComponentRegistry};
 use crate::seed::SeedSection;
 use anyhow::Result;
@@ -109,7 +108,9 @@ impl caelumora_microkernel::Plugin for KernelPlugin {
 pub(crate) fn locks(config: &AppConfig) -> ServiceDecl {
     let config = config.clone();
     ServiceDecl::new(LOCKS, move |wiring| {
-        let backends = brought::<dyn SessionLocks>(wiring)?;
+        let plugins = wiring.collected::<dyn BackendFactories<dyn SessionLocks>>()?;
+        let mut backends = Backends::new();
+        backends.collect(&plugins).map_err(|e| wiring.failed(e))?;
         let leases = session_leases(&backends, &config);
         let leases = Arc::new(leases.map_err(|e| wiring.failed(e))?);
         let executor = Arc::new(ProcedureExecutor::new(Arc::clone(&leases)));
@@ -339,9 +340,9 @@ mod tests {
         let noted = Arc::clone(&log);
         let noting = Arc::new(BackendPlugin::<dyn PersistenceBackend>::new(
             "noting",
-            move |origin, backends| {
+            move |registrar, backends| {
                 let log = Arc::clone(&noted);
-                backends.register(origin, "noting", move |_, _: NoParams, _| {
+                backends.register(registrar, "noting", move |_, _: NoParams, _| {
                     let memory = Arc::new(MemoryStore::new());
                     Ok(Arc::new(Noting { log: Arc::clone(&log), memory }))
                 })
@@ -464,8 +465,8 @@ mod tests {
     /// `probe`, kept in memory, can be made only with them, as a database that connects by one.
     #[tokio::test]
     async fn a_backend_of_the_stores_is_given_the_secrets() {
-        let probe = BackendPlugin::<dyn PersistenceBackend>::new("probe", |origin, backends| {
-            backends.register(origin, "probe", |_, _: NoParams, services| {
+        let probe = BackendPlugin::<dyn PersistenceBackend>::new("probe", |registrar, backends| {
+            backends.register(registrar, "probe", |_, _: NoParams, services| {
                 service_of::<SecretManager>(services)?;
                 Ok(Arc::new(MemoryStore::new()))
             })
@@ -502,8 +503,8 @@ mod tests {
     async fn a_backend_of_the_entities_alone_is_no_state_store() {
         let ledger = || {
             let ledger =
-                BackendPlugin::<dyn PersistenceBackend>::new("ledger", |origin, backends| {
-                    backends.register(origin, "ledger", |_, _: NoParams, _| {
+                BackendPlugin::<dyn PersistenceBackend>::new("ledger", |registrar, backends| {
+                    backends.register(registrar, "ledger", |_, _: NoParams, _| {
                         Ok(Arc::new(EntitiesAlone(MemoryStore::new())))
                     })
                 });

@@ -6,7 +6,7 @@ use crate::{Persistence, PersistenceBackend};
 use async_trait::async_trait;
 use caelumora_domain::config::{BackendConfig, PersistenceConfig};
 use caelumora_factory::type_map::TypeMap;
-use caelumora_factory::{BackendFactories, Backends, NoParams, Origin, RegisteredTwice};
+use caelumora_factory::{BackendFactories, Backends, NoParams, RegisteredTwice};
 use caelumora_microkernel::{
     Opens, Plugin, PluginBuilder, Provided, Reach, ServiceDecl, Trust, Wiring, WiringError,
 };
@@ -91,8 +91,6 @@ impl Plugin for StorePlugin {
 /// cannot be made, or that of the states keeps none.
 fn configured(wiring: &Wiring<'_>, config: &PersistenceConfig) -> Result<Persistence, WiringError> {
     let plugins = wiring.collected::<dyn BackendFactories<dyn PersistenceBackend>>()?;
-    let plugins = plugins.into_iter().map(|each| (Origin::Plugin(each.plugin), each.value));
-    let plugins: Vec<_> = plugins.collect();
     let mut backends = Backends::new();
     in_memory("the stores", &mut backends)
         .and_then(|()| backends.collect(&plugins))
@@ -116,12 +114,12 @@ fn opened(persistence: Persistence) -> Provided {
     Provided::new().with(Arc::new(persistence)).opens(backing)
 }
 
-/// Registers the backend of the stores `memory` with `backends`, as `origin`.
+/// Registers the backend of the stores `memory` with `backends`, as `registrar`.
 fn in_memory(
-    origin: &str,
+    registrar: &str,
     backends: &mut Backends<dyn PersistenceBackend>,
 ) -> Result<(), RegisteredTwice> {
-    backends.register(origin, "memory", |_, _: NoParams, _| Ok(Arc::new(MemoryStore::new())))
+    backends.register(registrar, "memory", |_, _: NoParams, _| Ok(Arc::new(MemoryStore::new())))
 }
 
 /// Opens the backends of the stores, which by then know every kind.
@@ -188,10 +186,11 @@ mod tests {
     impl BackendFactories<dyn PersistenceBackend> for Noting {
         fn register(
             &self,
-            origin: &str,
+            registrar: &str,
             backends: &mut Backends<dyn PersistenceBackend>,
         ) -> Result<(), RegisteredTwice> {
-            backends.register(origin, self.0, |_, _: NoParams, _| Ok(Arc::new(MemoryStore::new())))
+            backends
+                .register(registrar, self.0, |_, _: NoParams, _| Ok(Arc::new(MemoryStore::new())))
         }
     }
 

@@ -4,7 +4,7 @@
 use crate::{env, file, SecretBackend, SecretManager, Vault};
 use caelumora_domain::config::SecretsConfig;
 use caelumora_factory::type_map::TypeMap;
-use caelumora_factory::{BackendError, BackendFactories, Backends, Origin, RegisteredTwice};
+use caelumora_factory::{BackendError, BackendFactories, Backends, RegisteredTwice};
 use caelumora_microkernel::{
     Plugin, PluginBuilder, Provided, Reach, ServiceDecl, Trust, Wiring, WiringError,
 };
@@ -92,8 +92,6 @@ impl Plugin for SecretsPlugin {
 /// be made, or the vaults cannot be used together.
 fn configured(wiring: &Wiring<'_>, config: &SecretsConfig) -> Result<SecretManager, WiringError> {
     let plugins = wiring.collected::<dyn BackendFactories<dyn SecretBackend>>()?;
-    let plugins = plugins.into_iter().map(|each| (Origin::Plugin(each.plugin), each.value));
-    let plugins: Vec<_> = plugins.collect();
     let mut backends = Backends::new();
     register_backends("the secrets", &mut backends)
         .and_then(|()| backends.collect(&plugins))
@@ -115,13 +113,13 @@ fn configured(wiring: &Wiring<'_>, config: &SecretsConfig) -> Result<SecretManag
     SecretManager::new(vaults, Arc::clone(policies.access_policy())).map_err(|e| wiring.failed(e))
 }
 
-/// Registers the backends of the secrets `file` and `env` with `backends`, as `origin`.
+/// Registers the backends of the secrets `file` and `env` with `backends`, as `registrar`.
 fn register_backends(
-    origin: &str,
+    registrar: &str,
     backends: &mut Backends<dyn SecretBackend>,
 ) -> Result<(), RegisteredTwice> {
-    file::register_backend(origin, backends)?;
-    env::register_backend(origin, backends)
+    file::register_backend(registrar, backends)?;
+    env::register_backend(registrar, backends)
 }
 
 #[cfg(test)]
@@ -193,10 +191,10 @@ mod tests {
     impl BackendFactories<dyn SecretBackend> for Remote {
         fn register(
             &self,
-            origin: &str,
+            registrar: &str,
             backends: &mut Backends<dyn SecretBackend>,
         ) -> Result<(), RegisteredTwice> {
-            backends.register(origin, self.0, |_, config: RemoteConfig, _| {
+            backends.register(registrar, self.0, |_, config: RemoteConfig, _| {
                 Ok(Arc::new(Told(config.secret)))
             })
         }

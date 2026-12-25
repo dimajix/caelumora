@@ -37,12 +37,14 @@ registry of the kinds of components to the service `components`, which binds it 
 the holders of its scopes to the services `agents`, `workspaces`, `artifacts` and `skills`, which
 bind them for their lifecycles.
 
-What the kernel, a plugin or a library registers - a backend of a service, a component kind or a
-single, a service, an extension and what commits a kind of staged change, a section of the
-configuration or of the seed, a kind of agent - is registered under its key once (issues 521,
-635): a second registration is refused at once, with `RegisteredTwice` naming what was registered
-and who registered it each time, and the first is kept (`Registrations`). What a program is built
-of does not depend on the order its plugins and libraries are listed in; a default meant to be
+What the kernel or a plugin of the platform or of the agent side registers - a backend of a service,
+a component kind or a single, a service, an extension and what commits a kind of staged change, a
+section of the configuration or of the seed, a kind of agent - is registered under its key once
+(issues 521, 635): a second registration is refused at once, with `RegisteredTwice` naming what was
+registered and its registrar each time, and the first is kept (`Registrations`, `Registrar`). What a
+service collects it is handed with the registrar the microkernel derives from the provider's trust
+(`Wiring::collected`): a plugin of the agent side is named "the plugin X of the agent side". What a
+program is built of does not depend on the order its plugins are listed in; a default meant to be
 replaced for every agent is the configuration's (`component_defaults`).
 
 A plugin brings what is the kernel's - a backend, a kind of entity with its manager, views and

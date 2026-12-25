@@ -23,7 +23,7 @@ tracing.workspace = true
 
 [features]
 # What the tests of other crates build components with (`component::testing`), and the registrar
-# they register as (`Origin::Test`).
+# they register as (`Registrar::Test`).
 test-support = []
 
 [dev-dependencies]

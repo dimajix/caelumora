@@ -74,22 +74,26 @@ impl Params for SharedStorageConfig {
 /// # Errors
 /// `RegisteredTwice` if what it registers is registered already.
 pub(crate) fn register_backend(
-    origin: &str,
+    registrar: &str,
     backends: &mut Backends<dyn WorkspaceStorage>,
 ) -> Result<(), RegisteredTwice> {
-    backends.register(origin, "open_terminal_shared", |_, config: SharedStorageConfig, services| {
-        let secrets = Arc::clone(service_of::<SecretManager>(services)?);
-        let storage = SharedStorage::new(
-            config.endpoint.clone(),
-            &config.mount,
-            Duration::from_secs(config.max_run_secs),
-            config.max_file_bytes,
-            config.destination.clone(),
-            secrets,
-        )
-        .map_err(|e| FactoryError::InvalidParams(e.to_string()))?;
-        Ok(Arc::new(storage))
-    })
+    backends.register(
+        registrar,
+        "open_terminal_shared",
+        |_, config: SharedStorageConfig, services| {
+            let secrets = Arc::clone(service_of::<SecretManager>(services)?);
+            let storage = SharedStorage::new(
+                config.endpoint.clone(),
+                &config.mount,
+                Duration::from_secs(config.max_run_secs),
+                config.max_file_bytes,
+                config.destination.clone(),
+                secrets,
+            )
+            .map_err(|e| FactoryError::InvalidParams(e.to_string()))?;
+            Ok(Arc::new(storage))
+        },
+    )
 }
 
 #[derive(Debug)]

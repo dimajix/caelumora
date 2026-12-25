@@ -135,11 +135,11 @@ impl Params for DockerStorageConfig {
 /// # Errors
 /// `RegisteredTwice` if what it registers is registered already.
 pub(crate) fn register_backend(
-    origin: &str,
+    registrar: &str,
     backends: &mut Backends<dyn WorkspaceStorage>,
 ) -> Result<(), RegisteredTwice> {
     backends.register(
-        origin,
+        registrar,
         "open_terminal_docker",
         |storage_name, config: DockerStorageConfig, _| {
             let storage = DockerStorage::new(

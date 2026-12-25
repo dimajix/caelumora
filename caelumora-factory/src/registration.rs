@@ -1,10 +1,9 @@
 //! What is registered of one sort, each under its key once, with who registered it
-//! (`Registrations`, `Origin`).
+//! (`Registrations`, `Registrar`).
 //!
 //! A sort is component kinds, services, sections of the configuration or backends of a service. A
 //! second registration under a key that is taken is refused (`RegisteredTwice`) and the first kept,
-//! so that what a program is built of does not depend on the order its plugins and libraries
-//! register in.
+//! so that what a program is built of does not depend on the order its plugins register in.
 
 use crate::error::RegisteredTwice;
 use std::borrow::Borrow;
@@ -13,30 +12,32 @@ use std::collections::HashMap;
 use std::hash::Hash;
 use std::{fmt, iter};
 
-/// Who registered something (issue 521): the kernel, a plugin or a library - which is trusted for
-/// its honesty alone (issues 516, 656) -, or a test.
+/// Who registered something: the kernel, a plugin of the platform or of the agent side, or a test.
+///
+/// A plugin of the agent side is trusted for its honesty alone: what it registers is kept to its
+/// side by the rules that read its registrar.
 #[derive(Debug, Clone, Copy)]
-pub enum Origin {
+pub enum Registrar {
     Kernel,
-    Plugin(&'static str),
-    Library(&'static str),
+    Platform(&'static str),
+    AgentSide(&'static str),
     #[cfg(any(test, feature = "test-support"))]
     Test,
 }
 
-impl Origin {
-    /// Whether a library brought it (`Library`): a plugin of the microkernel of the agent side.
-    pub fn is_library(self) -> bool {
-        matches!(self, Self::Library(_))
+impl Registrar {
+    /// Whether a plugin of the agent side registered it.
+    pub fn is_agent_side(self) -> bool {
+        matches!(self, Self::AgentSide(_))
     }
 }
 
-impl fmt::Display for Origin {
+impl fmt::Display for Registrar {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Kernel => f.write_str("the kernel"),
-            Self::Plugin(name) => write!(f, "the plugin {name}"),
-            Self::Library(name) => write!(f, "the library {name}"),
+            Self::Platform(name) => write!(f, "the plugin {name}"),
+            Self::AgentSide(name) => write!(f, "the plugin {name} of the agent side"),
             #[cfg(any(test, feature = "test-support"))]
             Self::Test => f.write_str("the test"),
         }
@@ -46,7 +47,7 @@ impl fmt::Display for Origin {
 /// What is registered of one sort, each under its key once, with who registered it.
 #[derive(Clone)]
 pub struct Registrations<K, V> {
-    entries: HashMap<K, (V, Origin)>,
+    entries: HashMap<K, (V, Registrar)>,
     /// What a key names, for the message of a refusal: "The component kind 'echo'".
     describe: fn(&K) -> String,
 }
@@ -57,18 +58,23 @@ impl<K: Eq + Hash, V> Registrations<K, V> {
         Self { entries: HashMap::new(), describe }
     }
 
-    /// Registers `value` under `key` as `origin`'s, unless something is registered under it
+    /// Registers `value` under `key` as `registrar`'s, unless something is registered under it
     /// already: the first is kept then.
     ///
     /// # Errors
     /// `RegisteredTwice`, naming the key and who registered it each time.
-    pub fn insert(&mut self, key: K, value: V, origin: Origin) -> Result<(), RegisteredTwice> {
+    pub fn insert(
+        &mut self,
+        key: K,
+        value: V,
+        registrar: Registrar,
+    ) -> Result<(), RegisteredTwice> {
         match self.entries.entry(key) {
             Entry::Occupied(first) => {
-                Err(RegisteredTwice::new((self.describe)(first.key()), first.get().1, origin))
+                Err(RegisteredTwice::new((self.describe)(first.key()), first.get().1, registrar))
             }
             Entry::Vacant(place) => {
-                place.insert((value, origin));
+                place.insert((value, registrar));
                 Ok(())
             }
         }
@@ -93,17 +99,17 @@ impl<K: Eq + Hash, V> Registrations<K, V> {
     }
 
     /// Who registered what is registered under `key`.
-    pub fn origin_of<Q>(&self, key: &Q) -> Option<Origin>
+    pub fn registrar_of<Q>(&self, key: &Q) -> Option<Registrar>
     where
         K: Borrow<Q>,
         Q: Eq + Hash + ?Sized,
     {
-        self.entries.get(key).map(|(_, origin)| *origin)
+        self.entries.get(key).map(|(_, registrar)| *registrar)
     }
 
     /// Everything registered, with its key and who registered it, in no order.
-    pub fn iter(&self) -> impl Iterator<Item = (&K, &V, Origin)> {
-        self.entries.iter().map(|(key, (value, origin))| (key, value, *origin))
+    pub fn iter(&self) -> impl Iterator<Item = (&K, &V, Registrar)> {
+        self.entries.iter().map(|(key, (value, registrar))| (key, value, *registrar))
     }
 
     /// How many are registered.
@@ -120,7 +126,8 @@ impl<K: Eq + Hash, V> Registrations<K, V> {
 /// What is registered, by its key, in no order.
 impl<K, V> IntoIterator for Registrations<K, V> {
     type Item = (K, V);
-    type IntoIter = iter::Map<hash_map::IntoIter<K, (V, Origin)>, fn((K, (V, Origin))) -> (K, V)>;
+    type IntoIter =
+        iter::Map<hash_map::IntoIter<K, (V, Registrar)>, fn((K, (V, Registrar))) -> (K, V)>;
 
     fn into_iter(self) -> Self::IntoIter {
         self.entries.into_iter().map(|(key, (value, _))| (key, value))
@@ -134,9 +141,9 @@ mod tests {
     #[test]
     fn a_key_registered_again_keeps_the_first_and_names_both_registrants() {
         let mut kinds = Registrations::new(|kind: &String| format!("The kind '{kind}'"));
-        kinds.insert("echo".to_string(), 1, Origin::Kernel).expect("registered once");
+        kinds.insert("echo".to_string(), 1, Registrar::Kernel).expect("registered once");
         let again = kinds
-            .insert("echo".to_string(), 2, Origin::Plugin("loud"))
+            .insert("echo".to_string(), 2, Registrar::Platform("loud"))
             .expect_err("registered twice");
         assert_eq!(
             again.to_string(),

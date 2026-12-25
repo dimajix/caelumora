@@ -28,7 +28,7 @@ use crate::config::parse_yaml;
 use crate::intern::intern;
 use crate::value::identifier::Identifier;
 use caelumora_factory::component::ComponentError;
-use caelumora_factory::Origin;
+use caelumora_factory::Registrar;
 use minijinja::syntax::SyntaxConfig;
 use minijinja::value::Serde;
 use minijinja::{AutoEscape, Environment, UndefinedBehavior};
@@ -205,11 +205,11 @@ impl PromptCatalogue {
     /// fails with.
     pub fn collect(
         &mut self,
-        collected: &[(Origin, Arc<NamespaceTexts>)],
+        collected: &[(Registrar, Arc<NamespaceTexts>)],
     ) -> Result<(), PromptError> {
-        for (origin, texts) in collected {
+        for (registrar, texts) in collected {
             self.add(texts.namespace, texts.yaml).map_err(|cause| PromptError::Brought {
-                origin: *origin,
+                registrar: *registrar,
                 cause: Box::new(cause),
             })?;
         }
@@ -415,9 +415,9 @@ pub enum PromptError {
     Unreadable { namespace: String, cause: String },
     #[error("the texts of '{0}' are added twice")]
     NamespaceTaken(String),
-    #[error("the texts {origin} brings cannot be added")]
+    #[error("the texts {registrar} brings cannot be added")]
     Brought {
-        origin: Origin,
+        registrar: Registrar,
         #[source]
         cause: Box<PromptError>,
     },
@@ -471,14 +471,14 @@ pub(crate) mod testing {
 mod tests {
     use super::*;
 
-    /// What plugins and libraries bring is added in their order, each under its namespace, and a
-    /// namespace one brings again is refused.
+    /// What the plugins of both sides bring is added in their order, each under its namespace, and
+    /// a namespace one brings again is refused.
     #[test]
     fn the_texts_plugins_bring_are_collected() {
         let mut catalogue = PromptCatalogue::new();
         let brought = [
-            (Origin::Plugin("first"), Arc::new(NamespaceTexts::new("agents", "said: x\n"))),
-            (Origin::Library("second"), Arc::new(NamespaceTexts::new("skills", "said: y\n"))),
+            (Registrar::Platform("first"), Arc::new(NamespaceTexts::new("agents", "said: x\n"))),
+            (Registrar::AgentSide("second"), Arc::new(NamespaceTexts::new("skills", "said: y\n"))),
         ];
         catalogue.collect(&brought).expect("each under a namespace of its own");
         assert_eq!(catalogue.render("agents.said", ()).unwrap(), "x", "the first's");
@@ -486,7 +486,7 @@ mod tests {
         let again = catalogue.collect(&brought[1..]).expect_err("brought again");
         assert_eq!(
             again.to_string(),
-            "the texts the library second brings cannot be added",
+            "the texts the plugin second of the agent side brings cannot be added",
             "who brought them named"
         );
         let PromptError::Brought { cause, .. } = again else { unreachable!("brought") };

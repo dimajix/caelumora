@@ -12,7 +12,7 @@ use caelumora_entity::registry::LiveRegistry;
 use caelumora_entity::scoped::ScopeHolders;
 use caelumora_events::bus::EventBus;
 use caelumora_factory::type_map::TypeMap;
-use caelumora_factory::{BackendFactories, Backends, NamedBackends, Origin};
+use caelumora_factory::{BackendFactories, Backends, NamedBackends};
 use caelumora_groups::GroupManager;
 use caelumora_microkernel::{
     Plugin, PluginBuilder, Provided, Reach, ServiceDecl, Trust, Wiring, WiringError,
@@ -115,8 +115,6 @@ fn configured(
     config: &WorkspacesConfig,
 ) -> Result<NamedBackends<dyn WorkspaceStorage>, WiringError> {
     let plugins = wiring.collected::<dyn BackendFactories<dyn WorkspaceStorage>>()?;
-    let plugins = plugins.into_iter().map(|each| (Origin::Plugin(each.plugin), each.value));
-    let plugins: Vec<_> = plugins.collect();
     let mut backends = Backends::new();
     register_backends("the workspaces", &mut backends)
         .and_then(|()| backends.collect(&plugins))
@@ -239,19 +237,19 @@ mod tests {
     impl BackendFactories<dyn WorkspaceStorage> for Brings {
         fn register(
             &self,
-            origin: &str,
+            registrar: &str,
             backends: &mut Backends<dyn WorkspaceStorage>,
         ) -> Result<(), RegisteredTwice> {
-            (self.register)(origin, backends)
+            (self.register)(registrar, backends)
         }
     }
 
     /// Registers the storage `elsewhere`, made only if it is given the policies and the secrets.
     fn elsewhere(
-        origin: &str,
+        registrar: &str,
         backends: &mut Backends<dyn WorkspaceStorage>,
     ) -> Result<(), RegisteredTwice> {
-        backends.register(origin, "elsewhere", |_, _: NoParams, services| {
+        backends.register(registrar, "elsewhere", |_, _: NoParams, services| {
             let given = services.get::<dyn AccessPolicy>().is_some()
                 && services.get::<dyn ConfidentialityPolicy>().is_some()
                 && services.get::<SecretManager>().is_some();

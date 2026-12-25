@@ -40,10 +40,10 @@ impl Params for LocalContentConfig {}
 /// # Errors
 /// `RegisteredTwice` if what it registers is registered already.
 pub(crate) fn register_backend(
-    origin: &str,
+    registrar: &str,
     backends: &mut Backends<dyn ContentStorage>,
 ) -> Result<(), RegisteredTwice> {
-    backends.register(origin, "local", |_, config: LocalContentConfig, _| {
+    backends.register(registrar, "local", |_, config: LocalContentConfig, _| {
         Ok(Arc::new(LocalContentStorage::new(config.root, config.destination)))
     })
 }

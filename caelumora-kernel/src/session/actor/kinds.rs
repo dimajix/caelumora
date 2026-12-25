@@ -22,7 +22,7 @@ use caelumora_domain::agent::PersonalityKind;
 use caelumora_domain::component::ComponentConfig;
 use caelumora_domain::operation::told_apart;
 use caelumora_domain::type_map::TypeKey;
-use caelumora_factory::{Origin, Registrations};
+use caelumora_factory::{Registrar, Registrations};
 use std::fmt;
 use std::sync::Arc;
 use tracing::warn;
@@ -59,16 +59,16 @@ impl fmt::Debug for AgentKinds {
 }
 
 impl AgentKinds {
-    /// Registers `kind`, as `origin`'s: the agents of personalities of its kind are built by it.
+    /// Registers `kind`, as `registrar`'s: the agents of personalities of its kind are built by it.
     ///
     /// # Errors
     /// `RegisteredTwice` if its kind is registered already: the first registration is kept.
     pub(crate) fn register(
         &mut self,
         kind: Arc<AgentKind>,
-        origin: Origin,
+        registrar: Registrar,
     ) -> Result<(), RegisteredTwice> {
-        self.kinds.insert(kind.kind, kind, origin)
+        self.kinds.insert(kind.kind, kind, registrar)
     }
 
     /// In how many threads of a channel an agent of `kind` takes part; `None` for a kind the
@@ -309,7 +309,7 @@ mod tests {
         assert!(kinds.facets(PersonalityKind::Internal).is_none(), "none unless registered");
         let failing =
             |why: &'static str| agent_factory(move |_, _| async move { Err(anyhow!(why)) });
-        let agents = Origin::Library("agents");
+        let agents = Registrar::AgentSide("agents");
         // A default of a single the kernel knows, which the external kind asks for: its factory is
         // handed the components built on it.
         let defaults = make_components(&[("policy", ROUND_ROBIN_POLICY_KIND)]);
@@ -323,12 +323,12 @@ mod tests {
         let external = AgentKind { defaults, ..kind(PersonalityKind::External, ASKED, telling) };
         kinds.register(Arc::new(external), agents).unwrap();
         let again = kind(PersonalityKind::External, &[], failing("built as registered again"));
-        let refused = kinds.register(Arc::new(again), Origin::Library("again"));
+        let refused = kinds.register(Arc::new(again), Registrar::AgentSide("again"));
         let refused = refused.expect_err("registered already");
         assert_eq!(
             refused.to_string(),
-            "The kind of agent External is registered by the library agents and again by the \
-             library again",
+            "The kind of agent External is registered by the plugin agents of the agent side and \
+             again by the plugin again of the agent side",
             "{refused:#}"
         );
         let kinds = Arc::new(kinds);
@@ -358,7 +358,7 @@ mod tests {
             Ok(Box::new(Helping(runtime.actor_id())) as Box<dyn Actor>)
         });
         kinds
-            .register(Arc::new(kind(PersonalityKind::Internal, &[], helping)), Origin::Test)
+            .register(Arc::new(kind(PersonalityKind::Internal, &[], helping)), Registrar::Test)
             .unwrap();
         let help = |policy| {
             let help = ComponentImpl {

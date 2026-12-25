@@ -33,10 +33,10 @@ impl Plugin for JsonStorePlugin {
 impl BackendFactories<dyn PersistenceBackend> for JsonStorePlugin {
     fn register(
         &self,
-        origin: &str,
+        registrar: &str,
         backends: &mut Backends<dyn PersistenceBackend>,
     ) -> Result<(), RegisteredTwice> {
-        backends.register(origin, "json", |_, config: JsonStoreConfig, _| {
+        backends.register(registrar, "json", |_, config: JsonStoreConfig, _| {
             let store = config.store().map_err(|e| FactoryError::InvalidParams(e.to_string()))?;
             Ok(Arc::new(store))
         })

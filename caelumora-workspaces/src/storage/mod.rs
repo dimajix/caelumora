@@ -146,10 +146,10 @@ pub fn check_max_run_secs(secs: u64) -> FactoryResult<()> {
 /// # Errors
 /// `RegisteredTwice` if what it registers is registered already.
 pub(crate) fn register_backends(
-    origin: &str,
+    registrar: &str,
     backends: &mut Backends<dyn WorkspaceStorage>,
 ) -> Result<(), RegisteredTwice> {
-    local::register_backends(origin, backends)
+    local::register_backends(registrar, backends)
 }
 
 /// The places of the workspaces, in the storages of workspaces by their names. A type of its own

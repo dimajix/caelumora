@@ -114,7 +114,7 @@ flowchart TD
     agents & components & content & decision & entity & events & groups & kernel & model & model_systemone & open_terminal & projects & rest_server & secrets & store & store_json & store_postgres & subagents & templates & users & workspaces --> security
     agents & components & entity & groups & kernel & projects & rest_server & store_home & store_json & store_postgres & templates & users & workspaces --> store
     agents & groups & kernel & projects & rest_server --> users
-    api & components & content & domain & kernel & model & model_comfyui & model_ollama & model_systemone & open_terminal & secrets & store & store_home & store_json & store_postgres & users & workspaces --> factory
+    api & components & content & domain & kernel & microkernel & model & model_comfyui & model_ollama & model_systemone & open_terminal & secrets & store & store_home & store_json & store_postgres & users & workspaces --> factory
     components & content & kernel & model & model_systemone & open_terminal & rest_server & store & store_postgres & users & workspaces --> secrets
     content & decision & kernel & model & model_comfyui & model_ollama & model_systemone & open_terminal & rest_server & store_home & store_json & store_postgres & subagents & workspaces --> api
     kernel & rest_server & subagents --> agents
@@ -169,8 +169,9 @@ The graph is not only what has grown, but holds rules of the design:
     agents' crates (`caelumora-agent-body`, `-internal`, `-external`) link the kernel only with
     `test-support`, the feature their tests and those of other libraries build the kernel's world
     with, and `caelumora-agent-internal` the workspaces too.
-*   `caelumora-microkernel`, `caelumora-factory` and `caelumora-commons` link no crate of the
-    workspace: the first wires services by type, the second makes a backend or a component of its
+*   `caelumora-microkernel` links `caelumora-factory` alone, and the factory and `caelumora-commons`
+    link no crate of the workspace: the first wires services by type and hands what a service
+    collects with who registered it (`Registrar`), the second makes a backend or a component of its
     configuration, the third holds small generic functions, and none knows a subject.
     `scripts/check-library-deps.sh` checks it.
 *   Every crate may link `caelumora-commons`: no rule of this list counts a link to it, and

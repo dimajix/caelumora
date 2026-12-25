@@ -204,11 +204,11 @@ impl DecisionModelBackend for SystemOneModel {
 /// # Errors
 /// `RegisteredTwice` if what it registers is registered already.
 pub(crate) fn register_backend(
-    origin: &str,
+    registrar: &str,
     backends: &mut Backends<dyn DecisionModelBackend>,
 ) -> Result<(), RegisteredTwice> {
     backends.register::<SystemOneModelConfig, _>(
-        origin,
+        registrar,
         SYSTEMONE_BACKEND,
         |_, params, services| {
             let http = Client::builder()

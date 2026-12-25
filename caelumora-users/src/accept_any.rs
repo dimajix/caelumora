@@ -89,10 +89,10 @@ impl AcceptAnyConfig {
 /// # Errors
 /// `RegisteredTwice` if what it registers is registered already.
 pub(super) fn register_backend(
-    origin: &str,
+    registrar: &str,
     backends: &mut Backends<dyn UserBackend>,
 ) -> Result<(), RegisteredTwice> {
-    backends.register(origin, "accept_any", |_, config: AcceptAnyConfig, services| {
+    backends.register(registrar, "accept_any", |_, config: AcceptAnyConfig, services| {
         let users = service_of::<dyn EntityStore<User>>(services)?;
         let roles = service_of::<dyn ConfidentialityPolicy>(services)?.roles();
         let backend = config

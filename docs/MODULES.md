@@ -386,7 +386,7 @@ is in [ARCHITECTURE.md](ARCHITECTURE.md#crates). A file whose line is empty has 
 | `caelumora-factory/src/error.rs` | What making, registering and finding a backend or a component fails with (`FactoryError`), as far as it is not the made thing's own. |
 | `caelumora-factory/src/lib.rs` | What makes a backend or a component of its configuration (`Params`, `Backends`, `component`), generic in what it makes. |
 | `caelumora-factory/src/params.rs` | The parameters a backend or a component is configured with, read and checked. |
-| `caelumora-factory/src/registration.rs` | What is registered of one sort, each under its key once, with who registered it (`Registrations`, `Origin`). |
+| `caelumora-factory/src/registration.rs` | What is registered of one sort, each under its key once, with who registered it (`Registrations`, `Registrar`). |
 | `caelumora-factory/src/service.rs` | The services a backend or a component is made with, found by their type. |
 | `caelumora-factory/src/type_map.rs` | Values by their type: the facets a component provides, the services of the kernel, the stores a backend opened. |
 
@@ -417,7 +417,6 @@ is in [ARCHITECTURE.md](ARCHITECTURE.md#crates). A file whose line is empty has 
 
 | File | Responsibility |
 |---|---|
-| `caelumora-kernel/src/backend.rs` | The backends of the kernel's services, collected by the service each serves from the plugins that bring them, which reach that service alone as an extension point (`BackendFactories`). |
 | `caelumora-kernel/src/component/mod.rs` | What a plugin names of components through the kernel (`ComponentRegistry`): the registry it registers its kinds with, and the kinds of a `ref` and of a default. |
 | `caelumora-kernel/src/component/testing.rs` | What tests share to build components (`built`): for the tests of a kind that a library or a plugin registers, a component of it built through a kernel. |
 | `caelumora-kernel/src/dependent.rs` | The dependents of the kernel's kinds, the kernel's own. |

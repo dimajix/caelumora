@@ -110,10 +110,10 @@ impl Params for DirectoryStorageConfig {
 /// # Errors
 /// `RegisteredTwice` if what it registers is registered already.
 pub(super) fn register_backends(
-    origin: &str,
+    registrar: &str,
     backends: &mut Backends<dyn WorkspaceStorage>,
 ) -> Result<(), RegisteredTwice> {
-    backends.register(origin, "local", |_, config: LocalStorageConfig, _| {
+    backends.register(registrar, "local", |_, config: LocalStorageConfig, _| {
         Ok(Arc::new(LocalStorage::new(
             config.root,
             config.shell,
@@ -122,7 +122,7 @@ pub(super) fn register_backends(
             config.destination,
         )))
     })?;
-    backends.register(origin, "directory", |_, config: DirectoryStorageConfig, _| {
+    backends.register(registrar, "directory", |_, config: DirectoryStorageConfig, _| {
         let dir = std_fs::canonicalize(&config.dir).map_err(|e| {
             FactoryError::InvalidParams(format!("dir cannot be reached: {}", e.kind()))
         })?;

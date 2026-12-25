@@ -10,7 +10,7 @@
 
 use crate::error::{FactoryError, FactoryResult, RegisteredTwice, StorageGone};
 use crate::params::Params;
-use crate::registration::Origin;
+use crate::registration::Registrar;
 use crate::type_map::{TypeKey, TypeMap};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -78,14 +78,14 @@ impl<T: ?Sized + 'static> Backends<T> {
     }
 
     /// Registers `factory` for the type `kind`, made from its parameters `C` (`NoParams` for one
-    /// that takes none), read and checked by `Params::read` before it is called; `origin` names
+    /// that takes none), read and checked by `Params::read` before it is called; `registrar` names
     /// who registers it in messages, such as "the plugin json".
     ///
     /// # Errors
     /// `RegisteredTwice` if a factory is registered for `kind` already: the first is kept.
     pub fn register<C, F>(
         &mut self,
-        origin: &str,
+        registrar: &str,
         kind: &str,
         factory: F,
     ) -> Result<(), RegisteredTwice>
@@ -96,13 +96,13 @@ impl<T: ?Sized + 'static> Backends<T> {
         match self.factories.entry(kind.to_string()) {
             Entry::Occupied(first) => {
                 let what = format!("The backend '{kind}' of {}", TypeKey::of::<T>().name());
-                Err(RegisteredTwice::new(what, &first.get().1, origin))
+                Err(RegisteredTwice::new(what, &first.get().1, registrar))
             }
             Entry::Vacant(place) => {
                 let factory: Factory<T> = Box::new(move |name, params, services| {
                     factory(name, C::read(params)?, services)
                 });
-                place.insert((factory, origin.to_string()));
+                place.insert((factory, registrar.to_string()));
                 Ok(())
             }
         }
@@ -114,10 +114,10 @@ impl<T: ?Sized + 'static> Backends<T> {
     /// `RegisteredTwice` if one brings a type registered already: the first is kept.
     pub fn collect(
         &mut self,
-        collected: &[(Origin, Arc<dyn BackendFactories<T>>)],
+        collected: &[(Registrar, Arc<dyn BackendFactories<T>>)],
     ) -> Result<(), RegisteredTwice> {
-        for (origin, factories) in collected {
-            factories.register(&origin.to_string(), self)?;
+        for (registrar, factories) in collected {
+            factories.register(&registrar.to_string(), self)?;
         }
         Ok(())
     }
@@ -214,11 +214,11 @@ impl<T: ?Sized + 'static> Backends<T> {
 /// The factories of backends of the service served by `T` that a plugin brings: what it provides
 /// to that service, which collects them (`Backends::collect`).
 pub trait BackendFactories<T: ?Sized>: Send + Sync {
-    /// Registers each with `backends`, as `origin`.
+    /// Registers each with `backends`, as `registrar`.
     ///
     /// # Errors
     /// `RegisteredTwice` if one is of a type registered already.
-    fn register(&self, origin: &str, backends: &mut Backends<T>) -> Result<(), RegisteredTwice>;
+    fn register(&self, registrar: &str, backends: &mut Backends<T>) -> Result<(), RegisteredTwice>;
 }
 
 /// The backends a section of the configuration names, by their names, which what lies there, or
@@ -407,11 +407,11 @@ mod tests {
     impl BackendFactories<dyn Greeter> for Greets {
         fn register(
             &self,
-            origin: &str,
+            registrar: &str,
             backends: &mut Backends<dyn Greeter>,
         ) -> Result<(), RegisteredTwice> {
             let greeting = self.0;
-            backends.register(origin, "local", move |_, _: NoParams, _| {
+            backends.register(registrar, "local", move |_, _: NoParams, _| {
                 Ok(Arc::new(Fixed(greeting.to_string())) as Arc<dyn Greeter>)
             })
         }
@@ -425,7 +425,7 @@ mod tests {
                 .map(|&(plugin, greeting)| {
                     let factories: Arc<dyn BackendFactories<dyn Greeter>> =
                         Arc::new(Greets(greeting));
-                    (Origin::Plugin(plugin), factories)
+                    (Registrar::Platform(plugin), factories)
                 })
                 .collect();
             let mut backends = Backends::new();

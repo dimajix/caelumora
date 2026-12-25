@@ -176,20 +176,21 @@ impl caelumora_microkernel::Plugin for TestModels {
 impl BackendFactories<dyn LanguageModelBackend> for TestModels {
     fn register(
         &self,
-        origin: &str,
+        registrar: &str,
         backends: &mut Backends<dyn LanguageModelBackend>,
     ) -> Result<(), RegisteredTwice> {
-        backends.register(origin, ANSWERING, |_, answer: Answer, _| Ok(Arc::new(Answering(answer))))
+        backends
+            .register(registrar, ANSWERING, |_, answer: Answer, _| Ok(Arc::new(Answering(answer))))
     }
 }
 
 impl BackendFactories<dyn ImageModelBackend> for TestModels {
     fn register(
         &self,
-        origin: &str,
+        registrar: &str,
         backends: &mut Backends<dyn ImageModelBackend>,
     ) -> Result<(), RegisteredTwice> {
-        backends.register(origin, DRAWING, |name, drawn: Drawn, _| {
+        backends.register(registrar, DRAWING, |name, drawn: Drawn, _| {
             Ok(Arc::new(Drawing { name: name.to_string(), drawn }))
         })
     }
@@ -198,10 +199,10 @@ impl BackendFactories<dyn ImageModelBackend> for TestModels {
 impl BackendFactories<dyn DecisionModelBackend> for TestModels {
     fn register(
         &self,
-        origin: &str,
+        registrar: &str,
         backends: &mut Backends<dyn DecisionModelBackend>,
     ) -> Result<(), RegisteredTwice> {
-        backends.register(origin, JUDGING, |_, judged: Judged, _| Ok(Arc::new(Judging(judged))))
+        backends.register(registrar, JUDGING, |_, judged: Judged, _| Ok(Arc::new(Judging(judged))))
     }
 }
 

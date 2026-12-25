@@ -61,10 +61,6 @@ impl<I: ?core::marker::Sized> core::clone::Clone for caelumora_microkernel::Bind
 pub fn caelumora_microkernel::Binding<I>::clone(&self) -> Self
 impl<I: ?core::marker::Sized> core::fmt::Debug for caelumora_microkernel::Binding<I>
 pub fn caelumora_microkernel::Binding<I>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
-pub struct caelumora_microkernel::Contribution<I: ?core::marker::Sized>
-pub caelumora_microkernel::Contribution::plugin: &'static str
-pub caelumora_microkernel::Contribution::trust: caelumora_microkernel::Trust
-pub caelumora_microkernel::Contribution::value: alloc::rcs::arc::Arc<I>
 pub struct caelumora_microkernel::FrontendDecl<F>
 impl<F> caelumora_microkernel::FrontendDecl<F>
 pub fn caelumora_microkernel::FrontendDecl<F>::new(&'static str, impl core::ops::function::FnOnce(&caelumora_microkernel::Wiring<'_>) -> core::result::Result<F, caelumora_microkernel::WiringError> + 'static) -> Self
@@ -114,7 +110,7 @@ pub async fn caelumora_microkernel::WiredMicrokernel::open(self) -> core::result
 pub struct caelumora_microkernel::Wiring<'a>
 impl caelumora_microkernel::Wiring<'_>
 pub fn caelumora_microkernel::Wiring<'_>::binding<I: ?core::marker::Sized + core::marker::Send + core::marker::Sync + 'static>(&self) -> core::result::Result<caelumora_microkernel::Binding<I>, caelumora_microkernel::WiringError>
-pub fn caelumora_microkernel::Wiring<'_>::collected<I: ?core::marker::Sized + core::marker::Send + core::marker::Sync + 'static>(&self) -> core::result::Result<alloc::vec::Vec<caelumora_microkernel::Contribution<I>>, caelumora_microkernel::WiringError>
+pub fn caelumora_microkernel::Wiring<'_>::collected<I: ?core::marker::Sized + core::marker::Send + core::marker::Sync + 'static>(&self) -> core::result::Result<alloc::vec::Vec<(caelumora_factory::registration::Registrar, alloc::rcs::arc::Arc<I>)>, caelumora_microkernel::WiringError>
 pub fn caelumora_microkernel::Wiring<'_>::failed(&self, impl core::convert::Into<alloc::boxed::Box<(dyn core::error::Error + core::marker::Send + core::marker::Sync)>>) -> caelumora_microkernel::WiringError
 pub fn caelumora_microkernel::Wiring<'_>::get<I: ?core::marker::Sized + core::marker::Send + core::marker::Sync + 'static>(&self) -> core::result::Result<alloc::rcs::arc::Arc<I>, caelumora_microkernel::WiringError>
 pub trait caelumora_microkernel::Opens: core::marker::Send + core::marker::Sync
