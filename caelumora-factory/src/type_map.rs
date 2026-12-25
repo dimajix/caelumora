@@ -150,6 +150,11 @@ impl TypeMap {
         Self { map }
     }
 
+    /// The values, each its type forgotten but for its key, in no order.
+    pub fn values(&self) -> impl Iterator<Item = &ErasedArc> {
+        self.map.values()
+    }
+
     /// The names of the values' types, sorted, for messages.
     pub fn names(&self) -> Vec<String> {
         let mut names: Vec<_> = self.map.values().map(|value| value.key().name()).collect();
@@ -182,6 +187,8 @@ mod tests {
         assert!(map.get::<dyn Facet>().is_some());
         assert!(map.get::<u32>().is_none(), "by the type it was made of");
         assert_eq!(map.names(), ["Facet"]);
+        let keys: Vec<_> = map.values().map(ErasedArc::key).collect();
+        assert_eq!(keys, [TypeKey::of::<dyn Facet>()], "its values keep their keys");
     }
 
     /// A list of types can be a constant, and each is named without its path.

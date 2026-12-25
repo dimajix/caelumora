@@ -123,3 +123,24 @@ sessions service, the end of 696.
   refused before the microkernel is built, as "Cannot read the section 'plugins.subagents' …", no
   longer wrapped as "Cannot register the plugin subagents". That `LibraryBuilder::config` repeats
   how `Sections::claim` reads a section is left to step 7.
+- **2026-12-25** — Step 3 done: `caelumora-model` is a plugin of the microkernel, made with its
+  section (`ModelPlugin::configured`). Its service `model` collects the backends of the three kinds
+  of model itself and makes the models, as `content` makes its storages, and offers the kernel its
+  kinds (`ComponentFactories`) and its manager. Decided: the extension point of the manager is the
+  kernel's `Services` itself, not a type of its own. A plugin of the microkernel provides a
+  `Services` with what it offers, and the kernel collects them into its own, each value with the
+  plugin as its origin, one offered twice refused naming both (`TypeMap::values`). A type of its own
+  would have hidden whom they reach: every kind that is not a library's, as the decision's
+  `decision_policy` uses the manager, the views and the routes. With no plugin of the kernel left
+  that needs backends, `Plugin::wired` and `KernelBuilder::make_named` are gone, and with them the
+  builder's lifetime; the kernel no longer re-exports `BackendFactories`. Four behaviours change: an
+  unreadable `plugins.model` is refused before the microkernel is built, as "Cannot read the section
+  'plugins.model' …"; a model that cannot be made fails the service `model` ("the service model
+  failed: …"), no longer the registration of the plugin; the models are made before the service
+  `kernel` is, not as it registers its plugins; and the models' kinds and singles are registered
+  with those of the plugins of the microkernel, before the plugins of the kernel, the libraries and
+  a test's own, so that in a double registration the other side is refused now. The sequence
+  "collect the backends, build what they may ask for, make them" is repeated at seven sites, the
+  models' now among them; the reviewer found it no single concept the factory could own, so the
+  copies stay aligned. Left to the maintainer: whether what a backend may ask for is a concept of
+  its own.

@@ -148,9 +148,8 @@ fn session_leases(
 
 /// The service `kernel`, which loads its seed as it opens.
 fn kernel(composition: &Arc<Composition>) -> ServiceDecl {
-    let plugins = composition.plugins.clone();
     let composition = Arc::clone(composition);
-    kernel_service(&plugins, move |wiring| {
+    kernel_service(move |wiring| {
         let mut builder =
             KernelBuilder::new(&composition.config, composition.plugin_sections.clone(), wiring)
                 .map_err(|e| wiring.failed(e))?;
@@ -166,15 +165,14 @@ fn kernel(composition: &Arc<Composition>) -> ServiceDecl {
 }
 
 /// The service `kernel`, made by `factory`, with what it uses, collects and provides: the services
-/// the kernel is made of, the backends of what it serves, the component kinds and the texts the
-/// plugins of the microkernel bring, what `plugins` declare beside them, what its builder provides
-/// to the services beside the kernel (`provided`), and the registry of the kinds of components,
-/// which the kernel provides once it is built.
+/// the kernel is made of, the backends of what it serves, the component kinds, the services and
+/// the texts the plugins of the microkernel bring, what its builder provides to the
+/// services beside the kernel (`provided`), and the registry of the kinds of components, which the
+/// kernel provides once it is built.
 pub(crate) fn kernel_service(
-    plugins: &[Arc<dyn Plugin>],
     factory: impl Fn(&Wiring<'_>) -> Result<Provided, WiringError> + Send + Sync + 'static,
 ) -> ServiceDecl {
-    let kernel = ServiceDecl::new(KERNEL, factory)
+    ServiceDecl::new(KERNEL, factory)
         .uses::<Persistence>()
         .uses::<SecretManager>()
         .uses::<UserManager>()
@@ -197,11 +195,11 @@ pub(crate) fn kernel_service(
         .uses::<NamedBackends<dyn ContentStorage>>()
         .collects::<dyn BackendFactories<dyn StoreDirectories>>()
         .collects::<dyn ComponentFactories>()
+        .collects::<Services>()
         .collects::<NamespaceTexts>()
         .provides::<dyn Dependent<Agent>>(Reach::SERVICES)
         .provides::<dyn ScopeHolders>(Reach::SERVICES)
-        .provides::<ComponentRegistry>(Reach::SERVICES);
-    plugins.iter().fold(kernel, |kernel, plugin| plugin.wired(kernel))
+        .provides::<ComponentRegistry>(Reach::SERVICES)
 }
 
 impl Composition {
@@ -245,7 +243,6 @@ mod tests {
     use caelumora_api::component::NoParams;
     use caelumora_components::plugin::ComponentsPlugin;
     use caelumora_content::plugin::ContentPlugin;
-    use caelumora_domain::config::BackendConfig;
     use caelumora_domain::lock::Key;
     use caelumora_domain::query::Query;
     use caelumora_domain::session::SessionId;
@@ -265,7 +262,6 @@ mod tests {
     use caelumora_templates::plugin::TemplatesPlugin;
     use caelumora_users::plugin::UsersPlugin;
     use caelumora_workspaces::plugin::WorkspacesPlugin;
-    use serde_json::json;
     use serde_json::Value;
     use std::fs;
     use std::sync::Mutex;
@@ -526,7 +522,7 @@ mod tests {
         );
     }
 
-    /// A service a plugin's backends serve, as the models are.
+    /// A service a plugin of the platform offers the kernel, as the models' manager is.
     trait Greeter: Send + Sync {}
 
     #[derive(Debug)]
@@ -534,52 +530,39 @@ mod tests {
 
     impl Greeter for Hello {}
 
-    /// Makes the greeters its section names, having declared that the kernel collects them, if
-    /// `declared`.
-    struct Greets {
-        declared: bool,
-    }
+    /// Offers the kernel a `Greeter` as the plugin of its name.
+    struct Greets(&'static str);
 
-    impl Plugin for Greets {
+    impl caelumora_microkernel::Plugin for Greets {
         fn name(&self) -> &'static str {
-            "greets"
+            self.0
         }
 
-        fn wired(&self, kernel: ServiceDecl) -> ServiceDecl {
-            match self.declared {
-                true => kernel.collects::<dyn BackendFactories<dyn Greeter>>(),
-                false => kernel,
-            }
-        }
-
-        fn register(&self, kernel: &mut KernelBuilder) -> Result<()> {
-            let configs = [("front".to_string(), BackendConfig::new("hello", json!(null)))];
-            let greeters = kernel.make_named::<dyn Greeter>("greeter", &configs.into())?;
-            assert!(greeters.get("front").is_some(), "made by the plugin of the platform");
-            Ok(())
+        fn register(&self, builder: &mut PluginBuilder<'_>) -> Result<(), WiringError> {
+            let offered = Services::empty().with::<dyn Greeter>(Arc::new(Hello));
+            builder.service(
+                ServiceDecl::given(self.0).offers::<Services>(Arc::new(offered), Reach::SERVICES),
+            )
         }
     }
 
-    /// A plugin is given the backends of its service the plugins of the platform bring, if it
-    /// declared that the kernel collects them, and refused them otherwise.
+    /// The services a plugin of the platform offers are the kernel's to offer; one offered twice
+    /// keeps the kernel from being built, naming the plugin that did.
     #[tokio::test]
-    async fn a_plugin_is_given_the_backends_it_declared_the_kernel_collects() {
-        let hello = || {
-            let hello = BackendPlugin::<dyn Greeter>::new("hello", |origin, backends| {
-                backends.register(origin, "hello", |_, _: NoParams, _| Ok(Arc::new(Hello)))
-            });
-            vec![Arc::new(hello) as Arc<dyn caelumora_microkernel::Plugin>]
+    async fn the_services_a_plugin_of_the_platform_offers_are_offered_by_the_kernel() {
+        let greets = |names: &[&'static str]| {
+            let plugins = names.iter().map(|name| Arc::new(Greets(name)) as _);
+            plugins.collect::<Vec<Arc<dyn caelumora_microkernel::Plugin>>>()
         };
-        let greets = |declared| vec![Arc::new(Greets { declared }) as Arc<dyn Plugin>];
-        kernel_of(AppConfig::default(), greets(true), |_| hello()).await.expect("declared");
-        let refused = kernel_of(AppConfig::default(), greets(false), |_| hello())
+        let kernel = kernel_of(AppConfig::default(), Vec::new(), |_| greets(&["hello"]))
+            .await
+            .expect("offered once");
+        assert!(kernel.services().get::<dyn Greeter>().is_some(), "the kernel offers it");
+        let refused = kernel_of(AppConfig::default(), Vec::new(), |_| greets(&["hello", "again"]))
             .await
             .map(drop)
-            .expect_err("not declared");
+            .expect_err("offered twice");
         let message = format!("{refused:#}");
-        assert!(
-            message.contains("did not declare that it collects") && message.contains("Greeter"),
-            "{message}"
-        );
+        assert!(message.contains("Greeter") && message.contains("again"), "{message}");
     }
 }

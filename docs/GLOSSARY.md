@@ -68,6 +68,7 @@ its entry in the change that makes it. The words for what an agent remembers are
 | Term | Meaning | Types | Described in |
 |---|---|---|---|
 | component | What a personality, a session or a channel lists, configured by its kind and parameters; it offers facets. | `ComponentRegistry`, `ComponentFactories`, `ComponentBuilder`, `ComponentContainer` | [COMPONENTS.md](COMPONENTS.md#configuration-registry-and-container) |
+| services of the kernel | What the kernel offers by type, its own and those the plugins of the microkernel offer: every kind that is not a library's declares those it uses, and the views and the routes reach them. | `Services` | [COMPONENTS.md](COMPONENTS.md#what-a-component-may-reach) |
 | facet | A trait through which a component takes part in the turn, named `…Provider`. | `ToolProvider`, `PromptProvider` | [COMPONENTS.md](COMPONENTS.md#facets) |
 | wiring | Components are handed to each other by type, in the order they are configured. | | [COMPONENTS.md](COMPONENTS.md#wiring) |
 | component bundle | Component descriptors kept as an entity, which personalities, templates and channels include by name. | `ComponentBundle` | [STORAGE.md](STORAGE.md#component-bundles) |

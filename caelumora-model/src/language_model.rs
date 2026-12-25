@@ -17,7 +17,7 @@
 //! parameter is refused, so that a misspelt one does not silently fall back to its default.
 
 use crate::manager::ModelManager;
-use caelumora_api::component::{ComponentFacets, ComponentKind, Params};
+use caelumora_api::component::{ComponentFacets, ComponentKind, LibraryComponents, Params};
 use caelumora_api::error::RegisteredTwice;
 use caelumora_api::model::{LanguageModelClient, ModelProfileProvider};
 use caelumora_domain::context::{
@@ -25,7 +25,6 @@ use caelumora_domain::context::{
     SystemMessages,
 };
 use caelumora_domain::prompt_catalogue::{PromptCatalogue, PromptVariant};
-use caelumora_kernel::component::ComponentRegistry;
 use caelumora_kernel::kernel::Acting;
 use serde::Deserialize;
 use std::sync::Arc;
@@ -73,16 +72,16 @@ impl ModelProfileProvider for Framing {
     }
 }
 
-/// Registers the kind `language_model` with `registry`, and the model's facets,
-/// `LanguageModelClient` and `ModelProfileProvider`, as facets of which an agent has exactly one,
-/// with it as their default.
+/// Registers the kind `language_model` with `kinds`, and the model's facets, `LanguageModelClient`
+/// and `ModelProfileProvider`, as facets of which an agent has exactly one, with it as their
+/// default.
 ///
 /// # Errors
 /// `RegisteredTwice` if what it registers is registered already.
-pub(crate) fn register_all(registry: &mut ComponentRegistry) -> Result<(), RegisteredTwice> {
-    registry.single::<dyn LanguageModelClient>(Some(LANGUAGE_MODEL_KIND))?;
-    registry.single::<dyn ModelProfileProvider>(Some(LANGUAGE_MODEL_KIND))?;
-    registry.register_async(
+pub(crate) fn register_all(kinds: &mut LibraryComponents<'_>) -> Result<(), RegisteredTwice> {
+    kinds.single::<dyn LanguageModelClient>(Some(LANGUAGE_MODEL_KIND))?;
+    kinds.single::<dyn ModelProfileProvider>(Some(LANGUAGE_MODEL_KIND))?;
+    kinds.register_async(
         ComponentKind::new(LANGUAGE_MODEL_KIND)
             .params::<LanguageModelParams>()
             .provides::<dyn LanguageModelClient>()

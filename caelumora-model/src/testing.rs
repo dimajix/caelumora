@@ -19,7 +19,7 @@ use caelumora_domain::message::{Message, MessageEvent};
 use caelumora_domain::operation::OperationDescription;
 use caelumora_factory::{BackendFactories, Backends};
 use caelumora_kernel::kernel::Kernel;
-use caelumora_kernel::testing::TestKernel;
+use caelumora_kernel::testing::{Platform, TestKernel};
 use caelumora_microkernel::{PluginBuilder, Reach, ServiceDecl, WiringError};
 use caelumora_security::SecurityContext;
 use futures::stream::{self, BoxStream, StreamExt};
@@ -215,12 +215,13 @@ pub(super) fn configuring(section: Value) -> AppConfig {
 ///
 /// # Errors
 /// What keeps the kernel from being built.
+///
+/// # Panics
+/// If the section `plugins.model` does not hold the models by their kind.
 pub(super) fn kernel_of(config: AppConfig) -> Result<Arc<Kernel>> {
-    TestKernel {
-        config,
-        plugins: vec![Arc::new(ModelPlugin)],
-        platform: Box::new(|_| vec![Arc::new(TestModels)]),
-        ..Default::default()
-    }
-    .try_build()
+    let platform: Platform = Box::new(|sections| {
+        let models = ModelPlugin::configured(sections).expect("the models by their kind");
+        vec![Arc::new(models), Arc::new(TestModels)]
+    });
+    TestKernel { config, platform, ..Default::default() }.try_build()
 }

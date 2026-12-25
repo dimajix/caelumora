@@ -45,7 +45,7 @@ use caelumora_domain::approval::ApprovalRule;
 use caelumora_domain::channel::Channel;
 use caelumora_domain::component::{ComponentBundle, ComponentConfig};
 use caelumora_domain::config::sections::Sections;
-use caelumora_domain::config::{AppConfig, BackendConfig};
+use caelumora_domain::config::AppConfig;
 use caelumora_domain::project::Project;
 use caelumora_domain::prompt_catalogue::{
     NamespaceTexts, PromptCatalogue, DEFAULT_VARIANT, KERNEL, KERNEL_PROMPTS,
@@ -93,7 +93,7 @@ use std::sync::{Arc, Weak};
 /// services it provides, the members of a scope, its dependents of agents and its sections of the
 /// configuration and of the seed. `build` makes the kernel of it, with what goes with what the
 /// plugins registered: the members of a scope, the kernel's before the plugins'.
-pub struct KernelBuilder<'w> {
+pub struct KernelBuilder {
     persistence: Persistence,
     /// What carries out the procedures, which the kernel binds to itself.
     procedures: Arc<ProcedureExecutor>,
@@ -116,12 +116,6 @@ pub struct KernelBuilder<'w> {
     storages: Arc<NamedBackends<dyn WorkspaceStorage>>,
     /// The storages of content, which their owners are made with, such as a plugin's manager.
     content_storages: Arc<NamedBackends<dyn ContentStorage>>,
-    /// The wiring of the service `kernel`, which hands it the backends of a plugin's service the
-    /// plugins bring (`make_named`), as a plugin declared that the kernel collects them
-    /// (`Plugin::wired`).
-    wiring: &'w Wiring<'w>,
-    /// The services the backends may ask for.
-    backend_services: Services,
     attachments: Arc<AttachmentManager>,
     groups: Arc<GroupManager>,
     /// The dependent part by which the groups of participants follow sessions, channels and
@@ -178,7 +172,7 @@ pub struct KernelBuilder<'w> {
     origin: Origin,
 }
 
-impl fmt::Debug for KernelBuilder<'_> {
+impl fmt::Debug for KernelBuilder {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("KernelBuilder")
             .field("services", &self.services.iter().map(|(s, _, _)| s.name()).collect::<Vec<_>>())
@@ -186,7 +180,7 @@ impl fmt::Debug for KernelBuilder<'_> {
     }
 }
 
-impl<'w> KernelBuilder<'w> {
+impl KernelBuilder {
     /// The builder of the kernel `config` describes, of the services `wiring` hands the service
     /// `kernel`.
     ///
@@ -207,26 +201,22 @@ impl<'w> KernelBuilder<'w> {
     /// which the plugins of the microkernel took theirs as the program made them. The component
     /// kinds agents and sessions are built from are the kernel's own (`session::register_all`); a
     /// plugin of the microkernel brings its own (`ComponentFactories`), as it brings its texts
-    /// (`NamespaceTexts`), a plugin of the kernel adds its own, and a test stand-ins, such as a
-    /// model of its own, through `components`. Their configurations are built by the
-    /// `ComponentBuilder`, over the registry once the kernel is built. Of the backends `wiring`
-    /// hands the service `kernel`, it makes what tells the directories beside the entity store it
-    /// names, where its type has it, and what the services of the plugins are served by
-    /// (`make_named`).
+    /// (`NamespaceTexts`) and services (`Services`), which the kernel offers beside its own to
+    /// every kind that is not a library's, the views and the routes; a plugin of the kernel adds
+    /// its own, and a test stand-ins, such as a model of its own, through `components`. Their
+    /// configurations are built by the `ComponentBuilder`, over the registry once the kernel is
+    /// built. Of the backends `wiring` hands the service `kernel`, it makes what tells the
+    /// directories beside the entity store it names, where its type has it.
     ///
     /// # Errors
     /// `Undeclared` or `Uncollected` if `wiring` is not of a service that declares it uses these
-    /// services and collects the factories of the backends it makes, the component kinds and the
-    /// texts, as the service `kernel` does; if a plugin of the microkernel brings a kind registered
-    /// already or texts that cannot be added; if a store of the kernel's kinds cannot be opened, or
-    /// what tells the directories cannot be made; if a plugin of the platform brings a type of
-    /// backend registered already.
+    /// services and collects the factories of the backends it makes, the component kinds, the
+    /// services they use and the texts, as the service `kernel` does; if a plugin of the
+    /// microkernel brings a kind registered already, a service offered already or texts that cannot
+    /// be added; if a store of the kernel's kinds cannot be opened, or what tells the directories
+    /// cannot be made; if a plugin of the platform brings a type of backend registered already.
     #[expect(clippy::too_many_lines, reason = "to be split, longer since rustfmt (issue 490)")]
-    pub fn new(
-        config: &AppConfig,
-        plugin_sections: Sections,
-        wiring: &'w Wiring<'w>,
-    ) -> Result<Self> {
+    pub fn new(config: &AppConfig, plugin_sections: Sections, wiring: &Wiring<'_>) -> Result<Self> {
         let persistence = wiring.get::<Persistence>()?.as_ref().clone();
         let secret_manager = wiring.get::<SecretManager>()?;
         let user_manager = wiring.get::<UserManager>()?;
@@ -288,6 +278,11 @@ impl<'w> KernelBuilder<'w> {
         for service in kernel_services {
             services.insert(service.key(), service, Origin::Kernel)?;
         }
+        for (plugin, offered) in wiring.collected::<Services>()? {
+            for service in offered.values() {
+                services.insert(service.key(), service.clone(), Origin::Plugin(plugin))?;
+            }
+        }
         // The kernel's texts and kinds, then what the plugins of the microkernel bring, before any
         // plugin of the kernel adds its own.
         let mut prompts = PromptCatalogue::new();
@@ -314,8 +309,6 @@ impl<'w> KernelBuilder<'w> {
             workspaces,
             storages,
             content_storages,
-            wiring,
-            backend_services,
             attachments,
             groups,
             participant_groups,
@@ -476,23 +469,6 @@ impl<'w> KernelBuilder<'w> {
     /// with.
     pub fn content_storages(&self) -> &Arc<NamedBackends<dyn ContentStorage>> {
         &self.content_storages
-    }
-
-    /// The backends of `T` that `configs`, a plugin's section, names, by their names, made by the
-    /// factories the plugins bring for `T`, as the kernel makes its own: for a plugin whose service
-    /// is served by backends other plugins bring, such as the models. The plugin declares that the
-    /// kernel collects them (`Plugin::wired`). `what` names one of them in messages.
-    ///
-    /// # Errors
-    /// If the plugin did not declare it, if two plugins bring a type, or `BackendError` naming the
-    /// first that cannot be made.
-    pub fn make_named<T: ?Sized + 'static>(
-        &self,
-        what: &str,
-        configs: &BTreeMap<String, BackendConfig>,
-    ) -> Result<NamedBackends<T>> {
-        let backends = brought::<T>(self.wiring)?;
-        Ok(backends.make_named(what, configs, &self.backend_services)?)
     }
 
     /// The component kinds, to register a plugin's own with.

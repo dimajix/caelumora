@@ -13,8 +13,8 @@
 //! (module `image_model`), which provides its `ImageModelClient`; a decision model as one of the
 //! kind `decision_model` (module `decision_model`), which provides its `DecisionModelClient`. Which
 //! model a component names, and how an agent's context is framed for its language model, are the
-//! components' parameters; where a model is served and how is the backend's. The plugin that joins
-//! them to the kernel is `plugin`.
+//! components' parameters; where a model is served and how is the backend's. `plugin` joins them to
+//! a program as the service `model` of the microkernel.
 
 mod decision_model;
 mod image_model;

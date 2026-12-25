@@ -261,7 +261,7 @@ fn rest_plugins() -> Vec<Arc<dyn RestPlugin>> {
 
 /// Every plugin of the kernel: `rest_plugins`, then those without routes.
 fn plugins(rest_plugins: &[Arc<dyn RestPlugin>]) -> Vec<Arc<dyn Plugin>> {
-    let without_routes: [Arc<dyn Plugin>; 2] = [Arc::new(MemoryPlugin), Arc::new(ModelPlugin)];
+    let without_routes: [Arc<dyn Plugin>; 1] = [Arc::new(MemoryPlugin)];
     let with_routes = rest_plugins.iter().map(|plugin| Arc::clone(plugin) as Arc<dyn Plugin>);
     with_routes.chain(without_routes).collect()
 }
@@ -276,6 +276,7 @@ fn platform(sections: &mut Sections) -> Result<Vec<Arc<dyn microkernel::Plugin>>
     Ok(vec![
         Arc::new(DecisionPlugin),
         Arc::new(SubAgentsPlugin::configured(sections)?),
+        Arc::new(ModelPlugin::configured(sections)?),
         Arc::new(OpenTerminalPlugin),
         Arc::new(OllamaModelPlugin),
         Arc::new(ComfyUiModelPlugin),

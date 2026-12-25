@@ -1,12 +1,8 @@
 //! Plugins: subjects joined to the kernel as crates linked into the program, not loaded at run
-//! time. A plugin declares through the service `kernel` what it uses and collects of the other
-//! services beside what the kernel does (`wired`), such as the backends of its service; then, with
-//! the kernel's services and managers made (`KernelBuilder`), it registers its component kinds,
-//! the stores of its kinds and the managers that keep them, as services, the members of a scope,
-//! its sections of the configuration and of the seed. Which plugins are in is the program's
-//! choice; the kernel knows none.
-
-pub use caelumora_microkernel::ServiceDecl;
+//! time. With the kernel's services and managers made (`KernelBuilder`), a plugin registers its
+//! component kinds, the stores of its kinds and the managers that keep them, as services, the
+//! members of a scope, its sections of the configuration and of the seed. Which plugins are in is
+//! the program's choice; the kernel knows none.
 
 use crate::kernel::KernelBuilder;
 use anyhow::Result;
@@ -15,13 +11,6 @@ use anyhow::Result;
 pub trait Plugin: Send + Sync {
     /// Its name, as messages name it.
     fn name(&self) -> &'static str;
-
-    /// The service `kernel` as it is declared, with the backends of its service the plugin needs,
-    /// which the kernel collects for it (`KernelBuilder::make_named`). Nothing unless it says
-    /// otherwise.
-    fn wired(&self, kernel: ServiceDecl) -> ServiceDecl {
-        kernel
-    }
 
     /// Registers what it brings with `kernel`.
     ///

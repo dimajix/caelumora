@@ -197,6 +197,7 @@ pub fn caelumora_factory::type_map::TypeMap::insert<T: ?core::marker::Sized + co
 pub fn caelumora_factory::type_map::TypeMap::insert_erased(&mut self, caelumora_factory::type_map::ErasedArc)
 pub fn caelumora_factory::type_map::TypeMap::names(&self) -> alloc::vec::Vec<alloc::string::String>
 pub fn caelumora_factory::type_map::TypeMap::only(&self, &[caelumora_factory::type_map::TypeKey]) -> Self
+pub fn caelumora_factory::type_map::TypeMap::values(&self) -> impl core::iter::traits::iterator::Iterator<Item = &caelumora_factory::type_map::ErasedArc>
 pub fn caelumora_factory::type_map::TypeMap::with<T: ?core::marker::Sized + core::marker::Send + core::marker::Sync + 'static>(self, alloc::rcs::arc::Arc<T>) -> Self
 pub enum caelumora_factory::FactoryError
 pub caelumora_factory::FactoryError::InvalidParams(alloc::string::String)

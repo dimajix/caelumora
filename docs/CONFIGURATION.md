@@ -62,13 +62,13 @@ How backends are made:
     new backend is a crate linked into the program, no edit of the kernel. A factory fails with
     `FactoryError`, which the backends answer as a `BackendError` naming the backend.
 *   The backends are made once, as the services are made (`KernelPlugin`, `SecretsPlugin`,
-    `StorePlugin`, `UsersPlugin`, `ContentPlugin`, `WorkspacesPlugin`), in this order: what holds
-    the sessions against the other processes, which needs nothing; the vaults of secrets, which
-    need only the policies; the stores, which may ask for a secret; the user backends, which may ask
-    for the store of the users; the storages of content and of workspaces, which may ask for a
-    secret too. The stores' backends are opened once every service is made, so after the
-    plugins opened the stores of their kinds (`PersistenceBackend::open`), and one that cannot be
-    made ready fails the start.
+    `StorePlugin`, `UsersPlugin`, `ContentPlugin`, `WorkspacesPlugin`, `ModelPlugin`), in this
+    order: what holds the sessions against the other processes, which needs nothing; the vaults of
+    secrets, which need only the policies; the stores, which may ask for a secret; the user
+    backends, which may ask for the store of the users; the storages of content and of workspaces
+    and the models, which may ask for a secret too. The stores' backends are opened once every
+    service is made, so after the plugins opened the stores of their kinds
+    (`PersistenceBackend::open`), and one that cannot be made ready fails the start.
 *   The backends a section names by name reach their owner as one `NamedBackends`. The owner uses
     the one named, or the one there is; among several, one has to be named
     (`NamedBackends::chosen`). What is kept names the backend it lies in and finds it by that name

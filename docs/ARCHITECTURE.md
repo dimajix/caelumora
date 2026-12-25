@@ -45,7 +45,7 @@ sentence each, are in [MODULES.md](MODULES.md).
 | `caelumora-logging` | The one setup of the `tracing` subscriber, from `AppConfig::logging`. |
 | `caelumora-skills`, `-artifacts`, `-memory`, `-notes` | Plugins with a library beside them, cut into layers by Cargo features: a kind with its manager, views, routes and components. See [SKILLS.md](SKILLS.md), [TOOLS.md](TOOLS.md#artifacts), [MEMORY.md](MEMORY.md). |
 | `caelumora-subagents`, `-decision` | Plugins of the microkernel that bring one component: a session's sub-agents ([COMMANDS.md](COMMANDS.md#sub-agents)), a channel's `decision_policy` ([CHANNELS.md](CHANNELS.md#choosing-by-what-was-said)) with its texts. |
-| `caelumora-model`, `-model-ollama`, `-model-comfyui`, `-model-systemone` | The models the platform offers (language, image, decision) as a plugin, and their backends as plugins of the microkernel. See [CONFIGURATION.md](CONFIGURATION.md#the-model). |
+| `caelumora-model`, `-model-ollama`, `-model-comfyui`, `-model-systemone` | The models the platform offers (language, image, decision) and their backends, as plugins of the microkernel. See [CONFIGURATION.md](CONFIGURATION.md#the-model). |
 | `caelumora-store-json`, `-store-home`, `-store-postgres`, `-open-terminal` | Plugins of the microkernel that bring backends alone: of the stores ([STORAGE.md](STORAGE.md)), of the storages of content ([STORAGE.md](STORAGE.md#content)) and of the storages of workspaces ([WORKSPACE.md](WORKSPACE.md#storages)). |
 | `caelumora-tool-*`, `-a2a`, `-compaction`, `-functions` | Libraries that bring component kinds alone: tools, external agents, compaction, functions. See [TOOLS.md](TOOLS.md), [AGENT-TURN.md](AGENT-TURN.md#compaction). |
 
@@ -94,9 +94,10 @@ components, which bind their kinds (`ComponentsPlugin`), the workspaces, which b
 scopes (`WorkspacesPlugin`), the content (`ContentPlugin`), the kernel, which loads its seed as it
 opens and provides what the agents, the components and the workspaces bind (`KernelPlugin`), and
 those of the plugins that bring backends, which provide their factories to the service they serve
-(`BackendFactories`), or kinds and texts to the kernel (`decision`, `subagents`:
-`ComponentFactories`, `NamespaceTexts`). The kernel reaches the frontends alone. Its plugins and
-libraries register with the `KernelBuilder`. What leaves the kernel, and when, is epic
+(`BackendFactories`), or kinds, texts and services to the kernel (`ComponentFactories`,
+`NamespaceTexts`, `Services`: `decision`, `subagents`, `model`, which collects the models'
+backends). The kernel reaches the frontends alone. Its plugins and libraries register with the
+`KernelBuilder`. What leaves the kernel, and when, is epic
 [692](../issues/692-epic-a-service-architecture.md).
 
 ## Plugins
@@ -104,22 +105,20 @@ libraries register with the `KernelBuilder`. What leaves the kernel, and when, i
 A **plugin** is a crate linked into the program that brings a subject the kernel does not know: a
 kind with its manager, components, views and routes, or a service. It registers what it brings with
 the `KernelBuilder` as the kernel is built, and answers the kernel in the kernel's error types. One
-that brings backends alone is no plugin of the kernel but one of the microkernel. What runs an agent
-or serves its facets is a **library** of the agent side instead, registered through a
-`LibraryBuilder` that offers nothing of the kernel. A **system service** (workspace, skills,
-artifacts, memory, notes) decides by its manager and the kernel's policies, and offers an agent's
-work a reader and a writer. Which program links which plugin, and which crate is trusted how, is in
-[PLUGINS.md](PLUGINS.md).
+that needs no `KernelBuilder` is a plugin of the microkernel. What runs an agent or serves its
+facets is a **library** of the agent side instead, registered through a `LibraryBuilder` that offers
+nothing of the kernel. A **system service** (workspace, skills, artifacts, memory, notes) decides by
+its manager and the kernel's policies, and offers an agent's work a reader and a writer. Which
+program links which plugin, and which crate is trusted how, is in [PLUGINS.md](PLUGINS.md).
 
 ## Backends
 
 Some services are served by one of a choice of **backends**, named in the configuration by their
 `type`: the stores, the storages of workspaces and of content, the vaults of secrets, the user
-sources, and a plugin's own services such as the models. A backend is made by the factory registered
-for its type, the service's own or one a plugin of the microkernel brings to the service it serves,
-once, as that service is made. A backend serves the whole process and lives in no container, which
-is why it is no component. Details: [CONFIGURATION.md](CONFIGURATION.md#backends),
-[STORAGE.md](STORAGE.md#the-entity-store).
+sources, and the models. A backend is made by the factory registered for its type, the service's own
+or one a plugin of the microkernel brings to the service it serves, once, as that service is made. A
+backend serves the whole process and lives in no container, which is why it is no component.
+Details: [CONFIGURATION.md](CONFIGURATION.md#backends), [STORAGE.md](STORAGE.md#the-entity-store).
 
 ## The domain
 

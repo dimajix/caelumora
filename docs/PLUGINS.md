@@ -18,30 +18,26 @@ of another plugin (`caelumora-model-ollama`); one that brings backends alone is 
 microkernel, listed in `platform()` (see below). A kind of its own it builds on the machinery
 beneath the kernel, as the kernel builds its own (`caelumora-entity`): its `Lifecycle`, the
 `StoredDocument` its controllers write. A plugin of the kernel implements
-`caelumora_kernel::plugin::Plugin` - a name for messages, `wired` and `register` - and the program
-lists it: `caelumora-app` in `rest_plugins()` if it serves routes, otherwise in `plugins()`, and
-builds the kernel with both; `caelumora-tui` in its own `plugins()`. A program gives the stores'
-section to the `StorePlugin` and the configuration, its plugins and its libraries to the
-`KernelPlugin`, both plugins of the microkernel
-([ARCHITECTURE.md](ARCHITECTURE.md#the-microkernel)); the `KernelPlugin` builds the kernel in two
-steps and registers the libraries after (see [What a library is](#what-a-library-is)):
-
-1.  Each plugin adds what it needs of the wiring to the service `kernel` (`wired`), before anything
-    is made: a plugin whose service is served by backends has the kernel collect their factories, as
-    `caelumora-model` has it collect those of the models (`BackendFactories`).
-2.  The policies (`PoliciesPlugin`), the locks, the secrets (`SecretsPlugin`), the stores
-    (`StorePlugin`), the users (`UsersPlugin`), the groups (`GroupsPlugin`), the agents
-    (`AgentsPlugin`), the projects (`ProjectsPlugin`), the session templates (`TemplatesPlugin`),
-    the components (`ComponentsPlugin`), the workspaces (`WorkspacesPlugin`) and the content
-    (`ContentPlugin`) are made, then the kernel's services, managers and component kinds
-    (`KernelBuilder::new`), with the backends the configuration names; then each plugin registers
-    the rest of what it brings (`register`). Once the libraries registered too, `build` makes the
-    kernel, and with it what goes with what the plugins registered: the lifecycle of channels with
-    the dependents the plugins add to it (`Dependent`), and the `ScopedEntities` over the lifecycles
-    of the kinds that lie in scopes. The kernel provides the dependents the plugins add to agents to
-    the service `agents`, which binds them for its lifecycle of agents, the registry of the kinds of
-    components to the service `components`, which binds it for its builder, and the holders of its
-    scopes to the services `agents` and `workspaces`, which bind them for their lifecycles.
+`caelumora_kernel::plugin::Plugin` - a name for messages and `register` - and the program lists it:
+`caelumora-app` in `rest_plugins()` if it serves routes, otherwise in `plugins()`, and builds the
+kernel with both; `caelumora-tui` in its own `plugins()`. A program gives the stores' section to the
+`StorePlugin` and the configuration, its plugins and its libraries to the `KernelPlugin`, both
+plugins of the microkernel ([ARCHITECTURE.md](ARCHITECTURE.md#the-microkernel)); the `KernelPlugin`
+builds the kernel and registers the libraries after (see [What a library is](#what-a-library-is)).
+The policies (`PoliciesPlugin`), the locks, the secrets (`SecretsPlugin`), the stores
+(`StorePlugin`), the users (`UsersPlugin`), the groups (`GroupsPlugin`), the agents
+(`AgentsPlugin`), the projects (`ProjectsPlugin`), the session templates (`TemplatesPlugin`), the
+components (`ComponentsPlugin`), the workspaces (`WorkspacesPlugin`), the content (`ContentPlugin`),
+the decision (`DecisionPlugin`), the sub-agents (`SubAgentsPlugin`) and the models (`ModelPlugin`)
+are made, then the kernel's services, managers and component kinds (`KernelBuilder::new`), with the
+backends the configuration names; then each plugin registers the rest of what it brings
+(`register`). Once the libraries registered too, `build` makes the kernel, and with it what goes
+with what the plugins registered: the lifecycle of channels with the dependents the plugins add to
+it (`Dependent`), and the `ScopedEntities` over the lifecycles of the kinds that lie in scopes. The
+kernel provides the dependents the plugins add to agents to the service `agents`, which binds them
+for its lifecycle of agents, the registry of the kinds of components to the service `components`,
+which binds it for its builder, and the holders of its scopes to the services `agents` and
+`workspaces`, which bind them for their lifecycles.
 
 What the kernel, a plugin or a library registers - a backend of a service, a component kind or a
 single, a service, an extension and what commits a kind of staged change, a section of the
@@ -104,10 +100,6 @@ take refused before it is called, and asks the services it is given - the polici
     that names another plugin's tool writes its name as text: it does not know it as a value;
 *   is handed the storages of content (`content_storages`, issue 282) for what it keeps beyond
     documents - the versions of artifacts -, under a key space of its own;
-*   makes the backends its own service is served by, which other plugins may bring, from its section
-    (`make_named`, issue 520) - the models of `caelumora-model`, served by the backend `ollama` of
-    `caelumora-model-ollama`, the backend `comfyui` of `caelumora-model-comfyui` (issue 525) and the
-    backend `systemone` of `caelumora-model-systemone` (issue 551);
 *   has the `Lifecycle` of its kind made by the builder (`lifecycle`), which announces what it
     makes, deletes and restores, and purges the dependents it is given with an entity, such as an
     artifact's content by the storage it lies in, as it is purged or discarded; for a kind
@@ -167,9 +159,15 @@ made, after its own. So does a plugin that brings component kinds and texts alon
 `caelumora-decision` with the kind of a channel `decision_policy` (issue 403) and
 `caelumora-subagents` with the session's component `subagents`: its service offers its kinds
 (`ComponentFactories`) and its texts (`NamespaceTexts`), which the kernel collects as it is made,
-after its own and before the plugins of the kernel register theirs. A plugin of the microkernel with
-a section under `plugins` is made with it: it claims it of the program's `Sections` as the program
-makes it (`SubAgentsPlugin::configured`). The program hands the rest to the kernel
+after its own and before the plugins of the kernel register theirs. A plugin whose service is served
+by backends other plugins bring collects their factories itself and makes them from its section, as
+`caelumora-model` (issue 520) makes the models, served by the backend `ollama` of
+`caelumora-model-ollama`, `comfyui` of `caelumora-model-comfyui` (issue 525) and `systemone` of
+`caelumora-model-systemone` (issue 551), and offers its manager as `Services`, which the kernel
+collects into its own: every kind that is not a library's, the views and the routes reach them, and
+one offered twice is refused. A plugin of the microkernel with a section under `plugins` is made
+with it: it claims it of the program's `Sections` as the program makes it
+(`SubAgentsPlugin::configured`, `ModelPlugin::configured`). The program hands the rest to the kernel
 (`KernelPlugin::new`), whose plugins claim theirs as they register, so that a section nobody claims
 is still an error. A service of the platform is handed its part of `AppConfig` instead, as
 `WorkspacesPlugin::new` is. A plugin may depend on another plugin to bring a backend of that

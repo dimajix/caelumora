@@ -207,7 +207,6 @@ fn plugins() -> Vec<Arc<dyn Plugin>> {
         Arc::new(ArtifactsPlugin),
         Arc::new(MemoryPlugin),
         Arc::new(NotesPlugin),
-        Arc::new(ModelPlugin),
     ]
 }
 
@@ -221,6 +220,7 @@ fn platform(sections: &mut Sections) -> Result<Vec<Arc<dyn microkernel::Plugin>>
     Ok(vec![
         Arc::new(DecisionPlugin),
         Arc::new(SubAgentsPlugin::configured(sections)?),
+        Arc::new(ModelPlugin::configured(sections)?),
         Arc::new(OpenTerminalPlugin),
         Arc::new(OllamaModelPlugin),
         Arc::new(ComfyUiModelPlugin),

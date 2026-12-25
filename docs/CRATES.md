@@ -90,6 +90,7 @@ flowchart TD
     both -. "kernel" .-> store
     plugins --> domain
     decision & model & rest_server & subagents --> kernel
+    plugins --> microkernel
     decision & model_comfyui & model_ollama & model_systemone --> model
     store_home --> store_json
     agent_external & agent_internal & compaction & tool_attachment & tool_image & tool_mcp & tool_openapi & tool_web & tool_workspace --> agent_body
@@ -104,12 +105,12 @@ flowchart TD
     agents & components & groups & kernel & locks & projects & subagents & templates & users & workspaces --> entity
     agents & groups & kernel & projects & rest_server & users & workspaces --> events
     agents & kernel & projects & rest_server & workspaces --> groups
-    agents & components & content & decision & entity & events & groups & kernel & model_comfyui & model_ollama & model_systemone & open_terminal & projects & secrets & security & store & store_home & store_json & store_postgres & subagents & templates & users & workspaces --> microkernel
+    agents & components & content & entity & groups & kernel & projects & secrets & security & store & templates & users & workspaces --> microkernel
     agents & components & content & decision & entity & events & groups & kernel & model & model_systemone & open_terminal & projects & rest_server & secrets & store & store_json & store_postgres & subagents & templates & users & workspaces --> security
     agents & components & entity & groups & kernel & projects & rest_server & store_home & store_json & store_postgres & templates & users & workspaces --> store
     agents & groups & kernel & projects & rest_server --> users
-    api & components & content & domain & kernel & model_comfyui & model_ollama & model_systemone & open_terminal & secrets & store & store_home & store_json & store_postgres & users & workspaces --> factory
-    components & content & kernel & model_systemone & open_terminal & rest_server & store & store_postgres & users & workspaces --> secrets
+    api & components & content & domain & kernel & model & model_comfyui & model_ollama & model_systemone & open_terminal & secrets & store & store_home & store_json & store_postgres & users & workspaces --> factory
+    components & content & kernel & model & model_systemone & open_terminal & rest_server & store & store_postgres & users & workspaces --> secrets
     content & decision & kernel & model & model_comfyui & model_ollama & model_systemone & open_terminal & rest_server & store_home & store_json & store_postgres & subagents & workspaces --> api
     kernel & rest_server & subagents --> agents
     kernel --> components
@@ -154,8 +155,7 @@ The graph is not only what has grown, but holds rules of the design:
     the kernel, the wire of the REST API is read without the server. The domain and the API
     re-export what of the factory they offer (`BackendConfig`, `type_map`, `Params`, `FactoryError`,
     `RegisteredTwice`), and the kernel what its plugins name of it (`NamedBackends`,
-    `BackendFactories`, `ComponentRegistry`) and of the microkernel (`ServiceDecl`), so that a
-    library and a plugin of the kernel name it by them.
+    `ComponentRegistry`), so that a library and a plugin of the kernel name it by them.
 *   A library links the API, the domain and other libraries, never the kernel, `caelumora-security`
     or `caelumora-store` (issues 516, 517): it reaches the kernel through the API alone, and nothing
     that decides is there for it to name. `scripts/check-library-deps.sh` checks it, from the
@@ -191,10 +191,10 @@ The graph is not only what has grown, but holds rules of the design:
     linked by the kernel, `caelumora-entity`, the users, the groups, the agents, the projects, the
     templates, the components, the workspaces, the REST server and the backends of the stores;
     `caelumora-secrets`, linked by the kernel, the stores, the users, the content, the components,
-    the workspaces, the REST server and the backends that read a secret; `caelumora-users`, linked
-    by the kernel, the groups, the agents, the projects and the REST server; `caelumora-groups`,
-    linked by the kernel, the agents, the projects, the workspaces and the REST server;
-    `caelumora-agents`, linked by the kernel, the REST server and the sub-agents;
+    the workspaces, the models, the REST server and the backends that read a secret;
+    `caelumora-users`, linked by the kernel, the groups, the agents, the projects and the REST
+    server; `caelumora-groups`, linked by the kernel, the agents, the projects, the workspaces and
+    the REST server; `caelumora-agents`, linked by the kernel, the REST server and the sub-agents;
     `caelumora-projects`, linked by the kernel and the REST server; `caelumora-components`, linked
     by the kernel; `caelumora-workspaces`, linked by the kernel, the REST server and the backends of
     workspaces; `caelumora-content`, linked by the kernel, the artifacts and the backends of

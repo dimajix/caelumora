@@ -515,7 +515,7 @@ impl caelumora_microkernel::Plugin for Parts {
         let (plugins, libraries) = (self.plugins.clone(), self.libraries.clone());
         let built = Arc::clone(&self.built);
         let components = Arc::clone(&self.components);
-        builder.service(kernel_service(&self.plugins, move |wiring| {
+        builder.service(kernel_service(move |wiring| {
             let components = components.lock().unwrap().take();
             let components = components.expect("the service kernel is made once");
             let mut provisions = Provided::new();
