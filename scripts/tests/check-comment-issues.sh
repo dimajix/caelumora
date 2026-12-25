@@ -1,9 +1,9 @@
 #!/bin/sh
-# Tests `scripts/check-comment-issues.sh` in a repository of its own: a comment with an issue
-# number moved to another file, also with another indentation, passes; a number newly written
-# fails, so does a copy of a moved comment beyond what was removed, and a number that begins a
-# newly written line after a moved one ending in "issue". Silent where every case passes, it prints
-# what a case did otherwise, and fails.
+# Tests `scripts/check-comment-issues.sh` in a repository of its own: a comment with an issue number
+# moved to another file, also with another indentation, passes; a number newly written fails, so
+# does a copy of a moved comment beyond what was removed, and a number that begins a newly written
+# line after a moved one ending in "issue", also where git is set to write no prefixes in its diffs.
+# Silent where every case passes, it prints what a case did otherwise, and fails.
 #
 #   scripts/tests/check-comment-issues.sh
 set -eu
@@ -60,4 +60,7 @@ run "a new number" b_new a_kept "b.rs:2: // Written now (issue 8)."
 run "a copy" b_copied a_kept "b.rs:2: // Kept as it is (issue 7)."
 run "a copy beside the move" b_moved_twice a_left "b.rs:3: // Kept as it is (issue 7)."
 run "a number after a moved issue" b_split a_left "b.rs:4: // 12, and more."
+git config diff.noprefix true
+run "a new number, git set to write no prefixes" b_new a_kept "b.rs:2: // Written now (issue 8)."
+git config --unset diff.noprefix
 exit "$failed"
