@@ -44,3 +44,6 @@ Two engines that do the same are two ways of doing one thing.
   into the service `components`, and decided that the microkernel's wiring is put on the factory's
   engine; the problem and the considerations say so. *Done when* still names the microkernel's
   engine, which the maintainer decides on as the step begins.
+- **2026-12-25** — Issue [725](725-the-words-of-the-cut.md) brings forward the microkernel's link to
+  the factory, with the `Registrar` the microkernel derives from a provider's trust: this step
+  finds both.

@@ -327,3 +327,8 @@ sessions service, the end of 696.
   end state the platform's sections lie at the top level, so that the key of the platform's
   sections, `plugins` today and fixed in the microkernel (`Sections`), changes its form then: a
   platform's section is named by its plugin's name alone.
+- 2026-12-25 — Findings of the steps recorded where they belong: the collectors of backends and the
+  `Registrar` in [725](725-the-words-of-the-cut.md); the crates on both sides cut per boundary in
+  [728](728-the-subjects-on-both-sides-into-a-crate-per-boundary.md); a dependent of a kind whose
+  lifecycle collects none, and the keys a kind is to declare, in
+  [729](729-a-kind-declares-what-it-is-keyed-by-and-goes-with-it.md).
