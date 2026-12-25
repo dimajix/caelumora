@@ -141,9 +141,10 @@ public notes.
 
 The `agent_memory` component lets an agent remember what it should know across its channels and, for
 agents of user or global scope, across sessions. It is an alternative to private notes, chosen per
-personality. The memory is a system service of its own, brought by `caelumora-memory`: a plugin of
-the platform that keeps and decides, and one of the agent side with the component, which a program
-lists as it lists the skills.
+personality. The memory is a system service of its own, cut into a crate per boundary as the skills
+are: `caelumora-memory` the plugin of the platform that keeps and decides, `caelumora-memory-agent`
+the plugin of the agent side with the component, and `caelumora-memory-domain` what both name, the
+memory and the faces the work reaches it by. A program lists both plugins.
 
 *   **Where it lives.** The memory of an agent is one document of the plugin's kind (`memory`), kept
     under the agent's id and owned by its owner; it holds the ledger. Every change records where it

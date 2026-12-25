@@ -4,7 +4,6 @@
 //! served (`MemoryController`), and removes a memory with its agent.
 
 use crate::controller::MemoryController;
-use crate::memory::{AgentMemory, AgentMemoryId};
 use async_trait::async_trait;
 use caelumora_domain::agent::{Agent, AgentId};
 use caelumora_domain::store::StoreResult;
@@ -12,6 +11,7 @@ use caelumora_entity::dependent::Dependent;
 use caelumora_entity::lifecycle::Lifecycle;
 use caelumora_entity::registry::LiveRegistry;
 use caelumora_events::bus::EventBus;
+use caelumora_memory_domain::memory::{AgentMemory, AgentMemoryId};
 use caelumora_store::EntityStore;
 use std::convert::Infallible;
 use std::fmt;
@@ -119,9 +119,9 @@ pub(crate) mod testing {
 mod tests {
     use super::testing::{keeper, with_agent_of, work_of};
     use super::*;
-    use crate::memory::MemoryId;
     use caelumora_domain::actor::ActorId;
     use caelumora_domain::user::UserId;
+    use caelumora_memory_domain::memory::MemoryId;
     use caelumora_security::Policies;
 
     /// The writer of a memory is shared while it is in use, and made anew once nobody holds it,

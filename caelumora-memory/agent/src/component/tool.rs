@@ -1,14 +1,14 @@
-//! The tools of `agent_memory`: `remember`, `update_memory`, `forget` and
-//! `reclassify_memory`, each a type of its own (issue 584), translating a call into what
-//! `TurnMemory` does; what they answer tells only what the model asked for.
+//! The tools of `agent_memory`: `remember`, `update_memory`, `forget` and `reclassify_memory`, each
+//! a type of its own.
+//!
+//! Each translates a call into what `TurnMemory` does; what it answers tells only what the model
+//! asked for.
 
 use super::turn::TurnMemory;
 use super::{
     knowledge_of, AGENT_MEMORY_KIND, FORGET_TOOL_NAME, MEMORY_OPERATION_NAME,
     RECLASSIFY_MEMORY_TOOL_NAME, REMEMBER_TOOL_NAME, UPDATE_MEMORY_TOOL_NAME,
 };
-use crate::extension::MemoryReader;
-use crate::memory::{Memory, MemoryId};
 use crate::NAMESPACE;
 use async_trait::async_trait;
 use caelumora_agent_internal::tool::NOTE_PRESENTATION;
@@ -24,6 +24,8 @@ use caelumora_domain::operation::{
 };
 use caelumora_domain::prompt_catalogue::{PromptError, PromptTexts};
 use caelumora_domain::value::operation_name::OperationName;
+use caelumora_memory_domain::extension::MemoryReader;
+use caelumora_memory_domain::memory::{Memory, MemoryId};
 use serde_json::Value;
 use std::sync::Arc;
 

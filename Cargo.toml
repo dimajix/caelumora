@@ -28,7 +28,7 @@ members = [
     "caelumora-rest-api",
     "caelumora-rest-server",
     "caelumora-skills/*",
-    "caelumora-memory",
+    "caelumora-memory/*",
     "caelumora-microkernel",
     "caelumora-notes/*",
     "caelumora-compaction",
@@ -157,7 +157,9 @@ caelumora-skills = { path = "caelumora-skills/service" }
 caelumora-skills-agent = { path = "caelumora-skills/agent" }
 caelumora-skills-domain = { path = "caelumora-skills/domain" }
 caelumora-skills-rest = { path = "caelumora-skills/rest" }
-caelumora-memory = { path = "caelumora-memory", default-features = false }
+caelumora-memory = { path = "caelumora-memory/service" }
+caelumora-memory-agent = { path = "caelumora-memory/agent" }
+caelumora-memory-domain = { path = "caelumora-memory/domain" }
 caelumora-microkernel = { path = "caelumora-microkernel" }
 caelumora-notes = { path = "caelumora-notes/service" }
 caelumora-notes-agent = { path = "caelumora-notes/agent" }
@@ -198,9 +200,8 @@ codegen-units = 1
 unreachable_pub = "allow"
 
 [workspace.lints.cargo]
-# No dependency a crate does not use, in any build of it, the builds without features of the crates
-# on both levels included (CODING-GUIDELINES.md). `deny`, not `warn` as the others: the hook's
-# `-D warnings` reaches the lints of rustc and clippy, not Cargo's.
+# No dependency a crate does not use, in any build of it (CODING-GUIDELINES.md). `deny`, not `warn`
+# as the others: the hook's `-D warnings` reaches the lints of rustc and clippy, not Cargo's.
 unused_dependencies = "deny"
 
 [workspace.lints.clippy]

@@ -18,8 +18,6 @@
 mod tool;
 mod turn;
 
-use crate::extension::{MemoryReader, MemoryWriter};
-use crate::memory::{AgentMemory, Memory};
 use async_trait::async_trait;
 use caelumora_agent_body::prompt::{
     texts_of, writing_for_the_model, ContextError, PositionParams, Prompt, PromptPosition,
@@ -33,25 +31,27 @@ use caelumora_domain::actor::ActorId;
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::context::{KnowledgeRef, KnowledgeSource};
 use caelumora_domain::prompt_catalogue::{context, PromptError, PromptTexts};
+use caelumora_memory_domain::extension::{MemoryReader, MemoryWriter};
+use caelumora_memory_domain::memory::{AgentMemory, Memory};
 use std::fmt;
 use std::fmt::Debug;
 use std::sync::Arc;
 
 pub const AGENT_MEMORY_KIND: &str = "agent_memory";
 
-pub const REMEMBER_TOOL_NAME: &str = "remember";
-pub const UPDATE_MEMORY_TOOL_NAME: &str = "update_memory";
-pub const FORGET_TOOL_NAME: &str = "forget";
-pub const RECLASSIFY_MEMORY_TOOL_NAME: &str = "reclassify_memory";
+const REMEMBER_TOOL_NAME: &str = "remember";
+const UPDATE_MEMORY_TOOL_NAME: &str = "update_memory";
+const FORGET_TOOL_NAME: &str = "forget";
+const RECLASSIFY_MEMORY_TOOL_NAME: &str = "reclassify_memory";
 /// The operation `/memory`, a person's (`tool::MemoryOperation`).
-pub const MEMORY_OPERATION_NAME: &str = "memory";
+const MEMORY_OPERATION_NAME: &str = "memory";
 
 /// The text of its prompt part in the prompt catalogue.
 const TEXT: &str = "memory.agent_memory";
 
 /// What may be recalled and how an entry is reclassified, the plugin decides, asked in the context
 /// of the work it serves - the agent's, with its owner's rights (issues 131, 255, 516, 518).
-pub struct AgentMemoryComponent {
+struct AgentMemoryComponent {
     /// The texts of its prompt part (issue 57).
     prompts: PromptTexts,
     /// Where its prompt part goes: before the turn's input unless configured otherwise.
@@ -66,7 +66,7 @@ impl Debug for AgentMemoryComponent {
 
 impl AgentMemoryComponent {
     /// The component, its prompt part at `position`, its texts from `prompts`.
-    pub(crate) fn new(position: PromptPosition, prompts: PromptTexts) -> Self {
+    fn new(position: PromptPosition, prompts: PromptTexts) -> Self {
         Self { prompts, position }
     }
 }
@@ -132,7 +132,7 @@ fn render(prompts: &PromptTexts, recalled: &[Memory]) -> Result<String, PromptEr
     )
 }
 
-pub fn register(kinds: &mut ComponentRegistration<'_>) -> Result<(), RegisteredTwice> {
+pub(crate) fn register(kinds: &mut ComponentRegistration<'_>) -> Result<(), RegisteredTwice> {
     kinds.register_async(
         writing_for_the_model(
             ComponentKind::new(AGENT_MEMORY_KIND)
@@ -156,12 +156,9 @@ pub fn register(kinds: &mut ComponentRegistration<'_>) -> Result<(), RegisteredT
 }
 
 #[cfg(test)]
-#[cfg(feature = "kernel")]
 mod tests {
     use super::*;
-    use crate::agent_plugin::MemoryAgentPlugin;
-    use crate::memory::{AgentMemory, AgentMemoryId, MemoryChange, MemoryId};
-    use crate::plugin::MemoryPlugin;
+    use crate::plugin::MemoryAgentPlugin;
     use crate::NAMESPACE;
     use crate::PROMPTS;
     use caelumora_agent_body::agent_channel::AgentChannel;
@@ -198,6 +195,8 @@ mod tests {
     };
     use caelumora_kernel::session::{ChannelSpec, SessionLoop};
     use caelumora_kernel::testing::TestKernel;
+    use caelumora_memory::plugin::MemoryPlugin;
+    use caelumora_memory_domain::memory::{AgentMemory, AgentMemoryId, MemoryChange, MemoryId};
     use caelumora_security::confidentiality::{ConfidentialityPolicy, ConfidentialityRules};
     use caelumora_security::SecurityContext;
     use caelumora_store::memory::MemoryStore;

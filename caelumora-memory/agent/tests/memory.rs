@@ -1,37 +1,31 @@
-//! An agent's memory through the whole kernel: both its plugins joined to the world of the security
-//! suite - the ownership policy, recording what it is asked, and alice, bob and carol
-//! (`caelumora_kernel::testing`). The tests of an action that acts in someone's name assert what it
-//! asks, as the suite does for the kernel's.
+//! An agent that remembers, through the whole kernel with both plugins of the memory.
+//!
+//! The plugins run in the world of the security suite (`caelumora_kernel::testing`). The tests of
+//! an action that acts in someone's name assert what it asks, as the suite does for the kernel's.
 #![expect(
     clippy::unwrap_used,
     clippy::expect_used,
     reason = "test code: what fails here fails the test that runs it"
 )]
 
-use caelumora_agent_body::testing::{agent_runtime, work_for};
 use caelumora_agent_internal::testing::InternalAgents;
 use caelumora_agent_internal::testing::{calling, register_scripted};
-use caelumora_domain::actor::ActorId;
 use caelumora_domain::agent::{AgentId, Personality};
 use caelumora_domain::approval::{ApprovalRule, Reach, RuleDecision, ToolMatcher};
 use caelumora_domain::component::testing::make_components;
 use caelumora_domain::confidentiality::{Classification, Confidentiality};
 use caelumora_domain::inquiry::InquiryReply;
-use caelumora_domain::ledger::Change;
 use caelumora_domain::message::testing::make_message;
 use caelumora_domain::message::{Message, MessageId, MessageRole};
 use caelumora_domain::operation::Invoker;
-use caelumora_domain::removal::Removal;
 use caelumora_domain::testing::eventually;
 use caelumora_domain::tool::ToolResultStatus;
-use caelumora_domain::turn::{StagedChange, StagedChanges};
 use caelumora_kernel::session::SessionLoop;
-use caelumora_kernel::testing::{approval_put, call_answered, participant_runtime_in, World};
-use caelumora_memory::agent_plugin::MemoryAgentPlugin;
-use caelumora_memory::component::AGENT_MEMORY_KIND;
-use caelumora_memory::extension::MemoryWriter;
-use caelumora_memory::memory::{AgentMemory, AgentMemoryId, Memory, MemoryChange, MemoryId};
+use caelumora_kernel::testing::{approval_put, call_answered, World};
 use caelumora_memory::plugin::MemoryPlugin;
+use caelumora_memory::testing::stored;
+use caelumora_memory_agent::component::AGENT_MEMORY_KIND;
+use caelumora_memory_agent::plugin::MemoryAgentPlugin;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -76,15 +70,6 @@ async fn with_a_rememberer(world: &World) -> (Arc<SessionLoop>, AgentId) {
     (session, helper)
 }
 
-/// What `agent` remembers as it is stored, read as the system.
-async fn remembered(world: &World, agent: AgentId) -> Vec<Memory> {
-    let memories = world.entity_store::<AgentMemory>();
-    match memories.get(&World::system(), AgentMemoryId::of(agent)).await {
-        Ok(memory) => memory.ledger.current(),
-        Err(_) => Vec::new(),
-    }
-}
-
 /// bob asks `helper` in the main channel of `session` to remember, and waits until its turn
 /// committed what it remembered.
 async fn ask_to_remember(world: &World, session: &SessionLoop, helper: AgentId) {
@@ -95,7 +80,7 @@ async fn ask_to_remember(world: &World, session: &SessionLoop, helper: AgentId) 
         .await
         .expect("sent");
     eventually(Duration::from_secs(5), "remembered once the turn completes", async || {
-        (!remembered(world, helper).await.is_empty()).then_some(())
+        (!stored(world, helper).await.is_empty()).then_some(())
     })
     .await;
 }
@@ -112,7 +97,7 @@ async fn what_an_agent_remembers_is_committed_in_its_owners_name_where_it_reads(
 
     let (_, asked) = world.asked(ask_to_remember(&world, &session, helper)).await;
     let asked = asked.lines();
-    let remembered = remembered(&world, helper).await;
+    let remembered = stored(&world, helper).await;
     assert_eq!(
         (remembered[0].text.as_str(), remembered[0].origin.channel),
         ("bob likes tea", session.channels()[0].id()),
@@ -224,75 +209,4 @@ async fn a_rule_does_not_answer_another_persons_invocation() {
     let by_rule: Vec<_> = his_answered.decisions.iter().map(|decision| decision.by_rule).collect();
     assert_eq!(by_rule, [None], "approved by her click: {his_answered:?}");
     world.kernel.stop_session(&alice, session.id()).await.unwrap();
-}
-
-/// An agent's memory is its owner's, kept apart from the agent (issue 518): it goes with the agent
-/// when the agent is purged, and not before.
-#[tokio::test]
-async fn an_agents_memory_goes_with_it_when_it_is_purged() {
-    let world = world_remembering("bob likes tea").await;
-    let (session, helper) = with_a_rememberer(&world).await;
-    ask_to_remember(&world, &session, helper).await;
-    world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();
-
-    let alice = World::as_user(world.alice);
-    let agents = world.kernel.agent_manager();
-    assert!(agents.delete(&alice, helper).await.unwrap());
-    assert_eq!(remembered(&world, helper).await.len(), 1, "kept while the agent is deleted");
-    let memories = world.entity_store::<AgentMemory>();
-    let removal = Removal::now(World::system().caller_id);
-    let his = World::as_user(world.bob);
-    let deleted = memories.delete(&his, AgentMemoryId::of(helper), &removal).await.unwrap();
-    assert!(!deleted, "not his to see, nor to delete");
-    assert_eq!(remembered(&world, helper).await.len(), 1);
-
-    assert!(agents.purge(&World::system(), helper).await.unwrap());
-    assert!(remembered(&world, helper).await.is_empty(), "purged with it");
-    let system = World::system();
-    assert!(
-        memories.get_deleted(&system, AgentMemoryId::of(helper)).await.is_err(),
-        "nothing left of it"
-    );
-}
-
-/// What reclassifying an entry of an agent's memory asks (issues 133, 518): the kernel's verb
-/// `RECLASSIFY` of the memory (`ReclassifyMemory`) - its owner's, so the agent's for them -, asked
-/// as the tool asks it and again as the turn's change is committed, with the memory read and
-/// changed in the agent's name.
-#[tokio::test]
-async fn reclassifying_an_entry_asks_the_memorys_owner_as_the_tool_asks_and_as_it_is_committed() {
-    let world = world_remembering("bob likes tea").await;
-    let (session, helper) = with_a_rememberer(&world).await;
-    ask_to_remember(&world, &session, helper).await;
-    let main = &session.channels()[0];
-    let runtime = agent_runtime(participant_runtime_in(main, ActorId::Agent(helper)));
-    let work = runtime.work(&work_for(ActorId::User(world.bob), main.classification()));
-    let public = Classification::PUBLIC;
-    let mut staged = StagedChanges::default();
-    let reclassify = Change::Reclassify { id: MemoryId(1), classification: public.clone() };
-    staged.push(&MemoryChange(reclassify)).unwrap();
-
-    let (_, asked) = world
-        .asked(async {
-            let writer = work.writer::<dyn MemoryWriter>().await;
-            assert!(writer.expect("its writer").may_reclassify(&public).await, "hers to release");
-            let after = MessageId::new();
-            work.commit_staged(&staged, MemoryChange::KIND, after).await.expect("done");
-        })
-        .await;
-    let asked = asked.lines();
-    let reclassifying = [
-        "alice as helper, asked by bob: GetSession(alice's) yes",
-        "alice as helper, asked by bob: GetMemory(alice's) yes",
-        "alice as helper, asked by bob: ReclassifyMemory(alice's) yes",
-        "alice as helper, asked by bob: Publish yes",
-    ];
-    let storing = [
-        "alice as helper, asked by bob: GetMemory(alice's) yes",
-        "alice as helper, asked by bob: UpdateMemory(alice's) yes",
-    ];
-    let expected: Vec<&str> =
-        reclassifying.iter().chain(&reclassifying).chain(&storing).copied().collect();
-    assert_eq!(asked, expected, "as the tool asks, then as it is committed and stored");
-    assert_eq!(remembered(&world, helper).await[0].classification, public);
 }

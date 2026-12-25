@@ -26,7 +26,8 @@ caelumora-skills-agent.workspace = true
 caelumora-skills-domain.workspace = true
 caelumora-artifacts.workspace = true
 caelumora-artifacts-agent.workspace = true
-caelumora-memory = { workspace = true, features = ["kernel", "library"] }
+caelumora-memory.workspace = true
+caelumora-memory-agent.workspace = true
 caelumora-notes.workspace = true
 caelumora-notes-agent.workspace = true
 caelumora-subagents.workspace = true

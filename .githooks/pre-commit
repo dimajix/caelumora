@@ -1,5 +1,5 @@
 #!/bin/sh
-# Eighteen checks before a commit, enabled per clone with `git config core.hooksPath .githooks`:
+# Seventeen checks before a commit, enabled per clone with `git config core.hooksPath .githooks`:
 #
 # - issues/INDEX.md and issues/OPEN.md are kept in step with the issue files: whenever something in
 #   issues/ is part of a commit, both are generated from the issue files as they are staged and
@@ -30,18 +30,14 @@
 #   order, no split block and no import after code in the Rust files a commit adds or changes, read
 #   whole from the working tree.
 # - The agent side links nothing that decides (issues 516, 517): whenever a Cargo manifest or
-#   `scripts/crates.sh` is part of a commit, `scripts/check-library-deps.sh` must find neither a
-#   plugin of the agent side nor the agent side of a crate on both sides with `caelumora-kernel`,
-#   `caelumora-security` or `caelumora-store` among its normal dependencies, nor the domain with a
-#   crate of Caelumora but the factory, nor `caelumora-api` with one but the domain and the factory,
-#   nor `caelumora-microkernel` with one but the factory, nor a subject's domain with one but the
-#   domain, the API, the REST API and the factory, nor `caelumora-factory` or `caelumora-commons`
-#   with any; a link to `caelumora-commons`, which every crate may link, is not counted.
-# - The crates on both sides not yet cut by their boundaries stay cut by their features: whenever
-#   Rust code, a Cargo manifest or `scripts/crates.sh` is part of a commit, the crates on both sides
-#   of `scripts/crates.sh` must build without features (what a client reads), with the feature
-#   `library` alone (the agent side without the platform's) and with `kernel` alone (the
-#   platform's without the agents).
+#   `scripts/crates.sh` is part of a commit, `scripts/check-library-deps.sh` must find no plugin of
+#   the agent side with `caelumora-kernel`, `caelumora-security` or `caelumora-store` among its
+#   normal dependencies, nor a plugin of the platform with one of the agent side, nor the domain
+#   with a crate of Caelumora but the factory, nor `caelumora-api` with one but the domain and the
+#   factory, nor `caelumora-microkernel` with one but the factory, nor a subject's domain with one
+#   but the domain, the API, the REST API and the factory, nor `caelumora-factory` or
+#   `caelumora-commons` with any; a link to `caelumora-commons`, which every crate may link, is not
+#   counted.
 # - The graph of the crates is kept in step with the manifests (docs/CRATES.md): whenever a Cargo
 #   manifest, the binary of a crate, docs/CRATES.md or a script it is written by is part of a
 #   commit, `scripts/gen-crate-graph.sh --check` must find the document as it is staged as it would
@@ -70,10 +66,8 @@
 # - The rulebook stays within its budget (AGENTS.md, "The rulebook"): whenever one of its files is
 #   part of a commit, `scripts/check-rules-size.sh` must find the sum within it.
 #
-# `git commit --no-verify` skips all eighteen.
+# `git commit --no-verify` skips all seventeen.
 set -eu
-
-. scripts/crates.sh
 
 if ! git diff --cached --quiet -- issues/; then
     staged=$(mktemp -d)
@@ -116,15 +110,6 @@ if ! git diff --cached --quiet -- '*Cargo.toml' '*/src/main.rs' '*/src/bin/*' do
         exit 1
     fi
     rm -f "$document"
-fi
-
-if ! git diff --cached --quiet -- '*.rs' '*Cargo.toml' Cargo.lock scripts/crates.sh; then
-    for crate in $both_levels; do
-        cargo check --quiet -p "$crate" --no-default-features
-        for side in library kernel; do
-            cargo check --quiet -p "$crate" --no-default-features --features "$side"
-        done
-    done
 fi
 
 committed=$(git diff --cached --name-only --diff-filter=ACMR -- '*.md' '*.rs' '*.ts' '*.tsx')

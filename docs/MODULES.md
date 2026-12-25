@@ -594,22 +594,36 @@ is in [ARCHITECTURE.md](ARCHITECTURE.md#crates). A file whose line is empty has 
 |---|---|
 | `caelumora-logging/src/lib.rs` | Log setup shared by the binaries (issues 01, 330). |
 
-## caelumora-memory
+## caelumora-memory/agent
 
 | File | Responsibility |
 |---|---|
-| `caelumora-memory/src/agent_plugin.rs` | An agent's memory as a plugin of the agent side: the `agent_memory` component, which reaches the memory through the `MemoryReader` and the `MemoryWriter` the plugin binds, and its texts. |
-| `caelumora-memory/src/component/mod.rs` | The `agent_memory` component (issues 62, 518): an agent remembers what it should know across its channels and sessions - kept by the plugin for the agent, not in one channel. |
-| `caelumora-memory/src/component/tool.rs` | The tools of `agent_memory`: `remember`, `update_memory`, `forget` and `reclassify_memory`, each a type of its own (issue 584), translating a call into what `TurnMemory` does; what they answer tells only what the model asked for. |
-| `caelumora-memory/src/component/turn.rs` | An agent's memory as a turn sees and changes it (issues 62, 518). |
-| `caelumora-memory/src/controller.rs` | `MemoryController`: the one writer of an agent's memory in this instance. |
-| `caelumora-memory/src/extension.rs` | An agent's memory as its work reaches it (issue 518): what of it the work may recall where it reads from (`MemoryReader`), and what a turn changes of it (`MemoryWriter`), each bound by the plugin to every piece of work, which decides what may be recalled and checks every change as it commits it. |
-| `caelumora-memory/src/lib.rs` | An agent's memory: what an agent remembers across its channels and sessions, a service of the platform and a plugin of the agent side. |
-| `caelumora-memory/src/manager.rs` | `MemoryManager`: the one keeper of agents' memory. |
-| `caelumora-memory/src/memory.rs` | What an agent remembers across its channels and sessions (issues 62, 518): its entries, the changes a turn stages of them, and the document that keeps them, one per agent. |
-| `caelumora-memory/src/plugin.rs` | How an agent's memory is joined to a program: as the service `memory` of the microkernel, which makes the `MemoryManager` (`MemoryPlugin`). |
-| `caelumora-memory/src/view.rs` | How an agent's work reaches its memory (issue 518): its reader and its writer (`crate::extension`), made by the plugin from the session of every piece of work as the work reads it, which decide what of the memory may be recalled where the work reads from and check every change a turn staged as they commit it, in the work's context. |
-| `caelumora-memory/tests/memory.rs` | An agent's memory through the whole kernel: both its plugins joined to the world of the security suite - the ownership policy, recording what it is asked, and alice, bob and carol (`caelumora_kernel::testing`). |
+| `caelumora-memory/agent/src/component/mod.rs` | The `agent_memory` component (issues 62, 518): an agent remembers what it should know across its channels and sessions - kept by the plugin for the agent, not in one channel. |
+| `caelumora-memory/agent/src/component/tool.rs` | The tools of `agent_memory`: `remember`, `update_memory`, `forget` and `reclassify_memory`, each a type of its own. |
+| `caelumora-memory/agent/src/component/turn.rs` | An agent's memory as a turn sees and changes it (issues 62, 518). |
+| `caelumora-memory/agent/src/lib.rs` | An agent's memory on the agent side: the `agent_memory` component, and the plugin that registers it with its texts. |
+| `caelumora-memory/agent/src/plugin.rs` | How an agent's memory is joined to the agent side: the plugin that registers the `agent_memory` component and its texts (`MemoryAgentPlugin`). |
+| `caelumora-memory/agent/tests/memory.rs` | An agent that remembers, through the whole kernel with both plugins of the memory. |
+
+## caelumora-memory/domain
+
+| File | Responsibility |
+|---|---|
+| `caelumora-memory/domain/src/extension.rs` | An agent's memory as its work reaches it (issue 518): what of it the work may recall where it reads from (`MemoryReader`), and what a turn changes of it (`MemoryWriter`), each bound by the plugin to every piece of work, which decides what may be recalled and checks every change as it commits it. |
+| `caelumora-memory/domain/src/lib.rs` | What every trust names of an agent's memory: the memory and what an agent's work reaches it by. |
+| `caelumora-memory/domain/src/memory.rs` | What an agent remembers across its channels and sessions (issues 62, 518): its entries, the changes a turn stages of them, and the document that keeps them, one per agent. |
+
+## caelumora-memory/service
+
+| File | Responsibility |
+|---|---|
+| `caelumora-memory/service/src/controller.rs` | `MemoryController`: the one writer of an agent's memory in this instance. |
+| `caelumora-memory/service/src/lib.rs` | An agent's memory: what an agent remembers across its channels and sessions, as the service of the platform that keeps it. |
+| `caelumora-memory/service/src/manager.rs` | `MemoryManager`: the one keeper of agents' memory. |
+| `caelumora-memory/service/src/plugin.rs` | How an agent's memory is joined to a program: as the service `memory` of the microkernel, which makes the `MemoryManager` (`MemoryPlugin`). |
+| `caelumora-memory/service/src/testing.rs` | What the tests of agents' memory share, behind the feature `test-support` as the kernel's `testing` is. |
+| `caelumora-memory/service/src/view.rs` | How an agent's work reaches its memory: its reader (`RecalledMemory`) and its writer (`MemoryUse`), made by the plugin from the session of every piece of work. |
+| `caelumora-memory/service/tests/memory.rs` | The service of agents' memory through the whole kernel, without the plugin of its agent side. |
 
 ## caelumora-microkernel
 

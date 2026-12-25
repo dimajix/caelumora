@@ -1,7 +1,8 @@
-//! How an agent's work reaches its memory (issue 518): its reader and its writer
-//! (`crate::extension`), made by the plugin from the session of every piece of work as the work
-//! reads it, which decide what of the memory may be recalled where the work reads from and check
-//! every change a turn staged as they commit it, in the work's context.
+//! How an agent's work reaches its memory: its reader (`RecalledMemory`) and its writer
+//! (`MemoryUse`), made by the plugin from the session of every piece of work.
+//!
+//! They decide what of the memory may be recalled where the work reads from, and check every change
+//! a turn staged as they commit it, in the work's context.
 //!
 //! An entry may be recalled where it may be copied from where it was written into the place of the
 //! work (`ConfidentialityPolicy::may_copy_information`, issues 131, 133), asked once per channel,
@@ -13,9 +14,7 @@
 //! change is committed -, never from what the agent side tells.
 
 use crate::controller::MemoryController;
-use crate::extension::{MemoryReader, MemoryWriter};
 use crate::manager::MemoryManager;
-use crate::memory::{AgentMemory, Memory, MemoryChange, MemoryId, MemoryOrigin};
 use async_trait::async_trait;
 use caelumora_api::staging::{CommitError, CommitResult, Committing};
 use caelumora_domain::actor::ActorId;
@@ -28,6 +27,8 @@ use caelumora_domain::privacy::SessionPrivacy;
 use caelumora_domain::session::SessionId;
 use caelumora_domain::store::{StoreResult, Stored};
 use caelumora_kernel::session::view::SessionView;
+use caelumora_memory_domain::extension::{MemoryReader, MemoryWriter};
+use caelumora_memory_domain::memory::{AgentMemory, Memory, MemoryChange, MemoryId, MemoryOrigin};
 use caelumora_security::confidentiality::ConfidentialityQuestions;
 use caelumora_security::{AccessQuestions, ActionType, Enforcement, Verb, RECLASSIFY};
 use std::collections::HashSet;
@@ -45,7 +46,7 @@ impl RecalledMemory {
     /// The memory the work that reads `session` may recall, of its agent; `None` for a work of no
     /// agent's, that reads from no place, or whose agent's memory cannot be read - which is
     /// logged.
-    pub(crate) async fn of_work(session: &SessionView, manager: &MemoryManager) -> Option<Self> {
+    pub async fn of_work(session: &SessionView, manager: &MemoryManager) -> Option<Self> {
         let (agent, here) = work_of(session)?;
         let memory = match manager.controller(agent).await.read(session.views().context()).await {
             Ok(memory) => memory,
@@ -82,7 +83,7 @@ pub(crate) struct MemoryUse {
 impl MemoryUse {
     /// The memory the work that reads `session` changes, of its agent; `None` as for
     /// `RecalledMemory::of_work`.
-    pub(crate) async fn of_work(session: SessionView, manager: &MemoryManager) -> Option<Self> {
+    pub async fn of_work(session: SessionView, manager: &MemoryManager) -> Option<Self> {
         let (agent, here) = work_of(&session)?;
         Some(Self { session, here, memory: manager.controller(agent).await })
     }

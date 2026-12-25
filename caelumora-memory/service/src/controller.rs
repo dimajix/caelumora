@@ -14,7 +14,6 @@
 //! turn overwrites another's changes. What is stored is announced, without what changed, to
 //! whoever may read the memory: its owner.
 
-use crate::memory::{AgentMemory, AgentMemoryId, MemoryChange, MemoryId, MemoryOrigin};
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::agent::{Agent, AgentId};
 use caelumora_domain::event::{Announcing, GlobalEvent};
@@ -22,6 +21,9 @@ use caelumora_domain::message::MessageId;
 use caelumora_domain::store::{StoreError, StoreResult, StoreResultExt, Stored};
 use caelumora_entity::lifecycle::Lifecycle;
 use caelumora_events::bus::EventBus;
+use caelumora_memory_domain::memory::{
+    AgentMemory, AgentMemoryId, MemoryChange, MemoryId, MemoryOrigin,
+};
 use caelumora_security::SecurityContext;
 use caelumora_store::EntityStore;
 use std::fmt;

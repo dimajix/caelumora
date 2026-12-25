@@ -563,6 +563,7 @@ dependencies = [
  "caelumora-kernel",
  "caelumora-logging",
  "caelumora-memory",
+ "caelumora-memory-agent",
  "caelumora-microkernel",
  "caelumora-model",
  "caelumora-model-comfyui",
@@ -971,13 +972,44 @@ dependencies = [
  "caelumora-entity",
  "caelumora-events",
  "caelumora-kernel",
+ "caelumora-memory",
+ "caelumora-memory-domain",
  "caelumora-microkernel",
  "caelumora-security",
  "caelumora-store",
- "serde",
  "serde_json",
  "tokio",
  "tracing",
+]
+
+[[package]]
+name = "caelumora-memory-agent"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "caelumora-agent-body",
+ "caelumora-agent-internal",
+ "caelumora-api",
+ "caelumora-domain",
+ "caelumora-kernel",
+ "caelumora-memory",
+ "caelumora-memory-domain",
+ "caelumora-microkernel",
+ "caelumora-security",
+ "caelumora-store",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
+name = "caelumora-memory-domain"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "caelumora-api",
+ "caelumora-domain",
+ "serde",
+ "serde_json",
  "uuid",
 ]
 
@@ -1649,6 +1681,7 @@ dependencies = [
  "caelumora-kernel",
  "caelumora-logging",
  "caelumora-memory",
+ "caelumora-memory-agent",
  "caelumora-microkernel",
  "caelumora-model",
  "caelumora-model-comfyui",

@@ -1,6 +1,6 @@
 # 728 — The subjects on both sides into a crate per boundary
 
-**Status:** in progress
+**Status:** done
 **Type:** refactoring
 **Priority:** medium
 **Area:** Code structure
@@ -187,3 +187,30 @@ Steps:
     controller, only the work's faces: readers, writers handed what the turn staged, and writers
     that decide at once. A controller's setters take the caller's `SecurityContext`, and no method
     of a face takes one, so no controller reaches the agent side.
+- 2026-12-25 — Step 4, the memory as the notes: `caelumora-memory/` holds `service/`
+  (`caelumora-memory`: `manager`, `controller`, `view`, `plugin`), `domain/`
+  (`caelumora-memory-domain`: `memory`, `extension`, with `MEMORY`) and `agent/`
+  (`caelumora-memory-agent`: the component, `MemoryAgentPlugin` in `plugin`, the texts); the memory
+  has no routes. Its features are gone, and with them the last crate on both sides:
+  `scripts/crates.sh` lists no `both_levels`, `scripts/check-library-deps.sh` checks no side built
+  with `library` alone, the pre-commit hook builds no side, and the graph draws no box "Both sides".
+  The plugin name and the namespace stay `memory`. No behaviour changes. Every point of "Done when"
+  holds.
+  - **The orphan rule** bites nowhere: the reader and the writer of a work, `RecalledMemory` and
+    `MemoryUse`, were already types of the memory's own. Their `of_work` is public, as the notes'.
+  - **The tests.** The three in which an agent's model remembers lie in the agent crate's
+    `tests/memory.rs`, the component's and the tools' unit tests beside them. The two of the purge
+    and of the reclassification run the service alone (`tests/memory.rs` of the service), the entry
+    stored as the system, where the agent remembered it before. What both read, what an agent
+    remembers as it is stored (`stored`), is the service's `testing`. The memory's 28 tests are
+    kept.
+  - **Visibility.** The component's type, its tool names and `register` are the crate's alone.
+  - **The sides apart.** What the builds of each side held, that the platform's side of the memory
+    did not reach its agent side, `scripts/check-library-deps.sh` now holds for every plugin of the
+    platform (`plugins` of `scripts/crates.sh`): one that links a crate of the agent side
+    (`libraries`) is refused, with both named. [CRATES.md](../docs/CRATES.md#what-the-graph-keeps)
+    states the rule, which only review held before.
+  - **Documents.** [CRATES.md](../docs/CRATES.md), [PLUGINS.md](../docs/PLUGINS.md),
+    [MEMORY.md](../docs/MEMORY.md), [COMPONENTS.md](../docs/COMPONENTS.md) and ARCHITECTURE.md name
+    the memory's crates and no crate on both sides. The configuration's key `libraries:` stays until
+    [696](696-the-subjects-into-crates-of-their-own.md).

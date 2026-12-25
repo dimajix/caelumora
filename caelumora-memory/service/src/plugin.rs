@@ -5,16 +5,16 @@
 //! work, the writer committing what a turn staged of the memory, and the manager as a dependent of
 //! agents.
 
-use crate::extension::{MemoryReader, MemoryWriter};
 use crate::manager::MemoryManager;
-use crate::memory::{AgentMemory, MemoryChange};
 use crate::view::{MemoryUse, RecalledMemory};
-use crate::MEMORY;
 use caelumora_domain::agent::Agent;
 use caelumora_entity::dependent::Dependent;
 use caelumora_entity::lifecycle::Lifecycle;
 use caelumora_events::bus::EventBus;
 use caelumora_kernel::kernel::WorkExtensions;
+use caelumora_memory_domain::extension::{MemoryReader, MemoryWriter};
+use caelumora_memory_domain::memory::{AgentMemory, MemoryChange};
+use caelumora_memory_domain::MEMORY;
 use caelumora_microkernel::{
     Plugin, PluginBuilder, Provided, Reach, ServiceDecl, Wiring, WiringError,
 };

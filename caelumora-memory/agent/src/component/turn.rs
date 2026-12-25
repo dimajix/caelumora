@@ -9,12 +9,12 @@
 //! here, or one it remembered itself -, each giving the change to stage, so that a tool can answer
 //! its model at once. The `agent_memory` component uses it for its tools.
 
-use crate::extension::{MemoryReader, MemoryWriter};
-use crate::memory::{MemoryChange, MemoryId};
 use caelumora_agent_internal::tool::{ToolError, ToolResult};
 use caelumora_agent_internal::turn::Turn;
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::ledger::Change;
+use caelumora_memory_domain::extension::{MemoryReader, MemoryWriter};
+use caelumora_memory_domain::memory::{MemoryChange, MemoryId};
 use std::sync::Arc;
 
 /// An agent's memory as a turn sees it: every function takes the view of the turn, and gives the
