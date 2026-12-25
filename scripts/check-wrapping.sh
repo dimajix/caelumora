@@ -48,7 +48,7 @@ PROGRAM
 if [ $# -eq 0 ]; then
     cd "$top"
     {
-        git diff -U0 --no-color HEAD | awk '
+        git diff -U0 --no-color --src-prefix=a/ --dst-prefix=b/ HEAD | awk '
             /^\+\+\+ / { file = substr($0, 7); if ($2 == "/dev/null") file = ""; next }
             /^@@/ && file != "" {
                 match($0, /\+[0-9]+(,[0-9]+)?/)

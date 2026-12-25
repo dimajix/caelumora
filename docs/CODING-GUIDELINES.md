@@ -62,6 +62,7 @@ by hand or with another tool.
 | Code is laid out by rustfmt (`rustfmt.toml`) | `cargo fmt --all --check` |
 | Code within 100 characters, also what rustfmt leaves as written | `scripts/check-code-width.sh` |
 | Prose in comments and Markdown within 100 characters, no line of it starting with a dash | `scripts/check-wrapping.sh` |
+| A module's first sentence in two lines of `//!`, where a change edits its first paragraph | `scripts/check-module-docs.sh` |
 | Imports: one block after `mod` and `pub use`, none after code | `scripts/check-import-blocks.sh` |
 | A tuple binding on one line of at most 100 characters | `scripts/check-tuple-bindings.sh` |
 | What a crate may link by its trust | `scripts/check-crate-links.sh` |
@@ -116,13 +117,14 @@ What no tool checks:
 *   **Plain sentences.** One statement per sentence, main clause first. No asides between dashes
     (` - … -`); a list instead of a chain of semicolons. A doc comment longer than its code is a
     sign the concept is not clear.
-*   **Module docs** (`//!`): the first sentence names the module's one responsibility, without
-    "and also"; details follow. It is the module's line in [MODULES.md](MODULES.md), which is
-    searched to find where something lies. So the first sentence stands alone, says the concept in
-    the words the documents use for it, names the module's main type if it has one, and fits in
-    two lines of `//!`. A change after which it no longer holds is a
-    [finding](../AGENTS.md#findings). A module without such a sentence gets it when its content
-    changes anyway; a mechanical change across many modules does not count.
+*   **Module docs** (`//!`): the first sentence names the module's one responsibility, without "and
+    also"; details follow. It is the module's line in [MODULES.md](MODULES.md), which is searched to
+    find where something lies. So the first sentence stands alone, says the concept in the words the
+    documents use for it, names the module's main type if it has one, and fits in two lines of
+    `//!`. A change after which it no longer holds is a [finding](../AGENTS.md#findings). A module
+    without such a sentence gets it when its content changes anyway; a mechanical change across many
+    modules does not count. A change of the first paragraph, a mechanical one too, keeps it in two
+    lines (`scripts/check-module-docs.sh`).
 *   **Plain comments** (`//`) say why, where the code does not show it.
 *   **Wrapping:** prose in comments (Rust, TypeScript, scripts, TOML) and in Markdown (`docs/`,
     `issues/`, `AGENTS.md`, `.claude/agents/`) wraps at 100 characters. Headings, table rows, code

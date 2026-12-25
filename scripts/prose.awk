@@ -1,7 +1,8 @@
 # How prose is read, in a Markdown document or in a comment of code, by the rules of
 # docs/CODING-GUIDELINES.md, "Comments and documentation": a line, a code span, the first sentence
-# of a text, a heading and its anchor. It is loaded with `awk -f` beside a program and defines
-# functions only. A comment's lines are read as Markdown.
+# of a text, the first paragraph of a Rust file's module docs, a heading and its anchor. It is
+# loaded with `awk -f` beside a program and defines functions only. A comment's lines are read as
+# Markdown.
 
 # Whether the rules of prose cover the file at `path`, relative to the top of the repository: the
 # Markdown documents of `docs/`, `issues/` and `.claude/agents/`, AGENTS.md, and the files of code
@@ -149,11 +150,14 @@ function begin_module_docs() {
 }
 
 # Reads `l`, line `n` of a Rust file, for the first paragraph of its module docs: the first run of
-# `//!` lines that hold text, the lines before it passed over. It sets `P_docs`, the paragraph's
-# text as far as read, its lines joined by a space; `P_docs_lines`, how many lines it has;
-# `P_docs_line[i]`, the number of its line `i`; `P_docs_end[i]`, the length of `P_docs` up to the
-# end of line `i`; and `P_docs_done` once the paragraph has ended. The lines are read in order from
-# the file's first, after `begin_module_docs`.
+# `//!` lines that hold text, the lines before it passed over. The lines are read in order from the
+# file's first, after `begin_module_docs`. It sets:
+#
+# - `P_docs`, the paragraph's text as far as read, its lines joined by a space.
+# - `P_docs_lines`, how many lines it has.
+# - `P_docs_line[i]`, the number of its line `i`.
+# - `P_docs_end[i]`, the length of `P_docs` up to the end of line `i`.
+# - `P_docs_done`, once the paragraph has ended.
 function read_module_docs(l, n,    text) {
     if (P_docs_done) return
     if (l !~ /^\/\/!/) {

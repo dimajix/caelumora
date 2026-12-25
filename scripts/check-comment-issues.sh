@@ -12,7 +12,8 @@
 set -eu
 
 cd "$(git rev-parse --show-toplevel)"
-git diff ${1:-HEAD} -U0 --no-color -- '*.rs' '*.ts' '*.tsx' | LC_ALL=C awk '
+git diff ${1:-HEAD} -U0 --no-color --src-prefix=a/ --dst-prefix=b/ -- '*.rs' '*.ts' '*.tsx' \
+    | LC_ALL=C awk '
     # The text of a line of the diff, without its sign and its indentation.
     function bare(diff_line,    text) {
         text = substr(diff_line, 2)
