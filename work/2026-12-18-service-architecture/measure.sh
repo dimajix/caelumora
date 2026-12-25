@@ -3,7 +3,7 @@
 # again: run from the root of the repository, `work/2026-12-18-service-architecture/measure.sh`.
 # It reads the tree and writes nothing. Each figure is printed with the method it is measured by.
 #
-# Production code, everywhere below: the `.rs` files under a crate's `src/`, without
+# Production code, everywhere below: the `.rs` files under a crate's `src/`, without:
 # - the files of test modules: a file or directory named `tests`, `testing`, `tests.rs`,
 #   `testing.rs` or `*_tests.rs`, and every module declared `#[cfg(test)] mod x;` (`x.rs`, `x/`);
 # - every item gated by a `#[cfg(test)]` in column 0 - a `mod tests { … }` to its closing brace in

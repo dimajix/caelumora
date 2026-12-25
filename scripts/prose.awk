@@ -1,20 +1,42 @@
-# How prose is read, in a Markdown document or in a comment of Rust or TypeScript, by the rules of
+# How prose is read, in a Markdown document or in a comment of code, by the rules of
 # docs/CODING-GUIDELINES.md, "Comments and documentation": a line, a code span, the first sentence
-# of a text, a heading and its anchor - loaded with `awk -f` beside a program; it defines functions
-# only. A comment's lines are read as Markdown.
+# of a text, a heading and its anchor. It is loaded with `awk -f` beside a program and defines
+# functions only. A comment's lines are read as Markdown.
 
-# Reads `l`, a line of a file of `kind` ("md", "rs" or "ts"), and returns whether it can hold
-# prose: any line of a document, the line of a comment in code. It sets `P_marker`, what the line
-# begins with before its prose - its indentation and comment marker, nothing in a document -,
-# `P_comment`, the marker alone (`*` for every line of a TypeScript block comment), `P_indent`, the
-# columns of space after the marker, `P_item`, the columns of a list marker and the space after it
-# (0 for none), `P_text`, what follows, and `P_kind`, what the line is if it is no line of a
-# paragraph (`kind_of`), else "".
+# Whether the rules of prose cover the file at `path`, relative to the top of the repository: the
+# Markdown documents of `docs/`, `issues/` and `.claude/agents/`, AGENTS.md, and the files of code
+# whose comments `read_line` reads, but for the TypeScript outside the web UI's sources.
+function covered(path) {
+    if (path ~ /^(docs|issues|\.claude\/agents)\/.*\.md$/ || path == "AGENTS.md") return 1
+    if (file_kind(path) == "ts") return path ~ /^caelumora-web-ui\/src\//
+    return file_kind(path) ~ /^(rs|sh)$/
+}
+
+# The kind of the file at `path`, as `read_line` reads its lines: "md" for a Markdown document, "rs"
+# for Rust, "ts" for TypeScript, "sh" for a file whose comments begin with `#` (a shell or awk
+# script, TOML, a hook of `.githooks/`); "" for any other.
+function file_kind(path) {
+    if (path ~ /\.md$/) return "md"
+    if (path ~ /\.rs$/) return "rs"
+    if (path ~ /\.tsx?$/) return "ts"
+    if (path ~ /\.(sh|awk|toml)$/ || path ~ /(^|\/)\.githooks\/[^\/]+$/) return "sh"
+    return ""
+}
+
+# Reads `l`, a line of a file of `kind` (`file_kind`), and returns whether it can hold prose: any
+# line of a document, the line of a comment in code. It sets `P_marker`, what the line begins with
+# before its prose (its indentation and comment marker, nothing in a document), `P_comment`, the
+# marker alone (`*` for every line of a TypeScript block comment), `P_indent`, the columns of space
+# after the marker, `P_item`, the columns of a list marker and the space after it (0 for none),
+# `P_text`, what follows, and `P_kind`, what the line is if it is no line of a paragraph
+# (`kind_of`), else "".
 function read_line(l, kind,    rest) {
     P_marker = P_comment = P_text = P_kind = ""
     P_indent = P_item = 0
+    if (kind == "") return 0
     if (kind == "rs" && !match(l, /^[ \t]*\/\/[\/!]?/)) return 0
     if (kind == "ts" && !match(l, /^[ \t]*(\/\/|\/\*\*?|\*)/)) return 0
+    if (kind == "sh" && (!match(l, /^[ \t]*#/) || l ~ /^#!/)) return 0
     if (kind != "md") {
         P_marker = substr(l, 1, RLENGTH)
         P_comment = P_marker

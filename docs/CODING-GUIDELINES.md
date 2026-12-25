@@ -124,12 +124,12 @@ What no tool checks:
     [finding](../AGENTS.md#findings). A module without such a sentence gets it when its content
     changes anyway; a mechanical change across many modules does not count.
 *   **Plain comments** (`//`) say why, where the code does not show it.
-*   **Wrapping:** prose in comments (Rust and TypeScript) and in Markdown (`docs/`, `issues/`,
-    `AGENTS.md`, `.claude/agents/`) wraps at 100 characters. Headings, table rows, code blocks,
-    field lines (`**Status:**`) and links that do not fit stay on one line; a link or a code span is
-    not broken. No line of prose starts with a dash: rustdoc and Markdown read it as a list item.
-    Wrap so that the dash ends the line before. Older comments are rewrapped when they are changed
-    anyway.
+*   **Wrapping:** prose in comments (Rust, TypeScript, scripts, TOML) and in Markdown (`docs/`,
+    `issues/`, `AGENTS.md`, `.claude/agents/`) wraps at 100 characters. Headings, table rows, code
+    blocks, field lines (`**Status:**`) and links that do not fit stay on one line; a link or a code
+    span is not broken. No line of prose starts with a dash: rustdoc and Markdown read it as a list
+    item. Wrap so that the dash ends the line before. Older comments are rewrapped when they are
+    changed anyway.
 
 ### What goes where
 

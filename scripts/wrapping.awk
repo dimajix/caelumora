@@ -11,7 +11,7 @@ FILENAME == ARGV[1] { checked[$0] = 1; next }
 FNR == 1 {
     fence = 0
     prior = prior_comment = ""
-    kind = FILENAME ~ /\.rs$/ ? "rs" : FILENAME ~ /\.tsx?$/ ? "ts" : "md"
+    kind = file_kind(FILENAME)
 }
 {
     line = $0

@@ -5,14 +5,14 @@
 #
 #   rewrap.sh file line...
 #
-# A block is the paragraph or the list item that holds the line, read as `scripts/prose.awk` reads
-# a line: in a Markdown document, or in a comment of Rust or TypeScript, whose lines share their
+# A block is the paragraph or the list item that holds the line, read as `scripts/prose.awk` reads a
+# line: in a Markdown document, or in a comment of code (`file_kind`), whose lines share their
 # marker and are read as Markdown. A list item is its marker's line and the lines indented to its
 # text that follow it; a list nested in it is a block of its own. A dash that goes on with the
 # sentence of the line before, as `scripts/check-wrapping.sh` finds it, and a number other than 1
 # that continues no list (CommonMark) begin no item. The words of a block are filled into lines of
-# at most 100 characters, a link or a code span never broken, a word that would begin something
-# else at the beginning of a line kept from it by the word before.
+# at most 100 characters, a link or a code span never broken, a word that would begin something else
+# at the beginning of a line kept from it by the word before.
 #
 # Before it writes, the script checks that the words of every block are the ones it read, in their
 # order; that the file, read again, holds each block as lines that go on with its first, and every
@@ -28,19 +28,19 @@
 # `file:line: reason`, and the script fails if there is one.
 #
 # A comment is known by its marker alone: a line of a string that begins with one, a raw string of
-# Rust or a template of TypeScript, is read as a comment, and code commented out as prose. Neither
-# is told apart; the lines given are the ones a change edited.
+# Rust, a template of TypeScript or a here-document of a script, is read as a comment, and code
+# commented out as prose. Neither is told apart; the lines given are the ones a change edited.
 set -eu
 
 [ $# -ge 2 ] || { echo "usage: rewrap.sh file line..." >&2; exit 2; }
 file=$1
 shift
-case $file in
-    *.md) kind=md ;;
-    *.rs) kind=rs ;;
-    *.ts | *.tsx) kind=ts ;;
-    *) echo "rewrap.sh: $file is neither Markdown, Rust nor TypeScript" >&2; exit 2 ;;
-esac
+here=$(cd "$(dirname "$0")" && pwd -P)
+parts=$(mktemp -d)
+trap 'rm -rf "$parts"' EXIT
+echo 'BEGIN { print file_kind(path) }' >"$parts/kind.awk"
+kind=$(awk -f "$here/prose.awk" -f "$parts/kind.awk" -v path="$file")
+[ -n "$kind" ] || { echo "rewrap.sh: $file is of no kind whose prose is known" >&2; exit 2; }
 [ -f "$file" ] || { echo "rewrap.sh: no file $file" >&2; exit 2; }
 for target in "$@"; do
     case $target in
@@ -51,10 +51,8 @@ if grep -q "$(printf '\r')" "$file"; then
     echo "$file: holds carriage returns; nothing written" >&2
     exit 1
 fi
-here=$(cd "$(dirname "$0")" && pwd -P)
-parts=$(mktemp -d)
-trap 'rm -rf "$parts"' EXIT
-new=$parts/new.${file##*.}
+# Named for its kind, which is the extension `file_kind` reads it by when the blocks are checked.
+new=$parts/new.$kind
 final=1
 if [ -s "$file" ] && [ -n "$(tail -c 1 "$file")" ]; then final=0; fi
 

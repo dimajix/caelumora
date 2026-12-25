@@ -1,0 +1,9 @@
+#!/bin/sh
+# A script whose comment was edited and left with short lines, which are filled again.
+set -eu
+
+run() {
+    # An indented comment, its words filled up to a hundred characters, measured from the start of
+    # the line.
+    echo done # a comment after code stays as it is
+}
