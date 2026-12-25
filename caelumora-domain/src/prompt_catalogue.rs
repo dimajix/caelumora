@@ -46,8 +46,7 @@ use std::sync::Arc;
 /// a context as it is resolved, the explanation of how messages are marked.
 pub const KERNEL: &str = "kernel";
 
-/// The kernel's texts, added to the catalogue under `KERNEL` when the kernel is built
-/// (`KernelBuilder::new`).
+/// The kernel's texts, added to the catalogue under `KERNEL` when the kernel is built.
 pub const KERNEL_PROMPTS: &str = include_str!("prompts.yaml");
 
 /// The variant that overrides the defaults for every model (issue 57), as

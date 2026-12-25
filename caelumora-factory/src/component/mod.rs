@@ -371,15 +371,14 @@ impl ComponentKind {
     }
 
     /// Declares that components of this kind read by the reader `T` a plugin binds to the work they
-    /// serve (`KernelBuilder::extend_readers`, issue 516): the kernel is not built where no plugin
-    /// binds it.
+    /// serve (`WorkExtensions::reader`): the kernel is not built where no plugin binds it.
     pub fn reads<T: ?Sized + 'static>(mut self) -> Self {
         self.extensions.push((Face::Reader, TypeKey::of::<T>()));
         self
     }
 
     /// Declares that components of this kind act by the writer `T` a plugin binds to the work they
-    /// serve (`KernelBuilder::extend_writers`), as `reads` declares a reader.
+    /// serve (`WorkExtensions::writer`), as `reads` declares a reader.
     pub fn writes<T: ?Sized + 'static>(mut self) -> Self {
         self.extensions.push((Face::Writer, TypeKey::of::<T>()));
         self

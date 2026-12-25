@@ -35,7 +35,7 @@ pub use acting::Acting;
 pub(crate) use acting::{owner_context, ActingKind};
 pub use actor::ParticipantRuntime;
 pub use agent::AgentRuntime;
-pub use builder::KernelBuilder;
+pub(crate) use builder::KernelBuilder;
 pub(crate) use channel::ChannelRuntime;
 pub use extension::WorkExtensions;
 pub use plugin::KernelPlugin;

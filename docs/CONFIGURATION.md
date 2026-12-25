@@ -22,11 +22,10 @@ Every section may be left out and then takes its default. A key the configuratio
 an error when it is read, at the top as within a section. The sections of the plugins lie under
 `plugins`, those of the libraries under `libraries` (`AppConfig::plugins`, `libraries`, issues 323,
 516), each by the name of the one that claims it and reads it: a plugin of the microkernel as the
-program makes it, of the program's sections (`Sections::claim`, `SubAgentsPlugin::configured`), a
-library likewise, of the libraries' sections (`Sections::of_libraries`), and a plugin of the kernel
-as it registers (`KernelBuilder::config`); a section of a plugin that none claims is an error when
-the kernel is built, one of a library as the program starts. Either way a misspelt key does not
-silently fall back to its default.
+program makes it, of the program's sections (`Sections::claim`, `SubAgentsPlugin::configured`). No
+library claims a section today. Once it made its plugins and libraries, the program requires every
+section claimed (`Sections::require_all_claimed`), so that a section none claims is an error as the
+program starts, and a misspelt key does not silently fall back to its default.
 
 Only `true` and `false` are booleans; `yes`, `no`, `on`, `off` and `y` are text (YAML 1.2), in the
 configuration as in the seed files. So a value that nothing types until later - the parameters of a

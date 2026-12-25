@@ -1,15 +1,22 @@
-//! The sections of the configuration of one kind of what joins a program, the plugins' or the
-//! libraries' (`Sections`): each claimed by one of them, and read as it claims it.
+//! The sections of the configuration of what joins a program, the plugins' and the libraries'
+//! (`Sections`): each claimed by one of them, and read as it claims it.
 //!
 //! They are made of the configuration, and each is claimed once, by its name. One check over all
-//! of them (`require_all_claimed`) refuses a section nobody claimed: one written for what the
-//! program does not join is an error, not ignored.
+//! of them (`require_all_claimed`), which the program runs once it made what it joins, refuses a
+//! section nobody claimed: one written for what the program does not join is an error, not
+//! ignored.
 
 use super::AppConfig;
 use caelumora_factory::{Origin, RegisteredTwice, Registrations};
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 use std::collections::BTreeMap;
+
+/// The key of the configuration the plugins' sections lie under.
+const PLUGINS: &str = "plugins";
+
+/// The key of the configuration the libraries' sections lie under.
+const LIBRARIES: &str = "libraries";
 
 /// What claiming or checking a section of the configuration fails with.
 #[derive(Debug, thiserror::Error)]
@@ -27,36 +34,27 @@ pub enum SectionError {
     Unclaimed { key: &'static str, name: String, claimant: &'static str },
 }
 
-/// The sections of the configuration of one kind of what joins a program: each claimed by one of
-/// them, and read as it claims it.
-#[derive(Clone)]
+/// The sections of the configuration of what joins a program: each claimed by one of them, and
+/// read as it claims it.
 pub struct Sections {
-    /// Whose they are.
-    kind: Claimants,
-    /// Those not claimed yet.
-    unclaimed: BTreeMap<String, Value>,
+    /// The plugins' sections not claimed yet.
+    plugins: BTreeMap<String, Value>,
+    /// The libraries' sections, which no library claims yet: each is refused.
+    libraries: BTreeMap<String, Value>,
     /// Those claimed, by their keys (`plugins.models`).
     claimed: Registrations<String, ()>,
 }
 
 impl Sections {
-    /// The sections of the plugins of `config` (`plugins`), none claimed yet.
-    pub fn of_plugins(config: &AppConfig) -> Self {
-        Self::new(Claimants::Plugins, &config.plugins)
-    }
-
-    /// The sections of the libraries of `config` (`libraries`), none claimed yet.
-    pub fn of_libraries(config: &AppConfig) -> Self {
-        Self::new(Claimants::Libraries, &config.libraries)
-    }
-
-    fn new(kind: Claimants, sections: &BTreeMap<String, Value>) -> Self {
+    /// The sections of `config`, the plugins' (`plugins`) and the libraries' (`libraries`), none
+    /// claimed yet.
+    pub fn of(config: &AppConfig) -> Self {
         let claimed = Registrations::new(|key| format!("The section '{key}' of the configuration"));
-        Self { kind, unclaimed: sections.clone(), claimed }
+        Self { plugins: config.plugins.clone(), libraries: config.libraries.clone(), claimed }
     }
 
-    /// Claims the section `name` as `claimant`'s, a plugin's or a library's as the sections are,
-    /// and reads it as `C`; left out, it is `C::default()`.
+    /// Claims the plugins' section `name` as the plugin `claimant`'s, and reads it as `C`; left
+    /// out, it is `C::default()`.
     ///
     /// # Errors
     /// `ClaimedTwice` if it was claimed before; `Unreadable` if it is not a `C`.
@@ -65,11 +63,10 @@ impl Sections {
         name: &str,
         claimant: &'static str,
     ) -> Result<C, SectionError> {
-        let key = format!("{}.{name}", self.kind.key());
-        self.claimed.insert(key, (), self.kind.origin(claimant))?;
-        match self.unclaimed.remove(name) {
+        self.claimed.insert(format!("{PLUGINS}.{name}"), (), Origin::Plugin(claimant))?;
+        match self.plugins.remove(name) {
             Some(section) => serde_json::from_value(section).map_err(|cause| {
-                SectionError::Unreadable { key: self.kind.key(), name: name.to_string(), cause }
+                SectionError::Unreadable { key: PLUGINS, name: name.to_string(), cause }
             }),
             None => Ok(C::default()),
         }
@@ -79,48 +76,19 @@ impl Sections {
     /// would be read by nobody.
     ///
     /// # Errors
-    /// `Unclaimed`, naming a section none claimed.
+    /// `Unclaimed`, naming a section none claimed, a plugin's before a library's.
     pub fn require_all_claimed(&self) -> Result<(), SectionError> {
-        match self.unclaimed.keys().next() {
-            Some(name) => Err(SectionError::Unclaimed {
-                key: self.kind.key(),
+        let unclaimed = |key, claimant, sections: &BTreeMap<String, Value>| {
+            sections.keys().next().map(|name| SectionError::Unclaimed {
+                key,
                 name: name.clone(),
-                claimant: self.kind.claimant(),
-            }),
+                claimant,
+            })
+        };
+        let plugins = unclaimed(PLUGINS, "plugin", &self.plugins);
+        match plugins.or_else(|| unclaimed(LIBRARIES, "library", &self.libraries)) {
+            Some(unclaimed) => Err(unclaimed),
             None => Ok(()),
-        }
-    }
-}
-
-/// Whose sections they are: the plugins' or the libraries'.
-#[derive(Debug, Clone, Copy)]
-enum Claimants {
-    Plugins,
-    Libraries,
-}
-
-impl Claimants {
-    /// The key of the configuration their sections lie under.
-    fn key(self) -> &'static str {
-        match self {
-            Self::Plugins => "plugins",
-            Self::Libraries => "libraries",
-        }
-    }
-
-    /// What claims them, as messages name it.
-    fn claimant(self) -> &'static str {
-        match self {
-            Self::Plugins => "plugin",
-            Self::Libraries => "library",
-        }
-    }
-
-    /// Who registered a claim of the one named `name`.
-    fn origin(self, name: &'static str) -> Origin {
-        match self {
-            Self::Plugins => Origin::Plugin(name),
-            Self::Libraries => Origin::Library(name),
         }
     }
 }
@@ -140,7 +108,7 @@ mod tests {
     fn sections() -> Sections {
         let mut config = AppConfig::default();
         config.plugins.insert("subagents".into(), json!({ "max": 3 }));
-        Sections::of_plugins(&config)
+        Sections::of(&config)
     }
 
     #[test]
@@ -160,7 +128,25 @@ mod tests {
         let _: Limits = sections.claim("subagents", "subagents").unwrap();
         let again = sections.claim::<Limits>("subagents", "other");
         let again = again.expect_err("a section is claimed once").to_string();
-        assert!(again.contains("plugins.subagents"), "the refusal names the section: {again}");
+        assert_eq!(
+            again,
+            "The section 'plugins.subagents' of the configuration is registered by the plugin \
+             subagents and again by the plugin other",
+            "the refusal names the section and both claimants"
+        );
+    }
+
+    #[test]
+    fn a_plugin_s_section_is_named_before_a_library_s() {
+        let mut config = AppConfig::default();
+        config.plugins.insert("modelz".into(), json!({}));
+        config.libraries.insert("vault".into(), json!({}));
+        let error = Sections::of(&config).require_all_claimed();
+        let error = error.expect_err("neither is claimed").to_string();
+        assert_eq!(
+            error, "The configuration has a section 'plugins.modelz' that no plugin claims",
+            "the plugin's section first"
+        );
     }
 
     #[test]
@@ -175,7 +161,7 @@ mod tests {
     fn a_section_of_a_library_none_claims_is_refused_naming_it() {
         let mut config = AppConfig::default();
         config.libraries.insert("vault".into(), json!({}));
-        let error = Sections::of_libraries(&config).require_all_claimed();
+        let error = Sections::of(&config).require_all_claimed();
         let error = error.expect_err("no library claims it").to_string();
         assert_eq!(
             error, "The configuration has a section 'libraries.vault' that no library claims",

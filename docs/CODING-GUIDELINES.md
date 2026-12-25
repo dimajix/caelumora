@@ -167,8 +167,8 @@ imports as one block that rustfmt sorts; imports are not grouped by origin.
 
 *   **Compatibility inside the workspace:** a change of `caelumora-domain` keeps the kernel
     compatible; a change of the REST API keeps `caelumora-web-ui` compatible.
-*   **Components:** a new kind is registered in the `ComponentRegistry`, a library's through its
-    `LibraryComponents` ([COMPONENTS.md](COMPONENTS.md)).
+*   **Components:** a new kind is registered in the `ComponentRegistry`, a plugin's or a library's
+    through a `LibraryComponents` ([COMPONENTS.md](COMPONENTS.md)).
 *   **A new crate** takes `version`, `edition` and `license` from `[workspace.package]` and its
     lints from `[workspace.lints]` (`[lints] workspace = true`).
 *   **Dependencies** are declared once in `[workspace.dependencies]` with version,
@@ -334,8 +334,8 @@ A running object (`SessionLoop`, `ChannelLoop`, `ParticipantRuntime`) and the en
     caller must tell the errors apart. Context becomes a variant (`ContextError::Component`). A
     plugin answers in the kernel's types
     ([PLUGINS.md](PLUGINS.md#errors-a-plugin-answers-the-kernel-in-the-kernels-types)). Named
-    exceptions, whose only caller logs the error whole: `Plugin::register`, `SeedSection::seed`,
-    `Actor::run`, `Opens::open`, `Compensation::undo`.
+    exceptions, whose only caller logs the error whole: `SeedSection::seed`, `Actor::run`,
+    `Opens::open`, `Compensation::undo`.
 *   An error that crosses a trust boundary names, in the terms of its interface, what the caller
     may learn: no error of a crate beneath the interface, which would hand the caller that crate
     (`SessionError::RunsElsewhere`, not the executor's `ProcedureError`); the domain's and the

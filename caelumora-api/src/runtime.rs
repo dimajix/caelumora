@@ -178,11 +178,11 @@ pub trait WorkRuntime: Send + Sync + Debug {
     async fn channel(&self) -> ViewResult<Option<Box<dyn ChannelReader>>>;
 
     /// The reader of the type `key` names that a plugin or the kernel binds to the work
-    /// (`KernelBuilder::extend_readers`), its type forgotten: what `reader` asks.
+    /// (`WorkExtensions::reader`), its type forgotten: what `reader` asks.
     async fn reader_of(&self, key: TypeKey) -> Option<ErasedArc>;
 
     /// The writer of the type `key` names, bound as `reader_of` binds a reader
-    /// (`KernelBuilder::extend_writers`): what `writer` asks.
+    /// (`WorkExtensions::writer`): what `writer` asks.
     async fn writer_of(&self, key: TypeKey) -> Option<ErasedArc>;
 
     /// Hands what a turn of the work, ended with message `after`, staged as `kind` in `staged` to

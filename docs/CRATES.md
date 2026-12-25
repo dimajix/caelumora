@@ -159,8 +159,8 @@ The graph is not only what has grown, but holds rules of the design:
     factory, `caelumora-rest-api` on the domain alone: the API is what the agent side is given of
     the kernel, the wire of the REST API is read without the server. The domain and the API
     re-export what of the factory they offer (`BackendConfig`, `type_map`, `Params`, `FactoryError`,
-    `RegisteredTwice`), and the kernel what its plugins name of it (`ComponentRegistry`), so that a
-    library and a plugin of the kernel name it by them.
+    `RegisteredTwice`), and the kernel what a plugin names of it (`ComponentRegistry`), so that a
+    library and a plugin name it by them.
 *   A library links the API, the domain, the microkernel and other libraries, never the kernel,
     `caelumora-security` or `caelumora-store` (issues 516, 517): it reaches the kernel through the
     API alone, and nothing that decides is there for it to name. `scripts/check-library-deps.sh`
@@ -176,18 +176,19 @@ The graph is not only what has grown, but holds rules of the design:
 *   Every crate may link `caelumora-commons`: no rule of this list counts a link to it, and
     `scripts/check-library-deps.sh` leaves it out. A function goes into it only once two crates use
     it, each module holding one concept.
-*   A plugin of the kernel links the kernel, which it extends (see [PLUGINS.md](PLUGINS.md)). A
-    plugin of the microkernel alone, as `caelumora-events`, `caelumora-security` (`PoliciesPlugin`),
-    `caelumora-secrets` (`SecretsPlugin`), `caelumora-store` (`StorePlugin`), `caelumora-users`
-    (`UsersPlugin`), `caelumora-groups` (`GroupsPlugin`), `caelumora-agents` (`AgentsPlugin`),
-    `caelumora-projects` (`ProjectsPlugin`), `caelumora-templates` (`TemplatesPlugin`),
-    `caelumora-components` (`ComponentsPlugin`), `caelumora-workspaces` (`WorkspacesPlugin`),
-    `caelumora-content` (`ContentPlugin`) or one that brings backends alone, links what its services
-    use and the microkernel, not the kernel to register with it: one that brings backends links the
-    factory, whose `BackendFactories` it provides, and the crate of the service it serves, as
-    `caelumora-open-terminal` links `caelumora-workspaces`. A crate of a service that the kernel's
-    plugin registers, as `caelumora-locks`, links what the service uses and neither: it lies beneath
-    the kernel.
+*   A plugin that brings to an extension point the kernel collects links the kernel, which names it
+    (`WorkExtensions`, `SeedSection`; see [PLUGINS.md](PLUGINS.md)). A plugin of a service of the
+    platform, as `caelumora-events`, `caelumora-security` (`PoliciesPlugin`), `caelumora-secrets`
+    (`SecretsPlugin`), `caelumora-store` (`StorePlugin`), `caelumora-users` (`UsersPlugin`),
+    `caelumora-groups` (`GroupsPlugin`), `caelumora-agents` (`AgentsPlugin`), `caelumora-projects`
+    (`ProjectsPlugin`), `caelumora-templates` (`TemplatesPlugin`), `caelumora-components`
+    (`ComponentsPlugin`), `caelumora-workspaces` (`WorkspacesPlugin`), `caelumora-content`
+    (`ContentPlugin`) or one that brings backends alone, links what its services use and the
+    microkernel, not the kernel: one that brings backends links the factory, whose
+    `BackendFactories` it provides, and the crate of the service it serves, as
+    `caelumora-open-terminal` links `caelumora-workspaces`. A crate of a service that the
+    `KernelPlugin` registers, as `caelumora-locks`, links what the service uses and neither: it lies
+    beneath the kernel.
 *   Nothing but the programs depends on a plugin - but a crate whose code names the interface of a
     service of the microkernel, which links the plugin of that service until it is handed the
     interface by the wiring (`caelumora-security`, linked by every crate that asks the policies;

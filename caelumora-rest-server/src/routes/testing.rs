@@ -35,7 +35,7 @@ pub(super) fn state() -> Arc<AppState> {
 
 /// The state `state` makes, of a kernel configured by `config`.
 pub(super) fn state_with(config: AppConfig) -> Arc<AppState> {
-    state_of(TestKernel { config, plugins: Vec::new(), ..Default::default() }, json!({}))
+    state_of(TestKernel { config, ..Default::default() }, json!({}))
 }
 
 /// The state `state` makes, of a kernel whose rules clear the staff for what is internal (issue
@@ -43,7 +43,7 @@ pub(super) fn state_with(config: AppConfig) -> Arc<AppState> {
 pub(super) fn state_with_alice_on_the_staff() -> Arc<AppState> {
     let policies = Policies::new(Arc::new(AllowAllPolicy::new()), Arc::new(staff_rules()));
     let store = Persistence::in_memory(policies);
-    let kernel = TestKernel { store, plugins: Vec::new(), ..Default::default() };
+    let kernel = TestKernel { store, ..Default::default() };
     state_of(kernel, json!({ "roles": { "alice": ["staff"] } }))
 }
 

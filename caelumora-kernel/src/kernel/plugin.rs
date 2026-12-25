@@ -3,7 +3,6 @@
 use super::{Kernel, KernelBuilder, WorkExtensions};
 use crate::backend::brought;
 use crate::component::{ComponentFactories, ComponentRegistry};
-use crate::plugin::Plugin;
 use crate::seed::SeedSection;
 use anyhow::Result;
 use async_trait::async_trait;
@@ -15,7 +14,6 @@ use caelumora_content::ContentStorage;
 use caelumora_domain::agent::{Agent, Personality};
 use caelumora_domain::channel::Channel;
 use caelumora_domain::component::ComponentBundle;
-use caelumora_domain::config::sections::Sections;
 use caelumora_domain::config::AppConfig;
 use caelumora_domain::project::Project;
 use caelumora_domain::prompt_catalogue::NamespaceTexts;
@@ -39,7 +37,6 @@ use caelumora_users::UserManager;
 use caelumora_workspaces::storage::WorkspaceStorage;
 use caelumora_workspaces::WorkspaceManager;
 use std::error::Error;
-use std::fmt;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -70,35 +67,15 @@ const BOTH_SIDES: &[Trust] = &[Trust::Platform, Trust::AgentSide];
 /// of the groups, of the agents, of the projects, of the templates, of the components, of the
 /// workspaces, of the content and of the bus provide; it checks by the policies its stores check
 /// by.
+#[derive(Debug)]
 pub struct KernelPlugin {
-    composition: Arc<Composition>,
-}
-
-/// What the services of a `KernelPlugin` are made of.
-struct Composition {
-    config: AppConfig,
-    plugin_sections: Sections,
-    plugins: Vec<Arc<dyn Plugin>>,
+    config: Arc<AppConfig>,
 }
 
 impl KernelPlugin {
-    /// The plugin of the kernel `config` describes, with the kernel's `plugins`, which claim their
-    /// sections of `plugin_sections`: the sections of the plugins of `config` as the plugins of the
-    /// microkernel left them, having claimed theirs.
-    pub fn new(
-        config: AppConfig,
-        plugin_sections: Sections,
-        plugins: Vec<Arc<dyn Plugin>>,
-    ) -> Self {
-        let composition = Composition { config, plugin_sections, plugins };
-        Self { composition: Arc::new(composition) }
-    }
-}
-
-impl fmt::Debug for KernelPlugin {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let plugins: Vec<_> = self.composition.plugins.iter().map(|plugin| plugin.name()).collect();
-        f.debug_struct("KernelPlugin").field("plugins", &plugins).finish_non_exhaustive()
+    /// The services of the kernel `config` describes.
+    pub fn new(config: AppConfig) -> Self {
+        Self { config: Arc::new(config) }
     }
 }
 
@@ -109,8 +86,8 @@ impl caelumora_microkernel::Plugin for KernelPlugin {
 
     /// Registers the services, each collecting the backends of what it serves.
     fn register(&self, builder: &mut PluginBuilder<'_>) -> Result<(), WiringError> {
-        builder.service(locks(&self.composition.config))?;
-        builder.service(kernel(&self.composition))
+        builder.service(locks(&self.config))?;
+        builder.service(kernel(&self.config))
     }
 }
 
@@ -150,18 +127,15 @@ fn session_leases(
     Ok(SessionLeases::new(locks))
 }
 
-/// The service `kernel`, which loads its seed as it opens.
-fn kernel(composition: &Arc<Composition>) -> ServiceDecl {
-    let composition = Arc::clone(composition);
+/// The service `kernel` of the kernel `config` describes, which loads its seed as it opens.
+fn kernel(config: &Arc<AppConfig>) -> ServiceDecl {
+    let config = Arc::clone(config);
     kernel_service(move |wiring| {
-        let mut builder =
-            KernelBuilder::new(&composition.config, composition.plugin_sections.clone(), wiring)
-                .map_err(|e| wiring.failed(e))?;
-        composition.register(&mut builder).map_err(|e| wiring.failed(e))?;
+        let builder = KernelBuilder::new(&config, wiring).map_err(|e| wiring.failed(e))?;
         let provisions = Provided::new().with(Arc::clone(builder.scope_holders()));
         let kernel = builder.build().map_err(|e| wiring.failed(e))?;
         let provisions = provisions.with(Arc::clone(kernel.component_registry()));
-        let files = composition.config.seed.clone();
+        let files = config.seed.clone();
         let seed = Arc::new(Seeding { kernel: Arc::clone(&kernel), files });
         Ok(provisions.with(kernel).opens(seed))
     })
@@ -210,19 +184,6 @@ pub(crate) fn kernel_service(
         .collects::<dyn Dependent<Channel>>(&[Trust::Platform])
         .provides::<dyn ScopeHolders>(Reach::SERVICES)
         .provides::<ComponentRegistry>(Reach::SERVICES)
-}
-
-impl Composition {
-    /// Registers the plugins with `builder`.
-    ///
-    /// # Errors
-    /// As `KernelBuilder::plugin`.
-    fn register(&self, builder: &mut KernelBuilder) -> Result<()> {
-        for plugin in &self.plugins {
-            builder.plugin(plugin.as_ref())?;
-        }
-        Ok(())
-    }
 }
 
 /// Loads the seed `files` into the stores of `kernel`.
@@ -361,8 +322,7 @@ mod tests {
         let workspaces = config.workspaces.clone();
         let content = Arc::new(ContentPlugin::new(config.content.clone()));
         let stores = Arc::new(StorePlugin::new(config.persistence.clone()));
-        let sections = Sections::of_plugins(&config);
-        let plugin = Arc::new(KernelPlugin::new(config, sections, vec![]));
+        let plugin = Arc::new(KernelPlugin::new(config));
         let noted = Arc::clone(&log);
         let noting = Arc::new(BackendPlugin::<dyn PersistenceBackend>::new(
             "noting",
@@ -413,7 +373,7 @@ mod tests {
     #[tokio::test]
     async fn a_service_that_cannot_be_made_is_named() {
         let yaml = "persistence:\n  entity_store:\n    type: nowhere\n";
-        let refused = kernel_of(AppConfig::from_yaml(yaml).unwrap(), Vec::new(), |_| Vec::new())
+        let refused = kernel_of(AppConfig::from_yaml(yaml).unwrap(), |_| Vec::new())
             .await
             .map(drop)
             .unwrap_err();
@@ -426,7 +386,7 @@ mod tests {
     #[tokio::test]
     async fn a_section_of_a_library_none_claims_is_refused() {
         let config = AppConfig::from_yaml("libraries:\n  x: {}\n").unwrap();
-        let refused = kernel_of(config, Vec::new(), |_| Vec::new()).await.map(drop).unwrap_err();
+        let refused = kernel_of(config, |_| Vec::new()).await.map(drop).unwrap_err();
         assert_eq!(
             format!("{refused:#}"),
             "The configuration has a section 'libraries.x' that no library claims",
@@ -444,7 +404,6 @@ mod tests {
         SharedStore::configure(&mut config);
         let stores = Persistence::in_memory(Policies::permitting_all());
         let policies = stores.policies().clone();
-        let sections = Sections::of_plugins(&config);
         let platform: Vec<Arc<dyn caelumora_microkernel::Plugin>> = vec![
             Arc::new(EventsPlugin),
             Arc::new(PoliciesPlugin::over(policies, Binding::default())),
@@ -459,7 +418,7 @@ mod tests {
             Arc::new(ContentPlugin::new(config.content.clone())),
             Arc::new(StorePlugin::over(stores)),
             Arc::<SharedStore>::clone(&shared),
-            Arc::new(KernelPlugin::new(config, sections, Vec::new())),
+            Arc::new(KernelPlugin::new(config)),
         ];
         let wired = MicrokernelBuilder::new().with_platform(platform).build().unwrap();
         let frontend = FrontendDecl::new("test", |wiring| wiring.get::<Kernel>());
@@ -489,9 +448,7 @@ mod tests {
             "persistence:\n  entity_store:\n    type: probe\n  state_store:\n    type: probe\n",
         )
         .unwrap();
-        kernel_of(config, Vec::new(), |_| vec![Arc::new(probe)])
-            .await
-            .expect("made with the secrets");
+        kernel_of(config, |_| vec![Arc::new(probe)]).await.expect("made with the secrets");
     }
 
     /// A backend of the stores that keeps the entities alone, as a database of the entities
@@ -530,15 +487,13 @@ mod tests {
             "persistence:\n  entity_store:\n    type: ledger\n  state_store:\n    type: memory\n",
         )
         .unwrap();
-        kernel_of(beside, Vec::new(), |_| ledger()).await.expect("the states kept in memory");
+        kernel_of(beside, |_| ledger()).await.expect("the states kept in memory");
         let alone = AppConfig::from_yaml(
             "persistence:\n  entity_store:\n    type: ledger\n  state_store:\n    type: ledger\n",
         )
         .unwrap();
-        let refused = kernel_of(alone, Vec::new(), |_| ledger())
-            .await
-            .map(drop)
-            .expect_err("it keeps no states");
+        let refused =
+            kernel_of(alone, |_| ledger()).await.map(drop).expect_err("it keeps no states");
         assert!(
             format!("{refused:#}").contains(&format!(
                 "the service {STORES} failed: backend: the ledger keeps no states"
@@ -579,11 +534,10 @@ mod tests {
             let plugins = names.iter().map(|name| Arc::new(Greets(name)) as _);
             plugins.collect::<Vec<Arc<dyn caelumora_microkernel::Plugin>>>()
         };
-        let kernel = kernel_of(AppConfig::default(), Vec::new(), |_| greets(&["hello"]))
-            .await
-            .expect("offered once");
+        let kernel =
+            kernel_of(AppConfig::default(), |_| greets(&["hello"])).await.expect("offered once");
         assert!(kernel.services().get::<dyn Greeter>().is_some(), "the kernel offers it");
-        let refused = kernel_of(AppConfig::default(), Vec::new(), |_| greets(&["hello", "again"]))
+        let refused = kernel_of(AppConfig::default(), |_| greets(&["hello", "again"]))
             .await
             .map(drop)
             .expect_err("offered twice");

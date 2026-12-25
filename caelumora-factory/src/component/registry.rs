@@ -155,10 +155,10 @@ impl ComponentRegistry {
         Ok(())
     }
 
-    /// Makes what is registered from now on `origin`'s, until another is named: the kernel's
-    /// unless the `KernelBuilder` names a plugin as it registers it, or a test's kernel the test
-    /// (`KernelBuilder::registering_as`), or what is collected who brought it (`collect`).
-    pub fn registering(&mut self, origin: Origin) {
+    /// Makes what is registered from now on `origin`'s, until another is named: the kernel's unless
+    /// what is collected names who brought it (`collect`), or a test registers its own
+    /// (`register_as_test`).
+    fn registering(&mut self, origin: Origin) {
         self.origin = origin;
     }
 
@@ -519,6 +519,15 @@ impl ComponentRegistry {
         let mut kinds: Vec<&str> = self.kinds.iter().map(|(kind, _, _)| kind.as_str()).collect();
         kinds.sort_unstable();
         kinds
+    }
+
+    /// What `register` answers, what it registers made the test's (`Origin::Test`); what is
+    /// registered after it is the kernel's again.
+    pub fn register_as_test<R>(&mut self, register: impl FnOnce(&mut Self) -> R) -> R {
+        self.registering(Origin::Test);
+        let registered = register(self);
+        self.registering(Origin::Kernel);
+        registered
     }
 }
 

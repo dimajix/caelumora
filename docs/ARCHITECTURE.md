@@ -63,7 +63,7 @@ factory's, and tests a kind it registers through a kernel. `kernel` fills the re
 moderators and commands of `session` first, and provides it once it is built. A procedure over
 several subjects, such as creating a session from a template, lies in `procedure`, which calls the
 subjects and is called by none. `kernel` builds it all and is what the rest is reached through
-(`KernelBuilder`, `Kernel`, `KernelPlugin`). A plugin's crate is cut the same way for its kind.
+(`Kernel`, `KernelPlugin`). A plugin's crate is cut the same way for its kind.
 
 ## The microkernel
 
@@ -95,20 +95,19 @@ the content (`ContentPlugin`), the kernel, which loads its seed as it opens and 
 services bind (`KernelPlugin`), and those of the plugins, which provide their factories to the
 service they serve (`BackendFactories`), or what the kernel or the agents collect (`decision`,
 `subagents`, `model`, which collects the models' backends, `artifacts`, `skills`, `notes`,
-`memory`), and the libraries. The kernel reaches the frontends alone. Its plugins register with the
-`KernelBuilder`. What leaves the kernel, and when, is epic
-[692](../issues/692-epic-a-service-architecture.md).
+`memory`), and the libraries. The kernel reaches the frontends alone. What leaves the kernel, and
+when, is epic [692](../issues/692-epic-a-service-architecture.md).
 
 ## Plugins
 
 A **plugin** is a crate linked into the program that brings a subject the kernel does not know: a
-kind with its manager, components, views and routes, or a service. It registers what it brings with
-the `KernelBuilder` as the kernel is built, and answers the kernel in the kernel's error types. One
-that needs no `KernelBuilder` is a plugin of the microkernel. What runs an agent or serves its
-facets is a **library** instead, a plugin of the microkernel of the agent side, which reaches
-nothing of the platform. A **system service** (workspace, skills, artifacts, memory, notes) decides
-by its manager and the kernel's policies, and offers an agent's work a reader and a writer. Which
-program links which plugin, and which crate is trusted how, is in [PLUGINS.md](PLUGINS.md).
+kind with its manager, components, views and routes, or a service. It is a plugin of the
+microkernel, provides what it brings to the extension points the services collect, and answers the
+kernel in the kernel's error types. What runs an agent or serves its facets is a **library**
+instead, a plugin of the microkernel of the agent side, which reaches nothing of the platform. A
+**system service** (workspace, skills, artifacts, memory, notes) decides by its manager and the
+kernel's policies, and offers an agent's work a reader and a writer. Which program links which
+plugin, and which crate is trusted how, is in [PLUGINS.md](PLUGINS.md).
 
 ## Backends
 

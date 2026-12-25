@@ -220,7 +220,7 @@ mod tests {
     #[test]
     fn a_section_holds_the_models_by_their_kind() {
         let section = json!({ "gemma": { "type": ANSWERING, "answer": "ok" } });
-        let mut sections = Sections::of_plugins(&configuring(section));
+        let mut sections = Sections::of(&configuring(section));
         let refused = describe_chain(&ModelPlugin::configured(&mut sections).unwrap_err());
         assert!(refused.contains("unknown field `gemma`"), "{refused}");
     }

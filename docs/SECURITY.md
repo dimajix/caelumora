@@ -863,11 +863,10 @@ issue [516](../issues/516-the-runtime-trusts-the-agents-linked-into-it.md)): the
 an agent's work reads through, which the views implement. A turn is handed a reader of its session
 (`WorkRuntime::session`), never a view, so that it reaches no policy, no manager and no context
 through what it reads. What a system service offers an agent's work of its kind - the kernel for its
-own, the workspace - it binds to every piece of work as its extensions
-(`KernelBuilder::extend_readers`, `extend_writers`): traits of its own, made from the work's session
-as the work reads it, and so acting in the work's context - a reader the situation hands out
-(`Situation::reader`), a writer the turn's view (`Turn::writer`); see
-[PLUGINS.md](PLUGINS.md#what-a-system-service-offers-an-agents-work).
+own, the workspace - it binds to every piece of work as its extensions (`WorkExtensions::reader`,
+`writer`): traits of its own, made from the work's session as the work reads it, and so acting in
+the work's context - a reader the situation hands out (`Situation::reader`), a writer the turn's
+view (`Turn::writer`); see [PLUGINS.md](PLUGINS.md#what-a-system-service-offers-an-agents-work).
 
 ## Users
 

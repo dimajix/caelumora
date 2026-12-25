@@ -262,3 +262,34 @@ sessions service, the end of 696.
   and a kernel built otherwise (`KernelPlugin`, `TestKernel`) no longer refuses one; and the reach
   of a provider of an extension point is no longer asked whether it admits the collector. Left for
   step 8: the words of issue 725 (library, the services `<name>_library`, the types `…Library`).
+- **2026-12-25** — Step 8, the cleanup, in part: the kernel's plugins are gone with
+  `caelumora_kernel::plugin::Plugin`, and so are the `KernelBuilder`'s methods only they used
+  (`plugin`, `registering_as`, `entity_store`, `components`, `extend_readers`, `extend_writers`,
+  `config`), its field of the sections and the list of plugins of `KernelPlugin::new`, which takes
+  the configuration alone; the builder's `provide` is the kernel's own, and a test registers its
+  component kinds through `register_test_kinds`. The tests that registered a plugin of the kernel
+  bring the same through plugins of the microkernel: the kinds, singles, services and extensions
+  registered twice, and a kind that needs an extension none binds. Dropped are the tests of the
+  kernel's `Plugin` itself, whose cases the plugins of the microkernel hold now (a kind with its
+  manager, component and section: the notes, the artifacts; a section claimed twice or unreadable:
+  `Sections`; a kind named as another: `Persistence::entity_store`), and the case of a section
+  claimed by a plugin of the kernel after one of the microkernel. The sections of the configuration
+  are one `Sections` (`Sections::of`), the plugins' and the libraries', which the program makes,
+  hands to the constructors of its plugins and then checks once (`require_all_claimed`), as
+  `TestKernel` and `testing::kernel_of` do, once every plugin and library is made; the check left
+  the kernel (E1) and stays in each composition, so that whether the microkernel owns the sections,
+  as in the prototype, or a combinator composes the platform once, is left to the maintainer. A
+  registry relabels what is registered as a test's only in a test (`register_as_test`), and the
+  `KernelBuilder` is the kernel crate's alone. Four behaviours change: a section of a plugin none
+  claims is refused before the microkernel is built, no longer as the service `kernel` fails, and a
+  `KernelPlugin` built otherwise no longer refuses one; where a plugin's and a library's section are
+  both unclaimed, the plugin's is named; a plugin's section that is unreadable or claimed twice is
+  reported before a library's unclaimed one, where the programs checked the libraries' first; and
+  `TestKernel` refuses a library's section none claims again, which step 7 had left to the programs
+  and `testing::kernel_of`. The component kinds are still collected by the kernel and the registry
+  bound by the service `components`: moving the collection there needs the kernel's own kinds, the
+  configuration's `component_defaults` and a test's kinds and model, registered after the plugins',
+  made outside the kernel, which is left to the maintainer. The words of issue 725 are not renamed.
+  One point of *Done when* does not hold yet: the `KernelBuilder` still collects the component
+  kinds; the texts and the seed are collected as it is made, nothing added to them later, so that
+  they can become services of their own.

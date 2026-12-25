@@ -5,8 +5,7 @@
 //! and the kernel is not built where one is bound by none. A writer may commit what a turn staged
 //! of a kind (`Committing`, issue 518), which is handed to it when the turn completes.
 //!
-//! A plugin of the platform brings its extensions as `WorkExtensions`, which the kernel collects; a
-//! plugin of the kernel binds them through the `KernelBuilder`.
+//! A plugin of the platform brings its extensions as `WorkExtensions`, which the kernel collects.
 
 use crate::session::view::SessionView;
 use anyhow::{bail, Result};

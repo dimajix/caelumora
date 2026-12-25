@@ -93,7 +93,7 @@ its entry in the change that makes it. The words for what an agent remembers are
 | binds | An interface a service is handed once its provider is made, which may be made of the service: the one cycle between services. | `Binding`, `Wiring::binding` | [ARCHITECTURE.md](ARCHITECTURE.md#the-microkernel) |
 | frontend | What only the running microkernel builds, declaring what it uses as a service does: the REST server, the terminal. | | [ARCHITECTURE.md](ARCHITECTURE.md#the-microkernel) |
 | kernel | Where everything runs, by subject; built once. | `Kernel`, `KernelBuilder`, `KernelPlugin` | [ARCHITECTURE.md](ARCHITECTURE.md#the-kernels-modules) |
-| plugin | A crate that brings a subject the kernel does not know, registered with the kernel as it is built. | `KernelBuilder` | [PLUGINS.md](PLUGINS.md#what-a-plugin-is) |
+| plugin | A crate that brings a subject the kernel does not know, joined to the microkernel trusted as the platform. | `caelumora_microkernel::Plugin`, `Trust::Platform` | [PLUGINS.md](PLUGINS.md#what-a-plugin-is) |
 | library | A crate of the agent side, which runs an agent or serves its facets and sees the kernel through its API alone; a plugin of the microkernel trusted as the agent side. | `Trust::AgentSide`, `ActorRuntime`, `ComponentContext` | [PLUGINS.md](PLUGINS.md#what-a-library-is) |
 | agent side | The libraries and what they are given of the kernel. | `ActorRuntime`, `WorkRuntime` | [ARCHITECTURE.md](ARCHITECTURE.md#principles) |
 | system service | A service on the kernel's side offered to an agent's work by a reader and a writer: workspace, skills, artifacts, memory, notes. | `WorkExtensions` | [PLUGINS.md](PLUGINS.md#what-a-system-service-offers-an-agents-work) |

@@ -1,10 +1,10 @@
 //! `KernelBuilder`: what makes the `Kernel` of a process, of its own services and managers and of
-//! what each plugin registers.
+//! what the plugins of the microkernel bring.
 //!
 //! The builder makes its own services and managers first, collecting what the plugins of the
-//! microkernel bring, then what each plugin of the kernel registers, then what goes with both: the
-//! lifecycle of channels with its dependents and the kinds held in scopes. What the kernel provides
-//! to the other services is the holders of its scopes (`scope_holders`).
+//! microkernel bring, then what goes with both: the lifecycle of channels with its dependents and
+//! the kinds held in scopes. What the kernel provides to the other services is the holders of its
+//! scopes (`scope_holders`).
 
 use super::directories::WorkDirectories;
 use super::extension::{Extensions, WorkExtensions};
@@ -13,7 +13,6 @@ use crate::backend::brought;
 use crate::component::{ComponentFactories, ComponentRegistry};
 use crate::dependent::{SessionChannels, States};
 use crate::lock;
-use crate::plugin::Plugin;
 use crate::scoped::scope_holders;
 use crate::seed::{self, SeedSection};
 use crate::session::actor::{AgentBuilder, AgentKinds, OutboxManager};
@@ -22,11 +21,10 @@ use crate::session::channel::{
     ActorDirectory, ChannelLoop, ChannelStates, Participation, UserChannelStates,
 };
 use crate::session::command::{CommandExecutor, SessionOperations};
-use crate::session::view::SessionView;
 use crate::session::{self, SessionManager, SessionRegister};
 use crate::workspace::reaper::ProcessReaper;
 use crate::workspace::{UsableWorkspace, WorkspaceUse};
-use anyhow::{bail, Context, Result};
+use anyhow::{bail, Result};
 use caelumora_agents::AgentManager;
 use caelumora_api::actor::AgentKind;
 use caelumora_api::component::Face;
@@ -41,14 +39,13 @@ use caelumora_domain::agent::{Agent, Personality};
 use caelumora_domain::approval::ApprovalRule;
 use caelumora_domain::channel::Channel;
 use caelumora_domain::component::{ComponentBundle, ComponentConfig};
-use caelumora_domain::config::sections::Sections;
 use caelumora_domain::config::AppConfig;
 use caelumora_domain::project::Project;
 use caelumora_domain::prompt_catalogue::{
     NamespaceTexts, PromptCatalogue, DEFAULT_VARIANT, KERNEL, KERNEL_PROMPTS,
 };
 use caelumora_domain::session::Session;
-use caelumora_domain::store::{StoreResult, Stored};
+use caelumora_domain::store::Stored;
 use caelumora_domain::template::SessionTemplate;
 use caelumora_domain::type_map::{ErasedArc, TypeKey};
 use caelumora_domain::workspace::Workspace;
@@ -69,21 +66,17 @@ use caelumora_store::{EntityStore, EntityStores, Persistence};
 use caelumora_users::UserManager;
 use caelumora_workspaces::storage::WorkspaceStorage;
 use caelumora_workspaces::WorkspaceManager;
-use serde::de::DeserializeOwned;
 use std::collections::BTreeMap;
 use std::fmt;
-use std::future::Future;
 use std::mem;
 use std::path::PathBuf;
 use std::sync::{Arc, Weak};
 
 /// What builds the `Kernel`: the kernel's services and managers, made first, their backends
-/// collected from the plugins of the platform, what the plugins of the platform and the libraries
-/// bring to the extension points the kernel collects, and what the plugins of the kernel register
-/// with it (`Plugin::register`). A plugin of the kernel registers its component kinds, the services
-/// it provides, the extensions it binds to a work and its section of the configuration. `build`
-/// makes the kernel of it, with what goes with what the plugins brought: the lifecycle of channels
-/// with their dependents and the kinds held in scopes, the kernel's before the plugins'.
+/// collected from the plugins of the platform, and what the plugins of the platform and the
+/// libraries bring to the extension points the kernel collects. `build` makes the kernel of it,
+/// with what goes with what the plugins brought: the lifecycle of channels with their dependents
+/// and the kinds held in scopes, the kernel's before the plugins'.
 pub struct KernelBuilder {
     persistence: Persistence,
     /// What carries out the procedures, which the kernel binds to itself.
@@ -148,12 +141,8 @@ pub struct KernelBuilder {
     /// The variants of the texts the configuration names, read once every plugin and library added
     /// its texts.
     prompt_variants: BTreeMap<String, PathBuf>,
-    /// The sections of the plugins in the configuration (`plugins`, issue 323).
-    plugin_sections: Sections,
     /// The sections of the seed files the plugins of the platform bring, by their names.
     seed_sections: BTreeMap<String, Arc<dyn SeedSection>>,
-    /// Who registers now (`registering_as`).
-    origin: Origin,
 }
 
 impl fmt::Debug for KernelBuilder {
@@ -181,22 +170,20 @@ impl KernelBuilder {
     /// configured part for a default: the global user commands (`commands`), the components that
     /// replace built-in defaults of facets of which an agent has one (`component_defaults`), what
     /// the system restricts of tool calls (`approvals`) and what a message may carry
-    /// (`attachments`). The sections of the plugins are `plugin_sections`, of which the plugins of
-    /// the microkernel took theirs as the program made them. The component kinds agents and
-    /// sessions are built from are the kernel's own (`session::register_all`); a plugin of the
-    /// platform or a library brings its own (`ComponentFactories`), as it brings its texts
-    /// (`NamespaceTexts`) and its services (`Services`), which the kernel offers beside its own to
-    /// the views, the routes and every kind that is not a library's, and a library's to the
-    /// libraries' kinds; a library brings its kinds of agent (`AgentKind`); a plugin of the
-    /// platform brings what it binds to an agent's work (`WorkExtensions`), bound beside the
-    /// kernel's own extensions, the kinds that lie in scopes (`dyn HeldKind`), which go with their
-    /// holders after the kernel's, the sections of the seed files they seed (`dyn SeedSection`),
-    /// and the dependents of channels (`dyn Dependent<Channel>`), which the lifecycle of channels
-    /// purges after the kernel's own; a plugin of the kernel adds its own kinds, and a test
-    /// stand-ins, such as a model of its own, through `components`. Their configurations are built
-    /// by the `ComponentBuilder`, over the registry once the kernel is built. Of the backends
-    /// `wiring` hands the service `kernel`, it makes what tells the directories beside the entity
-    /// store it names, where its type has it.
+    /// (`attachments`). The component kinds agents and sessions are built from are the kernel's own
+    /// (`session::register_all`); a plugin of the platform or a library brings its own
+    /// (`ComponentFactories`), as it brings its texts (`NamespaceTexts`) and its services
+    /// (`Services`), which the kernel offers beside its own to the views, the routes and every kind
+    /// that is not a library's, and a library's to the libraries' kinds; a library brings its kinds
+    /// of agent (`AgentKind`); a plugin of the platform brings what it binds to an agent's work
+    /// (`WorkExtensions`), bound beside the kernel's own extensions, the kinds that lie in scopes
+    /// (`dyn HeldKind`), which go with their holders after the kernel's, the sections of the seed
+    /// files they seed (`dyn SeedSection`), and the dependents of channels
+    /// (`dyn Dependent<Channel>`), which the lifecycle of channels purges after the kernel's own; a
+    /// test adds stand-ins, such as a model of its own (`register_test_kinds`). Their
+    /// configurations are built by the `ComponentBuilder`, over the registry once the kernel is
+    /// built. Of the backends `wiring` hands the service `kernel`, it makes what tells the
+    /// directories beside the entity store it names, where its type has it.
     ///
     /// # Errors
     /// `Undeclared` or `Uncollected` if `wiring` is not of a service that declares it uses these
@@ -210,7 +197,7 @@ impl KernelBuilder {
     /// directories cannot be made; if a plugin of the platform brings a type of backend registered
     /// already.
     #[expect(clippy::too_many_lines, reason = "to be split, longer since rustfmt (issue 490)")]
-    pub fn new(config: &AppConfig, plugin_sections: Sections, wiring: &Wiring<'_>) -> Result<Self> {
+    pub fn new(config: &AppConfig, wiring: &Wiring<'_>) -> Result<Self> {
         let persistence = wiring.get::<Persistence>()?.as_ref().clone();
         let secret_manager = wiring.get::<SecretManager>()?;
         let user_manager = wiring.get::<UserManager>()?;
@@ -278,7 +265,7 @@ impl KernelBuilder {
             }
         }
         // The kernel's texts and kinds, then what the plugins of the microkernel and the libraries
-        // bring, before any plugin of the kernel adds its own.
+        // bring, before a test adds its own.
         let mut prompts = PromptCatalogue::new();
         prompts.add(KERNEL, KERNEL_PROMPTS)?;
         prompts.collect(&with_origins::<NamespaceTexts>(wiring)?)?;
@@ -331,9 +318,7 @@ impl KernelBuilder {
             extensions,
             prompts,
             prompt_variants: config.prompts.clone(),
-            plugin_sections,
             seed_sections,
-            origin: Origin::Kernel,
         })
     }
 
@@ -391,91 +376,18 @@ impl KernelBuilder {
         Ok(extensions)
     }
 
-    /// Registers what `plugin` brings, as the plugin's.
+    /// Offers the kernel's `service` to the component kinds that use it, to the views and to the
+    /// routes (`Services`).
     ///
     /// # Errors
-    /// Whatever its registration fails with, naming the plugin.
-    pub fn plugin(&mut self, plugin: &dyn Plugin) -> Result<()> {
-        self.registering_as(Origin::Plugin(plugin.name()), |builder| {
-            plugin
-                .register(builder)
-                .with_context(|| format!("Cannot register the plugin {}", plugin.name()))
-        })
-    }
-
-    /// What `register` answers, what it registers made `origin`'s (issues 521, 635); what is
-    /// registered after it is the kernel's again.
-    pub(crate) fn registering_as<R>(
-        &mut self,
-        origin: Origin,
-        register: impl FnOnce(&mut Self) -> R,
-    ) -> R {
-        self.origin = origin;
-        self.component_registry.registering(origin);
-        let registered = register(self);
-        self.origin = Origin::Kernel;
-        self.component_registry.registering(Origin::Kernel);
-        registered
-    }
-
-    /// The store of the entities of `T`, a plugin's kind: over the one
-    /// storage of the kind, checked by the policies of the stores.
-    ///
-    /// # Errors
-    /// `StoreError::Conflict` if another kind has its name; if it cannot be
-    /// opened.
-    pub fn entity_store<T: Stored>(&self) -> StoreResult<Arc<dyn EntityStore<T>>> {
-        self.persistence.entity_store()
-    }
-
-    /// The component kinds, to register a plugin's own with.
-    pub fn components(&mut self) -> &mut ComponentRegistry {
-        &mut self.component_registry
-    }
-
-    /// Offers `service`, such as a plugin's manager, to the component kinds that use it, to the
-    /// views and to the routes (`Services`), as the service of whoever registers now
-    /// (`registering_as`).
-    ///
-    /// # Errors
-    /// `RegisteredTwice` if a service of its type is offered already, by the kernel, a plugin or a
-    /// library: none replaces it.
-    pub fn provide<T: ?Sized + Send + Sync + 'static>(
+    /// `RegisteredTwice` if a plugin or a library offers a service of its type already: none
+    /// replaces it.
+    fn provide<T: ?Sized + Send + Sync + 'static>(
         &mut self,
         service: Arc<T>,
     ) -> Result<(), RegisteredTwice> {
         let service = ErasedArc::of(service);
-        self.services.insert(service.key(), service, self.origin)
-    }
-
-    /// Binds the reader `T` to every piece of work of an agent (`WorkRuntime::reader`, issue 516):
-    /// what of a plugin's service the work reads by, made by `bind` from the work's session as the
-    /// work reads it - `None` where it is not offered -, so that it acts in the work's context.
-    ///
-    /// # Errors
-    /// `RegisteredTwice` if `T` is bound already - by the kernel, or by a plugin registered
-    /// before: no plugin replaces what another binds.
-    pub fn extend_readers<T, F, Fut>(&mut self, bind: F) -> Result<(), RegisteredTwice>
-    where
-        T: ?Sized + Send + Sync + 'static,
-        F: Fn(SessionView) -> Fut + Send + Sync + 'static,
-        Fut: Future<Output = Option<Arc<T>>> + Send + 'static,
-    {
-        self.extensions.insert(Face::Reader, self.origin, bind)
-    }
-
-    /// Binds the writer `T` to every piece of work of an agent (`WorkRuntime::writer`): what of a
-    /// plugin's service the work acts by, made as `extend_readers` makes a reader.
-    ///
-    /// # Errors
-    /// As `extend_readers`.
-    pub fn extend_writers<T, F, Fut>(&mut self, bind: F) -> Result<(), RegisteredTwice>
-    where
-        T: ?Sized + Send + Sync + 'static,
-        F: Fn(SessionView) -> Fut + Send + Sync + 'static,
-        Fut: Future<Output = Option<Arc<T>>> + Send + 'static,
-    {
-        self.extensions.insert(Face::Writer, self.origin, bind)
+        self.services.insert(service.key(), service, Origin::Kernel)
     }
 
     /// The lifecycle of the documents of a kernel's kind in `store`, asked by the kernel's policy
@@ -555,24 +467,6 @@ impl KernelBuilder {
         kernels.chain(self.plugin_held_kinds.iter().map(Arc::clone)).collect()
     }
 
-    /// Claims the section `name` of the plugins in the configuration (`plugins`) and reads it as
-    /// `C`; left out, it is `C::default()`.
-    ///
-    /// # Errors
-    /// `RegisteredTwice` if another plugin claimed it; if it is not a `C`.
-    pub fn config<C: DeserializeOwned + Default>(&mut self, name: &str) -> Result<C> {
-        Ok(self.plugin_sections.claim(name, self.claimant())?)
-    }
-
-    /// The name of the plugin that registers now, as it claims its section; the kernel's where none
-    /// does.
-    fn claimant(&self) -> &'static str {
-        match self.origin {
-            Origin::Plugin(name) => name,
-            _ => "kernel",
-        }
-    }
-
     /// Refuses what a library registered that reaches what is the kernel's (issue 516): a kind or a
     /// single of a facet the kernel builds in its own name - for a channel (`ChannelLoop`) or for
     /// the commands of a session (`CommandExecutor`) -, or a kind that uses a service that is
@@ -648,12 +542,10 @@ impl KernelBuilder {
     /// # Errors
     /// The process does not start then:
     ///
-    /// - a section of the configuration is claimed by no plugin or library;
     /// - a `ComponentError` if `component_defaults` cannot replace a default
     ///   (`ComponentRegistry::set_defaults`), or a storage of workspaces has a shell and no Tokio
     ///   runtime runs (`ProcessReaper::new`).
     pub fn build(mut self) -> Result<Arc<Kernel>> {
-        self.plugin_sections.require_all_claimed()?;
         self.require_extensions_bound()?;
         self.libraries_keep_to_their_side()?;
         self.component_registry.set_defaults(&self.component_defaults)?;
@@ -737,6 +629,23 @@ impl KernelBuilder {
                 sessions,
             }
         }))
+    }
+}
+
+/// What the tests do with a builder past its API, behind the feature `test-support` alone: register
+/// component kinds of their own, such as stand-ins of a model.
+#[cfg(any(test, feature = "test-support"))]
+impl KernelBuilder {
+    /// Registers the component kinds of a test with `register`, as the test's (`Origin::Test`);
+    /// what is registered after it is the kernel's again.
+    ///
+    /// # Errors
+    /// As `register`.
+    pub fn register_test_kinds(
+        &mut self,
+        register: impl FnOnce(&mut ComponentRegistry) -> Result<(), RegisteredTwice>,
+    ) -> Result<(), RegisteredTwice> {
+        self.component_registry.register_as_test(register)
     }
 }
 
@@ -918,64 +827,57 @@ mod tests {
         );
     }
 
-    /// Issues 521, 635: a component kind registered under a name that is taken, and a single
-    /// declared again, keep the kernel from being built, naming who made both - a plugin and a
-    /// library, the kernel and a test alike.
+    /// A component kind registered under a name that is taken, and a single declared again, keep
+    /// the kernel from being built, naming who made both: a plugin and a library, the kernel and a
+    /// test alike.
     #[test]
     fn the_kernel_is_not_built_where_a_kind_or_a_single_is_registered_twice() {
         trait Twice: Send + Sync {}
-        /// Registers the kind `twice` and declares `Twice` a single.
-        struct Registers;
-        impl Plugin for Registers {
-            fn name(&self) -> &'static str {
-                "registers"
-            }
-            fn register(&self, kernel: &mut KernelBuilder) -> Result<()> {
-                kernel
-                    .components()
-                    .register(ComponentKind::new("twice"), |_, _| Ok(ComponentFacets::empty()))?;
-                kernel.components().single::<dyn Twice>(None)?;
-                Ok(())
-            }
-        }
-        /// The kinds a library registers.
+        /// What a plugin of the microkernel registers of component kinds.
+        type Registers = fn(&mut LibraryComponents<'_>) -> Result<(), RegisteredTwice>;
+        /// Brings the kinds `Registers` registers, of the service of its name, reaching as far as
+        /// its side.
         #[derive(Clone, Copy)]
-        struct Again(fn(&mut LibraryComponents<'_>) -> Result<(), RegisteredTwice>);
-        impl ComponentFactories for Again {
+        struct Brings(&'static str, Reach, Registers);
+        impl ComponentFactories for Brings {
             fn register(&self, kinds: &mut LibraryComponents<'_>) -> Result<(), RegisteredTwice> {
-                (self.0)(kinds)
+                (self.2)(kinds)
             }
         }
-        impl caelumora_microkernel::Plugin for Again {
+        impl caelumora_microkernel::Plugin for Brings {
             fn name(&self) -> &'static str {
-                "again"
+                self.0
             }
             fn register(&self, builder: &mut PluginBuilder<'_>) -> Result<(), WiringError> {
                 let kinds: Arc<dyn ComponentFactories> = Arc::new(*self);
-                builder.service(ServiceDecl::given("again").offers(kinds, Reach::AGENT_SIDE))
+                builder.service(ServiceDecl::given(self.0).offers(kinds, self.1))
             }
         }
-        let built = |again: Again| {
+        // Registers the kind `twice` and declares `Twice` a single.
+        let registers = Brings("registers", Reach::SERVICES, |kinds| {
+            kinds.register(ComponentKind::new("twice"), |_, _| Ok(ComponentFacets::empty()))?;
+            kinds.single::<dyn Twice>(None)
+        });
+        let built = |again: Registers| {
             TestKernel {
-                plugins: vec![Arc::new(Registers)],
-                libraries: vec![Arc::new(again)],
+                platform: Box::new(move |_| vec![Arc::new(registers) as _]),
+                libraries: vec![Arc::new(Brings("again", Reach::AGENT_SIDE, again))],
                 ..Default::default()
             }
             .try_build()
             .map(drop)
         };
-
-        built(Again(|_| Ok(()))).expect("everything once");
-        let refusing: [(Again, &str); 2] = [
+        built(|_| Ok(())).expect("everything once");
+        let refusing: [(Registers, &str); 2] = [
             (
-                Again(|c| c.register(ComponentKind::new("twice"), |_, _| unreachable!())),
-                "Cannot register the plugin registers: The component kind 'twice' is registered \
-                 by the library again and again by the plugin registers",
+                |c| c.register(ComponentKind::new("twice"), |_, _| unreachable!()),
+                "The component kind 'twice' is registered by the plugin registers and again by \
+                 the library again",
             ),
             (
-                Again(|c| c.single::<dyn Twice>(None)),
-                "Cannot register the plugin registers: The single Twice is registered by the \
-                 library again and again by the plugin registers",
+                |c| c.single::<dyn Twice>(None),
+                "The single Twice is registered by the plugin registers and again by the library \
+                 again",
             ),
         ];
         for (again, what) in refusing {
@@ -1006,27 +908,27 @@ mod tests {
         /// A service of a plugin.
         #[derive(Debug)]
         struct Offered;
-        /// Offers `Offered`.
+        /// Offers `Offered`, as the plugin of its name.
         struct Offers(&'static str);
-        impl Plugin for Offers {
+        impl caelumora_microkernel::Plugin for Offers {
             fn name(&self) -> &'static str {
                 self.0
             }
-            fn register(&self, kernel: &mut KernelBuilder) -> Result<()> {
-                Ok(kernel.provide(Arc::new(Offered))?)
+            fn register(&self, builder: &mut PluginBuilder<'_>) -> Result<(), WiringError> {
+                let offered = Arc::new(Services::empty().with(Arc::new(Offered)));
+                builder.service(ServiceDecl::given(self.0).offers(offered, Reach::SERVICES))
             }
         }
-        let refused = TestKernel {
-            plugins: vec![Arc::new(Offers("first")), Arc::new(Offers("second"))],
-            ..Default::default()
-        }
-        .try_build()
-        .map(drop)
-        .expect_err("offered twice");
+        let platform = Box::new(|_: &mut _| {
+            vec![Arc::new(Offers("first")) as _, Arc::new(Offers("second")) as _]
+        });
+        let refused = TestKernel { platform, ..Default::default() }
+            .try_build()
+            .map(drop)
+            .expect_err("offered twice");
         assert_eq!(
             format!("{refused:#}"),
-            "Cannot register the plugin second: The service Offered is registered by the plugin \
-             first and again by the plugin second",
+            "The service Offered is registered by the plugin first and again by the plugin second",
             "{refused:#}"
         );
 
@@ -1130,12 +1032,15 @@ mod tests {
         }
         /// Binds the kernel's reader of the workspace again.
         struct Binds;
-        impl Plugin for Binds {
+        impl caelumora_microkernel::Plugin for Binds {
             fn name(&self) -> &'static str {
                 "binds"
             }
-            fn register(&self, kernel: &mut KernelBuilder) -> Result<()> {
-                Ok(kernel.extend_readers::<dyn WorkspaceReader, _, _>(|_| async { None })?)
+            fn register(&self, builder: &mut PluginBuilder<'_>) -> Result<(), WiringError> {
+                let bound =
+                    WorkExtensions::new().reader::<dyn WorkspaceReader, _, _>(|_| async { None });
+                builder
+                    .service(ServiceDecl::given("binds").offers(Arc::new(bound), Reach::SERVICES))
             }
         }
         /// Brings the section `notes` of the seed.
@@ -1154,9 +1059,11 @@ mod tests {
             format!("{refused:#}")
         };
         assert_eq!(
-            refused(TestKernel { plugins: vec![Arc::new(Binds)], ..Default::default() }),
-            "Cannot register the plugin binds: The extension WorkspaceReader is registered by the \
-             kernel and again by the plugin binds"
+            refused(TestKernel {
+                platform: Box::new(|_| vec![Arc::new(Binds)]),
+                ..Default::default()
+            }),
+            "The extension WorkspaceReader is registered by the kernel and again by the plugin binds"
         );
         let platform = Box::new(|_: &mut _| {
             vec![Arc::new(Seeds("first")) as _, Arc::new(Seeds("second")) as _]
@@ -1175,21 +1082,21 @@ mod tests {
     fn the_kernel_is_not_built_where_a_kind_needs_an_extension_no_plugin_binds() {
         trait Ledger: Send + Sync {}
         /// Binds a `Ledger` that is offered nowhere, as the face it holds, if any.
+        #[derive(Clone, Copy)]
         struct BindsLedger(Option<Face>);
-        impl Plugin for BindsLedger {
+        impl caelumora_microkernel::Plugin for BindsLedger {
             fn name(&self) -> &'static str {
                 "ledger"
             }
-            fn register(&self, kernel: &mut KernelBuilder) -> Result<()> {
-                match self.0 {
-                    Some(Face::Reader) => {
-                        Ok(kernel.extend_readers::<dyn Ledger, _, _>(|_| async { None })?)
-                    }
-                    Some(Face::Writer) => {
-                        Ok(kernel.extend_writers::<dyn Ledger, _, _>(|_| async { None })?)
-                    }
-                    None => Ok(()),
-                }
+            fn register(&self, builder: &mut PluginBuilder<'_>) -> Result<(), WiringError> {
+                let none = WorkExtensions::new();
+                let bound = match self.0 {
+                    Some(Face::Reader) => none.reader::<dyn Ledger, _, _>(|_| async { None }),
+                    Some(Face::Writer) => none.writer::<dyn Ledger, _, _>(|_| async { None }),
+                    None => none,
+                };
+                builder
+                    .service(ServiceDecl::given("ledger").offers(Arc::new(bound), Reach::SERVICES))
             }
         }
         let built = |binds: BindsLedger| {
@@ -1201,7 +1108,7 @@ mod tests {
                     )?;
                     Ok(())
                 }),
-                plugins: vec![Arc::new(binds)],
+                platform: Box::new(move |_| vec![Arc::new(binds)]),
                 ..Default::default()
             }
             .try_build()
@@ -1241,7 +1148,7 @@ mod tests {
             dir.path().display()
         ));
         let config = AppConfig::from_yaml(&config).unwrap();
-        let kernel = kernel_of(config.clone(), Vec::new(), |_| Vec::new()).await.unwrap();
+        let kernel = kernel_of(config.clone(), |_| Vec::new()).await.unwrap();
         let prompts = kernel.prompts();
         assert_eq!(
             prompts.render("kernel.given_up_cause.failed", ()).unwrap(),
@@ -1272,10 +1179,8 @@ mod tests {
 
         fs::write(dir.path().join("gemma4").join("kernel.yaml"), "given_up_cause:\n  gone: away\n")
             .unwrap();
-        let refused = kernel_of(config, Vec::new(), |_| Vec::new())
-            .await
-            .map(|_| ())
-            .expect_err("no such text");
+        let refused =
+            kernel_of(config, |_| Vec::new()).await.map(|_| ()).expect_err("no such text");
         assert!(format!("{refused:#}").contains("'kernel.given_up_cause.gone'"), "{refused:#}");
     }
 

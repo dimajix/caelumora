@@ -60,10 +60,8 @@ mod tests {
     use super::*;
     use crate::command::SUBAGENTS_KIND;
     use caelumora_domain::config::AppConfig;
-    use caelumora_kernel::kernel::KernelBuilder;
-    use caelumora_kernel::plugin;
     use caelumora_kernel::testing::{kernel_of, TestKernel};
-    use serde_json::{json, Value};
+    use serde_json::json;
 
     /// The kind and the texts the plugin brings reach the kernel, which collects them.
     #[test]
@@ -89,7 +87,7 @@ mod tests {
         let mut config = AppConfig::default();
         let limits = json!({ "max_open": 2, "max_depth": 3 });
         config.plugins.insert(SUBAGENTS.to_string(), limits);
-        let mut sections = Sections::of_plugins(&config);
+        let mut sections = Sections::of(&config);
         let plugin = SubAgentsPlugin::configured(&mut sections).expect("the section holds limits");
         assert_eq!((plugin.limits.max_open, plugin.limits.max_depth), (2, 3), "the limits read");
         sections.require_all_claimed().expect("the plugin claimed its section");
@@ -97,24 +95,10 @@ mod tests {
         assert!(again.is_err(), "a section is claimed once");
     }
 
-    /// A plugin of the kernel that claims the section `subagents` as its own.
-    struct ClaimingSubAgents;
-
-    impl plugin::Plugin for ClaimingSubAgents {
-        fn name(&self) -> &'static str {
-            "claiming"
-        }
-
-        fn register(&self, kernel: &mut KernelBuilder) -> anyhow::Result<()> {
-            kernel.config::<Value>(SUBAGENTS).map(drop)
-        }
-    }
-
-    /// The sections of the plugins are checked once, over the plugins of the microkernel and those
-    /// of the kernel: the plugin's section is claimed, one nobody claims is refused, and one the
-    /// plugin claimed cannot be claimed again by a plugin of the kernel.
+    /// The sections are checked once the plugins of the microkernel claimed theirs: the plugin's
+    /// section is claimed, and one nobody claims is refused.
     #[tokio::test]
-    async fn the_sections_are_checked_over_the_plugins_of_both() {
+    async fn the_sections_are_checked_once_the_plugins_claimed_theirs() {
         let configured = |name: &str| {
             let mut config = AppConfig::default();
             config.plugins.insert(name.to_string(), json!({ "max_open": 2 }));
@@ -124,15 +108,10 @@ mod tests {
             let plugin = SubAgentsPlugin::configured(sections).expect("the section holds limits");
             vec![Arc::new(plugin) as _]
         };
-        let claimed = kernel_of(configured(SUBAGENTS), Vec::new(), platform).await;
+        let claimed = kernel_of(configured(SUBAGENTS), platform).await;
         assert!(claimed.is_ok(), "the plugin claims its section: {:?}", claimed.err());
-        let unknown = kernel_of(configured("subagentz"), Vec::new(), platform).await;
+        let unknown = kernel_of(configured("subagentz"), platform).await;
         let message = format!("{:#}", unknown.map(drop).expect_err("a section nobody claims"));
         assert!(message.contains("'plugins.subagentz' that no plugin claims"), "{message}");
-        let claiming: Vec<Arc<dyn plugin::Plugin>> = vec![Arc::new(ClaimingSubAgents)];
-        let twice = kernel_of(configured(SUBAGENTS), claiming, platform).await;
-        let message = format!("{:#}", twice.map(drop).expect_err("a section claimed twice"));
-        assert!(message.contains("'plugins.subagents'"), "{message}");
-        assert!(message.contains("claiming"), "the second claimant is named: {message}");
     }
 }

@@ -255,8 +255,8 @@ fn libraries(log: LogTarget) -> Vec<Arc<dyn microkernel::Plugin>> {
 /// told where `log` lies (`libraries`): built, its stores opened and its seed loaded.
 ///
 /// # Errors
-/// If `config` has a section of a library, which none claims, or a plugin of the microkernel
-/// cannot read its section; as `MicrokernelBuilder::build` and `WiredMicrokernel::open`.
+/// If a plugin of the microkernel cannot read its section, or `config` has a section none claims;
+/// as `MicrokernelBuilder::build` and `WiredMicrokernel::open`.
 async fn kernel_of(config: &AppConfig, log: LogTarget) -> Result<Arc<Kernel>> {
     let policies = PoliciesPlugin::new(config);
     let secrets = SecretsPlugin::new(config.secrets.clone());
@@ -264,11 +264,12 @@ async fn kernel_of(config: &AppConfig, log: LogTarget) -> Result<Arc<Kernel>> {
     let workspaces = WorkspacesPlugin::new(config.workspaces.clone());
     let content = ContentPlugin::new(config.content.clone());
     let stores = StorePlugin::new(config.persistence.clone());
-    // A library claims its section as the program makes it; none does, so one written is refused.
-    Sections::of_libraries(config).require_all_claimed()?;
-    let mut sections = Sections::of_plugins(config);
+    let mut sections = Sections::of(config);
     let platform = platform(&mut sections)?;
-    let plugin = KernelPlugin::new(config.clone(), sections, Vec::new());
+    let libraries = libraries(log);
+    // Each plugin and library with a section claimed it as the program made it.
+    sections.require_all_claimed()?;
+    let plugin = KernelPlugin::new(config.clone());
     let events: Arc<dyn microkernel::Plugin> = Arc::new(EventsPlugin);
     let kernel: Vec<Arc<dyn microkernel::Plugin>> = vec![
         Arc::new(policies),
@@ -285,7 +286,7 @@ async fn kernel_of(config: &AppConfig, log: LogTarget) -> Result<Arc<Kernel>> {
         Arc::new(plugin),
     ];
     let microkernel = MicrokernelBuilder::new().with_platform([events]).with_platform(platform);
-    let microkernel = microkernel.with_platform(kernel).with_agent_side(libraries(log));
+    let microkernel = microkernel.with_platform(kernel).with_agent_side(libraries);
     let wired = microkernel.build()?;
     let terminal = FrontendDecl::new("terminal", |wiring| wiring.get::<Kernel>());
     Ok(wired.open().await?.frontend(terminal.uses::<Kernel>())?)
@@ -589,6 +590,21 @@ mod tests {
     use caelumora_domain::user::UserId;
     use caelumora_security::SecurityContext;
     use clap::CommandFactory;
+
+    /// A section of the configuration that none of the terminal's plugins and libraries claims
+    /// keeps it from starting, naming it, before anything is built.
+    #[tokio::test]
+    async fn a_section_none_of_the_terminal_claims_is_refused() {
+        for (key, claimant) in [("plugins", "plugin"), ("libraries", "library")] {
+            let config = AppConfig::from_yaml(&format!("{key}:\n  modelz: {{}}\n")).unwrap();
+            let refused = kernel_of(&config, LogTarget::Stderr).await.map(drop).unwrap_err();
+            assert_eq!(
+                refused.to_string(),
+                format!("The configuration has a section '{key}.modelz' that no {claimant} claims"),
+                "{refused:#}"
+            );
+        }
+    }
 
     /// The options of the program fit together: no name taken twice, and one thing asked at most.
     #[test]

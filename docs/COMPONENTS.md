@@ -23,9 +23,8 @@ turn is in [AGENT-TURN.md](AGENT-TURN.md).
     (`Kernel::component_registry`). The `KernelBuilder` registers the kernel's own kinds
     (`session::register_all`) and applies `component_defaults`; a plugin of the microkernel and a
     library bring their kinds (`ComponentFactories`), which the kernel collects after its own in the
-    order the plugins are listed, a library's marked as its own, a plugin of the kernel registers
-    its kinds in it (`KernelBuilder::components`), and a test its own before the plugins of the
-    kernel (`TestKernel::components`). The registry keeps who registered each kind and declared each
+    order the plugins are listed, a library's marked as its own, and a test its own after them
+    (`TestKernel::components`). The registry keeps who registered each kind and declared each
     single, so that a library's are known as such (issue 516). A kind is registered under its name
     once, and a single declared once: one registered or declared again - by a plugin, a library, the
     kernel or a test alike - is refused at once and the first kept, as everything registered is (see
