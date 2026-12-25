@@ -8,9 +8,10 @@
 # dash that was there before: its paragraph broken anew, also a comment's, its spaces changed, a
 # word renamed away from it, also the third word before or after it, its line moved to another file,
 # also out of a file deleted. A word renamed beside the dash brings it, also the second before or
-# after, and so does a key that a longer word of the removed text holds. With `--cached` the staged
-# file counts, not the working tree, and git set to write no prefixes changes nothing. Silent where
-# every case passes, it prints what a case did otherwise, and fails.
+# after, and so does a key that a longer word before or after it in the removed text holds. With
+# `--cached` the staged file counts, not the working tree, and git set to write no prefixes changes
+# nothing. A name git quotes fails with 2. Silent where every case passes, it prints what a case did
+# otherwise, and fails.
 #
 #   scripts/tests/check-asides.sh
 set -eu
@@ -28,8 +29,9 @@ git config user.email test@example.invalid
 git config core.hooksPath /dev/null
 git config commit.gpgsign false
 mkdir -p scripts docs src
-cp "$here/check-asides.sh" "$here/prose.awk" scripts/
+cp "$here/check-asides.sh" "$here/prose.awk" "$here/diff.awk" "$here/diff.sh" scripts/
 printf '# A document\n\nIt says what holds - as it was written before.\n' >docs/a.md
+printf 'It says somewhat holds - as it was.\nIt says what holds - as itself.\n' >docs/b.md
 printf '//! A module.\n\nfn a() {}\n' >src/a.rs
 printf 'fn b() {\n    // Kept as it is - moved.\n}\n' >src/b.rs
 printf '// One - kept.\n// Two - kept.\n' >src/old.rs
@@ -101,8 +103,10 @@ run "a name with an umlaut" "$(add 'It holds - as written.' docs/ä.md) && git a
 run "after a line beginning with ++" \
     "$(add '++ It begins so.' docs/a.md) && $(add 'It holds - as written.' docs/a.md)" - \
     "docs/a.md:5: It holds - as written."
-run "a key longer words hold" "sed -i '3s/.*/Plain./' docs/a.md && $(add 'Look at holds - as i say.' docs/a.md)" \
-    - "docs/a.md:4: Look at holds - as i say."
+run "a key a longer word before holds" "sed -i '1s/somewhat/what/' docs/b.md" - \
+    "docs/b.md:1: It says what holds - as it was."
+run "a key a longer word after holds" "sed -i '2s/itself/it is/' docs/b.md" - \
+    "docs/b.md:2: It says what holds - as it is."
 run "a code block" "printf '\`\`\`\na - b\n\`\`\`\n' >>docs/a.md" - ""
 run "a line copied" "$(add '// Kept as it is - moved.' src/a.rs)" - \
     "src/a.rs:4: Kept as it is - moved."
@@ -136,4 +140,15 @@ run "git set to write no prefixes" \
 staged="$(add 'It holds - as written.' docs/a.md) && git add -A"
 run "staged, the working tree plain" "$staged && git show HEAD:docs/a.md >docs/a.md" --cached \
     "docs/a.md:4: It holds - as written."
+git reset -q --hard
+git clean -qfd
+printf 'x\n' >'docs/q"x.md'
+git add -A
+status=0
+sh scripts/check-asides.sh --cached >reported 2>&1 || status=$?
+if [ "$status" -ne 2 ] || ! grep -q 'git quotes the name' reported; then
+    echo "a name git quotes: exit $status, reported:" >&2
+    cat reported >&2
+    failed=1
+fi
 exit "$failed"

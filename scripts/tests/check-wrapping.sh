@@ -3,9 +3,9 @@
 # `.githooks/` is reported, also where the hook is named from its directory, and so is a dash that
 # goes on with the sentence before in a shell script. A file the rules do not cover is named on
 # stderr, and nothing fails. Without files, a line changed in a document is reported, also where git
-# is set to write no prefixes in its diffs, after an added line that begins with `++`, and in a file
-# whose name holds a space. Silent where every case passes, it prints what a case did otherwise, and
-# fails.
+# is set to write no prefixes in its diffs, and in a file whose name holds a space; an untracked
+# file whose name holds an umlaut or a quote is checked whole. A name git quotes in the diff fails
+# with 2. Silent where every case passes, it prints what a case did otherwise, and fails.
 #
 #   scripts/tests/check-wrapping.sh
 set -eu
@@ -23,7 +23,7 @@ git config user.email test@example.invalid
 git config core.hooksPath /dev/null
 git config commit.gpgsign false
 mkdir -p scripts docs .githooks
-cp "$here/check-wrapping.sh" "$here/prose.awk" "$here/wrapping.awk" scripts/
+cp "$here/check-wrapping.sh" "$here/prose.awk" "$here/wrapping.awk" "$here/diff.awk" "$here/diff.sh" scripts/
 long=$(printf 'word %.0s' $(seq 1 30))
 printf '#!/bin/sh\n# %s\n' "$long" >.githooks/hook
 printf '#!/bin/sh\n# A list of what it does goes on with\n# - a dash.\n' >scripts/x.sh
@@ -60,15 +60,23 @@ if ! grep -q "README.md is not covered" stderr; then
 fi
 printf '%s\n' "$long" >>docs/a.md
 run "a changed line" . "docs/a.md:4: 150 characters" 1
-printf '++ It begins so.\n%s\n' "$long" >>docs/a.md
-run "a changed line after one beginning with ++" . \
-    "$(printf 'docs/a.md:4: 150 characters\ndocs/a.md:6: 150 characters')" 1
-git checkout -q -- docs/a.md
-printf '%s\n' "$long" >>docs/a.md
 printf '# A document\n\n%s\n' "$long" >'docs/a b.md'
 git add 'docs/a b.md'
 run "a file whose name holds a space" . \
     "$(printf 'docs/a b.md:3: 150 characters\ndocs/a.md:4: 150 characters')" 1
+printf '# A document\n\n%s\n' "$long" >docs/ä.md
+run "an untracked file whose name holds an umlaut" . \
+    "$(printf 'docs/a b.md:3: 150 characters\ndocs/a.md:4: 150 characters\ndocs/ä.md:3: 150 characters')" 1
+rm docs/ä.md
+printf '# A document\n\n%s\n' "$long" >'docs/u"v.md'
+run "an untracked file whose name git quotes" . \
+    "$(printf 'docs/a b.md:3: 150 characters\ndocs/a.md:4: 150 characters\ndocs/u"v.md:3: 150 characters')" 1
+rm 'docs/u"v.md'
+printf 'x\n' >'docs/q"x.md'
+git add 'docs/q"x.md'
+run "a name git quotes" . "" 2
+git rm -q --cached 'docs/q"x.md'
+rm 'docs/q"x.md'
 git config diff.noprefix true
 run "a changed line, git set to write no prefixes" . \
     "$(printf 'docs/a b.md:3: 150 characters\ndocs/a.md:4: 150 characters')" 1

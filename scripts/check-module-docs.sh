@@ -6,8 +6,8 @@
 # staged. A file added is checked if it has module docs. A file moved (`-M`) is compared with what
 # it was, so that one only moved is not checked. The paragraph and its first sentence are read as
 # the module map reads them (`read_module_docs` and `first_sentence` of `scripts/prose.awk`). Prints
-# `file:line: the first sentence takes 3 lines` for each, at the paragraph's first line, and fails
-# if there is one, in the order the diff names the files.
+# `file:line: the first sentence takes 3 lines` for each, at the paragraph's first line, in the
+# order the diff names the files, and fails if there is one.
 #
 #   check-module-docs.sh [--cached]
 set -eu

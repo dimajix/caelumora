@@ -115,6 +115,11 @@ run "module docs below the first line" "$below >caelumora-x/src/new.rs && $added
 both="sed -i 's/a third/a third one/' caelumora-x/src/long.rs && sed -i 's/four lines/four/' caelumora-x/src/four.rs"
 run "two files" "$both" - \
     "$(printf 'caelumora-x/src/four.rs:1: the first sentence takes 4 lines\ncaelumora-x/src/long.rs:1: the first sentence takes 3 lines')"
+# gawk walks the names of an array in another order than the diff names these files.
+order="cp caelumora-x/src/four.rs caelumora-x/src/a.rs && cp caelumora-x/src/four.rs caelumora-x/src/e.rs"
+order="$order && git add caelumora-x/src"
+run "two files added, in the diff's order" "$order" - \
+    "$(printf 'caelumora-x/src/a.rs:1: the first sentence takes 4 lines\ncaelumora-x/src/e.rs:1: the first sentence takes 4 lines')"
 run "an added file without module docs" "printf 'fn f() {}\n' >caelumora-x/src/new.rs && $added" - ""
 run "module docs removed" "sed -i '/^\/\/!/d' caelumora-x/src/long.rs" - ""
 run "staged, a changed file" \

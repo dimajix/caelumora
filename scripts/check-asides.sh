@@ -4,8 +4,8 @@
 # clause first, with no aside between dashes. It checks the lines added against `HEAD`, or with
 # `--cached` those staged, in the files git tracks whose prose the rules cover (`covered` of
 # `scripts/prose.awk`), but for the issues: their form sets an entry of History apart by a dash
-# (issues/README.md), and their prose holds 9,492 lines with a dash. Lines are read as
-# `scripts/prose.awk` reads them.
+# (issues/README.md), and their prose is full of dashes. Lines are read as `scripts/prose.awk` reads
+# them, the diff as `scripts/diff.sh` writes it and `scripts/diff.awk` reads it.
 #
 # A dash set off by spaces stands between two, or after one and before a comma, a semicolon, a
 # colon or the end of the line; two hyphens count as one. An em or an en dash counts wherever it
@@ -26,45 +26,28 @@ cd "$top"
 parts=$(mktemp -d)
 trap 'rm -rf "$parts"' EXIT
 
-# The lines added, as `file:line`, and the text of the lines removed, as one line. A line of a hunk
-# is told from a header by the hunk's lengths, and a name is read unquoted.
-cat >"$parts/diff.awk" <<'PROGRAM'
-old + new == 0 && /^\+\+\+ / {
-    file = substr($0, 7)
-    sub(/\t$/, "", file)
-    next
-}
-old + new == 0 && /^@@ / {
-    old = length_of($2)
-    new = length_of($3)
-    line = substr($3, 2) + 0
-    next
-}
-old > 0 && /^-/ {
-    old--
-    text = substr($0, 2)
-    sub(/^[ \t]*(\/\/[\/!]?|#|\/?\*\*?)?[ \t]*/, "", text)
-    removed = removed " " text
-    next
-}
-new > 0 && /^\+/ {
-    new--
-    if (covered(file) && file !~ /^issues\//) print file ":" line >added
-    line++
+# The lines added, as `file:line`, and the text of the lines removed, as one line.
+cat >"$parts/changes.awk" <<'PROGRAM'
+{
+    kind = read_diff_line($0)
+    if (kind == "removed") {
+        text = substr($0, 2)
+        sub(/^[ \t]*(\/\/[\/!]?|#|\/?\*\*?)?[ \t]*/, "", text)
+        removed = removed " " text
+    } else if (kind == "added" && covered(D_file) && D_file !~ /^issues\//) {
+        print D_file ":" D_line >added
+    }
 }
 END {
     gsub(/[ \t]+/, " ", removed)
     print removed " " >gone
-}
-
-# The number of lines of a side of a hunk's header, `-12,3` or `+12`: 1 where it names none.
-function length_of(side,    parts) {
-    return split(side, parts, ",") > 1 ? parts[2] + 0 : 1
+    exit D_failed ? 2 : 0
 }
 PROGRAM
-git -c core.quotePath=false diff ${1:-HEAD} -U0 --no-color --src-prefix=a/ --dst-prefix=b/ \
-    | LC_ALL=C awk -f scripts/prose.awk -f "$parts/diff.awk" -v added="$parts/added" \
-        -v gone="$parts/removed"
+. scripts/diff.sh
+write_diff "$parts/diff" "${1:-HEAD}"
+LC_ALL=C awk -f scripts/prose.awk -f scripts/diff.awk -f "$parts/changes.awk" \
+    -v added="$parts/added" -v gone="$parts/removed" "$parts/diff"
 [ -s "$parts/added" ] || exit 0
 
 # The files are read as the change has them: staged, or in the working tree.

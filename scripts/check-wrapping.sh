@@ -18,15 +18,16 @@
 # - In a file whose comments begin with `#` (a shell or awk script, TOML, a hook of `.githooks/`),
 #   only the lines that begin with `#`, but for the line naming a script's interpreter (`#!`).
 #
-# Characters are counted, not bytes. Lines are read as `scripts/prose.awk` reads them. A line is not
-# too long where it may not be wrapped: a heading, a table row, a line in a code block, a field line
-# of an issue (`**Summary:**`) outside a list item, the reference of a link, and a line that has no
-# space to break at within its first 100 characters outside a link or a code span. Neither a link
-# nor a code span is broken, a link not even in its text. A line that begins with a dash (`- `, or
-# `-,` and `--all` as much, but not a line of dashes alone) goes on with the sentence of the line
-# before where that line belongs to the same comment, its prose begins where the dash stands (after
-# the list marker, if it is a list item), is no heading or table row, and does not end in `.`, `:`,
-# `?`, `!` or `**`; otherwise the dash begins a list item. Every line found is printed as
+# Characters are counted, not bytes. Lines are read as `scripts/prose.awk` reads them, the diff as
+# `scripts/diff.sh` writes it and `scripts/diff.awk` reads it. A line is not too long where it may
+# not be wrapped: a heading, a table row, a line in a code block, a field line of an issue
+# (`**Summary:**`) outside a list item, the reference of a link, and a line that has no space to
+# break at within its first 100 characters outside a link or a code span. Neither a link nor a code
+# span is broken, a link not even in its text. A line that begins with a dash (`- `, or `-,` and
+# `--all` as much, but not a line of dashes alone) goes on with the sentence of the line before
+# where that line belongs to the same comment, its prose begins where the dash stands (after the
+# list marker, if it is a list item), is no heading or table row, and does not end in `.`, `:`, `?`,
+# `!` or `**`; otherwise the dash begins a list item. Every line found is printed as
 # `file:line: 112 characters` or `file:line: begins with a dash`, and the script fails if there is
 # one.
 set -eu
@@ -47,31 +48,15 @@ named { print "check-wrapping.sh: " path " is not covered by the wrapping rules"
 PROGRAM
 if [ $# -eq 0 ]; then
     cd "$top"
-    {
-        # A line of a hunk is told from a header by the hunk's lengths, and a name is read
-        # unquoted.
-        git -c core.quotePath=false diff -U0 --no-color --src-prefix=a/ --dst-prefix=b/ HEAD \
-            | awk '
-            # The number of lines of a side of a hunk header, `-12,3` or `+12`: 1 where it names
-            # none.
-            function length_of(side,    parts) {
-                return split(side, parts, ",") > 1 ? parts[2] + 0 : 1
-            }
-            left == 0 && /^\+\+\+ / {
-                file = substr($0, 7)
-                sub(/\t$/, "", file)
-                if ($2 == "/dev/null") file = ""
-                next
-            }
-            left == 0 && /^@@ / {
-                left = length_of($2) + length_of($3)
-                start = substr($3, 2) + 0
-                if (file != "") for (i = 0; i < length_of($3); i++) print file ":" start + i
-                next
-            }
-            left > 0 && /^[-+]/ { left-- }'
-        git ls-files --others --exclude-standard | sed 's/$/:*/'
-    } | LC_ALL=C awk -f scripts/prose.awk -f "$parts/covered.awk" >"$checked"
+    cat >"$parts/changed.awk" <<'PROGRAM'
+{ if (read_diff_line($0) == "added") print D_file ":" D_line }
+END { exit D_failed ? 2 : 0 }
+PROGRAM
+    . scripts/diff.sh
+    write_diff "$parts/diff" HEAD
+    LC_ALL=C awk -f scripts/diff.awk -f "$parts/changed.awk" "$parts/diff" >"$parts/changed"
+    git ls-files -z --others --exclude-standard | tr '\0' '\n' | sed 's/$/:*/' >>"$parts/changed"
+    LC_ALL=C awk -f scripts/prose.awk -f "$parts/covered.awk" "$parts/changed" >"$checked"
 else
     for file in "$@"; do
         dir=$(cd "$(dirname "$file")" && pwd -P)
