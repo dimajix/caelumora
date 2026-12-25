@@ -15,7 +15,7 @@
 
 use super::holder::{self, Cascaded};
 use super::in_session::{ChannelAt, InSession, Reach, Reaching, SessionAt};
-use super::participant::{let_go_out_of, let_go_out_of_stopped, take_in, Entry};
+use super::participant::{let_go_out_of, let_go_out_of_stopped, take_in_at, Entry};
 use crate::kernel::Kernel;
 use crate::session::channel::ChannelLoop;
 use crate::session::{
@@ -159,7 +159,7 @@ impl InSession for Create {
         let into = Some((&channel, HistoryAccess::None, ThreadId::line(id)));
         for founder in founders {
             let founding = Entry::Founding;
-            take_in(log, kernel, &session, &context, locks, founder, founding, into).await?;
+            take_in_at(log, kernel, &session, &context, locks, founder, founding, into).await?;
         }
         info!("Channel {}/{} created in session {}", document.name, id, session_id);
         Ok(id)

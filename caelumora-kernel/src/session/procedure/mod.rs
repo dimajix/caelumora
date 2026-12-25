@@ -14,7 +14,8 @@
 //!
 //! The procedures over a session and other subjects lie in `crate::procedure`. They are
 //! built of the steps offered here: a session made (`establish`, `record_creation`), locked
-//! (`lock_if_there`), found (`in_session::found`), and refused to who may not read it (`refused`).
+//! (`lock_if_there`), found, refused to who may not read it (`refused`), and someone taken into it
+//! (`participant::take_in`).
 
 #[macro_use]
 pub(crate) mod in_session;
@@ -24,7 +25,7 @@ pub(crate) mod holder;
 pub mod participant;
 pub mod thread;
 
-pub use in_session::SessionAt;
+pub use in_session::{found, SessionAt};
 
 use crate::kernel::Kernel;
 use crate::lock::KernelExecutor;
@@ -65,7 +66,7 @@ pub(crate) const SHUTDOWN_BOUND: Duration = Duration::from_secs(8);
 /// before it is made: a session not made yet is not there to delete or purge, and what storing it
 /// made of it is taken back by storing it already (`persist`). For every procedure that creates a
 /// session.
-pub(crate) fn record_creation(log: &mut CompensationLog, kernel: &Arc<Kernel>, id: SessionId) {
+pub fn record_creation(log: &mut CompensationLog, kernel: &Arc<Kernel>, id: SessionId) {
     let kernel = Arc::clone(kernel);
     log.record("creating the session", async move { roll_back_creation(&kernel, id).await });
 }
@@ -101,7 +102,7 @@ async fn roll_back_creation(kernel: &Kernel, id: SessionId) -> Result<()> {
 ///
 /// # Errors
 /// As `persist`; whatever starting the session reports.
-pub(crate) async fn establish(
+pub async fn establish(
     kernel: &Kernel,
     context: &SecurityContext,
     mut session: Session,
@@ -318,7 +319,7 @@ impl InSession for Update {
 /// session, live or deleted, and `SessionError::NotFound` as for one that is not there otherwise,
 /// so that whether another process holds a session is told only to whoever may read it (issue
 /// 659).
-pub(crate) async fn refused(
+pub async fn refused(
     kernel: &Kernel,
     context: &SecurityContext,
     id: SessionId,
@@ -800,7 +801,7 @@ impl Cascaded for Session {
 ///
 /// # Errors
 /// `Conflict` if it is held otherwise.
-pub(crate) async fn lock_if_there(
+pub async fn lock_if_there(
     kernel: &Kernel,
     locks: &mut Locks<'_>,
     id: SessionId,
@@ -1022,9 +1023,10 @@ mod tests {
         let world = World::new().await;
         let executor = Arc::clone(world.kernel.procedures());
         let alice = World::as_user(world.alice);
-        let id = world.shared_session(&[], &[]).await.id();
+        let session = world.shared_session(&[], &[]).await;
+        let id = session.id();
         let project = project_of_alice(&world).await;
-        world.kernel.move_session(&alice, id, Some(project)).await.unwrap();
+        lay_in(&world.kernel, &session, Some(project)).await;
 
         let held = Held::key(&executor, Key::Project(project), true).await;
         let deleting = Delete::new(&alice, id);
@@ -2483,7 +2485,6 @@ mod tests {
 
         assert!(not_found(kernel.open_session(&ctx, id).await.map(drop)), "not opened");
         assert!(not_found(kernel.stop_session(&ctx, id).await.map(drop)), "nor stopped");
-        assert!(not_found(kernel.move_session(&ctx, id, None).await), "nor moved");
         assert!(!kernel.delete_session(&ctx, id).await.unwrap(), "nor deleted");
         assert!(not_found(kernel.restore_session(&ctx, id).await.map(drop)), "nor restored");
         assert!(!kernel.purge_session(&ctx, id).await.unwrap(), "nor purged");

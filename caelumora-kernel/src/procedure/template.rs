@@ -10,8 +10,8 @@
 use crate::kernel::Kernel;
 use crate::procedure::project::move_to;
 use crate::procedure::workspace::require_attachable;
-use crate::session::procedure::in_session::{ChannelAt, SessionAt};
 use crate::session::procedure::participant::{take_in, Entry};
+use crate::session::procedure::SessionAt;
 use crate::session::procedure::{establish, record_creation};
 use crate::session::{SessionError, SessionLoop, SessionSpec};
 use anyhow::{Error, Result};
@@ -334,12 +334,7 @@ async fn take_in_participants(
     }
     for (name, participant) in founders {
         for channel in template.channels_of(&name, &channels) {
-            let channel = session
-                .channel(channel)
-                .ok_or(SessionError::ChannelNotFound { session: session.id(), channel })?;
-            let line = ThreadId::line(channel.id());
-            let channel = ChannelAt::Running(channel);
-            let into = Some((&channel, HistoryAccess::None, line));
+            let into = Some((channel, HistoryAccess::None, ThreadId::line(channel)));
             let founding = Entry::Founding;
             take_in(log, kernel, &in_session, context, locks, participant, founding, into).await?;
         }

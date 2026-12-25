@@ -16,7 +16,7 @@ use crate::session::actor::user::ChannelWatch;
 use crate::session::actor::Shown;
 use crate::session::channel::{ChannelLoop, ThreadSpec};
 use crate::session::procedure::participant::{LetGo, LetGoFromThread, TakeIn, TakeIntoThread};
-use crate::session::procedure::{channel, persist as persist_new, thread};
+use crate::session::procedure::{channel, persist as persist_new, thread, SessionAt};
 use crate::session::{ChannelSpec, SessionError, SessionLoop};
 use crate::testing::TestKernel;
 use anyhow::{Error, Result};
@@ -30,10 +30,13 @@ use caelumora_domain::channel::testing::main_channel;
 use caelumora_domain::channel::{Channel, ChannelId, HistoryAccess, ThreadId};
 use caelumora_domain::config::{AppConfig, BackendConfig};
 use caelumora_domain::digest::Digest;
+use caelumora_domain::group::GroupId;
+use caelumora_domain::lock::Key;
 use caelumora_domain::message::{Message, MessageId};
 use caelumora_domain::project::ProjectId;
 use caelumora_domain::query::{FieldPath, Filter};
 use caelumora_domain::scope::Scope;
+use caelumora_domain::security::{Grant, Subject};
 use caelumora_domain::session::testing::make_session;
 use caelumora_domain::session::Session;
 use caelumora_domain::store::state::{ChainReader, Fold, PartKey, StateKey, StateKind};
@@ -41,8 +44,10 @@ use caelumora_domain::store::{EntityKind, Revision, StoreError, StoreResult};
 use caelumora_domain::testing::eventually;
 use caelumora_domain::user::testing::make_user;
 use caelumora_domain::value::name::ScopedName;
+use caelumora_domain::workspace::WorkspaceId;
+use caelumora_entity::compensation::CompensationLog;
 use caelumora_factory::{BackendFactories, Backends};
-use caelumora_locks::testing::SharedLocks;
+use caelumora_locks::testing::{SharedLocks, TestLocks};
 use caelumora_locks::SessionLocks;
 use caelumora_microkernel::Binding;
 use caelumora_microkernel::{PluginBuilder, Reach, ServiceDecl, WiringError};
@@ -146,6 +151,48 @@ pub async fn persist(
     let storing = persist_new(kernel, ctx, &mut session, channels);
     storing.await.expect("the session is stored");
     session
+}
+
+/// Stores the session `session` runs as lying in the shared project `project`, shared with its
+/// participants for reading, or with `None`, its own project lifted, in a new project of its own,
+/// in the system's name, asking nothing: for a test whose case begins so. The project it left
+/// stays shared with its participants.
+pub async fn lay_in(kernel: &Kernel, session: &SessionLoop, project: Option<ProjectId>) {
+    let system = SecurityContext::system();
+    let controller = session.controller();
+    let to = match project {
+        Some(project) => {
+            let participants = Subject::Group(GroupId::of_session(session.id()));
+            let projects = kernel.project_manager();
+            let shared = projects.controller(&system, project).await.expect("the project is there");
+            let sharing = shared.share(&system, participants, Grant::Read);
+            sharing.await.expect("the project is shared");
+            project
+        }
+        None => {
+            let owns = kernel.session_manager().own_projects();
+            owns.make_anew(&controller.load()).await.expect("an own project is made").id
+        }
+    };
+    let held = TestLocks::default();
+    let locks = held.holding(Key::Session(session.id()));
+    let locked = locks.locked(Key::Session(session.id())).expect("held");
+    controller.set_project(&locked, &system, to).await.expect("the session lies there");
+}
+
+/// Has `session`, which runs, hold `workspace`, stored and held by its loop
+/// (`SessionAt::set_workspace`) in the system's name, asking nothing: for a test whose case begins
+/// so.
+pub async fn hold_workspace(session: &Arc<SessionLoop>, workspace: WorkspaceId) {
+    let held = TestLocks::default();
+    let locks = held.holding(Key::Session(session.id()));
+    let locked = locks.locked(Key::Session(session.id())).expect("held");
+    let running = SessionAt::Running(Arc::clone(session));
+    let system = SecurityContext::system();
+    let attaching = running.set_workspace(&locked, &system, Some(workspace));
+    let attached = attaching.await.expect("the workspace is attached");
+    // Kept: nothing takes it back.
+    CompensationLog::default().keep("attaching a workspace", attached);
 }
 
 /// A running session owned by a user who takes part in it, with that

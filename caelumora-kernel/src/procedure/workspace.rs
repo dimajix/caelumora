@@ -3,8 +3,7 @@
 //! participants.
 
 use crate::kernel::Kernel;
-use crate::session::procedure::in_session::found;
-use crate::session::procedure::{lock_if_there, refused};
+use crate::session::procedure::{found, lock_if_there, refused};
 use crate::session::SessionError;
 use anyhow::Error;
 use async_trait::async_trait;

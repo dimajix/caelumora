@@ -165,18 +165,19 @@ impl InSession for TakeIn {
         let line = into.as_ref().map(|(channel, history)| {
             (channel, *history, ThreadId::line(channel.controller().id()))
         });
-        take_in(log, kernel, &session, &context, locks, participant, entry, line).await
+        take_in_at(log, kernel, &session, &context, locks, participant, entry, line).await
     }
 }
 
 impl ComingIn {
-    /// How whoever takes them in reaches the session and the channel: who adds by reading them,
-    /// who joins as joining reaches them.
+    /// How whoever takes them in reaches the session and the channel, as the way they come in
+    /// reaches them (`Entry::reaching`).
     fn reaching(&self) -> Reaching {
-        match self {
-            ComingIn::Added(_) => Reaching::Reading,
-            ComingIn::Joining(_) => Reaching::Joining,
-        }
+        let entry = match self {
+            ComingIn::Added(_) => Entry::Added,
+            ComingIn::Joining(_) => Entry::Joining,
+        };
+        entry.reaching()
     }
 }
 
@@ -479,7 +480,7 @@ fn lock_thread_change(
 
 /// How someone comes into a session and its channels: the one way in, asked for in four ways.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Entry {
+pub enum Entry {
     /// Added by whoever may change the session, or the channel (`UpdateSession`, `UpdateChannel`).
     Added,
     /// By their own act, where the session or the channel lets them join (`JOIN`).
@@ -494,6 +495,15 @@ pub(crate) enum Entry {
 }
 
 impl Entry {
+    /// How whoever takes them in reaches the session and the channel: who adds by reading them,
+    /// who joins or founds as joining reaches them.
+    fn reaching(self) -> Reaching {
+        match self {
+            Entry::Added => Reaching::Reading,
+            Entry::Joining | Entry::Founding | Entry::FoundingThread => Reaching::Joining,
+        }
+    }
+
     /// Whether it founds a channel or a thread: given what is said from its join on.
     fn founds(self) -> bool {
         matches!(self, Entry::Founding | Entry::FoundingThread)
@@ -510,10 +520,39 @@ impl Entry {
 }
 
 /// Takes `participant` into `session` on behalf of `context` - unless in it already - and, with
-/// `into`, into that channel, seeing as much of its history as granted, taking part in that thread,
-/// by the way `entry` says; what that way asks of whoever takes them in is asked before (issue
-/// 593): first into the session (`take_into_session`), then into the channel
-/// (`take_into_channel`), `locks` giving the proofs of what its steps change.
+/// `into`, into its channel of that id, seeing as much of its history as granted, taking part in
+/// that thread, by the way `entry` says; what that way asks of whoever takes them in is asked
+/// before. The channel is reached as `entry` reaches it (`Entry::reaching`); `locks` give the
+/// proofs of what the steps change.
+///
+/// # Errors
+/// `SessionError::ChannelNotFound` for a channel the session does not list, or one `context` may
+/// not read where it is added; `ChannelUnavailable` for one that does not run in a session that
+/// runs; as `take_in_at`.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "a part of a procedure: its log and its locks beside what it acts on"
+)]
+pub async fn take_in(
+    log: &mut CompensationLog,
+    kernel: &Kernel,
+    session: &SessionAt,
+    context: &SecurityContext,
+    locks: &Locks<'_>,
+    participant: ActorId,
+    entry: Entry,
+    into: Option<(ChannelId, HistoryAccess, ThreadId)>,
+) -> Result<(), SessionError> {
+    let Some((channel, access, thread)) = into else {
+        return take_in_at(log, kernel, session, context, locks, participant, entry, None).await;
+    };
+    let channel = session.channel_for(kernel, context, channel, entry.reaching()).await?;
+    let into = Some((&channel, access, thread));
+    take_in_at(log, kernel, session, context, locks, participant, entry, into).await
+}
+
+/// Takes `participant` in as `take_in` does, into `channel` of `into` reached already: first into
+/// the session (`take_into_session`), then into the channel (`take_into_channel`).
 ///
 /// # Errors
 /// As `take_into_session` and `take_into_channel`.
@@ -521,7 +560,7 @@ impl Entry {
     clippy::too_many_arguments,
     reason = "a part of a procedure: its log and its locks beside what it acts on"
 )]
-pub(crate) async fn take_in(
+pub(crate) async fn take_in_at(
     log: &mut CompensationLog,
     kernel: &Kernel,
     session: &SessionAt,

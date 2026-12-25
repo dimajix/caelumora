@@ -42,8 +42,8 @@ use crate::session::actor::user::{ChannelWatch, UserActor};
 use crate::session::channel::ChannelLoop;
 use crate::session::command::{CommandContext, CommandExecutor, SessionOperations};
 use crate::session::procedure::follower::SessionFollower;
-use crate::session::procedure::in_session::{ChannelAt, SessionAt};
 use crate::session::procedure::participant::{take_in, Entry, TakeIn};
+use crate::session::procedure::SessionAt;
 use crate::session::procedure::{
     channel, establish, record_creation, resume_interrupted, shut_down, Delete, Open, Purge,
     Restore, Stop,
@@ -1371,12 +1371,7 @@ impl Procedure for Built {
         let session_loop = establish(kernel, &context, session, channels).await?;
         let in_session = SessionAt::Running(Arc::clone(&session_loop));
         for (channel, participants) in founders {
-            let channel = session_loop
-                .channel(channel)
-                .ok_or(SessionError::ChannelNotFound { session: session_loop.id(), channel })?;
-            let line = ThreadId::line(channel.id());
-            let channel = ChannelAt::Running(channel);
-            let into = Some((&channel, HistoryAccess::None, line));
+            let into = Some((channel, HistoryAccess::None, ThreadId::line(channel)));
             for participant in participants {
                 let founder = participant.actor_id();
                 let founding = Entry::Founding;

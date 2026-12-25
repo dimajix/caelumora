@@ -3,8 +3,7 @@
 //! session's participants.
 
 use crate::kernel::Kernel;
-use crate::session::procedure::in_session::found;
-use crate::session::procedure::{lock_if_there, refused};
+use crate::session::procedure::{found, lock_if_there, refused};
 use crate::session::{SessionController, SessionError};
 use anyhow::{Error, Result};
 use async_trait::async_trait;
@@ -250,6 +249,22 @@ mod tests {
     use caelumora_security::SecurityContext;
     use std::sync::atomic::Ordering;
     use std::sync::Arc;
+
+    /// Moving a session there is none of asks no hold against the other processes for it, and
+    /// answers as for what is not there.
+    #[tokio::test]
+    async fn moving_no_session_holds_nothing() {
+        let (kernel, locks) = shared_kernel();
+        let ctx = SecurityContext::default();
+        let id = SessionId::new();
+        locks.elsewhere.lock().unwrap().insert(id);
+
+        let moved = kernel.move_session(&ctx, id, None).await.expect_err("refused");
+        let not_found =
+            matches!(moved.downcast_ref(), Some(SessionError::NotFound(it)) if *it == id);
+        assert!(not_found, "not moved: {moved:#}");
+        assert!(!locks.tried.lock().unwrap().contains(&id), "never held");
+    }
 
     /// Moving a session holds the project it goes to, which is not deleted meanwhile.
     #[tokio::test]
