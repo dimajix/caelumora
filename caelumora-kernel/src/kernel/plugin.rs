@@ -153,7 +153,6 @@ fn kernel(config: &Arc<AppConfig>) -> ServiceDecl {
         let seed = Arc::new(Seeding { kernel: Arc::clone(&kernel), files });
         Ok(provisions.with(kernel).opens(seed))
     })
-    .provides::<Kernel>(Reach::of(Trust::Platform, &[Role::Frontend]))
 }
 
 /// The service `kernel`, made by `factory`, with what it uses, collects and provides: the services
@@ -161,8 +160,8 @@ fn kernel(config: &Arc<AppConfig>) -> ServiceDecl {
 /// texts the plugins of the platform and of the agent side bring, the kinds of agent the plugins of
 /// the agent side bring, the extensions of the work, the kinds held in scopes, the sections of the
 /// seed and the dependents of channels the plugins of the platform bring, what its builder provides
-/// to the services beside the kernel (`KernelBuilder::scope_holders`), and the registry of the
-/// kinds of components, which the kernel provides once it is built.
+/// to the services beside the kernel (`KernelBuilder::scope_holders`), and the kernel and the
+/// registry of the kinds of components, which it provides once it is built.
 pub(crate) fn kernel_service(
     factory: impl Fn(&Wiring<'_>) -> Result<Provided, WiringError> + Send + Sync + 'static,
 ) -> ServiceDecl {
@@ -196,6 +195,7 @@ pub(crate) fn kernel_service(
         .collects::<dyn HeldKind>(&[Trust::Platform])
         .collects::<dyn SeedSection>(&[Trust::Platform])
         .collects::<dyn Dependent<Channel>>(&[Trust::Platform])
+        .provides::<Kernel>(Reach::of(Trust::Platform, &[Role::Frontend]))
         .provides::<dyn ScopeHolders>(Reach::SERVICES)
         .provides::<ComponentRegistry>(Reach::SERVICES)
 }

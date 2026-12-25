@@ -476,9 +476,9 @@ impl TestKernel {
 }
 
 /// The plugin of the platform a `TestKernel` is built by: the service `locks`, and the service
-/// `kernel`, which puts the kernel it builds, or why it could not, into `built`. It holds the parts
-/// of the `TestKernel` but its policies, its secrets, its users, its groups, its storages of
-/// content, its stores and its platform, which are plugins of their own.
+/// `kernel`, which provides the kernel it builds and puts it, or why it could not, into `built`. It
+/// holds the parts of the `TestKernel` but its policies, its secrets, its users, its groups, its
+/// storages of content, its stores and its platform, which are plugins of their own.
 struct Parts {
     config: AppConfig,
     /// Taken as the service `kernel` is made.
@@ -508,6 +508,7 @@ impl caelumora_microkernel::Plugin for Parts {
             });
             if let Ok(kernel) = &kernel {
                 provisions = provisions.with(Arc::clone(kernel.component_registry()));
+                provisions = provisions.with(Arc::clone(kernel));
             }
             *built.lock().unwrap() = Some(kernel);
             Ok(provisions)

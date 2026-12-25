@@ -257,24 +257,36 @@ pub fn failing_kernel_configured(
     kind: EntityKind,
     config: AppConfig,
 ) -> (Arc<Kernel>, Arc<AtomicUsize>) {
+    let (store, passing) = failing_store(kind);
+    (TestKernel { store, config, ..Default::default() }.build(), passing)
+}
+
+/// The stores of `failing_kernel`, whose entities are kept in memory, and whose documents of `kind`
+/// fail to be replaced once the counter answered is set to how many may pass first.
+pub fn failing_store(kind: EntityKind) -> (Persistence, Arc<AtomicUsize>) {
     let passing = Arc::new(AtomicUsize::new(usize::MAX));
     let entities =
         Arc::new(FailingBackend { inner: MemoryStore::new(), kind, passing: Arc::clone(&passing) });
     let store =
         Persistence::new(entities, Arc::new(MemoryStore::new()), Policies::permitting_all())
             .unwrap();
-    (TestKernel { store, config, ..Default::default() }.build(), passing)
+    (store, passing)
 }
 
 /// A kernel whose stores another process shares (issue 554), as `SharedStore` makes them.
 pub fn shared_kernel() -> (Arc<Kernel>, Arc<SharedLocks>) {
+    let (kernel, locks) = shared_test_kernel();
+    (kernel.build(), locks)
+}
+
+/// The `TestKernel` `shared_kernel` builds, with what holds its sessions.
+pub fn shared_test_kernel() -> (TestKernel, Arc<SharedLocks>) {
     let shared = SharedStore::default();
     let mut config = AppConfig::default();
     SharedStore::configure(&mut config);
     let beside = shared.clone();
     let platform = vec![Arc::new(beside) as _];
-    let kernel = TestKernel { config, platform, ..Default::default() }.build();
-    (kernel, Arc::clone(&shared.locks))
+    (TestKernel { config, platform, ..Default::default() }, Arc::clone(&shared.locks))
 }
 
 /// The type of the backends `SharedStore` brings, which a configuration names as its entity store.
