@@ -161,3 +161,6 @@ microkernel checks hold for the kernel's own subjects.
   [728](728-the-subjects-on-both-sides-into-a-crate-per-boundary.md)): the service, the domain
   every trust links, the agent side and the routes, with no feature cutting a crate into sides;
   what the builds of each side held, `scripts/check-crate-links.sh` holds.
+- 2026-12-25 — What lies past this issue's cut, the wire of the routes in crates of their own, the
+  routes of the other services in their `rest` crates and the domain cut by its subjects, is epic
+  [730](730-epic-the-services-cut-by-subject.md), which begins once epic 692 is done.

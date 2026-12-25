@@ -181,3 +181,6 @@ it stays with epic 632.
   provider's trust; CRATES.md draws the crates by where they lie, from the lists the check of
   their links reads. Under step 5, the subjects on both sides lie in a crate per boundary
   ([728](728-the-subjects-on-both-sides-into-a-crate-per-boundary.md)).
+- 2026-12-25 — The maintainer decided that the cut carries on in an epic of its own, not nested
+  under this one: [730](730-epic-the-services-cut-by-subject.md) takes the wire into crates of
+  their own, the routes of the other services and the cut of the domain, once this epic is done.
