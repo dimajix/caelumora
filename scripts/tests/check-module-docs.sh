@@ -1,10 +1,13 @@
 #!/bin/sh
 # Tests `scripts/check-module-docs.sh` in a repository of its own. A first sentence in two lines
-# passes, one in three fails: in a file added, and in one whose first paragraph a change edits,
-# also by removing lines only. A file whose first paragraph the change leaves alone passes, with
+# passes, one in three fails: in a file added, also one whose name holds a space or an umlaut, and
+# in one whose first paragraph a change edits, also by removing lines only, by editing a later
+# sentence or by breaking its lines anew. The line reported is the paragraph's, and two files are
+# reported in the diff's order. A file whose first paragraph the change leaves alone passes, with
 # its sentence too long: its code or its second paragraph edited, the file moved, also where git is
-# not set to find moves, or deleted. With `--cached` the staged file counts, not the working tree.
-# Silent where every case passes, it prints what a case did otherwise, and fails.
+# not set to find moves, or deleted; and so does a file without module docs, or whose module docs
+# a change removes. With `--cached` the staged file counts, not the working tree, an added one and
+# a changed one. Silent where every case passes, it prints what a case did otherwise, and fails.
 #
 #   scripts/tests/check-module-docs.sh
 set -eu
@@ -98,4 +101,23 @@ run "a file moved and its first paragraph edited" \
     "git mv caelumora-x/src/long.rs caelumora-x/src/moved.rs && sed -i 's/a third/a third one/' caelumora-x/src/moved.rs" \
     - "caelumora-x/src/moved.rs:1: the first sentence takes 3 lines"
 run "a file deleted" "git rm -q caelumora-x/src/long.rs" - ""
+run "a name with a space" "mkdir -p 'caelumora-x/src/a b' && $three >'caelumora-x/src/a b/c.rs' && git add -A" - \
+    "caelumora-x/src/a b/c.rs:1: the first sentence takes 3 lines"
+run "a name with an umlaut" "$three >caelumora-x/src/ä.rs && git add -A" - \
+    "caelumora-x/src/ä.rs:1: the first sentence takes 3 lines"
+run "a later sentence edited" "sed -i 's/More\./More, still./' caelumora-x/src/long.rs" - \
+    "caelumora-x/src/long.rs:1: the first sentence takes 3 lines"
+run "the lines broken anew" "sed -i '1,2c //! A sentence of one,' caelumora-x/src/four.rs" - \
+    "caelumora-x/src/four.rs:1: the first sentence takes 3 lines"
+below='printf "// A header.\n\n//! A sentence\n//! of three\n//! lines.\n"'
+run "module docs below the first line" "$below >caelumora-x/src/new.rs && $added" - \
+    "caelumora-x/src/new.rs:3: the first sentence takes 3 lines"
+both="sed -i 's/a third/a third one/' caelumora-x/src/long.rs && sed -i 's/four lines/four/' caelumora-x/src/four.rs"
+run "two files" "$both" - \
+    "$(printf 'caelumora-x/src/four.rs:1: the first sentence takes 4 lines\ncaelumora-x/src/long.rs:1: the first sentence takes 3 lines')"
+run "an added file without module docs" "printf 'fn f() {}\n' >caelumora-x/src/new.rs && $added" - ""
+run "module docs removed" "sed -i '/^\/\/!/d' caelumora-x/src/long.rs" - ""
+run "staged, a changed file" \
+    "sed -i 's/a third/a third one/' caelumora-x/src/long.rs && git add -A && git show HEAD:caelumora-x/src/long.rs >caelumora-x/src/long.rs" \
+    --cached "caelumora-x/src/long.rs:1: the first sentence takes 3 lines"
 exit "$failed"
