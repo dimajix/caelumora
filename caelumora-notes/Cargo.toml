@@ -4,8 +4,8 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 
-# The layers of the crate (issue 607), as those of `caelumora-memory` and `caelumora-skills`:
-# without features the notes, the document that keeps an agent's in a channel, and the wire types.
+# The layers of the crate, as those of `caelumora-memory` and `caelumora-skills`: without features
+# the notes, the document that keeps an agent's in a channel, and the wire types.
 [features]
 default = ["kernel", "library", "server"]
 # What an agent's work reaches the notes by: the crate's part of the kernel's API, which the plugin

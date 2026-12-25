@@ -4,8 +4,8 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 
-# A plugin whole (issue 690): the operations on sub-agents are commands of the session, which a
-# person gives and an agent's model reaches through `session_operations`.
+# A plugin whole: the operations on sub-agents are commands of the session, which a person gives and
+# an agent's model reaches through `session_operations`.
 [dependencies]
 caelumora-domain.workspace = true
 caelumora-api.workspace = true

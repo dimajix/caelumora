@@ -1,24 +1,25 @@
-//! Skills (issues 22, 323): instructions written down for agents to follow - the first subject
-//! moved out of the kernel, as a plugin of their own and a library (issue 516). The crate is cut
-//! into layers by features (cut 11 of issue 323): without features it is the entity (`skill`) and
-//! the wire types (`wire`), which a client reads; `api` adds what an agent's work does with skills
-//! and what that fails with (`extension`), the crate's part of the kernel's API; `kernel` adds the
-//! one maker of skills (`manager`), the writer of each (`controller`), how a viewer reaches them,
-//! and an agent's work through them (`view`), the verb of using one (`access`) and the plugin that
-//! joins all of it to the program (`plugin`); `library` adds the `skills` component and the library
-//! that registers it (`library`); `server` adds the routes.
+//! Skills: instructions written down for agents to follow, a service of the platform and a plugin
+//! of the agent side.
+//!
+//! The crate is cut into layers by features. Without features it is the entity (`skill`) and the
+//! wire types (`wire`), which a client reads. `api` adds what an agent's work does with skills and
+//! what that fails with (`extension`), which the platform serves and the agent side calls. `kernel`
+//! adds the one maker of skills (`manager`), the writer of each (`controller`), how a viewer and an
+//! agent's work reach them (`view`), the verb of using one (`access`) and the plugin of the
+//! platform that joins all of it to the program (`plugin`). `library` adds the `skills` component
+//! and the plugin of the agent side that registers it (`library`). `server` adds the routes.
 
 pub mod skill;
 pub mod wire;
 
-/// The name of the plugin and of the library, and the section of the seed files.
+/// The name of both its plugins, and the section of the seed files.
 pub const SKILLS: &str = "skills";
 
-/// The namespace of the texts of skills in the prompt catalogue (issue 57).
+/// The namespace of the texts of skills in the prompt catalogue.
 #[cfg(feature = "library")]
 pub const NAMESPACE: &str = "skills";
 
-/// Their texts, added to the catalogue under `NAMESPACE` by the library.
+/// Their texts, added to the catalogue under `NAMESPACE` by the plugin of the agent side.
 #[cfg(feature = "library")]
 pub const PROMPTS: &str = include_str!("prompts.yaml");
 

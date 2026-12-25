@@ -27,9 +27,8 @@ uuid = { workspace = true, features = ["v4"], optional = true }
 
 [features]
 default = ["docker"]
-# The storage `open_terminal_docker`, a container per workspace started over
-# the Docker daemon (issue 327): without it, a deployment with one shared
-# instance builds without `bollard`.
+# The storage `open_terminal_docker`, a container per workspace started over the Docker daemon:
+# without it, a deployment with one shared instance builds without `bollard`.
 docker = ["dep:bollard", "dep:tokio-util", "dep:uuid"]
 
 [dev-dependencies]

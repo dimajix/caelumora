@@ -8,6 +8,7 @@ mod web_ui;
 use anyhow::Result;
 use axum::http::Request;
 use axum::middleware;
+#[cfg(feature = "web-ui")]
 use axum::routing;
 use axum::Router;
 use caelumora_a2a::library::A2aLibrary;

@@ -4,8 +4,7 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 
-# The layers of the crate (issue 323, cut 11; issue 516): without features the
-# entity and the wire types, which a client reads.
+# The layers of the crate: without features the entity and the wire types, which a client reads.
 [features]
 default = ["kernel", "library", "server"]
 # What an agent's work does with skills, and what that fails with: the crate's

@@ -17,48 +17,43 @@ uuid = { workspace = true, features = ["v4", "serde"] }
 chrono = { workspace = true, features = ["serde"] }
 sha2.workspace = true
 thiserror.workspace = true
-# The texts given to models (issue 57).
+# The texts given to models.
 minijinja.workspace = true
 derive_more.workspace = true
 bitflags.workspace = true
 async-trait.workspace = true
 tracing.workspace = true
-# Names and handles are compared by their ASCII form (issue 177); the web UI
-# uses the npm package of the same name. Both pinned to one version, so that
-# their tables agree.
+# Names and handles are compared by their ASCII form; the web UI uses the npm package of the same
+# name. Both pinned to one version, so that their tables agree.
 any_ascii.workspace = true
-# The patterns of approval rules (issue 13): no backtracking, so that a
-# pattern takes linear time whatever it is matched against.
+# The patterns of approval rules: no backtracking, so that a pattern takes linear time whatever it
+# is matched against.
 regex.workspace = true
 # The URL of a remote endpoint, parsed to show it without credentials.
 url.workspace = true
-# The time zone a session is held in (issue 424): the IANA names and their
-# rules, compiled in, so that a time is given the same on every machine.
+# The time zone a session is held in: the IANA names and their rules, compiled in, so that a time is
+# given the same on every machine.
 chrono-tz.workspace = true
-# The content of an attachment, on the copy of a message a model is given
-# (issue 282).
+# The content of an attachment, on the copy of a message a model is given.
 bytes.workspace = true
 # What `testing` waits by.
 tokio = { workspace = true, optional = true, features = ["time"] }
 
 [features]
-# What the tests of other crates read of a history held in memory
-# (`history::testing`, issue 392), the messages, references to contents,
-# channels, sessions, users, templates and personalities they write
-# (`message::testing`, `content::testing`, `channel::testing`,
-# `session::testing`, `user::testing`, `template::testing`, `agent::testing`),
-# the classifications and compartments they write (`confidentiality::testing`),
-# the approvals and questions agents ask (`approval::testing`, `question::testing`),
-# the commands of a workspace's shell (`workspace::testing`),
-# the actors and attributes they share an entity with (`security::testing`),
-# the components they configure (`component::testing`)
-# and the waiting for what a task of its own brings about (`testing`).
+# What the tests of other crates read of a history held in memory (`history::testing`), the
+# messages, references to contents, channels, sessions, users, templates and personalities they
+# write (`message::testing`, `content::testing`, `channel::testing`, `session::testing`,
+# `user::testing`, `template::testing`, `agent::testing`), the classifications and compartments they
+# write (`confidentiality::testing`), the approvals and questions agents ask (`approval::testing`,
+# `question::testing`), the commands of a workspace's shell (`workspace::testing`), the actors and
+# attributes they share an entity with (`security::testing`), the components they configure
+# (`component::testing`) and the waiting for what a task of its own brings about (`testing`).
 test-support = ["dep:tokio", "caelumora-factory/test-support"]
 
 [dev-dependencies]
 caelumora-factory = { workspace = true, features = ["test-support"] }
 tempfile.workspace = true
-# What reads a part of a state from a store is asynchronous (issue 657).
+# What reads a part of a state from a store is asynchronous.
 tokio = { workspace = true, features = ["macros", "rt", "time"] }
 
 [lints]
