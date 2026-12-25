@@ -2,18 +2,18 @@
 //! components by them (`AgentBuilder`). For each kind of personality, the kinds say how the actor
 //! of an agent of that kind is built, and with which facets and defaults its components are built.
 //! They are built after the pattern of `ComponentRegistry` and `Backends`: empty to begin with,
-//! filled by the libraries, each kind's own (`InternalAgentLibrary`, `ExternalAgentLibrary`), as
-//! the kernel is built, and read alone afterwards. The `AgentBuilder` builds by them as the
-//! `ComponentBuilder` builds by its registry: made as the kernel is built, once its
-//! `ComponentBuilder` and services exist, it holds what building takes. The channel builds an
-//! agent's actor through it and knows no actor of an agent by name; the users' and the approvers'
-//! actors are the kernel's own.
+//! filled with what the libraries bring (`AgentKind`), each kind's own (`InternalAgentLibrary`,
+//! `ExternalAgentLibrary`), as the kernel is built, and read alone afterwards. The `AgentBuilder`
+//! builds by them as the `ComponentBuilder` builds by its registry: made as the kernel is built,
+//! once its `ComponentBuilder` and services exist, it holds what building takes. The channel builds
+//! an agent's actor through it and knows no actor of an agent by name; the users' and the
+//! approvers' actors are the kernel's own.
 
 use crate::kernel::{AgentRuntime, ParticipantRuntime};
 use crate::session::channel::ChannelError;
 use anyhow::Result;
 use caelumora_agents::{AgentController, LivePersonality};
-use caelumora_api::actor::{Actor, AgentFactory, Threads};
+use caelumora_api::actor::{Actor, AgentKind, Threads};
 use caelumora_api::component::{ComponentContainer, ComponentResult, Services};
 use caelumora_api::error::RegisteredTwice;
 use caelumora_components::{BuildContext, ComponentBuilder};
@@ -27,32 +27,21 @@ use std::fmt;
 use std::sync::Arc;
 use tracing::warn;
 
-/// A registered kind of agent.
-struct Registration {
-    facets: &'static [TypeKey],
-    defaults: ComponentConfig,
-    threads: Threads,
-    factory: AgentFactory,
-}
-
-impl Registration {
-    /// The components of `config` built as an agent of this kind asks for them, by `builder` in
-    /// `context`.
-    async fn build_components(
-        &self,
-        config: &ComponentConfig,
-        builder: &ComponentBuilder,
-        context: &BuildContext,
-    ) -> ComponentResult<ComponentContainer> {
-        builder.build_with_defaults(config, &self.defaults, self.facets, context).await
-    }
+/// The components of `config` built as an agent of `kind` asks for them, by `builder` in `context`.
+async fn build_components(
+    kind: &AgentKind,
+    config: &ComponentConfig,
+    builder: &ComponentBuilder,
+    context: &BuildContext,
+) -> ComponentResult<ComponentContainer> {
+    builder.build_with_defaults(config, &kind.defaults, kind.facets, context).await
 }
 
 /// The kinds of agent a program runs, by the kind of their personality: what
 /// the `KernelBuilder` is given them by, and what the `AgentBuilder` builds an
 /// agent's actor by.
 pub struct AgentKinds {
-    kinds: Registrations<PersonalityKind, Registration>,
+    kinds: Registrations<PersonalityKind, Arc<AgentKind>>,
 }
 
 /// None registered.
@@ -70,25 +59,16 @@ impl fmt::Debug for AgentKinds {
 }
 
 impl AgentKinds {
-    /// Registers the agents of personalities of `kind`, as `origin`'s: their actor is built by
-    /// `factory` from the agent's runtime and its components, which are asked for `facets`, built
-    /// on `defaults` after the configuration's for the singles none of them provides, and they take
-    /// part in as many threads as `threads` says.
+    /// Registers `kind`, as `origin`'s: the agents of personalities of its kind are built by it.
     ///
     /// # Errors
-    /// `RegisteredTwice` if `kind` is registered already: the first registration is kept (issue
-    /// 521).
+    /// `RegisteredTwice` if its kind is registered already: the first registration is kept.
     pub(crate) fn register(
         &mut self,
-        kind: PersonalityKind,
-        facets: &'static [TypeKey],
-        defaults: ComponentConfig,
-        threads: Threads,
-        factory: AgentFactory,
+        kind: Arc<AgentKind>,
         origin: Origin,
     ) -> Result<(), RegisteredTwice> {
-        let registration = Registration { facets, defaults, threads, factory };
-        self.kinds.insert(kind, registration, origin)
+        self.kinds.insert(kind.kind, kind, origin)
     }
 
     /// In how many threads of a channel an agent of `kind` takes part; `None` for a kind the
@@ -144,7 +124,7 @@ impl AgentBuilder {
         context: &BuildContext,
     ) -> Option<ComponentResult<ComponentContainer>> {
         let registration = self.kinds.kinds.get(&kind)?;
-        Some(registration.build_components(config, &self.components, context).await)
+        Some(build_components(registration, config, &self.components, context).await)
     }
 
     /// The actor of the agent `agent` holds, built by the kind of the personality `personality`
@@ -176,9 +156,8 @@ impl AgentBuilder {
         };
         let session = runtime.command_executor().commands().descriptions();
         let context = runtime.acting().build_context(self.services.clone());
-        let components = registration
-            .build_components(&personality_now.components, &self.components, &context)
-            .await?;
+        let config = &personality_now.components;
+        let components = build_components(registration, config, &self.components, &context).await?;
         let agent_runtime = AgentRuntime::new(runtime, agent, personality);
         let actor = (registration.factory)(Arc::new(agent_runtime), components).await?;
         for left_out in told_apart(&session, actor.commands(), |c| c).left_out {
@@ -206,7 +185,7 @@ mod tests {
     use crate::session::testing::test_kernel;
     use anyhow::anyhow;
     use async_trait::async_trait;
-    use caelumora_api::actor::agent_factory;
+    use caelumora_api::actor::{agent_factory, AgentFactory};
     use caelumora_api::component::ComponentImpl;
     use caelumora_api::transport::{EventReceiver, EventSender};
     use caelumora_domain::actor::Envelope;
@@ -223,6 +202,13 @@ mod tests {
     use caelumora_domain::value::operation_name::OperationName;
     use caelumora_security::AccessPolicy;
     use std::sync::Weak;
+
+    /// The kind `kind` of no defaults, whose agents take part in several threads, their components
+    /// asked for `facets`, their actor built by `factory`.
+    fn kind(kind: PersonalityKind, facets: &'static [TypeKey], factory: AgentFactory) -> AgentKind {
+        let (defaults, threads) = (ComponentConfig::default(), Threads::Several);
+        AgentKind { kind, facets, defaults, threads, factory }
+    }
 
     /// The names of `facets`, to compare them by.
     fn names(facets: Option<&[TypeKey]>) -> Option<Vec<String>> {
@@ -332,30 +318,13 @@ mod tests {
             let policy = components.one::<dyn ResponderPolicy>().await?;
             Err(anyhow!("built as external, on {}", policy.id))
         });
-        kinds
-            .register(
-                PersonalityKind::Internal,
-                &[],
-                ComponentConfig::default(),
-                Threads::Several,
-                failing("built as internal"),
-                agents,
-            )
-            .unwrap();
-        kinds
-            .register(PersonalityKind::External, ASKED, defaults, Threads::Several, telling, agents)
-            .unwrap();
-        let again = failing("built as registered again");
-        let refused = kinds
-            .register(
-                PersonalityKind::External,
-                &[],
-                ComponentConfig::default(),
-                Threads::Several,
-                again,
-                Origin::Library("again"),
-            )
-            .expect_err("registered already");
+        let internal = kind(PersonalityKind::Internal, &[], failing("built as internal"));
+        kinds.register(Arc::new(internal), agents).unwrap();
+        let external = AgentKind { defaults, ..kind(PersonalityKind::External, ASKED, telling) };
+        kinds.register(Arc::new(external), agents).unwrap();
+        let again = kind(PersonalityKind::External, &[], failing("built as registered again"));
+        let refused = kinds.register(Arc::new(again), Origin::Library("again"));
+        let refused = refused.expect_err("registered already");
         assert_eq!(
             refused.to_string(),
             "The kind of agent External is registered by the library agents and again by the \
@@ -389,14 +358,7 @@ mod tests {
             Ok(Box::new(Helping(runtime.actor_id())) as Box<dyn Actor>)
         });
         kinds
-            .register(
-                PersonalityKind::Internal,
-                &[],
-                Default::default(),
-                Threads::Several,
-                helping,
-                Origin::Test,
-            )
+            .register(Arc::new(kind(PersonalityKind::Internal, &[], helping)), Origin::Test)
             .unwrap();
         let help = |policy| {
             let help = ComponentImpl {

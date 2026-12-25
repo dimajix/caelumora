@@ -223,3 +223,42 @@ sessions service, the end of 696.
   and never purged, which `KeepsBehind` made a compile error; a sharper rule would have the
   microkernel refuse an interface provided to the services alone that no service uses, binds or
   collects. No plugin does it today.
+- **2026-12-25** — Step 7 done: the libraries are plugins of the microkernel of the agent side. The
+  microkernel knows a second trust, `Trust::AgentSide`, which a program gives the plugins it lists
+  by `MicrokernelBuilder::with_agent_side`. Each path has one check. A service of the agent side
+  whose provision reaches a client of another trust is refused as it registers (`ReachesBeyond`,
+  `Service::require_reach_within_its_side`), so that the libraries declare `Reach::AGENT_SIDE`, and
+  a use or a binding of the platform is kept from what they provide by its reach alone; this is the
+  cut of the design (work/2026-12-18-service-architecture.md, section 9), where the prototype
+  refused a service of the agent side whose interfaces reach past it (`ReachesBeyond`). A collector
+  names the trusts it takes an extension point from (`ServiceDecl::collects::<I>(from: &[Trust])`),
+  and a provider of another trust is refused (`NotAdmitted`, `Collection::require_admits`); a
+  collection crosses trusts by `from` alone and asks no reach of its providers. `Wiring::collected`
+  hands each `Contribution` with its plugin and trust. The kernel collects the component kinds
+  (`dyn ComponentFactories`), the texts (`NamespaceTexts`) and the services (`Services`) of both
+  trusts, and the kinds of agent (`AgentKind`, in `caelumora-api`) of the agent side alone; it
+  derives each one's `Origin` from its trust, a library's as `Origin::Library`, so that what holds
+  the libraries to their side holds as before, and `Backends::collect` takes the `Origin` too. The
+  extensions of the work, the kinds held in scopes, the sections of the seed, the dependents of
+  channels and agents and the backends are the platform's alone, which a test holds for each. Each
+  library registers its services under a name of its own, `<name>_library` in the four crates on
+  both levels; a service provides one value of each interface, so that a library of two kinds of
+  agent registers two services (`ScriptedAgents`). `Library`, `LibraryBuilder`,
+  `KernelBuilder::library`, `register_agent_kind`, `prompts`, `library_section`,
+  `Sections::claim_value` and the `libraries` of `KernelPlugin::new` and of `Composition` are gone.
+  A library's section of the configuration (`AppConfig::libraries`) stays, claimed in the program as
+  it makes the library (`Sections::of_libraries`), as a plugin of the microkernel claims its own;
+  `LibraryBuilder::config`, which read it again as the library registered, went with the builder. No
+  library claims one, so `libraries()` is given no sections, and the two programs and
+  `testing::kernel_of` refuse one written as they start; where that check lives is left to step 8.
+  Six behaviours change: what the libraries bring is registered before the kernel's plugins and a
+  test's component kinds, so that in a double registration the other side is named; a library's
+  failures are no longer wrapped as "Cannot register the library X: ", and a kind of agent
+  registered twice reads "The kind of agent Internal is registered by the library first and again by
+  the library second"; the error of the texts names the library through its `Origin` ("the texts the
+  library X brings cannot be added"); a kind of agent a plugin of the platform brings, which no
+  builder offered it before, is refused by the microkernel as it is wired; a section of a library
+  none claims is refused before the microkernel is built, no longer as the service `kernel` fails,
+  and a kernel built otherwise (`KernelPlugin`, `TestKernel`) no longer refuses one; and the reach
+  of a provider of an extension point is no longer asked whether it admits the collector. Left for
+  step 8: the words of issue 725 (library, the services `<name>_library`, the types `…Library`).

@@ -23,9 +23,10 @@ an error when it is read, at the top as within a section. The sections of the pl
 `plugins`, those of the libraries under `libraries` (`AppConfig::plugins`, `libraries`, issues 323,
 516), each by the name of the one that claims it and reads it: a plugin of the microkernel as the
 program makes it, of the program's sections (`Sections::claim`, `SubAgentsPlugin::configured`), a
-plugin of the kernel and a library as they register (`KernelBuilder::config`,
-`LibraryBuilder::config`); a section that none claims is an error when the kernel is built. Either
-way a misspelt key does not silently fall back to its default.
+library likewise, of the libraries' sections (`Sections::of_libraries`), and a plugin of the kernel
+as it registers (`KernelBuilder::config`); a section of a plugin that none claims is an error when
+the kernel is built, one of a library as the program starts. Either way a misspelt key does not
+silently fall back to its default.
 
 Only `true` and `false` are booleans; `yes`, `no`, `on`, `off` and `y` are text (YAML 1.2), in the
 configuration as in the seed files. So a value that nothing types until later - the parameters of a
@@ -101,8 +102,8 @@ How backends are made:
 | `component_defaults` | Components that replace the default of a facet of which an agent or a channel has exactly one (`LanguageModelClient`, `ContextProvider`; `Moderator`, `ResponderPolicy`), for every personality or channel that does not configure its own, before the default of its kind of agent. One component per such facet; one that provides several is the default of each, built once. See [COMPONENTS.md](COMPONENTS.md#facets-of-which-there-is-exactly-one). | the built-in defaults - for the model, the kind `language_model` ([The model](#the-model)) |
 
 The approval rules and the compartments are checked when the configuration is read; the backends,
-`component_defaults`, the sections of the plugins and of the libraries, each among its own, and the
-variants of `prompts` when the kernel is built.
+`component_defaults`, the sections of the plugins and the variants of `prompts` when the kernel is
+built, the sections of the libraries before.
 
 ### Workspace storages
 

@@ -21,11 +21,11 @@ turn is in [AGENT-TURN.md](AGENT-TURN.md).
     the facets it provides and those of others it needs, and the singles with their defaults. It is
     filled while the kernel is built and only read once it is, and the kernel provides it then
     (`Kernel::component_registry`). The `KernelBuilder` registers the kernel's own kinds
-    (`session::register_all`) and applies `component_defaults`; a plugin of the microkernel brings
-    its kinds (`ComponentFactories`), which the kernel collects after its own, a plugin of the
-    kernel registers its kinds in it (`KernelBuilder::components`), a library through a
-    `LibraryComponents`, and a test its own before the plugins of the kernel
-    (`TestKernel::components`). The registry keeps who registered each kind and declared each
+    (`session::register_all`) and applies `component_defaults`; a plugin of the microkernel and a
+    library bring their kinds (`ComponentFactories`), which the kernel collects after its own in the
+    order the plugins are listed, a library's marked as its own, a plugin of the kernel registers
+    its kinds in it (`KernelBuilder::components`), and a test its own before the plugins of the
+    kernel (`TestKernel::components`). The registry keeps who registered each kind and declared each
     single, so that a library's are known as such (issue 516). A kind is registered under its name
     once, and a single declared once: one registered or declared again - by a plugin, a library, the
     kernel or a test alike - is refused at once and the first kept, as everything registered is (see
@@ -242,8 +242,7 @@ for each of its threads (see [CHANNELS.md](CHANNELS.md#its-threads)). They are r
 `LanguageModelClient` and the `ModelProfileProvider` by the plugin `caelumora-model`, whose kind
 `language_model` is the default of both (issue 520); the `ExternalAgent` by `ExternalAgentLibrary`
 and the `ContextProvider` by `AgentBodyLibrary`, without one. Each kind of agent gives its
-`ContextProvider`'s default as it is registered (`LibraryBuilder::register_agent_kind`); an
-`ExternalAgent` has none.
+`ContextProvider`'s default as it is brought (`AgentKind::defaults`); an `ExternalAgent` has none.
 
 The `ModelProfileProvider` says how the agent's model is given its context (issue 57): the
 `ModelProfile` - which reasoning it is given back, how senders are marked, how many images it is
@@ -265,10 +264,10 @@ its components are built, and keeps it with every turn.
     (`AppConfig::component_defaults`, see [CONFIGURATION.md](CONFIGURATION.md)); the defaults the
     container was built with, those of its owner's kind (an agent's `ContextProvider`, which is
     `turn_context` for an agent run here and `external_context` for an external one, registered with
-    its kind, `LibraryBuilder::register_agent_kind`); and finally the kind it was declared with. The
-    configuration comes before the code's defaults, since the operator writes it. A single is
-    declared once: a default for every container is replaced by the configuration, never by a plugin
-    or a library declaring the single again.
+    its kind, `AgentKind::defaults`); and finally the kind it was declared with. The configuration
+    comes before the code's defaults, since the operator writes it. A single is declared once: a
+    default for every container is replaced by the configuration, never by a plugin or a library
+    declaring the single again.
 *   A default may provide several singles - a model, its client and its profile (issue 57) - as
     long as no other default provides one of them too. It is built once for all of them: a
     container keeps its defaults by the component, not by the facet asked for.

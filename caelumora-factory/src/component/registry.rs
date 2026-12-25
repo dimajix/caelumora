@@ -156,24 +156,24 @@ impl ComponentRegistry {
     }
 
     /// Makes what is registered from now on `origin`'s, until another is named: the kernel's
-    /// unless the `KernelBuilder` names a plugin or a library as it registers it, or a test's
-    /// kernel the test (`KernelBuilder::registering_as`).
+    /// unless the `KernelBuilder` names a plugin as it registers it, or a test's kernel the test
+    /// (`KernelBuilder::registering_as`), or what is collected who brought it (`collect`).
     pub fn registering(&mut self, origin: Origin) {
         self.origin = origin;
     }
 
-    /// Registers what each of `collected` brings, each as the plugin it names, in their order; what
-    /// is registered after it is of whoever registered before.
+    /// Registers what each of `collected` brings, each as who brought it, in their order; what is
+    /// registered after it is of whoever registered before.
     ///
     /// # Errors
     /// As `ComponentFactories::register`: what is registered first is kept.
     pub fn collect(
         &mut self,
-        collected: &[(&'static str, Arc<dyn ComponentFactories>)],
+        collected: &[(Origin, Arc<dyn ComponentFactories>)],
     ) -> Result<(), RegisteredTwice> {
         let before = self.origin;
-        let registered = collected.iter().try_for_each(|(plugin, kinds)| {
-            self.registering(Origin::Plugin(plugin));
+        let registered = collected.iter().try_for_each(|(origin, kinds)| {
+            self.registering(*origin);
             kinds.register(&mut self.library_components())
         });
         self.origin = before;
@@ -233,10 +233,10 @@ impl ComponentRegistry {
         self.add(kind, async_factory(build))
     }
 
-    /// The kinds a library registers with the registry (issue 516), registered as here. The
-    /// `KernelBuilder` marks them as the library's as it registers it, so that the kernel is not
-    /// built where one provides a facet the kernel builds in its own name or uses a service of the
-    /// kernel.
+    /// The kinds a library or a plugin registers with the registry, registered as here, as whoever
+    /// registers now (`registering`): a library's are marked as its own as they are collected, so
+    /// that the kernel is not built where one provides a facet the kernel builds in its own name or
+    /// uses a service of the kernel.
     pub fn library_components(&mut self) -> LibraryComponents<'_> {
         LibraryComponents::new(Box::new(ForLibrary(self)))
     }
@@ -649,18 +649,20 @@ mod tests {
         }
     }
 
-    /// What plugins bring is collected as theirs, in their order: a kind the first brought is
-    /// refused of the second, naming both, and what is registered afterwards is of whoever
-    /// registered before.
+    /// What plugins and libraries bring is collected as theirs, in their order: a kind the first
+    /// brought is refused of the second, naming both, and what is registered afterwards is of
+    /// whoever registered before.
     #[test]
     fn what_plugins_bring_is_collected_as_theirs_in_their_order() {
         let mut registry = ComponentRegistry::default();
-        let brought: Vec<(&'static str, Arc<dyn ComponentFactories>)> =
-            vec![("first", Arc::new(Part)), ("second", Arc::new(Part))];
+        let brought: Vec<(Origin, Arc<dyn ComponentFactories>)> = vec![
+            (Origin::Plugin("first"), Arc::new(Part)),
+            (Origin::Library("second"), Arc::new(Part)),
+        ];
         let refused = registry.collect(&brought).expect_err("brought twice").to_string();
         assert_eq!(
             refused,
-            "The component kind 'part' is registered by the plugin first and again by the plugin \
+            "The component kind 'part' is registered by the plugin first and again by the library \
              second",
             "{refused}"
         );

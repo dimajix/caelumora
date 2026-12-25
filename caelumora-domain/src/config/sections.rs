@@ -65,26 +65,14 @@ impl Sections {
         name: &str,
         claimant: &'static str,
     ) -> Result<C, SectionError> {
-        match self.claim_value(name, claimant)? {
+        let key = format!("{}.{name}", self.kind.key());
+        self.claimed.insert(key, (), self.kind.origin(claimant))?;
+        match self.unclaimed.remove(name) {
             Some(section) => serde_json::from_value(section).map_err(|cause| {
                 SectionError::Unreadable { key: self.kind.key(), name: name.to_string(), cause }
             }),
             None => Ok(C::default()),
         }
-    }
-
-    /// Claims the section `name` as `claimant`'s, as it stands; `None` if it is left out.
-    ///
-    /// # Errors
-    /// `RegisteredTwice` if it was claimed before.
-    pub fn claim_value(
-        &mut self,
-        name: &str,
-        claimant: &'static str,
-    ) -> Result<Option<Value>, RegisteredTwice> {
-        let key = format!("{}.{name}", self.kind.key());
-        self.claimed.insert(key, (), self.kind.origin(claimant))?;
-        Ok(self.unclaimed.remove(name))
     }
 
     /// Requires that every section was claimed: one written for what the program does not join
@@ -181,5 +169,17 @@ mod tests {
         let error = sections.claim::<Vec<String>>("subagents", "subagents");
         let error = error.expect_err("the section is no list").to_string();
         assert_eq!(error, "Cannot read the section 'plugins.subagents' of the configuration");
+    }
+
+    #[test]
+    fn a_section_of_a_library_none_claims_is_refused_naming_it() {
+        let mut config = AppConfig::default();
+        config.libraries.insert("vault".into(), json!({}));
+        let error = Sections::of_libraries(&config).require_all_claimed();
+        let error = error.expect_err("no library claims it").to_string();
+        assert_eq!(
+            error, "The configuration has a section 'libraries.vault' that no library claims",
+            "the refusal names the section and whose it would be"
+        );
     }
 }

@@ -502,10 +502,9 @@ mod tests {
     use crate::session::procedure::follower::SessionFollower;
     use crate::session::procedure::participant::{LetGo, LetGoFromThread};
     use crate::session::{SessionError, SessionLoop};
-    use crate::testing::{Script, ScriptedAgent, ScriptedAgents, World};
+    use crate::testing::{agent_kind, Script, ScriptedAgent, ScriptedAgents, World};
     use anyhow::Error;
     use caelumora_api::actor::{agent_factory, Actor, Threads};
-    use caelumora_api::library::{Library, LibraryBuilder};
     use caelumora_domain::actor::ActorState;
     use caelumora_domain::actor::{ActorEvent, ActorId, Envelope};
     use caelumora_domain::agent::{Agent, PersonalityKind};
@@ -522,6 +521,7 @@ mod tests {
     use caelumora_domain::testing::eventually;
     use caelumora_domain::work::TurnId;
     use caelumora_events::bus::EventSubscription;
+    use caelumora_microkernel::{Plugin, PluginBuilder, WiringError};
     use std::collections::BTreeSet;
     use std::sync::Arc;
     use std::time::Duration;
@@ -601,23 +601,18 @@ mod tests {
     #[derive(Debug)]
     struct InOneThread;
 
-    impl Library for InOneThread {
+    impl Plugin for InOneThread {
         fn name(&self) -> &'static str {
             "in_one_thread"
         }
 
-        fn register(&self, library: &mut dyn LibraryBuilder) -> anyhow::Result<()> {
+        fn register(&self, builder: &mut PluginBuilder<'_>) -> Result<(), WiringError> {
             let factory = agent_factory(|runtime, _| async move {
                 let answers = Script::Answers("ok".to_string());
                 Ok(Box::new(ScriptedAgent::new(runtime, answers)) as Box<dyn Actor>)
             });
-            library.register_agent_kind(
-                PersonalityKind::Internal,
-                &[],
-                Default::default(),
-                Threads::One,
-                factory,
-            )
+            let kind = PersonalityKind::Internal;
+            builder.service(agent_kind(self.name(), kind, Threads::One, factory))
         }
     }
 
@@ -1880,24 +1875,19 @@ mod tests {
     #[derive(Debug)]
     struct OneBroken;
 
-    impl Library for OneBroken {
+    impl Plugin for OneBroken {
         fn name(&self) -> &'static str {
             "one_broken"
         }
 
-        fn register(&self, library: &mut dyn LibraryBuilder) -> anyhow::Result<()> {
+        fn register(&self, builder: &mut PluginBuilder<'_>) -> Result<(), WiringError> {
             let factory = agent_factory(|runtime, _| async move {
                 anyhow::ensure!(runtime.agent().name.as_str() != "broken", "it cannot start");
                 let answers = Script::Answers("ok".to_string());
                 Ok(Box::new(ScriptedAgent::new(runtime, answers)) as Box<dyn Actor>)
             });
-            library.register_agent_kind(
-                PersonalityKind::Internal,
-                &[],
-                Default::default(),
-                Threads::Several,
-                factory,
-            )
+            let kind = PersonalityKind::Internal;
+            builder.service(agent_kind(self.name(), kind, Threads::Several, factory))
         }
     }
 

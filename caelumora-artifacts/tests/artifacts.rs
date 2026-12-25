@@ -25,7 +25,6 @@ use caelumora_agent_internal::tool::{Invocation, ToolError, ToolProvider};
 use caelumora_api::content::ByteStream;
 use caelumora_api::error::ContentError;
 use caelumora_api::error::StorageGone;
-use caelumora_api::library::Library;
 use caelumora_api::reader::ViewError;
 use caelumora_api::workspace::files::WorkspacePath;
 use caelumora_artifacts::artifact::{
@@ -70,6 +69,7 @@ use caelumora_kernel::session::view::{EntityView, Viewer};
 use caelumora_kernel::session::{ChannelSpec, SessionError, SessionLoop};
 use caelumora_kernel::testing::{lines, permissions, quiet, TestKernel, World};
 use caelumora_kernel::workspace::testing::{files_in, reader_in};
+use caelumora_microkernel::Plugin;
 use caelumora_projects::ProjectSpec;
 use caelumora_rest_server::auth::{Auth, TokenService};
 use caelumora_rest_server::error::ApiError;
@@ -637,7 +637,7 @@ async fn get(api: &Router, cookie: &str, uri: &str) -> (StatusCode, Vec<u8>) {
 /// content, and the artifacts of a channel.
 #[tokio::test]
 async fn the_routes_serve_artifacts_as_the_web_ui_knows_them() {
-    let libraries: Vec<Arc<dyn Library>> =
+    let libraries: Vec<Arc<dyn Plugin>> =
         vec![Arc::new(InternalAgents), Arc::new(ArtifactsLibrary)];
     let anybody_on_the_staff = |config: &mut AppConfig| {
         let params = json!({ "default_roles": ["staff"] });

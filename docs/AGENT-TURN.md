@@ -1022,9 +1022,8 @@ that says nothing is no part. The personality's own system prompt stays as writt
 What the prompt parts say is kept apart from the code that fills them in, in the prompt catalogue
 (`PromptCatalogue` in `caelumora-domain`, issue 57), so that a text can be tuned without a change of
 code. Every crate brings its texts in a YAML file it compiles in - the prompt parts'
-`caelumora-agent-body/src/prompts.yaml` - and adds them under its namespace when its plugin or
-library registers (`KernelBuilder::prompts`, `LibraryBuilder::add_prompts`), or a plugin of the
-microkernel provides them (`NamespaceTexts`), which the kernel collects:
+`caelumora-agent-body/src/prompts.yaml` - under its namespace: its plugin of the microkernel or its
+library provides them (`NamespaceTexts`), which the kernel collects:
 `agent_body.channel_participants` is the roster. The catalogue is a service of the kernel. The
 kernel's texts are the namespace `kernel` (`caelumora-domain/src/prompts.yaml`): what the
 `ContextResolver` tells the model as it resolves a context - a turn given up, who joined or left -

@@ -15,7 +15,6 @@ use caelumora_agent_body::library::AgentBodyLibrary;
 use caelumora_agent_external::library::ExternalAgentLibrary;
 use caelumora_agent_internal::library::InternalAgentLibrary;
 use caelumora_agents::plugin::AgentsPlugin;
-use caelumora_api::library::Library;
 use caelumora_artifacts::library::ArtifactsLibrary;
 use caelumora_artifacts::plugin::ArtifactsPlugin;
 use caelumora_artifacts::routes::ArtifactRoutes;
@@ -96,20 +95,22 @@ struct Args {
 /// loaded.
 ///
 /// # Errors
-/// If a plugin of the microkernel cannot read its section of `config`; as
-/// `MicrokernelBuilder::build` and `WiredMicrokernel::open`.
+/// If `config` has a section of a library, which none claims, or a plugin of the microkernel
+/// cannot read its section; as `MicrokernelBuilder::build` and `WiredMicrokernel::open`.
 async fn kernel_of(
     config: &AppConfig,
     policies: PoliciesPlugin,
     stores: StorePlugin,
 ) -> Result<Arc<Kernel>> {
+    // A library claims its section as the program makes it; none does, so one written is refused.
+    Sections::of_libraries(config).require_all_claimed()?;
     let mut sections = Sections::of_plugins(config);
     let platform = platform(&mut sections)?;
     let secrets = SecretsPlugin::new(config.secrets.clone());
     let users = UsersPlugin::new(config.users.clone());
     let workspaces = WorkspacesPlugin::new(config.workspaces.clone());
     let content = ContentPlugin::new(config.content.clone());
-    let plugin = KernelPlugin::new(config.clone(), sections, Vec::new(), libraries());
+    let plugin = KernelPlugin::new(config.clone(), sections, Vec::new());
     let events: Arc<dyn microkernel::Plugin> = Arc::new(EventsPlugin);
     let kernel: Vec<Arc<dyn microkernel::Plugin>> = vec![
         Arc::new(policies),
@@ -126,7 +127,8 @@ async fn kernel_of(
         Arc::new(plugin),
     ];
     let microkernel = MicrokernelBuilder::new().with_platform([events]).with_platform(platform);
-    let wired = microkernel.with_platform(kernel).build()?;
+    let microkernel = microkernel.with_platform(kernel).with_agent_side(libraries());
+    let wired = microkernel.build()?;
     let server = FrontendDecl::new("rest server", |wiring| wiring.get::<Kernel>());
     Ok(wired.open().await?.frontend(server.uses::<Kernel>())?)
 }
@@ -284,7 +286,7 @@ fn platform(sections: &mut Sections) -> Result<Vec<Arc<dyn microkernel::Plugin>>
 
 /// The libraries of the program, of the agent side (issues 252, 325, 326, 329, 428, 464, 516, 518,
 /// 525, 533, 544, 607, 645) - first the essential ones, the agents'.
-fn libraries() -> Vec<Arc<dyn Library>> {
+fn libraries() -> Vec<Arc<dyn microkernel::Plugin>> {
     vec![
         Arc::new(AgentBodyLibrary),
         Arc::new(InternalAgentLibrary),

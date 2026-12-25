@@ -7,6 +7,7 @@ license.workspace = true
 [dependencies]
 caelumora-domain.workspace = true
 caelumora-api.workspace = true
+caelumora-microkernel.workspace = true
 caelumora-agent-body.workspace = true
 caelumora-kernel = { workspace = true, optional = true }
 caelumora-workspaces = { workspace = true, optional = true }

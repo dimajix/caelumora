@@ -26,19 +26,19 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tracing::{info, warn};
 
-/// The sections of the seed files the plugins bring, by their names, of those `collected` with the
-/// plugin that brings each.
+/// The sections of the seed files the plugins bring, by their names, of those `collected` with
+/// whom brings each.
 ///
 /// # Errors
 /// `RegisteredTwice` if two plugins bring a section of one name, naming both: which of them seeded
 /// it would depend on the order the plugins are listed in.
 pub fn sections(
-    collected: Vec<(&'static str, Arc<dyn SeedSection>)>,
+    collected: Vec<(Origin, Arc<dyn SeedSection>)>,
 ) -> Result<BTreeMap<String, Arc<dyn SeedSection>>, RegisteredTwice> {
     let mut sections =
         Registrations::new(|name: &String| format!("The section '{name}' of the seed"));
-    for (plugin, section) in collected {
-        sections.insert(section.name().to_string(), section, Origin::Plugin(plugin))?;
+    for (origin, section) in collected {
+        sections.insert(section.name().to_string(), section, origin)?;
     }
     Ok(sections.into_iter().collect())
 }

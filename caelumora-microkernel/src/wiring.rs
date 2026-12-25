@@ -1,15 +1,15 @@
 //! How the interfaces of the services reach those that use them: who provides which, in which
 //! order the services are made, and what each is handed as it is made.
 //!
-//! An interface a service collects is an extension point. Any number of services provide it, and it
-//! is handed to that service alone, its collector. Every other interface has one provider, and is
-//! handed to every service and frontend that uses it and every service that binds it, as its reach
-//! admits. One a service binds is handed to it only once its provider is made, so that the two need
-//! not be made one before the other (`Binding`).
+//! An interface a service collects is an extension point. Any number of services provide it, of the
+//! trusts its collector admits, and it is handed to that service alone. Every other interface has
+//! one provider, and is handed to every service and frontend that uses it and every service that
+//! binds it, as its reach admits. One a service binds is handed to it only once its provider is
+//! made, so that the two need not be made one before the other (`Binding`).
 
 use crate::error::WiringError;
 use crate::opening::Opens;
-use crate::reach::{admits, Client, Reach};
+use crate::reach::{admits, reaches_beyond, Client, Reach, Trust};
 use std::any::{self, Any, TypeId};
 use std::collections::HashMap;
 use std::error::Error;
@@ -44,6 +44,43 @@ pub(crate) struct Provision {
     pub reach: Reach,
 }
 
+/// An extension point a service declares it collects, and the trusts of the services it admits as
+/// its providers.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Collection {
+    pub interface: Interface,
+    pub from: &'static [Trust],
+}
+
+impl Collection {
+    /// Requires that it admits `provider`'s trust, to provide its extension point to the collector
+    /// named `collector`: an extension point is handed to its collector alone, which decides whose
+    /// word it takes, so that this is the one check of a provider, of either trust.
+    ///
+    /// # Errors
+    /// `NotAdmitted` if it does not.
+    fn require_admits(&self, provider: &Provider, collector: &str) -> Result<(), WiringError> {
+        if self.from.contains(&provider.trust) {
+            return Ok(());
+        }
+        Err(WiringError::NotAdmitted {
+            provider: provider.name.clone(),
+            trust: provider.trust,
+            interface: self.interface.name,
+            collector: collector.to_string(),
+        })
+    }
+}
+
+/// What one service provides to an extension point, with the plugin and the trust of the service.
+pub struct Contribution<I: ?Sized> {
+    /// The plugin of the service, as messages name it.
+    pub plugin: &'static str,
+    /// The trust of the service.
+    pub trust: Trust,
+    pub value: Arc<I>,
+}
+
 /// A service as it is registered.
 pub(crate) struct Service {
     /// Its name, as messages name it.
@@ -53,9 +90,33 @@ pub(crate) struct Service {
     pub client: Client,
     pub provides: Vec<Provision>,
     pub uses: Vec<Interface>,
-    pub collects: Vec<Interface>,
+    pub collects: Vec<Collection>,
     pub binds: Vec<Interface>,
     pub factory: Box<Factory>,
+}
+
+impl Service {
+    /// Requires that what a service of the agent side provides reaches no client of another trust:
+    /// the platform decides by what is its own, and the word of the agent side, trusted for its
+    /// honesty alone, reaches the platform only where a collector admits it (`Collection`).
+    ///
+    /// # Errors
+    /// `ReachesBeyond`, naming the first interface that does.
+    pub fn require_reach_within_its_side(&self) -> Result<(), WiringError> {
+        let Client { trust, .. } = self.client;
+        if trust == Trust::Platform {
+            return Ok(());
+        }
+        let beyond = self.provides.iter().find(|provision| reaches_beyond(provision.reach, trust));
+        match beyond {
+            Some(provision) => Err(WiringError::ReachesBeyond {
+                service: self.name.clone(),
+                trust,
+                interface: provision.interface.name,
+            }),
+            None => Ok(()),
+        }
+    }
 }
 
 /// What a factory made: an `Arc` of each interface the service provides, and what it opens.
@@ -100,7 +161,7 @@ pub struct Wiring<'a> {
     /// The client, as messages name it.
     client: &'a str,
     uses: &'a [Interface],
-    collects: &'a [Interface],
+    collects: &'a [Collection],
     binds: &'a [Interface],
     made: &'a Made,
 }
@@ -111,26 +172,33 @@ impl Wiring<'_> {
     /// # Errors
     /// `Undeclared` if the client did not declare that it uses it.
     pub fn get<I: ?Sized + Send + Sync + 'static>(&self) -> Result<Arc<I>, WiringError> {
-        let made = self.made::<I>().pop().filter(|_| declares::<I>(self.uses));
+        let made = self.made::<I>().pop().filter(|_| self.uses.iter().copied().any(is::<I>));
         made.map(|(_, value)| value).ok_or_else(|| {
             let interface = Interface::of::<I>().name;
             WiringError::Undeclared { client: self.client.to_string(), interface }
         })
     }
 
-    /// The interface `I` of every service providing it, with that service's plugin, in the order
-    /// the plugins were listed.
+    /// The interface `I` of every service providing it, each with that service's plugin and
+    /// trust, in the order the plugins were listed.
     ///
     /// # Errors
     /// `Uncollected` if the client did not declare that it collects it.
     pub fn collected<I: ?Sized + Send + Sync + 'static>(
         &self,
-    ) -> Result<Vec<(&'static str, Arc<I>)>, WiringError> {
-        if !declares::<I>(self.collects) {
+    ) -> Result<Vec<Contribution<I>>, WiringError> {
+        let collects = self.collects.iter().map(|collection| &collection.interface);
+        if !collects.copied().any(is::<I>) {
             let interface = Interface::of::<I>().name;
             return Err(WiringError::Uncollected { client: self.client.to_string(), interface });
         }
-        Ok(self.made::<I>())
+        let made = self.made::<I>().into_iter();
+        let contribution = |(made, value): (&MadeBy, _)| Contribution {
+            plugin: made.plugin,
+            trust: made.trust,
+            value,
+        };
+        Ok(made.map(contribution).collect())
     }
 
     /// The binding of the interface `I`, bound once the service that provides it is made: by then,
@@ -139,7 +207,8 @@ impl Wiring<'_> {
     /// # Errors
     /// `Unbound` if the client did not declare that it binds it.
     pub fn binding<I: ?Sized + Send + Sync + 'static>(&self) -> Result<Binding<I>, WiringError> {
-        let slot = self.made.bindings.get(&TypeId::of::<I>()).filter(|_| declares::<I>(self.binds));
+        let bound = self.binds.iter().copied().any(is::<I>);
+        let slot = self.made.bindings.get(&TypeId::of::<I>()).filter(|_| bound);
         let slot = slot.ok_or_else(|| {
             let interface = Interface::of::<I>().name;
             WiringError::Unbound { client: self.client.to_string(), interface }
@@ -152,13 +221,13 @@ impl Wiring<'_> {
         WiringError::Failed { client: self.client.to_string(), source: source.into() }
     }
 
-    /// What was made of `I`, each with the plugin of its service, in the order the services were
+    /// What was made of `I`, each with its service as it was made, in the order the services were
     /// registered.
-    fn made<I: ?Sized + Send + Sync + 'static>(&self) -> Vec<(&'static str, Arc<I>)> {
+    fn made<I: ?Sized + Send + Sync + 'static>(&self) -> Vec<(&MadeBy, Arc<I>)> {
         let made =
             self.made.interfaces.get(&TypeId::of::<I>()).map(Vec::as_slice).unwrap_or_default();
         let made = made.iter().filter_map(|made| {
-            made.value.downcast_ref::<Arc<I>>().map(|value| (made.plugin, Arc::clone(value)))
+            made.value.downcast_ref::<Arc<I>>().map(|value| (made, Arc::clone(value)))
         });
         made.collect()
     }
@@ -215,9 +284,9 @@ impl<I: ?Sized> fmt::Debug for Binding<I> {
     }
 }
 
-/// Whether `I` is among the interfaces `declared`.
-fn declares<I: ?Sized + 'static>(declared: &[Interface]) -> bool {
-    declared.iter().any(|interface| interface.id == TypeId::of::<I>())
+/// Whether `interface` is `I`.
+fn is<I: ?Sized + 'static>(interface: Interface) -> bool {
+    interface.id == TypeId::of::<I>()
 }
 
 /// An interface as a service made it.
@@ -226,6 +295,8 @@ struct MadeBy {
     service: usize,
     /// The plugin of the service.
     plugin: &'static str,
+    /// The trust of the service.
+    trust: Trust,
     value: Erased,
 }
 
@@ -250,7 +321,7 @@ impl Made {
         &'a self,
         client: &'a str,
         uses: &'a [Interface],
-        collects: &'a [Interface],
+        collects: &'a [Collection],
         binds: &'a [Interface],
     ) -> Wiring<'a> {
         Wiring { client, uses, collects, binds, made: self }
@@ -279,7 +350,8 @@ impl Made {
             }
             let made = self.interfaces.entry(interface.id).or_default();
             let at = made.partition_point(|earlier| earlier.service < place);
-            made.insert(at, MadeBy { service: place, plugin: service.plugin, value });
+            let (plugin, trust) = (service.plugin, service.client.trust);
+            made.insert(at, MadeBy { service: place, plugin, trust, value });
         }
         Ok(provided.opens)
     }
@@ -289,6 +361,9 @@ impl Made {
 struct Provider {
     /// Its place among the services.
     service: usize,
+    /// Its name, as messages name it.
+    name: String,
+    trust: Trust,
     reach: Reach,
 }
 
@@ -330,7 +405,7 @@ impl Providers {
     pub fn of(services: &[Service]) -> Result<Self, WiringError> {
         let mut collectors: HashMap<TypeId, String> = HashMap::new();
         for service in services {
-            for interface in &service.collects {
+            for Collection { interface, .. } in &service.collects {
                 require_no_other_collector(&collectors, service, interface)?;
                 collectors.insert(interface.id, service.name.clone());
             }
@@ -341,7 +416,7 @@ impl Providers {
             }
         }
         let collected = services.iter().flat_map(|service| &service.collects);
-        let collected: Vec<TypeId> = collected.map(|interface| interface.id).collect();
+        let collected: Vec<TypeId> = collected.map(|collection| collection.interface.id).collect();
         let bound: Vec<TypeId> = services.iter().flat_map(|s| &s.binds).map(|i| i.id).collect();
         // An extension point has any number of providers; what is bound, one.
         let many = |id: &TypeId| collected.contains(id) && !bound.contains(id);
@@ -356,7 +431,8 @@ impl Providers {
                         again: service.name.clone(),
                     });
                 }
-                those.push(Provider { service: index, reach: *reach });
+                let (name, trust) = (service.name.clone(), service.client.trust);
+                those.push(Provider { service: index, name, trust, reach: *reach });
             }
         }
         Ok(Self { providers, collectors })
@@ -403,22 +479,23 @@ impl Providers {
         Ok(provider.service)
     }
 
-    /// The places of the other services that provide the extension point `interface` to its
-    /// collector, the service at `collector` named `name`, a `client`.
+    /// The places of the other services that provide the extension point of `collection` to its
+    /// collector, the service at `collector` named `name`. Their reach is not asked: what is
+    /// collected is handed to the collector alone, as its collection admits (`from`).
     ///
     /// # Errors
-    /// `Unreachable` if the reach of one does not admit the collector.
+    /// `NotAdmitted` if the collection does not admit the trust of one.
     fn collected(
         &self,
-        interface: Interface,
+        collection: Collection,
         collector: usize,
         name: &str,
-        client: Client,
     ) -> Result<Vec<usize>, WiringError> {
-        let those = self.providers.get(&interface.id).map(Vec::as_slice).unwrap_or_default();
-        let others = those.iter().filter(|provider| provider.service != collector);
+        let those = self.providers.get(&collection.interface.id).map(Vec::as_slice);
+        let others = those.unwrap_or_default().iter().filter(|p| p.service != collector);
         let admitted = |provider: &Provider| {
-            provider.require_admits(interface, name, client).map(|()| provider.service)
+            collection.require_admits(provider, name)?;
+            Ok(provider.service)
         };
         others.map(admitted).collect()
     }
@@ -487,8 +564,8 @@ impl Order<'_> {
         for interface in uses {
             before.push(self.providers.admit(*interface, name, *client)?);
         }
-        for interface in collects {
-            before.extend(self.providers.collected(*interface, index, name, *client)?);
+        for collection in collects {
+            before.extend(self.providers.collected(*collection, index, name)?);
         }
         for used in before {
             if self.under_way.contains(&used) {

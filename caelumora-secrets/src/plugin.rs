@@ -4,9 +4,9 @@
 use crate::{env, file, SecretBackend, SecretManager, Vault};
 use caelumora_domain::config::SecretsConfig;
 use caelumora_factory::type_map::TypeMap;
-use caelumora_factory::{BackendError, BackendFactories, Backends, RegisteredTwice};
+use caelumora_factory::{BackendError, BackendFactories, Backends, Origin, RegisteredTwice};
 use caelumora_microkernel::{
-    Plugin, PluginBuilder, Provided, Reach, ServiceDecl, Wiring, WiringError,
+    Plugin, PluginBuilder, Provided, Reach, ServiceDecl, Trust, Wiring, WiringError,
 };
 use caelumora_security::Policies;
 use std::collections::BTreeMap;
@@ -77,7 +77,9 @@ impl Plugin for SecretsPlugin {
             }
         };
         // Given secrets, too, collect the backends the plugins bring, which they leave unused.
-        builder.service(service.collects::<dyn BackendFactories<dyn SecretBackend>>())
+        builder.service(
+            service.collects::<dyn BackendFactories<dyn SecretBackend>>(&[Trust::Platform]),
+        )
     }
 }
 
@@ -90,6 +92,8 @@ impl Plugin for SecretsPlugin {
 /// be made, or the vaults cannot be used together.
 fn configured(wiring: &Wiring<'_>, config: &SecretsConfig) -> Result<SecretManager, WiringError> {
     let plugins = wiring.collected::<dyn BackendFactories<dyn SecretBackend>>()?;
+    let plugins = plugins.into_iter().map(|each| (Origin::Plugin(each.plugin), each.value));
+    let plugins: Vec<_> = plugins.collect();
     let mut backends = Backends::new();
     register_backends("the secrets", &mut backends)
         .and_then(|()| backends.collect(&plugins))

@@ -104,6 +104,7 @@ flowchart TD
     tool_workspace --> compaction
     libraries --> domain
     agent_body & agent_external & agent_internal -. "test-support" .-> kernel
+    libraries --> microkernel
     agent_internal -. "test-support" .-> workspaces
     agents & api & components & content & entity & groups & kernel & locks & logging & projects & rest_api & rest_server & secrets & security & store & templates & users & workspaces --> domain
     agents & components & groups & kernel & locks & projects & subagents & templates & users & workspaces --> entity
@@ -160,14 +161,14 @@ The graph is not only what has grown, but holds rules of the design:
     re-export what of the factory they offer (`BackendConfig`, `type_map`, `Params`, `FactoryError`,
     `RegisteredTwice`), and the kernel what its plugins name of it (`ComponentRegistry`), so that a
     library and a plugin of the kernel name it by them.
-*   A library links the API, the domain and other libraries, never the kernel, `caelumora-security`
-    or `caelumora-store` (issues 516, 517): it reaches the kernel through the API alone, and nothing
-    that decides is there for it to name. `scripts/check-library-deps.sh` checks it, from the
-    pre-commit hook, for the libraries and for the library side of the crates that are a plugin and
-    a library at once - without their features, and with `library` alone. The agents' crates
-    (`caelumora-agent-body`, `-internal`, `-external`) link the kernel only with `test-support`, the
-    feature their tests and those of other libraries build the kernel's world with, and
-    `caelumora-agent-internal` the workspaces too.
+*   A library links the API, the domain, the microkernel and other libraries, never the kernel,
+    `caelumora-security` or `caelumora-store` (issues 516, 517): it reaches the kernel through the
+    API alone, and nothing that decides is there for it to name. `scripts/check-library-deps.sh`
+    checks it, from the pre-commit hook, for the libraries and for the library side of the crates
+    that are a plugin and a library at once - without their features, and with `library` alone. The
+    agents' crates (`caelumora-agent-body`, `-internal`, `-external`) link the kernel only with
+    `test-support`, the feature their tests and those of other libraries build the kernel's world
+    with, and `caelumora-agent-internal` the workspaces too.
 *   `caelumora-microkernel`, `caelumora-factory` and `caelumora-commons` link no crate of the
     workspace: the first wires services by type, the second makes a backend or a component of its
     configuration, the third holds small generic functions, and none knows a subject.

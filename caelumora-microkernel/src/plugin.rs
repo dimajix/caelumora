@@ -1,8 +1,8 @@
 //! What a plugin registers: its services, each as it is declared.
 
 use crate::error::WiringError;
-use crate::reach::{Client, Reach};
-use crate::wiring::{Factory, Interface, Provided, Provision, Service, Wiring};
+use crate::reach::{Client, Reach, Trust};
+use crate::wiring::{Collection, Factory, Interface, Provided, Provision, Service, Wiring};
 use std::error::Error;
 use std::sync::Arc;
 
@@ -26,7 +26,7 @@ pub struct ServiceDecl {
     name: &'static str,
     provides: Vec<Provision>,
     uses: Vec<Interface>,
-    collects: Vec<Interface>,
+    collects: Vec<Collection>,
     binds: Vec<Interface>,
     factory: Box<Factory>,
 }
@@ -73,9 +73,10 @@ impl ServiceDecl {
     }
 
     /// Declares an extension point it collects: the interface `I` of every service providing it,
-    /// handed to it alone (`Wiring::collected`).
-    pub fn collects<I: ?Sized + 'static>(mut self) -> Self {
-        self.collects.push(Interface::of::<I>());
+    /// handed to it alone (`Wiring::collected`), which only the services trusted as one of `from`
+    /// may provide.
+    pub fn collects<I: ?Sized + 'static>(mut self, from: &'static [Trust]) -> Self {
+        self.collects.push(Collection { interface: Interface::of::<I>(), from });
         self
     }
 
@@ -99,7 +100,8 @@ impl PluginBuilder<'_> {
     /// Registers a service.
     ///
     /// # Errors
-    /// `RegisteredTwice` if a service of the name is registered already, by whichever plugin.
+    /// `RegisteredTwice` if a service of the name is registered already, by whichever plugin;
+    /// `ReachesBeyond` if a service of the agent side provides to a client of another trust.
     pub fn service(&mut self, service: ServiceDecl) -> Result<(), WiringError> {
         let ServiceDecl { name, provides, uses, collects, binds, factory } = service;
         let name = format!("the service {name}");
@@ -112,6 +114,7 @@ impl PluginBuilder<'_> {
         }
         let (plugin, client) = (self.plugin, self.client);
         let service = Service { name, plugin, client, provides, uses, collects, binds, factory };
+        service.require_reach_within_its_side()?;
         self.services.push(service);
         Ok(())
     }

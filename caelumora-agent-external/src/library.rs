@@ -4,34 +4,48 @@
 use crate::actor::external_agent::ExternalAgentActor;
 use crate::external;
 use crate::prompt::external_context;
-use anyhow::Result;
-use caelumora_api::actor::{agent_factory, Actor, Threads};
-use caelumora_api::library::{Library, LibraryBuilder};
+use caelumora_api::actor::{agent_factory, Actor, AgentKind, Threads};
+use caelumora_api::component::{ComponentFactories, LibraryComponents};
+use caelumora_api::error::RegisteredTwice;
 use caelumora_domain::agent::PersonalityKind;
+use caelumora_microkernel::{Plugin, PluginBuilder, Reach, ServiceDecl, WiringError};
+use std::sync::Arc;
 
 /// The kind of agent that runs elsewhere, as a library.
 #[derive(Debug, Default)]
 pub struct ExternalAgentLibrary;
 
-impl Library for ExternalAgentLibrary {
+impl Plugin for ExternalAgentLibrary {
     fn name(&self) -> &'static str {
         "agent_external"
     }
 
-    fn register(&self, library: &mut dyn LibraryBuilder) -> Result<()> {
-        // The facet it reaches its agent through, and its context.
-        external::register_all(&mut library.components())?;
-        external_context::register(&mut library.components())?;
-        library.register_agent_kind(
-            PersonalityKind::External,
-            ExternalAgentActor::COMPONENT_FACETS,
-            ExternalAgentActor::component_defaults(),
+    /// Registers the service `agent_external`, which brings the kind of agent and the kinds of its
+    /// components.
+    fn register(&self, builder: &mut PluginBuilder<'_>) -> Result<(), WiringError> {
+        let kind = AgentKind {
+            kind: PersonalityKind::External,
+            facets: ExternalAgentActor::COMPONENT_FACETS,
+            defaults: ExternalAgentActor::component_defaults(),
             // It keeps one remote state in its channel.
-            Threads::One,
-            agent_factory(|runtime, components| async move {
+            threads: Threads::One,
+            factory: agent_factory(|runtime, components| async move {
                 Ok(Box::new(ExternalAgentActor::new(runtime, components).await?) as Box<dyn Actor>)
             }),
+        };
+        builder.service(
+            ServiceDecl::given(self.name())
+                .offers::<dyn ComponentFactories>(Arc::new(ExternalAgentLibrary), Reach::AGENT_SIDE)
+                .offers(Arc::new(kind), Reach::AGENT_SIDE),
         )
+    }
+}
+
+impl ComponentFactories for ExternalAgentLibrary {
+    fn register(&self, kinds: &mut LibraryComponents<'_>) -> Result<(), RegisteredTwice> {
+        // The facet it reaches its agent through, and its context.
+        external::register_all(kinds)?;
+        external_context::register(kinds)
     }
 }
 
@@ -42,7 +56,6 @@ mod tests {
     use crate::prompt::external_context::EXTERNAL_CONTEXT_KIND;
     use caelumora_agent_body::library::AgentBodyLibrary;
     use caelumora_agent_body::prompt::ContextProvider;
-    use caelumora_api::library::Library;
     use caelumora_domain::agent::PersonalityKind;
     use caelumora_domain::component::testing::make_components;
     use caelumora_domain::component::ComponentConfig;
@@ -50,11 +63,12 @@ mod tests {
     use caelumora_domain::type_map::TypeKey;
     use caelumora_kernel::kernel::Acting;
     use caelumora_kernel::testing::TestKernel;
+    use caelumora_microkernel::Plugin;
     use caelumora_security::SecurityContext;
     use std::sync::Arc;
 
     /// What every agent is given and this kind of agent.
-    fn libraries() -> Vec<Arc<dyn Library>> {
+    fn libraries() -> Vec<Arc<dyn Plugin>> {
         vec![Arc::new(AgentBodyLibrary), Arc::new(ExternalAgentLibrary)]
     }
 

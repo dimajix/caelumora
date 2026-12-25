@@ -3,7 +3,6 @@ pub mod component;
 pub(crate) mod dependent;
 pub mod error;
 pub mod kernel;
-mod library;
 pub mod lock;
 pub mod plugin;
 pub mod procedure;

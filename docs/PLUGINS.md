@@ -20,24 +20,25 @@ beneath the kernel, as the kernel builds its own (`caelumora-entity`): its `Life
 `StoredDocument` its controllers write. The program lists the plugins of the microkernel in
 `platform()`, and lists no plugin of the kernel (`caelumora_kernel::plugin::Plugin`, which only
 tests implement); `caelumora-app` lists the routes of the plugins that serve some in
-`plugin_routes()`. A program gives the stores' section to the `StorePlugin` and the configuration,
-its plugins and its libraries to the `KernelPlugin`, both plugins of the microkernel
-([ARCHITECTURE.md](ARCHITECTURE.md#the-microkernel)); the `KernelPlugin` builds the kernel and
-registers the libraries after (see [What a library is](#what-a-library-is)). The policies
-(`PoliciesPlugin`), the locks, the secrets (`SecretsPlugin`), the stores (`StorePlugin`), the users
-(`UsersPlugin`), the groups (`GroupsPlugin`), the agents (`AgentsPlugin`), the projects
+`plugin_routes()`. A program gives the stores' section to the `StorePlugin` and the configuration
+and the sections of the plugins to the `KernelPlugin`, both plugins of the microkernel of the
+platform ([ARCHITECTURE.md](ARCHITECTURE.md#the-microkernel)), and lists its libraries after them,
+as plugins of the microkernel of the agent side (see [What a library is](#what-a-library-is)). The
+policies (`PoliciesPlugin`), the locks, the secrets (`SecretsPlugin`), the stores (`StorePlugin`),
+the users (`UsersPlugin`), the groups (`GroupsPlugin`), the agents (`AgentsPlugin`), the projects
 (`ProjectsPlugin`), the session templates (`TemplatesPlugin`), the components (`ComponentsPlugin`),
 the workspaces (`WorkspacesPlugin`), the content (`ContentPlugin`), the decision (`DecisionPlugin`),
 the sub-agents (`SubAgentsPlugin`), the models (`ModelPlugin`), the artifacts (`ArtifactsPlugin`),
 the skills (`SkillsPlugin`), the notes (`NotesPlugin`) and the memory (`MemoryPlugin`) are made,
-then the kernel's services, managers and component kinds (`KernelBuilder::new`), with the backends
-the configuration names; then each plugin registers the rest of what it brings (`register`). Once
-the libraries registered too, `build` makes the kernel, and with it what goes with what the plugins
-registered: the lifecycle of channels with the dependents of channels the plugins provide
-(`dyn Dependent<Channel>`), and the `ScopedEntities` over the lifecycles of the kinds that lie in
-scopes. The kernel provides the registry of the kinds of components to the service `components`,
-which binds it for its builder, and the holders of its scopes to the services `agents`,
-`workspaces`, `artifacts` and `skills`, which bind them for their lifecycles.
+then the libraries' services, and then the kernel's services, managers and component kinds with what
+the plugins and the libraries bring (`KernelBuilder::new`), with the backends the configuration
+names; then each plugin of the kernel registers the rest of what it brings (`register`), and `build`
+makes the kernel, and with it what goes with what the plugins registered: the lifecycle of channels
+with the dependents of channels the plugins provide (`dyn Dependent<Channel>`), and the
+`ScopedEntities` over the lifecycles of the kinds that lie in scopes. The kernel provides the
+registry of the kinds of components to the service `components`, which binds it for its builder, and
+the holders of its scopes to the services `agents`, `workspaces`, `artifacts` and `skills`, which
+bind them for their lifecycles.
 
 What the kernel, a plugin or a library registers - a backend of a service, a component kind or a
 single, a service, an extension and what commits a kind of staged change, a section of the
@@ -89,9 +90,8 @@ take refused before it is called, and asks the services it is given - the polici
 *   registers its component kinds (`components()`), as `register_all` does for the kernel's;
 *   adds no texts to the prompt catalogue. The texts given to models come under a namespace of their
     own, from a file compiled in: a plugin of the microkernel offers its own (`NamespaceTexts`,
-    below), as `subagents` those of its `src/prompts.yaml`, and a library adds its own
-    (`LibraryBuilder::add_prompts`, issue 57). The agents' `agent_body` come from
-    `caelumora-agent-body/src/prompts.yaml` and `agent_internal` from
+    below), as `subagents` those of its `src/prompts.yaml`, and so does a library (issue 57). The
+    agents' `agent_body` come from `caelumora-agent-body/src/prompts.yaml` and `agent_internal` from
     `caelumora-agent-internal/src/prompts.yaml`; `skills`, `compaction`, `tool_workspace`,
     `artifacts`, `memory`, `notes`, `tool_image`, `tool_attachment`, `tool_web` and `functions` from
     a `src/prompts.yaml` of their own, and `program` from
@@ -208,38 +208,41 @@ it checks on its side, an agent's transcript - is its word, and it is reviewed a
 process of its own and reached the kernel through the API alone; what the API offers a library has
 to pass the test "would this work across a process boundary?" (see
 [ARCHITECTURE.md](ARCHITECTURE.md#principles)). A library links the kernel's API (`caelumora-api`),
-the domain and other libraries, never the kernel, `caelumora-security` or `caelumora-store`: they
-are dev-dependencies of its tests alone, which build the kernel's world - for the agents' crates
-their `testing` too, under `test-support` -, which `scripts/check-library-deps.sh` checks, run by
-the pre-commit hook. It implements `caelumora_api::library::Library` - a name for messages and
-`register` -, and the programs list it in `libraries()`, the agents' libraries first, and register
-each with `KernelBuilder::library` once their plugins registered. A library may be built with what
-only the program knows: `ProgramLibrary` of `caelumora-agent-body` with the file the program logs
-to, which a program lists only where it logs to a file (see
-[AGENT-TURN.md](AGENT-TURN.md#the-programs-log)). A library registers with a `LibraryBuilder`, a
-trait of the API the kernel implements, which offers what a library registers and nothing of the
-kernel - no store, no policy, no secret, no controller:
+the domain, the microkernel and other libraries, never the kernel, `caelumora-security` or
+`caelumora-store`: they are dev-dependencies of its tests alone, which build the kernel's world -
+for the agents' crates their `testing` too, under `test-support` -, which
+`scripts/check-library-deps.sh` checks, run by the pre-commit hook. It is a plugin of the
+microkernel of the agent side (`Plugin`, `Trust::AgentSide`): the programs list it in `libraries()`,
+the agents' libraries first, after the plugins of the platform
+(`MicrokernelBuilder::with_agent_side`). A library may be built with what only the program knows:
+`ProgramLibrary` of `caelumora-agent-body` with the file the program logs to, which a program lists
+only where it logs to a file (see [AGENT-TURN.md](AGENT-TURN.md#the-programs-log)). A service of the
+agent side reaches no interface of the platform's services, and what it provides reaches the agent
+side alone (`Reach::AGENT_SIDE`), but for the collector of an extension point that admits the agent
+side: the service `kernel`, for what follows. Nothing of the kernel is handed to it: no store, no
+policy, no secret, no controller. A library registers its services under names of its own: one named
+after it (`agent_internal`), or `<name>_library` in a crate that is also a plugin of the platform of
+that name (`skills_library`). A service provides one value of each interface, so that a library with
+two kinds of agent registers a service for each (`ScriptedAgents` of the kernel's `testing`). What
+they provide:
 
-*   its component kinds (`components()`, a `LibraryComponents`), marked as a library's;
-*   its kinds of agent (`register_agent_kind`): for a kind of personality, what builds its agents'
-    actors - an `AgentFactory`, from the agent's `ActorRuntime` and its components, which the kernel
-    built (`agent_factory`) -, which facets their components are asked for and on which defaults
-    they are built, and in how many threads of a channel they take part (`Threads`). Kinds of agent
-    are the agent side's: a plugin registers none. Each kind's library registers its kind
-    (`InternalAgentLibrary`, `ExternalAgentLibrary`); a program without them runs no agent. A kind
-    registered again is refused, not replaced;
-*   its texts (`add_prompts`), under a namespace of its own, as a plugin adds its - and nothing else
-    of the catalogue: its variants are the configuration's;
-*   its section of the configuration (`config::<C>(name)`, over `section`), under `libraries`;
-*   a service of its own to its own kinds (`provide`, over `provide_erased`), which decides nothing
-    of the kernel's.
+*   its component kinds (`dyn ComponentFactories`), registered as a library's;
+*   its kinds of agent (`AgentKind`): for a kind of personality, what builds its agents' actors - an
+    `AgentFactory`, from the agent's `ActorRuntime` and its components, which the kernel built
+    (`agent_factory`) -, which facets their components are asked for and on which defaults they are
+    built, and in how many threads of a channel they take part (`Threads`). Kinds of agent are the
+    agent side's: the kernel collects them of the libraries alone. Each kind's library brings its
+    kind (`InternalAgentLibrary`, `ExternalAgentLibrary`); a program without them runs no agent. A
+    kind brought again is refused, not replaced;
+*   its texts (`NamespaceTexts`), under a namespace of its own, as a plugin of the platform brings
+    its - and nothing else of the catalogue: its variants are the configuration's;
+*   a service of its own to its own kinds (`Services`), which decides nothing of the kernel's. No
+    library offers one today (issue 525); a library whose kinds share a service of their own need
+    not become a plugin of the platform for it.
 
-No library uses the last two today (issue 525). They are kept as a library's counterpart of a
-plugin's section and service, so that a library whose kinds share a setting or a service of their
-own need not become a plugin for it.
-
-The typed calls (`config`, `provide`) lie on `dyn LibraryBuilder`, the trait's erased ones beside
-them (`section`, `provide_erased`), as `WorkRuntime::reader` lies over `reader_of`.
+A library's section of the configuration lies under `libraries`, by its name, claimed in the program
+as it makes the library (`Sections::of_libraries`), as a plugin of the microkernel claims its own.
+No library claims one today, so a section written there is refused as the program starts.
 
 The kernel is not built where a kind of a library provides a facet the kernel builds in its own
 name, a moderator of a channel or a command of a session, or uses a service that is neither a

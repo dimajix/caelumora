@@ -27,7 +27,6 @@ use caelumora_agent_external::library::ExternalAgentLibrary;
 use caelumora_agent_internal::library::InternalAgentLibrary;
 use caelumora_agents::plugin::AgentsPlugin;
 use caelumora_api::component::Params;
-use caelumora_api::library::Library;
 use caelumora_artifacts::library::ArtifactsLibrary;
 use caelumora_artifacts::plugin::ArtifactsPlugin;
 use caelumora_compaction::library::CompactionLibrary;
@@ -227,8 +226,8 @@ fn platform(sections: &mut Sections) -> Result<Vec<Arc<dyn microkernel::Plugin>>
 
 /// The libraries the terminal builds its kernel with, of the agent side: first the essential ones,
 /// the agents', the last telling the agents where `log` lies, if it is a file.
-fn libraries(log: LogTarget) -> Vec<Arc<dyn Library>> {
-    let mut libraries: Vec<Arc<dyn Library>> = vec![
+fn libraries(log: LogTarget) -> Vec<Arc<dyn microkernel::Plugin>> {
+    let mut libraries: Vec<Arc<dyn microkernel::Plugin>> = vec![
         Arc::new(AgentBodyLibrary),
         Arc::new(InternalAgentLibrary),
         Arc::new(ExternalAgentLibrary),
@@ -256,8 +255,8 @@ fn libraries(log: LogTarget) -> Vec<Arc<dyn Library>> {
 /// told where `log` lies (`libraries`): built, its stores opened and its seed loaded.
 ///
 /// # Errors
-/// If a plugin of the microkernel cannot read its section of `config`; as
-/// `MicrokernelBuilder::build` and `WiredMicrokernel::open`.
+/// If `config` has a section of a library, which none claims, or a plugin of the microkernel
+/// cannot read its section; as `MicrokernelBuilder::build` and `WiredMicrokernel::open`.
 async fn kernel_of(config: &AppConfig, log: LogTarget) -> Result<Arc<Kernel>> {
     let policies = PoliciesPlugin::new(config);
     let secrets = SecretsPlugin::new(config.secrets.clone());
@@ -265,9 +264,11 @@ async fn kernel_of(config: &AppConfig, log: LogTarget) -> Result<Arc<Kernel>> {
     let workspaces = WorkspacesPlugin::new(config.workspaces.clone());
     let content = ContentPlugin::new(config.content.clone());
     let stores = StorePlugin::new(config.persistence.clone());
+    // A library claims its section as the program makes it; none does, so one written is refused.
+    Sections::of_libraries(config).require_all_claimed()?;
     let mut sections = Sections::of_plugins(config);
     let platform = platform(&mut sections)?;
-    let plugin = KernelPlugin::new(config.clone(), sections, Vec::new(), libraries(log));
+    let plugin = KernelPlugin::new(config.clone(), sections, Vec::new());
     let events: Arc<dyn microkernel::Plugin> = Arc::new(EventsPlugin);
     let kernel: Vec<Arc<dyn microkernel::Plugin>> = vec![
         Arc::new(policies),
@@ -284,7 +285,8 @@ async fn kernel_of(config: &AppConfig, log: LogTarget) -> Result<Arc<Kernel>> {
         Arc::new(plugin),
     ];
     let microkernel = MicrokernelBuilder::new().with_platform([events]).with_platform(platform);
-    let wired = microkernel.with_platform(kernel).build()?;
+    let microkernel = microkernel.with_platform(kernel).with_agent_side(libraries(log));
+    let wired = microkernel.build()?;
     let terminal = FrontendDecl::new("terminal", |wiring| wiring.get::<Kernel>());
     Ok(wired.open().await?.frontend(terminal.uses::<Kernel>())?)
 }

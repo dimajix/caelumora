@@ -184,14 +184,13 @@ impl Extensions {
         self.bindings.insert(TypeKey::of::<T>(), (face, binding(bind)), origin)
     }
 
-    /// Binds what each of `collected` brings, each as the plugin it names, in their order: its
-    /// readers and writers, then what its writers commit.
+    /// Binds what each of `collected` brings, each as whom it names, in their order: its readers
+    /// and writers, then what its writers commit.
     ///
     /// # Errors
     /// As `insert` and `committing`.
-    pub fn collect(&mut self, collected: &[(&'static str, Arc<WorkExtensions>)]) -> Result<()> {
-        for (plugin, brought) in collected {
-            let origin = Origin::Plugin(plugin);
+    pub fn collect(&mut self, collected: &[(Origin, Arc<WorkExtensions>)]) -> Result<()> {
+        for &(origin, ref brought) in collected {
             for (key, face, binding) in &brought.bindings {
                 self.bindings.insert(*key, (*face, Arc::clone(binding)), origin)?;
             }
@@ -294,8 +293,10 @@ mod tests {
             .commits::<Said, dyn Saying>();
         let again = WorkExtensions::new().commits::<Said, dyn Saying>();
         let mut extensions = Extensions::default();
-        extensions.collect(&[("first", Arc::new(first))]).expect("its writer bound");
-        let refused = extensions.collect(&[("again", Arc::new(again))]);
+        extensions
+            .collect(&[(Origin::Plugin("first"), Arc::new(first))])
+            .expect("its writer bound");
+        let refused = extensions.collect(&[(Origin::Plugin("again"), Arc::new(again))]);
         let refused = refused.expect_err("committed already");
         assert_eq!(
             format!("{refused}"),
@@ -310,7 +311,8 @@ mod tests {
     fn what_a_plugin_of_the_platform_brings_is_bound_as_its_own() {
         let says = || async { Some(Arc::new(Says) as Arc<dyn Saying>) };
         let unbound = WorkExtensions::new().commits::<Said, dyn Saying>();
-        let unbound = Extensions::default().collect(&[("first", Arc::new(unbound))]);
+        let unbound =
+            Extensions::default().collect(&[(Origin::Plugin("first"), Arc::new(unbound))]);
         let unbound = unbound.expect_err("no writer brought");
         assert!(format!("{unbound}").starts_with("No writer"), "{unbound}");
         let brought = WorkExtensions::new()
@@ -319,13 +321,16 @@ mod tests {
             .reader::<dyn Ledger, _, _>(|_| async { None });
         let brought = Arc::new(brought);
         let mut extensions = Extensions::default();
-        extensions.collect(&[("first", Arc::clone(&brought))]).expect("its writer brought first");
+        extensions
+            .collect(&[(Origin::Plugin("first"), Arc::clone(&brought))])
+            .expect("its writer brought first");
         let (saying, ledger) = (TypeKey::of::<dyn Saying>(), TypeKey::of::<dyn Ledger>());
         assert!(extensions.binds(Face::Writer, saying), "a writer bound as a writer");
         assert!(!extensions.binds(Face::Reader, saying), "and not as a reader");
         assert!(extensions.binds(Face::Reader, ledger), "a reader bound as a reader");
         assert!(!extensions.binds(Face::Writer, ledger), "and not as a writer");
-        let refused = extensions.collect(&[("again", brought)]).expect_err("bound already");
+        let refused =
+            extensions.collect(&[(Origin::Plugin("again"), brought)]).expect_err("bound already");
         assert_eq!(
             format!("{refused}"),
             "The extension Saying is registered by the plugin first and again by the plugin again"

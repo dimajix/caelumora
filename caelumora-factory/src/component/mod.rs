@@ -448,8 +448,8 @@ pub trait ComponentKinds {
     ) -> Result<(), RegisteredTwice>;
 }
 
-/// The component kinds a plugin of the platform brings, each with its factory: what it provides to
-/// the service that collects them, which registers them (`ComponentRegistry::collect`).
+/// The component kinds a plugin of the platform or a library brings, each with its factory: what it
+/// provides to the service that collects them, which registers them (`ComponentRegistry::collect`).
 pub trait ComponentFactories: Send + Sync {
     /// Registers each with `kinds`.
     ///
@@ -459,8 +459,8 @@ pub trait ComponentFactories: Send + Sync {
 }
 
 /// The component kinds a library or a plugin of the platform registers, typed over the registration
-/// of the registry (`ComponentKinds`): a library is handed it, never the registry
-/// (`LibraryBuilder::components`), and so is a plugin of the platform for its `ComponentFactories`.
+/// of the registry (`ComponentKinds`): what either is handed for its `ComponentFactories`, never
+/// the registry.
 pub struct LibraryComponents<'a> {
     kinds: Box<dyn ComponentKinds + 'a>,
 }

@@ -8,8 +8,8 @@ use crate::seed::SeedSection;
 use anyhow::Result;
 use async_trait::async_trait;
 use caelumora_agents::AgentManager;
+use caelumora_api::actor::AgentKind;
 use caelumora_api::component::Services;
-use caelumora_api::library::Library;
 use caelumora_components::ComponentBuilder;
 use caelumora_content::ContentStorage;
 use caelumora_domain::agent::{Agent, Personality};
@@ -49,6 +49,10 @@ const KERNEL: &str = "kernel";
 /// The name of the service of the locks.
 const LOCKS: &str = "locks";
 
+/// The trusts of the providers of the component kinds, the services and the texts the kernel
+/// collects: the platform and the agent side.
+const BOTH_SIDES: &[Trust] = &[Trust::Platform, Trust::AgentSide];
+
 /// The service `kernel` with those it is made of, as a configuration describes them.
 ///
 /// | Service | Provides | Opens |
@@ -75,20 +79,18 @@ struct Composition {
     config: AppConfig,
     plugin_sections: Sections,
     plugins: Vec<Arc<dyn Plugin>>,
-    libraries: Vec<Arc<dyn Library>>,
 }
 
 impl KernelPlugin {
-    /// The plugin of the kernel `config` describes, with the kernel's `plugins` and `libraries`,
-    /// which claim their sections of `plugin_sections`: the sections of the plugins of `config`
-    /// as the plugins of the microkernel left them, having claimed theirs.
+    /// The plugin of the kernel `config` describes, with the kernel's `plugins`, which claim their
+    /// sections of `plugin_sections`: the sections of the plugins of `config` as the plugins of the
+    /// microkernel left them, having claimed theirs.
     pub fn new(
         config: AppConfig,
         plugin_sections: Sections,
         plugins: Vec<Arc<dyn Plugin>>,
-        libraries: Vec<Arc<dyn Library>>,
     ) -> Self {
-        let composition = Composition { config, plugin_sections, plugins, libraries };
+        let composition = Composition { config, plugin_sections, plugins };
         Self { composition: Arc::new(composition) }
     }
 }
@@ -123,7 +125,7 @@ pub(crate) fn locks(config: &AppConfig) -> ServiceDecl {
         let executor = Arc::new(ProcedureExecutor::new(Arc::clone(&leases)));
         Ok(Provided::new().with(executor).with(leases))
     })
-    .collects::<dyn BackendFactories<dyn SessionLocks>>()
+    .collects::<dyn BackendFactories<dyn SessionLocks>>(&[Trust::Platform])
     .provides::<ProcedureExecutor>(Reach::SERVICES)
     .provides::<SessionLeases>(Reach::SERVICES)
 }
@@ -168,8 +170,9 @@ fn kernel(composition: &Arc<Composition>) -> ServiceDecl {
 
 /// The service `kernel`, made by `factory`, with what it uses, collects and provides: the services
 /// the kernel is made of, the backends of what it serves, the component kinds, the services, the
-/// texts, the extensions of the work, the kinds held in scopes, the sections of the seed and the
-/// dependents of channels the plugins of the microkernel bring, what its builder provides to the
+/// texts the plugins of the platform and the libraries bring, the kinds of agent the libraries
+/// bring, the extensions of the work, the kinds held in scopes, the sections of the seed and the
+/// dependents of channels the plugins of the platform bring, what its builder provides to the
 /// services beside the kernel (`KernelBuilder::scope_holders`), and the registry of the kinds of
 /// components, which the kernel provides once it is built.
 pub(crate) fn kernel_service(
@@ -196,29 +199,27 @@ pub(crate) fn kernel_service(
         .uses::<ProcedureExecutor>()
         .uses::<SessionLeases>()
         .uses::<NamedBackends<dyn ContentStorage>>()
-        .collects::<dyn BackendFactories<dyn StoreDirectories>>()
-        .collects::<dyn ComponentFactories>()
-        .collects::<Services>()
-        .collects::<NamespaceTexts>()
-        .collects::<WorkExtensions>()
-        .collects::<dyn HeldKind>()
-        .collects::<dyn SeedSection>()
-        .collects::<dyn Dependent<Channel>>()
+        .collects::<dyn BackendFactories<dyn StoreDirectories>>(&[Trust::Platform])
+        .collects::<dyn ComponentFactories>(BOTH_SIDES)
+        .collects::<Services>(BOTH_SIDES)
+        .collects::<NamespaceTexts>(BOTH_SIDES)
+        .collects::<AgentKind>(&[Trust::AgentSide])
+        .collects::<WorkExtensions>(&[Trust::Platform])
+        .collects::<dyn HeldKind>(&[Trust::Platform])
+        .collects::<dyn SeedSection>(&[Trust::Platform])
+        .collects::<dyn Dependent<Channel>>(&[Trust::Platform])
         .provides::<dyn ScopeHolders>(Reach::SERVICES)
         .provides::<ComponentRegistry>(Reach::SERVICES)
 }
 
 impl Composition {
-    /// Registers the plugins, then the libraries, with `builder`.
+    /// Registers the plugins with `builder`.
     ///
     /// # Errors
-    /// As `KernelBuilder::plugin` and `library`.
+    /// As `KernelBuilder::plugin`.
     fn register(&self, builder: &mut KernelBuilder) -> Result<()> {
         for plugin in &self.plugins {
             builder.plugin(plugin.as_ref())?;
-        }
-        for library in &self.libraries {
-            builder.library(library.as_ref())?;
         }
         Ok(())
     }
@@ -361,7 +362,7 @@ mod tests {
         let content = Arc::new(ContentPlugin::new(config.content.clone()));
         let stores = Arc::new(StorePlugin::new(config.persistence.clone()));
         let sections = Sections::of_plugins(&config);
-        let plugin = Arc::new(KernelPlugin::new(config, sections, vec![], vec![]));
+        let plugin = Arc::new(KernelPlugin::new(config, sections, vec![]));
         let noted = Arc::clone(&log);
         let noting = Arc::new(BackendPlugin::<dyn PersistenceBackend>::new(
             "noting",
@@ -421,6 +422,18 @@ mod tests {
         assert!(message.contains("nowhere"), "{message}");
     }
 
+    /// A section of a library none claims is refused by its name, as the programs refuse it.
+    #[tokio::test]
+    async fn a_section_of_a_library_none_claims_is_refused() {
+        let config = AppConfig::from_yaml("libraries:\n  x: {}\n").unwrap();
+        let refused = kernel_of(config, Vec::new(), |_| Vec::new()).await.map(drop).unwrap_err();
+        assert_eq!(
+            format!("{refused:#}"),
+            "The configuration has a section 'libraries.x' that no library claims",
+            "{refused:#}"
+        );
+    }
+
     /// The service `locks` leases the sessions the procedures lock by the backend made beside the
     /// entity store, and the kernel's sessions share its leases: a session a procedure holds is
     /// leased here once, not refused as held elsewhere.
@@ -446,7 +459,7 @@ mod tests {
             Arc::new(ContentPlugin::new(config.content.clone())),
             Arc::new(StorePlugin::over(stores)),
             Arc::<SharedStore>::clone(&shared),
-            Arc::new(KernelPlugin::new(config, sections, Vec::new(), Vec::new())),
+            Arc::new(KernelPlugin::new(config, sections, Vec::new())),
         ];
         let wired = MicrokernelBuilder::new().with_platform(platform).build().unwrap();
         let frontend = FrontendDecl::new("test", |wiring| wiring.get::<Kernel>());

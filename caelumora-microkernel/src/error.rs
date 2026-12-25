@@ -9,6 +9,13 @@ pub enum WiringError {
     /// The reach of the interface does not admit the client.
     #[error("{client}, a {role:?} trusted as {trust:?}, may not reach {interface}")]
     Unreachable { client: String, interface: &'static str, trust: Trust, role: Role },
+    /// The collector of an extension point does not admit providers of the provider's trust.
+    #[error("{collector} does not admit {provider}, trusted as {trust:?}, to provide {interface}")]
+    NotAdmitted { provider: String, trust: Trust, interface: &'static str, collector: String },
+    /// A service provides an interface to clients of another trust than its own, which the agent
+    /// side may not.
+    #[error("{service}, trusted as {trust:?}, provides {interface} beyond its side")]
+    ReachesBeyond { service: String, trust: Trust, interface: &'static str },
     /// The client asked for an interface it did not declare it uses.
     #[error("{client} did not declare that it uses {interface}")]
     Undeclared { client: String, interface: &'static str },

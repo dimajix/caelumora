@@ -2,11 +2,11 @@
 //! kept as templates apart from the code that fills them in, so that a text can be tuned without a
 //! change of code.
 //!
-//! Every crate and plugin brings the texts it writes, a file of its own compiled in
-//! (`include_str!`) and added under its namespace when it registers its components, or provided as
-//! `NamespaceTexts` by a plugin of the microkernel: `agents.channel_mentions` is the text
-//! `channel_mentions` of the agents. The catalogue is a service of the kernel
-//! (`KernelBuilder::prompts`); whoever writes for a model gets it when it is made and keeps it.
+//! Every crate brings the texts it writes, a file of its own compiled in (`include_str!`), under
+//! its namespace: the kernel adds its own, and a plugin of the microkernel or a library provides
+//! its as `NamespaceTexts`, which the kernel collects: `agents.channel_mentions` is the text
+//! `channel_mentions` of the agents. The catalogue is a service of the kernel; whoever writes for a
+//! model gets it when it is made and keeps it.
 //!
 //! A text is a whole part - the roster with its participants, the notes with
 //! their sections -, a template of `minijinja` (Jinja2) that may branch and
@@ -28,6 +28,7 @@ use crate::config::parse_yaml;
 use crate::intern::intern;
 use crate::value::identifier::Identifier;
 use caelumora_factory::component::ComponentError;
+use caelumora_factory::Origin;
 use minijinja::syntax::SyntaxConfig;
 use minijinja::value::Serde;
 use minijinja::{AutoEscape, Environment, UndefinedBehavior};
@@ -198,18 +199,18 @@ impl PromptCatalogue {
         Ok(())
     }
 
-    /// Adds the texts each of `collected` brings, in their order.
+    /// Adds the texts each of `collected` brings, each with who brought it, in their order.
     ///
     /// # Errors
-    /// `PromptError::Brought`, naming the plugin of the first that cannot be added, for what `add`
+    /// `PromptError::Brought`, naming who brought the first that cannot be added, for what `add`
     /// fails with.
     pub fn collect(
         &mut self,
-        collected: &[(&str, Arc<NamespaceTexts>)],
+        collected: &[(Origin, Arc<NamespaceTexts>)],
     ) -> Result<(), PromptError> {
-        for (plugin, texts) in collected {
+        for (origin, texts) in collected {
             self.add(texts.namespace, texts.yaml).map_err(|cause| PromptError::Brought {
-                plugin: (*plugin).to_string(),
+                origin: *origin,
                 cause: Box::new(cause),
             })?;
         }
@@ -415,9 +416,9 @@ pub enum PromptError {
     Unreadable { namespace: String, cause: String },
     #[error("the texts of '{0}' are added twice")]
     NamespaceTaken(String),
-    #[error("the texts the plugin {plugin} brings cannot be added")]
+    #[error("the texts {origin} brings cannot be added")]
     Brought {
-        plugin: String,
+        origin: Origin,
         #[source]
         cause: Box<PromptError>,
     },
@@ -471,14 +472,14 @@ pub(crate) mod testing {
 mod tests {
     use super::*;
 
-    /// What plugins bring is added in their order, each under its namespace, and a namespace one
-    /// brings again is refused.
+    /// What plugins and libraries bring is added in their order, each under its namespace, and a
+    /// namespace one brings again is refused.
     #[test]
     fn the_texts_plugins_bring_are_collected() {
         let mut catalogue = PromptCatalogue::new();
         let brought = [
-            ("first", Arc::new(NamespaceTexts::new("agents", "said: x\n"))),
-            ("second", Arc::new(NamespaceTexts::new("skills", "said: y\n"))),
+            (Origin::Plugin("first"), Arc::new(NamespaceTexts::new("agents", "said: x\n"))),
+            (Origin::Library("second"), Arc::new(NamespaceTexts::new("skills", "said: y\n"))),
         ];
         catalogue.collect(&brought).expect("each under a namespace of its own");
         assert_eq!(catalogue.render("agents.said", ()).unwrap(), "x", "the first's");
@@ -486,8 +487,8 @@ mod tests {
         let again = catalogue.collect(&brought[1..]).expect_err("brought again");
         assert_eq!(
             again.to_string(),
-            "the texts the plugin second brings cannot be added",
-            "the plugin named"
+            "the texts the library second brings cannot be added",
+            "who brought them named"
         );
         let PromptError::Brought { cause, .. } = again else { unreachable!("brought") };
         assert!(

@@ -395,7 +395,6 @@ checksum = "776dfebd015e2d8732c684a2c71003674ccb49457b539b9e82151ba38e96dd7c"
 name = "caelumora-a2a"
 version = "0.1.0"
 dependencies = [
- "anyhow",
  "arc-swap",
  "async-stream",
  "async-trait",
@@ -405,6 +404,7 @@ dependencies = [
  "caelumora-api",
  "caelumora-commons",
  "caelumora-domain",
+ "caelumora-microkernel",
  "caelumora-secrets",
  "caelumora-security",
  "futures",
@@ -428,6 +428,7 @@ dependencies = [
  "caelumora-commons",
  "caelumora-domain",
  "caelumora-kernel",
+ "caelumora-microkernel",
  "caelumora-security",
  "caelumora-store",
  "chrono",
@@ -452,6 +453,7 @@ dependencies = [
  "caelumora-commons",
  "caelumora-domain",
  "caelumora-kernel",
+ "caelumora-microkernel",
  "caelumora-secrets",
  "caelumora-security",
  "caelumora-store",
@@ -476,6 +478,7 @@ dependencies = [
  "caelumora-domain",
  "caelumora-functions",
  "caelumora-kernel",
+ "caelumora-microkernel",
  "caelumora-projects",
  "caelumora-security",
  "caelumora-store",
@@ -598,7 +601,6 @@ dependencies = [
 name = "caelumora-artifacts"
 version = "0.1.0"
 dependencies = [
- "anyhow",
  "async-trait",
  "axum",
  "bytes",
@@ -646,13 +648,13 @@ dependencies = [
 name = "caelumora-compaction"
 version = "0.1.0"
 dependencies = [
- "anyhow",
  "async-trait",
  "caelumora-agent-body",
  "caelumora-agent-internal",
  "caelumora-api",
  "caelumora-domain",
  "caelumora-kernel",
+ "caelumora-microkernel",
  "chrono",
  "futures",
  "serde",
@@ -799,11 +801,11 @@ dependencies = [
 name = "caelumora-functions"
 version = "0.1.0"
 dependencies = [
- "anyhow",
  "async-trait",
  "caelumora-api",
  "caelumora-domain",
  "caelumora-kernel",
+ "caelumora-microkernel",
  "nanoexpr",
  "serde",
  "serde_json",
@@ -904,7 +906,6 @@ dependencies = [
 name = "caelumora-memory"
 version = "0.1.0"
 dependencies = [
- "anyhow",
  "async-trait",
  "caelumora-agent-body",
  "caelumora-agent-internal",
@@ -1347,7 +1348,6 @@ dependencies = [
 name = "caelumora-tool-attachment"
 version = "0.1.0"
 dependencies = [
- "anyhow",
  "async-trait",
  "bytes",
  "caelumora-agent-body",
@@ -1355,6 +1355,7 @@ dependencies = [
  "caelumora-api",
  "caelumora-domain",
  "caelumora-kernel",
+ "caelumora-microkernel",
  "caelumora-workspaces",
  "futures",
  "serde",
@@ -1366,7 +1367,6 @@ dependencies = [
 name = "caelumora-tool-image"
 version = "0.1.0"
 dependencies = [
- "anyhow",
  "async-trait",
  "bytes",
  "caelumora-agent-body",
@@ -1374,6 +1374,7 @@ dependencies = [
  "caelumora-api",
  "caelumora-domain",
  "caelumora-kernel",
+ "caelumora-microkernel",
  "rand",
  "serde",
  "serde_json",
@@ -1384,7 +1385,6 @@ dependencies = [
 name = "caelumora-tool-mcp"
 version = "0.1.0"
 dependencies = [
- "anyhow",
  "async-trait",
  "axum",
  "caelumora-agent-body",
@@ -1392,6 +1392,7 @@ dependencies = [
  "caelumora-api",
  "caelumora-domain",
  "caelumora-kernel",
+ "caelumora-microkernel",
  "caelumora-security",
  "caelumora-store",
  "chrono",
@@ -1407,7 +1408,6 @@ dependencies = [
 name = "caelumora-tool-openapi"
 version = "0.1.0"
 dependencies = [
- "anyhow",
  "async-trait",
  "axum",
  "caelumora-agent-body",
@@ -1415,6 +1415,7 @@ dependencies = [
  "caelumora-api",
  "caelumora-domain",
  "caelumora-kernel",
+ "caelumora-microkernel",
  "caelumora-secrets",
  "caelumora-security",
  "caelumora-store",
@@ -1430,7 +1431,6 @@ dependencies = [
 name = "caelumora-tool-web"
 version = "0.1.0"
 dependencies = [
- "anyhow",
  "async-trait",
  "axum",
  "caelumora-agent-body",
@@ -1438,6 +1438,7 @@ dependencies = [
  "caelumora-api",
  "caelumora-domain",
  "caelumora-kernel",
+ "caelumora-microkernel",
  "caelumora-secrets",
  "caelumora-security",
  "caelumora-tool-attachment",
@@ -1456,7 +1457,6 @@ dependencies = [
 name = "caelumora-tool-workspace"
 version = "0.1.0"
 dependencies = [
- "anyhow",
  "async-trait",
  "bytes",
  "caelumora-agent-body",
@@ -1465,6 +1465,7 @@ dependencies = [
  "caelumora-compaction",
  "caelumora-domain",
  "caelumora-kernel",
+ "caelumora-microkernel",
  "caelumora-security",
  "caelumora-store",
  "caelumora-workspaces",

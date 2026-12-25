@@ -144,8 +144,7 @@ is in [ARCHITECTURE.md](ARCHITECTURE.md#crates). A file whose line is empty has 
 | `caelumora-api/src/error.rs` | The errors the kernel's calls answer a library in, beside those of their own module, and how the API's errors are judged: what a person is told of them. |
 | `caelumora-api/src/function.rs` | Operations that need no host (issue 645): neither an agent's turn nor the kernel (`Function`), what a call of one fails with (`FunctionError`), and the facet of a component that gives them (`FunctionProvider`, `FixedFunctions`). |
 | `caelumora-api/src/image.rs` | What an agent is given of an image model (issue 525): the facet `ImageModelClient`, through which it asks one of the image models the platform offers, with what it asks (`ImageRequest`) and what it is given (`Image`). |
-| `caelumora-api/src/lib.rs` | The kernel's API (issue 516): what a library is given and declares - the interface of the agent side -, and nothing that decides. |
-| `caelumora-api/src/library.rs` | Libraries (issue 516): the crates of the agent side - what runs an agent or brings components for its facets -, joined to the kernel when it is built, but trusted for its honesty alone (issue 656): the kernel enforces what concerns its resources, and what a library states is its word. |
+| `caelumora-api/src/lib.rs` | The kernel's API: the interface of the agent side, what a library is given and brings, and nothing that decides. |
 | `caelumora-api/src/logging.rs` | The spans an envelope is handled in and an agent works in, opened by the channel and the agents. |
 | `caelumora-api/src/model.rs` | What an agent is given of the models the platform offers (issues 130, 520, 525): the facet of its language model, `LanguageModelClient`, through which it asks it, the profile by which its context is written for that model (`ModelProfileProvider`), and the errors of a call of any model (`ModelError`) - an image model's facet is `image`'s. |
 | `caelumora-api/src/operation.rs` | What an operation is, whoever invokes it and wherever it runs (issues 583, 645): what it says of itself (`Operation`), how it is described by the texts of the prompt catalogue (`described`, `tool_text`), and how its arguments are read (`arguments`). |
@@ -436,7 +435,6 @@ is in [ARCHITECTURE.md](ARCHITECTURE.md#crates). A file whose line is empty has 
 | `caelumora-kernel/src/kernel/plugin.rs` | How the kernel is joined to a program: as services of the microkernel. |
 | `caelumora-kernel/src/kernel/work.rs` | `AgentWork`: the kernel's implementation of a piece of work of an agent as the agent side is given it (`caelumora_api::runtime::WorkRuntime`, issue 644). |
 | `caelumora-kernel/src/lib.rs` |  |
-| `caelumora-kernel/src/library.rs` | How the kernel serves a library's registration (`caelumora_api::library`, issue 516): the part of the `KernelBuilder` a library may use. |
 | `caelumora-kernel/src/lock/mod.rs` | `KernelExecutor`: the lock service's executor bound to the kernel, which the kernel's procedures are carried out in. |
 | `caelumora-kernel/src/lock/testing.rs` | What the tests of procedures share: a procedure that holds a key until it is let go, against which a test sees which keys another procedure locks, and how - or keeps one waiting, as a plugin's test keeps its procedure. |
 | `caelumora-kernel/src/plugin.rs` | Plugins: subjects joined to the kernel as crates linked into the program, not loaded at run time. |

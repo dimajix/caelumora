@@ -2,20 +2,31 @@
 //! alone.
 
 use crate::component;
-use anyhow::Result;
-use caelumora_api::library::{Library, LibraryBuilder};
+use caelumora_api::component::{ComponentFactories, LibraryComponents};
+use caelumora_api::error::RegisteredTwice;
+use caelumora_microkernel::{Plugin, PluginBuilder, Reach, ServiceDecl, WiringError};
+use std::sync::Arc;
 
 /// The tools of MCP servers, as a library.
 #[derive(Debug, Default)]
 pub struct McpToolLibrary;
 
-impl Library for McpToolLibrary {
+impl Plugin for McpToolLibrary {
     fn name(&self) -> &'static str {
         "tool_mcp"
     }
 
-    fn register(&self, library: &mut dyn LibraryBuilder) -> Result<()> {
-        component::register(&mut library.components())?;
-        Ok(())
+    /// Registers the service `tool_mcp`, which brings its kind.
+    fn register(&self, builder: &mut PluginBuilder<'_>) -> Result<(), WiringError> {
+        builder.service(
+            ServiceDecl::given(self.name())
+                .offers::<dyn ComponentFactories>(Arc::new(McpToolLibrary), Reach::AGENT_SIDE),
+        )
+    }
+}
+
+impl ComponentFactories for McpToolLibrary {
+    fn register(&self, kinds: &mut LibraryComponents<'_>) -> Result<(), RegisteredTwice> {
+        component::register(kinds)
     }
 }

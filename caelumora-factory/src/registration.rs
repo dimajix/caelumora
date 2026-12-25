@@ -25,7 +25,7 @@ pub enum Origin {
 }
 
 impl Origin {
-    /// Whether a library registered it (`Library`).
+    /// Whether a library brought it (`Library`): a plugin of the microkernel of the agent side.
     pub fn is_library(self) -> bool {
         matches!(self, Self::Library(_))
     }

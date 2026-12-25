@@ -33,7 +33,7 @@ sentence each, are in [MODULES.md](MODULES.md).
 | `caelumora-workspaces` | The workspaces, the places where files lie and processes run, as entities: the `WorkspaceManager`, which makes, deletes, restores and purges them each with its place, their controllers (`WorkspaceController`), and their storages (`WorkspaceStorage`) with the backends `local` and `directory`; the service `workspaces`, which makes their manager over their lifecycle and the storages the configuration names, and binds the holders of scopes from the kernel (`WorkspacesPlugin`). How sessions use them, and the reaper of their processes, are the kernel's. See [WORKSPACE.md](WORKSPACE.md). |
 | `caelumora-content` | Where binary content lies: the storages of content (`ContentStorage`), which keep bytes under keys and ask nothing, with the backend `local` (`LocalContentStorage`); the service `content`, which makes the storages the configuration names over the backends the plugins bring (`ContentPlugin`). See [STORAGE.md](STORAGE.md#content). |
 | `caelumora-kernel` | Where everything runs, [by subject](#the-kernels-modules): sessions with their channels and the actors in them, how they use workspaces, the procedures of projects, and beneath them the registry of the components' kinds and the binding of the procedures to the kernel. Its centre is the `Kernel`, built once by the `KernelBuilder`. |
-| `caelumora-api` | What a library is given and declares: `ActorRuntime`, `WorkRuntime`, the readers, the components, `LibraryBuilder`, the facets of the models, and the errors they answer in. It depends on the domain and the factory alone. |
+| `caelumora-api` | What a library is given and brings: `ActorRuntime`, `WorkRuntime`, the readers, the components, the kinds of agent (`AgentKind`), the facets of the models, and the errors they answer in. It depends on the domain and the factory alone. |
 | `caelumora-agent-body` | What every agent is in a channel, of either kind: its body, how it takes in what it hears, the one owner of its state in a channel (`AgentChannel`), the facets of its prompt and its message stages, and the prompt parts any agent may be given. Its library (`AgentBodyLibrary`) and those of the kinds are essential; without them the program is a chat between users. |
 | `caelumora-agent-internal` | The kind of agent whose model runs here: its actor, the turn, its tools and activities, and the built-in components only it is given (`InternalAgentLibrary`). |
 | `caelumora-agent-external` | The kind of agent that runs elsewhere: its actor and the facet it reaches its agent through (`ExternalAgentLibrary`). |
@@ -67,23 +67,23 @@ subjects and is called by none. `kernel` builds it all and is what the rest is r
 
 ## The microkernel
 
-A program starts by the **microkernel**: it lists its plugins of the microkernel, each of which
-registers **services**. A service declares the interfaces it provides, each with the **reach** of
-the clients it may be handed to (a role, `Service` or `Frontend`, and the trust its code is given),
-and those it uses. An interface a service **collects** is an extension point: any number of services
-provide it, and it is handed to that service alone, its collector (`Wiring::collected`). Every other
-interface has one provider and is handed to any number of services and frontends, as its reach
-admits. One a service **binds** is handed to it as a `Binding`, bound once the provider is made,
-which may be made of the service: the one cycle between services there may be, declared. Any number
-of services may bind one interface. The crate of an interface implements it for its binding,
-answering while it is unbound, before its provider is made, so that nothing is granted or left
-behind (`caelumora-security`'s memberships, `caelumora-entity`'s holders of scopes). `build` refuses
-a use or a binding no service provides, one whose reach does not admit its client, an extension
-point another service uses, collects or binds too, and services that use each other, before any is
-made; then it makes each after those it uses and the providers of what it collects, without waiting,
-and refuses a factory that asks for what it did not declare. `open` opens what the services open
-(`Opens`), in the same order, and only the running `Microkernel` builds a **frontend**, which
-declares what it uses as a service does.
+A program starts by the **microkernel**: it lists its plugins, of the platform or of the agent side,
+each of which registers **services**. A service declares the interfaces it provides, each with the
+**reach** of the clients it may be handed to (a role, `Service` or `Frontend`, and the trust its
+code is given), and those it uses. An interface a service **collects** is an extension point: any
+number of services its collector admits provide it, and it is handed to that service alone
+(`Wiring::collected`). Every other interface has one provider and is handed to any number of
+services and frontends, as its reach admits. One a service **binds** is handed to it as a `Binding`,
+bound once the provider is made, which may be made of the service: the one cycle between services
+there may be. Any number of services may bind one interface. The crate of an interface implements it
+for its binding, answering while it is unbound, before its provider is made, so that nothing is
+granted or left behind (the memberships, the holders of scopes). `build` refuses a reach of the
+agent side beyond it, a use or a binding no service provides or whose reach does not admit its
+client, a provider its collector does not admit, an extension point another service uses, collects
+or binds too, and services that use each other, before any is made; then it makes each after the
+providers of what it uses and collects, without waiting, and refuses a factory that asks for what it
+did not declare. `open` opens what the services open (`Opens`) in that order, and only the running
+`Microkernel` builds a **frontend**, which declares what it uses as a service does.
 
 The services of today are the policies, which bind the groups' memberships (`PoliciesPlugin`), the
 event bus (`EventsPlugin`), the locks, the secrets (`SecretsPlugin`), the stores, which open their
@@ -95,7 +95,7 @@ the content (`ContentPlugin`), the kernel, which loads its seed as it opens and 
 services bind (`KernelPlugin`), and those of the plugins, which provide their factories to the
 service they serve (`BackendFactories`), or what the kernel or the agents collect (`decision`,
 `subagents`, `model`, which collects the models' backends, `artifacts`, `skills`, `notes`,
-`memory`). The kernel reaches the frontends alone. Its plugins and libraries register with the
+`memory`), and the libraries. The kernel reaches the frontends alone. Its plugins register with the
 `KernelBuilder`. What leaves the kernel, and when, is epic
 [692](../issues/692-epic-a-service-architecture.md).
 
@@ -105,9 +105,9 @@ A **plugin** is a crate linked into the program that brings a subject the kernel
 kind with its manager, components, views and routes, or a service. It registers what it brings with
 the `KernelBuilder` as the kernel is built, and answers the kernel in the kernel's error types. One
 that needs no `KernelBuilder` is a plugin of the microkernel. What runs an agent or serves its
-facets is a **library** of the agent side instead, registered through a `LibraryBuilder` that offers
-nothing of the kernel. A **system service** (workspace, skills, artifacts, memory, notes) decides by
-its manager and the kernel's policies, and offers an agent's work a reader and a writer. Which
+facets is a **library** instead, a plugin of the microkernel of the agent side, which reaches
+nothing of the platform. A **system service** (workspace, skills, artifacts, memory, notes) decides
+by its manager and the kernel's policies, and offers an agent's work a reader and a writer. Which
 program links which plugin, and which crate is trusted how, is in [PLUGINS.md](PLUGINS.md).
 
 ## Backends

@@ -18,7 +18,6 @@ use caelumora_agent_internal::testing::{
 use caelumora_agent_internal::tool::{Invocation, ToolError, ToolOutput, ToolProvider, ToolResult};
 use caelumora_agent_internal::turn::TurnUnderWay;
 use caelumora_api::error::RegisteredTwice;
-use caelumora_api::library::Library;
 use caelumora_api::reader::ViewError;
 use caelumora_compaction::component::COMPACTION_KIND;
 use caelumora_compaction::library::CompactionLibrary;
@@ -58,6 +57,7 @@ use caelumora_kernel::session::channel::ChannelLoop;
 use caelumora_kernel::session::view::{EntityView, Viewer};
 use caelumora_kernel::session::SessionLoop;
 use caelumora_kernel::testing::{approval_put, asked_for, call_answered, TestKernel, World, STAFF};
+use caelumora_microkernel::Plugin;
 use caelumora_security::SecurityContext;
 use caelumora_skills::component::{
     CREATE_SKILL_TOOL_NAME, LIST_SKILLS_TOOL_NAME, LOAD_SKILL_TOOL_NAME, SKILLS_KIND,
@@ -83,7 +83,7 @@ fn platform(_: &mut Sections) -> Vec<Arc<dyn caelumora_microkernel::Plugin>> {
 
 /// The world with skills, beside `libraries` and the component kinds `register` adds.
 async fn world_of(
-    libraries: Vec<Arc<dyn Library>>,
+    libraries: Vec<Arc<dyn Plugin>>,
     register: impl FnOnce(&mut ComponentRegistry) -> Result<(), RegisteredTwice> + Send + 'static,
 ) -> World {
     World::configured(platform, libraries, register, |_| {}).await

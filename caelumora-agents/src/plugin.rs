@@ -12,7 +12,7 @@ use caelumora_entity::scoped::ScopeHolders;
 use caelumora_events::bus::EventBus;
 use caelumora_groups::GroupManager;
 use caelumora_microkernel::{
-    Plugin, PluginBuilder, Provided, Reach, ServiceDecl, Wiring, WiringError,
+    Plugin, PluginBuilder, Provided, Reach, ServiceDecl, Trust, Wiring, WiringError,
 };
 use caelumora_security::Policies;
 use caelumora_store::Persistence;
@@ -51,7 +51,7 @@ impl Plugin for AgentsPlugin {
                 .uses::<Policies>()
                 .uses::<UserManager>()
                 .uses::<GroupManager>()
-                .collects::<dyn Dependent<Agent>>()
+                .collects::<dyn Dependent<Agent>>(&[Trust::Platform])
                 .binds::<dyn ScopeHolders>()
                 .provides::<AgentManager>(Reach::SERVICES)
                 .provides::<Lifecycle<Agent>>(Reach::SERVICES)
@@ -76,7 +76,7 @@ fn made(wiring: &Wiring<'_>) -> Result<Provided, WiringError> {
     let controllers = Arc::new(LiveRegistry::default());
     let states = persistence.state_store();
     let collected = wiring.collected::<dyn Dependent<Agent>>()?;
-    let dependents = collected.into_iter().map(|(_, dependent)| dependent).collect();
+    let dependents = collected.into_iter().map(|dependent| dependent.value).collect();
     let holders: Arc<dyn ScopeHolders> = Arc::new(wiring.binding::<dyn ScopeHolders>()?);
     let policy = Arc::clone(&access_policy);
     let lifecycle =

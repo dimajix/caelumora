@@ -6,9 +6,9 @@ use crate::{Persistence, PersistenceBackend};
 use async_trait::async_trait;
 use caelumora_domain::config::{BackendConfig, PersistenceConfig};
 use caelumora_factory::type_map::TypeMap;
-use caelumora_factory::{BackendFactories, Backends, NoParams, RegisteredTwice};
+use caelumora_factory::{BackendFactories, Backends, NoParams, Origin, RegisteredTwice};
 use caelumora_microkernel::{
-    Opens, Plugin, PluginBuilder, Provided, Reach, ServiceDecl, Wiring, WiringError,
+    Opens, Plugin, PluginBuilder, Provided, Reach, ServiceDecl, Trust, Wiring, WiringError,
 };
 use caelumora_secrets::SecretManager;
 use caelumora_security::Policies;
@@ -77,7 +77,8 @@ impl Plugin for StorePlugin {
             }
         };
         // Given stores, too, collect the backends the plugins bring, which they leave unused.
-        let service = service.collects::<dyn BackendFactories<dyn PersistenceBackend>>();
+        let service =
+            service.collects::<dyn BackendFactories<dyn PersistenceBackend>>(&[Trust::Platform]);
         builder.service(service.provides::<Persistence>(Reach::SERVICES))
     }
 }
@@ -90,6 +91,8 @@ impl Plugin for StorePlugin {
 /// cannot be made, or that of the states keeps none.
 fn configured(wiring: &Wiring<'_>, config: &PersistenceConfig) -> Result<Persistence, WiringError> {
     let plugins = wiring.collected::<dyn BackendFactories<dyn PersistenceBackend>>()?;
+    let plugins = plugins.into_iter().map(|each| (Origin::Plugin(each.plugin), each.value));
+    let plugins: Vec<_> = plugins.collect();
     let mut backends = Backends::new();
     in_memory("the stores", &mut backends)
         .and_then(|()| backends.collect(&plugins))

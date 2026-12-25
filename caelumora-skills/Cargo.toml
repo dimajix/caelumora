@@ -32,6 +32,7 @@ library = [
     "dep:caelumora-api",
     "dep:caelumora-agent-body",
     "dep:caelumora-agent-internal",
+    "dep:caelumora-microkernel",
     "dep:caelumora-compaction",
     "dep:tracing",
     "dep:anyhow",

@@ -7,7 +7,7 @@
 
 pub use caelumora_factory::component::{
     async_factory, factory, BuiltComponent, ComponentContainer, ComponentContext, ComponentError,
-    ComponentFacets, ComponentFactory, ComponentGraph, ComponentImpl, ComponentKind,
-    ComponentKinds, ComponentResult, Face, LibraryComponents, Services,
+    ComponentFacets, ComponentFactories, ComponentFactory, ComponentGraph, ComponentImpl,
+    ComponentKind, ComponentKinds, ComponentResult, Face, LibraryComponents, Services,
 };
 pub use caelumora_factory::{service_of, FactoryError, FactoryResult, NoParams, Params};

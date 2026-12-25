@@ -6,9 +6,9 @@ use caelumora_domain::config::UsersConfig;
 use caelumora_domain::user::{User, UserProfile};
 use caelumora_events::bus::EventBus;
 use caelumora_factory::type_map::TypeMap;
-use caelumora_factory::{BackendFactories, Backends, RegisteredTwice};
+use caelumora_factory::{BackendFactories, Backends, Origin, RegisteredTwice};
 use caelumora_microkernel::{
-    Plugin, PluginBuilder, Provided, Reach, ServiceDecl, Wiring, WiringError,
+    Plugin, PluginBuilder, Provided, Reach, ServiceDecl, Trust, Wiring, WiringError,
 };
 use caelumora_secrets::SecretManager;
 use caelumora_security::Policies;
@@ -55,7 +55,7 @@ impl Plugin for UsersPlugin {
                 .uses::<EventBus>()
                 .uses::<Policies>()
                 .uses::<SecretManager>()
-                .collects::<dyn BackendFactories<dyn UserBackend>>()
+                .collects::<dyn BackendFactories<dyn UserBackend>>(&[Trust::Platform])
                 .provides::<UserManager>(Reach::SERVICES),
         )
     }
@@ -71,6 +71,8 @@ impl Plugin for UsersPlugin {
 /// users cannot be opened, or a backend cannot be made.
 fn configured(wiring: &Wiring<'_>, config: &UsersConfig) -> Result<UserManager, WiringError> {
     let plugins = wiring.collected::<dyn BackendFactories<dyn UserBackend>>()?;
+    let plugins = plugins.into_iter().map(|each| (Origin::Plugin(each.plugin), each.value));
+    let plugins: Vec<_> = plugins.collect();
     let mut backends = Backends::new();
     register_backends("the users", &mut backends)
         .and_then(|()| backends.collect(&plugins))
