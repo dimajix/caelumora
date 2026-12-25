@@ -101,10 +101,9 @@ impl ImageModelBackend for ComfyUiModel {
 /// # Errors
 /// `RegisteredTwice` if what it registers is registered already.
 pub(crate) fn register_backend(
-    registrar: &str,
     backends: &mut Backends<dyn ImageModelBackend>,
 ) -> Result<(), RegisteredTwice> {
-    backends.register::<ComfyUiModelConfig, _>(registrar, COMFYUI_BACKEND, |name, params, _| {
+    backends.register::<ComfyUiModelConfig, _>(COMFYUI_BACKEND, |name, params, _| {
         let workflow = Workflow::read(&params.workflow)
             .map_err(|e| FactoryError::InvalidParams(format!("'workflow': {e}")))?;
         Ok(Arc::new(ComfyUiModel {
@@ -127,6 +126,7 @@ mod tests {
     use caelumora_api::component::Services;
     use caelumora_domain::config::BackendConfig;
     use caelumora_domain::testing::eventually;
+    use caelumora_factory::Registrar;
     use serde_json::{json, Value};
     use std::collections::HashMap;
     use std::path::Path as FilePath;
@@ -263,8 +263,8 @@ mod tests {
                 .join("../examples/comfyui/workflows/z_image_turbo");
             params["workflow"] = json!(example);
         }
-        let mut backends = Backends::new();
-        register_backend("the plugin model_comfyui", &mut backends).unwrap();
+        let mut backends = Backends::new(Registrar::Platform("model_comfyui"));
+        register_backend(&mut backends).unwrap();
         let config = BackendConfig::new(COMFYUI_BACKEND, params);
         Ok(backends.make_one("image model", "z_image_turbo", &config, &Services::empty())?)
     }

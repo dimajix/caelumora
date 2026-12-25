@@ -228,7 +228,7 @@ impl KernelBuilder {
         // What goes with the entity store, of its configuration, where its type has it.
         let entity_store = &config.persistence.entity_store;
         let plugins = wiring.collected::<dyn BackendFactories<dyn StoreDirectories>>()?;
-        let mut beside = Backends::new();
+        let mut beside = Backends::new(Registrar::Kernel);
         beside.collect(&plugins).map_err(|e| wiring.failed(e))?;
         let directories = beside
             .knows(&entity_store.kind)

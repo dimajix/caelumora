@@ -16,7 +16,7 @@ use caelumora_api::error::RegisteredTwice;
 use caelumora_domain::config::{AppConfig, BackendConfig};
 use caelumora_factory::component::Services;
 use caelumora_factory::type_map::TypeMap;
-use caelumora_factory::{BackendFactories, Backends, NamedBackends};
+use caelumora_factory::{BackendFactories, Backends, NamedBackends, Registrar};
 use caelumora_kernel::component::ComponentFactories;
 use caelumora_microkernel::{
     Plugin, PluginBuilder, Provided, Reach, ServiceDecl, Trust, Wiring, WiringError,
@@ -126,7 +126,7 @@ fn named<T: ?Sized + 'static>(
     services: &TypeMap,
 ) -> Result<NamedBackends<T>, WiringError> {
     let plugins = wiring.collected::<dyn BackendFactories<T>>()?;
-    let mut backends = Backends::new();
+    let mut backends = Backends::new(Registrar::Platform(MODEL));
     backends.collect(&plugins).map_err(|e| wiring.failed(e))?;
     backends.make_named(what, configs, services).map_err(|e| wiring.failed(e))
 }

@@ -25,7 +25,7 @@ use caelumora_entity::dependent::Dependent;
 use caelumora_entity::lifecycle::Lifecycle;
 use caelumora_entity::scoped::{HeldKind, ScopeHolders};
 use caelumora_events::bus::EventBus;
-use caelumora_factory::{BackendError, BackendFactories, Backends, NamedBackends};
+use caelumora_factory::{BackendError, BackendFactories, Backends, NamedBackends, Registrar};
 use caelumora_groups::{GroupManager, ParticipantGroups};
 use caelumora_locks::{ProcedureExecutor, SessionLeases, SessionLocks};
 use caelumora_microkernel::{
@@ -109,7 +109,7 @@ pub(crate) fn locks(config: &AppConfig) -> ServiceDecl {
     let config = config.clone();
     ServiceDecl::new(LOCKS, move |wiring| {
         let plugins = wiring.collected::<dyn BackendFactories<dyn SessionLocks>>()?;
-        let mut backends = Backends::new();
+        let mut backends = Backends::new(Registrar::Kernel);
         backends.collect(&plugins).map_err(|e| wiring.failed(e))?;
         let leases = session_leases(&backends, &config);
         let leases = Arc::new(leases.map_err(|e| wiring.failed(e))?);
@@ -338,16 +338,14 @@ mod tests {
         let stores = Arc::new(StorePlugin::new(config.persistence.clone()));
         let plugin = Arc::new(KernelPlugin::new(config));
         let noted = Arc::clone(&log);
-        let noting = Arc::new(BackendPlugin::<dyn PersistenceBackend>::new(
-            "noting",
-            move |registrar, backends| {
+        let noting =
+            Arc::new(BackendPlugin::<dyn PersistenceBackend>::new("noting", move |backends| {
                 let log = Arc::clone(&noted);
-                backends.register(registrar, "noting", move |_, _: NoParams, _| {
+                backends.register("noting", move |_, _: NoParams, _| {
                     let memory = Arc::new(MemoryStore::new());
                     Ok(Arc::new(Noting { log: Arc::clone(&log), memory }))
                 })
-            },
-        ));
+            }));
 
         let platform: Vec<Arc<dyn caelumora_microkernel::Plugin>> = vec![
             Arc::new(EventsPlugin),
@@ -465,8 +463,8 @@ mod tests {
     /// `probe`, kept in memory, can be made only with them, as a database that connects by one.
     #[tokio::test]
     async fn a_backend_of_the_stores_is_given_the_secrets() {
-        let probe = BackendPlugin::<dyn PersistenceBackend>::new("probe", |registrar, backends| {
-            backends.register(registrar, "probe", |_, _: NoParams, services| {
+        let probe = BackendPlugin::<dyn PersistenceBackend>::new("probe", |backends| {
+            backends.register("probe", |_, _: NoParams, services| {
                 service_of::<SecretManager>(services)?;
                 Ok(Arc::new(MemoryStore::new()))
             })
@@ -502,12 +500,11 @@ mod tests {
     #[tokio::test]
     async fn a_backend_of_the_entities_alone_is_no_state_store() {
         let ledger = || {
-            let ledger =
-                BackendPlugin::<dyn PersistenceBackend>::new("ledger", |registrar, backends| {
-                    backends.register(registrar, "ledger", |_, _: NoParams, _| {
-                        Ok(Arc::new(EntitiesAlone(MemoryStore::new())))
-                    })
-                });
+            let ledger = BackendPlugin::<dyn PersistenceBackend>::new("ledger", |backends| {
+                backends.register("ledger", |_, _: NoParams, _| {
+                    Ok(Arc::new(EntitiesAlone(MemoryStore::new())))
+                })
+            });
             vec![Arc::new(ledger) as Arc<dyn caelumora_microkernel::Plugin>]
         };
         let beside = AppConfig::from_yaml(

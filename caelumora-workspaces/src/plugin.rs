@@ -12,7 +12,7 @@ use caelumora_entity::registry::LiveRegistry;
 use caelumora_entity::scoped::ScopeHolders;
 use caelumora_events::bus::EventBus;
 use caelumora_factory::type_map::TypeMap;
-use caelumora_factory::{BackendFactories, Backends, NamedBackends};
+use caelumora_factory::{BackendFactories, Backends, NamedBackends, Registrar};
 use caelumora_groups::GroupManager;
 use caelumora_microkernel::{
     Plugin, PluginBuilder, Provided, Reach, ServiceDecl, Trust, Wiring, WiringError,
@@ -115,8 +115,8 @@ fn configured(
     config: &WorkspacesConfig,
 ) -> Result<NamedBackends<dyn WorkspaceStorage>, WiringError> {
     let plugins = wiring.collected::<dyn BackendFactories<dyn WorkspaceStorage>>()?;
-    let mut backends = Backends::new();
-    register_backends("the workspaces", &mut backends)
+    let mut backends = Backends::new(Registrar::Platform(WORKSPACES));
+    register_backends(&mut backends)
         .and_then(|()| backends.collect(&plugins))
         .map_err(|e| wiring.failed(e))?;
     let policies = wiring.get::<Policies>()?;
@@ -217,7 +217,7 @@ mod tests {
     /// A plugin that brings backends of workspaces of its name, as `register` registers them.
     struct Brings {
         name: &'static str,
-        register: fn(&str, &mut Backends<dyn WorkspaceStorage>) -> Result<(), RegisteredTwice>,
+        register: fn(&mut Backends<dyn WorkspaceStorage>) -> Result<(), RegisteredTwice>,
     }
 
     impl Plugin for Brings {
@@ -237,19 +237,15 @@ mod tests {
     impl BackendFactories<dyn WorkspaceStorage> for Brings {
         fn register(
             &self,
-            registrar: &str,
             backends: &mut Backends<dyn WorkspaceStorage>,
         ) -> Result<(), RegisteredTwice> {
-            (self.register)(registrar, backends)
+            (self.register)(backends)
         }
     }
 
     /// Registers the storage `elsewhere`, made only if it is given the policies and the secrets.
-    fn elsewhere(
-        registrar: &str,
-        backends: &mut Backends<dyn WorkspaceStorage>,
-    ) -> Result<(), RegisteredTwice> {
-        backends.register(registrar, "elsewhere", |_, _: NoParams, services| {
+    fn elsewhere(backends: &mut Backends<dyn WorkspaceStorage>) -> Result<(), RegisteredTwice> {
+        backends.register("elsewhere", |_, _: NoParams, services| {
             let given = services.get::<dyn AccessPolicy>().is_some()
                 && services.get::<dyn ConfidentialityPolicy>().is_some()
                 && services.get::<SecretManager>().is_some();
@@ -391,7 +387,8 @@ mod tests {
         let refused = wired(&[], vec![twice], &Probe::default()).await.map(drop);
         let refused = refused.expect_err("the workspaces' own");
         assert!(
-            refused.contains("is registered by the workspaces and again by the plugin twice"),
+            refused
+                .contains("is registered by the plugin workspaces and again by the plugin twice"),
             "{refused}"
         );
     }

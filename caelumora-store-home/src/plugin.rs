@@ -52,10 +52,9 @@ impl Plugin for HomeStorePlugin {
 impl BackendFactories<dyn PersistenceBackend> for HomeStorePlugin {
     fn register(
         &self,
-        registrar: &str,
         backends: &mut Backends<dyn PersistenceBackend>,
     ) -> Result<(), RegisteredTwice> {
-        backends.register(registrar, HOME, |_, config: HomeStoreConfig, _| {
+        backends.register(HOME, |_, config: HomeStoreConfig, _| {
             let store =
                 HomeStore::new(&config).map_err(|e| FactoryError::InvalidParams(e.to_string()))?;
             Ok(Arc::new(store))
@@ -64,12 +63,8 @@ impl BackendFactories<dyn PersistenceBackend> for HomeStorePlugin {
 }
 
 impl BackendFactories<dyn SessionLocks> for HomeStorePlugin {
-    fn register(
-        &self,
-        registrar: &str,
-        backends: &mut Backends<dyn SessionLocks>,
-    ) -> Result<(), RegisteredTwice> {
-        backends.register(registrar, HOME, |_, config: HomeStoreConfig, _| {
+    fn register(&self, backends: &mut Backends<dyn SessionLocks>) -> Result<(), RegisteredTwice> {
+        backends.register(HOME, |_, config: HomeStoreConfig, _| {
             let locks =
                 HomeLocks::new(&config).map_err(|e| FactoryError::InvalidParams(e.to_string()))?;
             Ok(Arc::new(locks))
@@ -80,22 +75,15 @@ impl BackendFactories<dyn SessionLocks> for HomeStorePlugin {
 impl BackendFactories<dyn StoreDirectories> for HomeStorePlugin {
     fn register(
         &self,
-        registrar: &str,
         backends: &mut Backends<dyn StoreDirectories>,
     ) -> Result<(), RegisteredTwice> {
-        backends.register(registrar, HOME, |_, config: HomeStoreConfig, _| {
-            Ok(Arc::new(config.places()))
-        })
+        backends.register(HOME, |_, config: HomeStoreConfig, _| Ok(Arc::new(config.places())))
     }
 }
 
 impl BackendFactories<dyn ContentStorage> for HomeStorePlugin {
-    fn register(
-        &self,
-        registrar: &str,
-        backends: &mut Backends<dyn ContentStorage>,
-    ) -> Result<(), RegisteredTwice> {
-        backends.register(registrar, HOME, |_, config: HomeContentConfig, _| {
+    fn register(&self, backends: &mut Backends<dyn ContentStorage>) -> Result<(), RegisteredTwice> {
+        backends.register(HOME, |_, config: HomeContentConfig, _| {
             Ok(Arc::new(HomeContent::new(&config)))
         })
     }
@@ -107,6 +95,7 @@ mod tests {
     use caelumora_api::component::Services;
     use caelumora_domain::config::BackendConfig;
     use caelumora_domain::user::User;
+    use caelumora_factory::Registrar;
     use caelumora_security::Policies;
     use caelumora_store::Persistence;
     use serde_json::json;
@@ -116,9 +105,8 @@ mod tests {
     where
         HomeStorePlugin: BackendFactories<T>,
     {
-        let mut backends = Backends::new();
-        BackendFactories::<T>::register(&HomeStorePlugin, "the plugin store_home", &mut backends)
-            .unwrap();
+        let mut backends = Backends::new(Registrar::Platform("store_home"));
+        BackendFactories::<T>::register(&HomeStorePlugin, &mut backends).unwrap();
         backends
     }
 

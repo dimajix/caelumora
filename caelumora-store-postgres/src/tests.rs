@@ -38,7 +38,7 @@ use caelumora_domain::user::UserId;
 use caelumora_domain::value::name::{Name, NameMatch, ScopedName};
 use caelumora_domain::value::secret_ref::SecretRef;
 use caelumora_domain::work::Work;
-use caelumora_factory::{BackendFactories, Backends};
+use caelumora_factory::{BackendFactories, Backends, Registrar};
 use caelumora_kernel::testing::kernel_of;
 use caelumora_secrets::env::EnvSecretBackend;
 use caelumora_secrets::SecretManager;
@@ -263,8 +263,9 @@ async fn a_secret_that_names_nothing_fails_the_start() {
 /// store, and keeps the entities and the states.
 #[test]
 fn the_backend_is_made_from_its_parameters() {
-    let mut backends = Backends::<dyn PersistenceBackend>::new();
-    PostgresStores::default().register("the plugin store_postgres", &mut backends).unwrap();
+    let mut backends =
+        Backends::<dyn PersistenceBackend>::new(Registrar::Platform("store_postgres"));
+    PostgresStores::default().register(&mut backends).unwrap();
     let services = Services::empty().with(secrets());
     let postgres = BackendConfig::new(
         "postgres",

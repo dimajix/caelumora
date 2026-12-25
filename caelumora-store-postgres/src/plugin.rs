@@ -41,11 +41,10 @@ pub(crate) struct PostgresStores {
 impl BackendFactories<dyn PersistenceBackend> for PostgresStores {
     fn register(
         &self,
-        registrar: &str,
         backends: &mut Backends<dyn PersistenceBackend>,
     ) -> Result<(), RegisteredTwice> {
         let connections = Arc::clone(&self.connections);
-        backends.register(registrar, "postgres", move |_, config: PostgresStoreConfig, services| {
+        backends.register("postgres", move |_, config: PostgresStoreConfig, services| {
             let secrets = service_of::<SecretManager>(services)?;
             Ok(Arc::new(PostgresStore::new(connections.of(&config, secrets))))
         })

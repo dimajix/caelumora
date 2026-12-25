@@ -1042,11 +1042,10 @@ impl LanguageModelBackend for OllamaModel {
 /// # Errors
 /// `RegisteredTwice` if what it registers is registered already.
 pub(crate) fn register_backend(
-    registrar: &str,
     backends: &mut Backends<dyn LanguageModelBackend>,
 ) -> Result<(), RegisteredTwice> {
     let known = Arc::new(Known::default());
-    backends.register::<OllamaModelConfig, _>(registrar, OLLAMA_BACKEND, move |_, config, _| {
+    backends.register::<OllamaModelConfig, _>(OLLAMA_BACKEND, move |_, config, _| {
         Ok(Arc::new(OllamaModel::new(config, Arc::clone(&known))))
     })
 }

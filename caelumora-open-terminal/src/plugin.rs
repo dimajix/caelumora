@@ -33,12 +33,11 @@ impl Plugin for OpenTerminalPlugin {
 impl BackendFactories<dyn WorkspaceStorage> for OpenTerminalPlugin {
     fn register(
         &self,
-        registrar: &str,
         backends: &mut Backends<dyn WorkspaceStorage>,
     ) -> Result<(), RegisteredTwice> {
-        shared::register_backend(registrar, backends)?;
+        shared::register_backend(backends)?;
         #[cfg(feature = "docker")]
-        docker::register_backend(registrar, backends)?;
+        docker::register_backend(backends)?;
         Ok(())
     }
 }

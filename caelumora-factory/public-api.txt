@@ -227,10 +227,8 @@ pub fn caelumora_factory::Backends<T>::knows(&self, &str) -> bool
 pub fn caelumora_factory::Backends<T>::make_chain(&self, &str, &[caelumora_factory::BackendConfig], &caelumora_factory::type_map::TypeMap) -> core::result::Result<alloc::vec::Vec<alloc::rcs::arc::Arc<T>>, caelumora_factory::BackendError>
 pub fn caelumora_factory::Backends<T>::make_named(&self, &str, &alloc::collections::btree::map::BTreeMap<alloc::string::String, caelumora_factory::BackendConfig>, &caelumora_factory::type_map::TypeMap) -> core::result::Result<caelumora_factory::NamedBackends<T>, caelumora_factory::BackendError>
 pub fn caelumora_factory::Backends<T>::make_one(&self, &str, &str, &caelumora_factory::BackendConfig, &caelumora_factory::type_map::TypeMap) -> core::result::Result<alloc::rcs::arc::Arc<T>, caelumora_factory::BackendError>
-pub fn caelumora_factory::Backends<T>::new() -> Self
-pub fn caelumora_factory::Backends<T>::register<C, F>(&mut self, &str, &str, F) -> core::result::Result<(), caelumora_factory::RegisteredTwice> where C: caelumora_factory::Params + 'static, F: core::ops::function::Fn(&str, C, &caelumora_factory::type_map::TypeMap) -> caelumora_factory::FactoryResult<alloc::rcs::arc::Arc<T>> + core::marker::Send + core::marker::Sync + 'static
-impl<T: ?core::marker::Sized> core::default::Default for caelumora_factory::Backends<T>
-pub fn caelumora_factory::Backends<T>::default() -> Self
+pub fn caelumora_factory::Backends<T>::new(caelumora_factory::Registrar) -> Self
+pub fn caelumora_factory::Backends<T>::register<C, F>(&mut self, &str, F) -> core::result::Result<(), caelumora_factory::RegisteredTwice> where C: caelumora_factory::Params + 'static, F: core::ops::function::Fn(&str, C, &caelumora_factory::type_map::TypeMap) -> caelumora_factory::FactoryResult<alloc::rcs::arc::Arc<T>> + core::marker::Send + core::marker::Sync + 'static
 pub struct caelumora_factory::NamedBackends<T: ?core::marker::Sized>(_)
 impl<T: ?core::marker::Sized> caelumora_factory::NamedBackends<T>
 pub fn caelumora_factory::NamedBackends<T>::chosen(&self, core::option::Option<&str>) -> core::result::Result<core::option::Option<(&str, &alloc::rcs::arc::Arc<T>)>, caelumora_factory::Unchosen>
@@ -247,7 +245,7 @@ pub fn caelumora_factory::NoParams::check(&self) -> caelumora_factory::FactoryRe
 pub fn caelumora_factory::NoParams::read(&serde_json::value::Value) -> caelumora_factory::FactoryResult<Self>
 pub struct caelumora_factory::RegisteredTwice
 impl caelumora_factory::RegisteredTwice
-pub fn caelumora_factory::RegisteredTwice::new(alloc::string::String, impl core::fmt::Display, impl core::fmt::Display) -> Self
+pub fn caelumora_factory::RegisteredTwice::new(alloc::string::String, caelumora_factory::Registrar, caelumora_factory::Registrar) -> Self
 pub struct caelumora_factory::Registrations<K, V>
 impl<K: core::cmp::Eq + core::hash::Hash, V> caelumora_factory::Registrations<K, V>
 pub fn caelumora_factory::Registrations<K, V>::contains<Q>(&self, &Q) -> bool where K: core::borrow::Borrow<Q>, Q: core::cmp::Eq + core::hash::Hash + ?core::marker::Sized
@@ -264,7 +262,7 @@ pub type caelumora_factory::Registrations<K, V>::Item = (K, V)
 pub fn caelumora_factory::Registrations<K, V>::into_iter(self) -> Self::IntoIter
 pub struct caelumora_factory::StorageGone(pub alloc::string::String)
 pub trait caelumora_factory::BackendFactories<T: ?core::marker::Sized>: core::marker::Send + core::marker::Sync
-pub fn caelumora_factory::BackendFactories::register(&self, &str, &mut caelumora_factory::Backends<T>) -> core::result::Result<(), caelumora_factory::RegisteredTwice>
+pub fn caelumora_factory::BackendFactories::register(&self, &mut caelumora_factory::Backends<T>) -> core::result::Result<(), caelumora_factory::RegisteredTwice>
 pub trait caelumora_factory::Params: serde_core::de::DeserializeOwned
 pub fn caelumora_factory::Params::check(&self) -> caelumora_factory::FactoryResult<()>
 pub fn caelumora_factory::Params::read(&serde_json::value::Value) -> caelumora_factory::FactoryResult<Self>

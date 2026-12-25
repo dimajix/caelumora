@@ -73,6 +73,9 @@ impl Debug for ComponentRegistry {
 }
 
 /// None registered.
+///
+/// What is registered outside `collect` is the kernel's: the kinds of its own are the kernel's,
+/// until the service `components` collects them.
 impl Default for ComponentRegistry {
     fn default() -> Self {
         Self {
@@ -627,8 +630,9 @@ mod tests {
     #[test]
     fn what_is_registered_again_is_refused_and_the_first_kept() {
         let (mut registry, _) = choices();
-        registry.registering(Registrar::Platform("late"));
-        let refused = registry.single::<dyn Choice>(None).expect_err("declared twice").to_string();
+        let late: Arc<dyn ComponentFactories> = Arc::new(Declares);
+        let refused = registry.collect(&[(Registrar::Platform("late"), late)]);
+        let refused = refused.expect_err("declared twice").to_string();
         assert_eq!(
             refused, "The single Choice is registered by the kernel and again by the plugin late",
             "{refused}"
@@ -640,11 +644,9 @@ mod tests {
         );
 
         let (mut registry, _) = choices();
-        registry.registering(Registrar::AgentSide("late"));
-        let refused = registry
-            .register(ComponentKind::new("part"), |_, _| unreachable!("never registered"))
-            .expect_err("registered twice")
-            .to_string();
+        let late: Arc<dyn ComponentFactories> = Arc::new(Part);
+        let refused = registry.collect(&[(Registrar::AgentSide("late"), late)]);
+        let refused = refused.expect_err("registered twice").to_string();
         assert_eq!(
             refused,
             "The component kind 'part' is registered by the kernel and again by the plugin late of \
@@ -656,6 +658,15 @@ mod tests {
 
     /// The kind `part` of no facet, as a plugin brings it.
     struct Part;
+
+    /// Declares `Choice` a single, as a plugin may.
+    struct Declares;
+
+    impl ComponentFactories for Declares {
+        fn register(&self, kinds: &mut LibraryComponents<'_>) -> Result<(), RegisteredTwice> {
+            kinds.single::<dyn Choice>(None)
+        }
+    }
 
     impl ComponentFactories for Part {
         fn register(&self, kinds: &mut LibraryComponents<'_>) -> Result<(), RegisteredTwice> {

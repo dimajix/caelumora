@@ -316,6 +316,7 @@ mod tests {
     use caelumora_entity::testing::UniversalHolders;
     use caelumora_factory::type_map::TypeMap;
     use caelumora_factory::Backends;
+    use caelumora_factory::Registrar;
     use caelumora_store::{EntityStores, Persistence};
     use serde_json::json;
     use std::collections::{BTreeMap, BTreeSet};
@@ -329,8 +330,8 @@ mod tests {
         let policies = Policies::permitting_all();
         let stores = EntityStores::open(&Persistence::in_memory(policies.clone())).unwrap();
         let bus = Arc::new(EventBus::new(&policies));
-        let mut backends = Backends::new();
-        register_backends("the workspaces", &mut backends).unwrap();
+        let mut backends = Backends::new(Registrar::Platform("workspaces"));
+        register_backends(&mut backends).unwrap();
         let main = BackendConfig::new("local", json!({ "root": root }));
         let configs = BTreeMap::from([("main".to_string(), main)]);
         let storages = backends.make_named("storage of workspaces", &configs, &TypeMap::empty());

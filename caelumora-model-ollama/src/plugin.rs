@@ -35,10 +35,9 @@ impl Plugin for OllamaModelPlugin {
 impl BackendFactories<dyn LanguageModelBackend> for OllamaModelPlugin {
     fn register(
         &self,
-        registrar: &str,
         backends: &mut Backends<dyn LanguageModelBackend>,
     ) -> Result<(), RegisteredTwice> {
-        client::register_backend(registrar, backends)
+        client::register_backend(backends)
     }
 }
 

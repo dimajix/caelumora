@@ -30,9 +30,8 @@ impl Plugin for ComfyUiModelPlugin {
 impl BackendFactories<dyn ImageModelBackend> for ComfyUiModelPlugin {
     fn register(
         &self,
-        registrar: &str,
         backends: &mut Backends<dyn ImageModelBackend>,
     ) -> Result<(), RegisteredTwice> {
-        model::register_backend(registrar, backends)
+        model::register_backend(backends)
     }
 }

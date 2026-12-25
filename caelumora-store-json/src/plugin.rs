@@ -33,10 +33,9 @@ impl Plugin for JsonStorePlugin {
 impl BackendFactories<dyn PersistenceBackend> for JsonStorePlugin {
     fn register(
         &self,
-        registrar: &str,
         backends: &mut Backends<dyn PersistenceBackend>,
     ) -> Result<(), RegisteredTwice> {
-        backends.register(registrar, "json", |_, config: JsonStoreConfig, _| {
+        backends.register("json", |_, config: JsonStoreConfig, _| {
             let store = config.store().map_err(|e| FactoryError::InvalidParams(e.to_string()))?;
             Ok(Arc::new(store))
         })
@@ -49,6 +48,7 @@ mod tests {
     use caelumora_api::component::Services;
     use caelumora_domain::config::BackendConfig;
     use caelumora_domain::user::User;
+    use caelumora_factory::Registrar;
     use caelumora_security::Policies;
     use caelumora_store::Persistence;
     use serde_json::json;
@@ -57,9 +57,9 @@ mod tests {
     /// made from the parameters and refused naming the store.
     #[test]
     fn the_stores_keep_their_data_in_json_files() {
-        let mut backends = Backends::<dyn PersistenceBackend>::new();
-        BackendFactories::register(&JsonStorePlugin, "the plugin store_json", &mut backends)
-            .unwrap();
+        let mut backends =
+            Backends::<dyn PersistenceBackend>::new(Registrar::Platform("store_json"));
+        BackendFactories::register(&JsonStorePlugin, &mut backends).unwrap();
         let dir = tempfile::tempdir().unwrap();
         let json = BackendConfig::new("json", json!({ "path": dir.path(), "journal_floor": 1024 }));
         let files =

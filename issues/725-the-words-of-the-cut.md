@@ -119,3 +119,12 @@ The words, as proposed (to be settled in the work, each with its glossary entry)
   `wiring.collected()` to `Backends::collect` as it is. `scripts/check-library-deps.sh` lets the
   microkernel link the factory, its checks of what a crate may link made one (`links_only`).
   Messages that named "the library X" name "the plugin X of the agent side".
+- 2026-12-25 — Step 1b, a refactoring after the pattern of `ComponentRegistry`: `Backends` keeps who
+  registers now, its owner as it is made (`Backends::new(owner)`), each plugin as `collect`
+  registers what it brings, and keeps its factories in `Registrations`, which says once that the
+  first is kept; `RegisteredTwice::new` takes the two `Registrar`s. `BackendFactories::register` and
+  the helpers that register a service's own backends take no registrar. A service's own backends
+  register as its plugin, so that five messages change: "registered by the content", "by the
+  secrets", "by the stores", "by the users" and "by the workspaces" read "by the plugin content",
+  "secrets", "stores", "users" and "workspaces"; each plugin's name is the constant of its service
+  (`STORES`, `SECRETS`, `USERS`).

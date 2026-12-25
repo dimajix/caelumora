@@ -10,12 +10,11 @@
 
 use crate::error::{FactoryError, FactoryResult, RegisteredTwice, StorageGone};
 use crate::params::Params;
-use crate::registration::Registrar;
+use crate::registration::{Registrar, Registrations};
 use crate::type_map::{TypeKey, TypeMap};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
-use std::collections::hash_map::Entry;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 use std::fmt;
 use std::sync::Arc;
 
@@ -61,54 +60,40 @@ type Factory<T> = Box<dyn Fn(&str, &Value, &TypeMap) -> FactoryResult<Arc<T>> + 
 /// and the backends made of what the configuration names.
 pub struct Backends<T: ?Sized> {
     /// The factory of each type, with who registered it.
-    factories: HashMap<String, (Factory<T>, String)>,
-}
-
-/// None registered.
-impl<T: ?Sized> Default for Backends<T> {
-    fn default() -> Self {
-        Self { factories: HashMap::new() }
-    }
+    factories: Registrations<String, Factory<T>>,
+    /// Who registers now: the owner, or the plugin whose backends are collected (`collect`).
+    registrar: Registrar,
 }
 
 impl<T: ?Sized + 'static> Backends<T> {
     /// None registered.
-    pub fn new() -> Self {
-        Self::default()
+    ///
+    /// What is registered outside `collect` is `owner`'s: the plugin of the service the backends
+    /// serve, or the kernel. It takes its owner, as each service owns its own backends.
+    pub fn new(owner: Registrar) -> Self {
+        let describe =
+            |kind: &String| format!("The backend '{kind}' of {}", TypeKey::of::<T>().name());
+        Self { factories: Registrations::new(describe), registrar: owner }
     }
 
     /// Registers `factory` for the type `kind`, made from its parameters `C` (`NoParams` for one
-    /// that takes none), read and checked by `Params::read` before it is called; `registrar` names
-    /// who registers it in messages, such as "the plugin json".
+    /// that takes none), read and checked by `Params::read` before it is called, as whoever
+    /// registers now: the owner, or the plugin whose backends are collected.
     ///
     /// # Errors
     /// `RegisteredTwice` if a factory is registered for `kind` already: the first is kept.
-    pub fn register<C, F>(
-        &mut self,
-        registrar: &str,
-        kind: &str,
-        factory: F,
-    ) -> Result<(), RegisteredTwice>
+    pub fn register<C, F>(&mut self, kind: &str, factory: F) -> Result<(), RegisteredTwice>
     where
         C: Params + 'static,
         F: Fn(&str, C, &TypeMap) -> FactoryResult<Arc<T>> + Send + Sync + 'static,
     {
-        match self.factories.entry(kind.to_string()) {
-            Entry::Occupied(first) => {
-                let what = format!("The backend '{kind}' of {}", TypeKey::of::<T>().name());
-                Err(RegisteredTwice::new(what, &first.get().1, registrar))
-            }
-            Entry::Vacant(place) => {
-                let factory: Factory<T> = Box::new(move |name, params, services| {
-                    factory(name, C::read(params)?, services)
-                });
-                place.insert((factory, registrar.to_string()));
-                Ok(())
-            }
-        }
+        let factory: Factory<T> =
+            Box::new(move |name, params, services| factory(name, C::read(params)?, services));
+        self.factories.insert(kind.to_string(), factory, self.registrar)
     }
 
-    /// Registers what each of `collected` brings, each as whom it names, in their order.
+    /// Registers what each of `collected` brings, each as who brought it, in their order; what is
+    /// registered after it is of whoever registered before.
     ///
     /// # Errors
     /// `RegisteredTwice` if one brings a type registered already: the first is kept.
@@ -116,15 +101,18 @@ impl<T: ?Sized + 'static> Backends<T> {
         &mut self,
         collected: &[(Registrar, Arc<dyn BackendFactories<T>>)],
     ) -> Result<(), RegisteredTwice> {
-        for (registrar, factories) in collected {
-            factories.register(&registrar.to_string(), self)?;
-        }
-        Ok(())
+        let before = self.registrar;
+        let registered = collected.iter().try_for_each(|(registrar, factories)| {
+            self.registrar = *registrar;
+            factories.register(self)
+        });
+        self.registrar = before;
+        registered
     }
 
     /// Whether a factory is registered for the type `kind`.
     pub fn knows(&self, kind: &str) -> bool {
-        self.factories.contains_key(kind)
+        self.factories.contains(kind)
     }
 
     /// The one backend `config` names, configured as `name`; `what` names it in messages, such as
@@ -193,9 +181,10 @@ impl<T: ?Sized + 'static> Backends<T> {
         services: &TypeMap,
     ) -> Result<Arc<T>, BackendError> {
         let made = match self.factories.get(&config.kind) {
-            Some((factory, _)) => factory(name, &Value::Object(config.params.clone()), services),
+            Some(factory) => factory(name, &Value::Object(config.params.clone()), services),
             None => {
-                let mut known: Vec<_> = self.factories.keys().map(String::as_str).collect();
+                let mut known: Vec<_> =
+                    self.factories.iter().map(|(kind, _, _)| kind.as_str()).collect();
                 known.sort_unstable();
                 Err(FactoryError::InvalidParams(format!(
                     "no backend of this type is known; known are: {}",
@@ -214,11 +203,11 @@ impl<T: ?Sized + 'static> Backends<T> {
 /// The factories of backends of the service served by `T` that a plugin brings: what it provides
 /// to that service, which collects them (`Backends::collect`).
 pub trait BackendFactories<T: ?Sized>: Send + Sync {
-    /// Registers each with `backends`, as `registrar`.
+    /// Registers each with `backends`, as the plugin that brings them.
     ///
     /// # Errors
     /// `RegisteredTwice` if one is of a type registered already.
-    fn register(&self, registrar: &str, backends: &mut Backends<T>) -> Result<(), RegisteredTwice>;
+    fn register(&self, backends: &mut Backends<T>) -> Result<(), RegisteredTwice>;
 }
 
 /// The backends a section of the configuration names, by their names, which what lies there, or
@@ -313,9 +302,9 @@ mod tests {
     impl Params for FixedConfig {}
 
     fn greeters() -> Backends<dyn Greeter> {
-        let mut backends = Backends::new();
+        let mut backends = Backends::new(Registrar::Test);
         backends
-            .register("the test", "fixed", |name, config: FixedConfig, _| {
+            .register("fixed", |name, config: FixedConfig, _| {
                 Ok(Arc::new(Fixed(format!("{} from {name}", config.greeting))) as Arc<dyn Greeter>)
             })
             .expect("registered once");
@@ -382,15 +371,16 @@ mod tests {
 
     #[test]
     fn a_type_registered_again_is_refused_naming_both_and_the_first_kept() {
-        let mut backends = Backends::<dyn Greeter>::new();
+        let mut backends = Backends::<dyn Greeter>::new(Registrar::Platform("first"));
         let greeting = |greeting: &'static str| {
             move |_: &str, _: NoParams, _: &TypeMap| {
                 Ok(Arc::new(Fixed(greeting.to_string())) as Arc<dyn Greeter>)
             }
         };
-        backends.register("the plugin first", "local", greeting("hello")).unwrap();
-        let refused =
-            backends.register("the plugin second", "local", greeting("again")).expect_err("taken");
+        backends.register("local", greeting("hello")).unwrap();
+        let second: Arc<dyn BackendFactories<dyn Greeter>> = Arc::new(Greets("again"));
+        let refused = backends.collect(&[(Registrar::Platform("second"), second)]);
+        let refused = refused.expect_err("taken");
         assert_eq!(
             refused.to_string(),
             "The backend 'local' of Greeter is registered by the plugin first and again by the \
@@ -405,18 +395,16 @@ mod tests {
     struct Greets(&'static str);
 
     impl BackendFactories<dyn Greeter> for Greets {
-        fn register(
-            &self,
-            registrar: &str,
-            backends: &mut Backends<dyn Greeter>,
-        ) -> Result<(), RegisteredTwice> {
+        fn register(&self, backends: &mut Backends<dyn Greeter>) -> Result<(), RegisteredTwice> {
             let greeting = self.0;
-            backends.register(registrar, "local", move |_, _: NoParams, _| {
+            backends.register("local", move |_, _: NoParams, _| {
                 Ok(Arc::new(Fixed(greeting.to_string())) as Arc<dyn Greeter>)
             })
         }
     }
 
+    /// What the plugins bring is collected as theirs, in their order, and what is registered after
+    /// it is the owner's again.
     #[test]
     fn what_plugins_bring_is_collected_as_theirs_in_their_order() {
         let collected = |plugins: &[(&'static str, &'static str)]| {
@@ -428,13 +416,23 @@ mod tests {
                     (Registrar::Platform(plugin), factories)
                 })
                 .collect();
-            let mut backends = Backends::new();
+            let mut backends = Backends::new(Registrar::Kernel);
             backends.collect(&collected).map(|()| backends)
         };
-        let backends = collected(&[("first", "hello")]).unwrap();
+        let mut backends = collected(&[("first", "hello")]).unwrap();
         let config = BackendConfig::new("local", json!({}));
         let made = backends.make_one("greeter", "front", &config, &TypeMap::empty());
         assert_eq!(made.unwrap().greet(), "hello", "the plugin's");
+        let again = |_: &str, _: NoParams, _: &TypeMap| {
+            Ok(Arc::new(Fixed("again".to_string())) as Arc<dyn Greeter>)
+        };
+        let refused = backends.register("local", again).expect_err("the plugin's");
+        assert_eq!(
+            refused.to_string(),
+            "The backend 'local' of Greeter is registered by the plugin first and again by the \
+             kernel",
+            "what is registered after the plugins is the owner's again"
+        );
         let refused = collected(&[("first", "hello"), ("second", "again")]).map(drop);
         assert_eq!(
             refused.expect_err("the first plugin's").to_string(),
