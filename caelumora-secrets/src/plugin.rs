@@ -134,7 +134,7 @@ mod tests {
     use caelumora_domain::value::identifier::Identifier;
     use caelumora_domain::value::secret_ref::SecretRef;
     use caelumora_factory::Params;
-    use caelumora_microkernel::MicrokernelBuilder;
+    use caelumora_microkernel::{MicrokernelBuilder, Sections};
     use caelumora_security::{OwnershipPolicy, SecurityContext};
     use serde::Deserialize;
     use serde_json::{json, Value};
@@ -244,7 +244,7 @@ mod tests {
         let mut plugins: Vec<Arc<dyn Plugin>> = vec![Arc::new(platform)];
         plugins.extend(brings);
         plugins.push(Arc::new(secrets));
-        let wired = MicrokernelBuilder::new().with_platform(plugins).build();
+        let wired = MicrokernelBuilder::new(Sections::default()).with_platform(plugins).build();
         let wired = wired.map_err(|e| describe_chain(&e))?;
         wired.open().await.map_err(|e| describe_chain(&e))?;
         let secrets = used.lock().unwrap().take();

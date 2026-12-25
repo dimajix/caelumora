@@ -96,7 +96,7 @@ mod tests {
     use caelumora_commons::error::describe_chain;
     use caelumora_domain::config::BackendConfig;
     use caelumora_factory::{FactoryError, Params};
-    use caelumora_microkernel::MicrokernelBuilder;
+    use caelumora_microkernel::{MicrokernelBuilder, Sections};
     use caelumora_security::confidentiality::ConfidentialityPolicy;
     use caelumora_security::AccessPolicy;
     use serde::Deserialize;
@@ -201,7 +201,7 @@ mod tests {
             vec![Arc::new(Platform { used: Arc::clone(&used) })];
         plugins.extend(brought.iter().map(|name| Arc::new(Brings(name)) as Arc<dyn Plugin>));
         plugins.push(Arc::new(content));
-        let wired = MicrokernelBuilder::new().with_platform(plugins).build();
+        let wired = MicrokernelBuilder::new(Sections::default()).with_platform(plugins).build();
         let wired = wired.map_err(|e| describe_chain(&e))?;
         wired.open().await.map_err(|e| describe_chain(&e))?;
         let storages = used.lock().unwrap().take();

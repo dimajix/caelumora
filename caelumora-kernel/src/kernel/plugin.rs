@@ -1,4 +1,7 @@
 //! How the kernel is joined to a program: as services of the microkernel.
+//!
+//! The `KernelPlugin` registers the locks and the kernel; `microkernel_of` makes the composition of
+//! a program of the sections of its configuration, which the plugins claim.
 
 use super::{Kernel, KernelBuilder, WorkExtensions};
 use crate::backend::brought;
@@ -27,7 +30,8 @@ use caelumora_factory::{BackendError, BackendFactories, Backends, NamedBackends}
 use caelumora_groups::{GroupManager, ParticipantGroups};
 use caelumora_locks::{ProcedureExecutor, SessionLeases, SessionLocks};
 use caelumora_microkernel::{
-    Opens, PluginBuilder, Provided, Reach, Role, ServiceDecl, Trust, Wiring, WiringError,
+    MicrokernelBuilder, Opens, PluginBuilder, Provided, Reach, Role, Sections, ServiceDecl, Trust,
+    Wiring, WiringError,
 };
 use caelumora_projects::ProjectManager;
 use caelumora_secrets::SecretManager;
@@ -49,6 +53,15 @@ const LOCKS: &str = "locks";
 /// The trusts of the providers of the component kinds, the services and the texts the kernel
 /// collects: the platform and the agent side.
 const BOTH_SIDES: &[Trust] = &[Trust::Platform, Trust::AgentSide];
+
+/// The composition of a program `config` configures, no plugin listed yet: its plugins of the
+/// platform claim their sections among `config.plugins`, those of the agent side among
+/// `config.libraries`. It composes the program's configuration here until `AppConfig` leaves the
+/// domain.
+pub fn microkernel_of(config: &AppConfig) -> MicrokernelBuilder {
+    let platform = config.plugins.clone();
+    MicrokernelBuilder::new(Sections { platform, agent_side: config.libraries.clone() })
+}
 
 /// The service `kernel` with those it is made of, as a configuration describes them.
 ///
@@ -352,7 +365,8 @@ mod tests {
             Arc::new(Notes(Arc::clone(&log))),
             plugin,
         ];
-        let wired = MicrokernelBuilder::new().with_platform(platform).build().unwrap();
+        let wired =
+            MicrokernelBuilder::new(Sections::default()).with_platform(platform).build().unwrap();
         let made = log.noted();
         assert!(made.iter().all(|what| what.starts_with("kind ")), "nothing opened: {made:?}");
         for kind in ["kind group", "kind session"] {
@@ -373,10 +387,8 @@ mod tests {
     #[tokio::test]
     async fn a_service_that_cannot_be_made_is_named() {
         let yaml = "persistence:\n  entity_store:\n    type: nowhere\n";
-        let refused = kernel_of(AppConfig::from_yaml(yaml).unwrap(), |_| Vec::new())
-            .await
-            .map(drop)
-            .unwrap_err();
+        let refused =
+            kernel_of(AppConfig::from_yaml(yaml).unwrap(), Vec::new()).await.map(drop).unwrap_err();
         let message = format!("{refused:#}");
         assert!(message.starts_with(&format!("the service {STORES} failed: ")), "{message}");
         assert!(message.contains("nowhere"), "{message}");
@@ -386,11 +398,24 @@ mod tests {
     #[tokio::test]
     async fn a_section_of_a_library_none_claims_is_refused() {
         let config = AppConfig::from_yaml("libraries:\n  x: {}\n").unwrap();
-        let refused = kernel_of(config, |_| Vec::new()).await.map(drop).unwrap_err();
+        let refused = kernel_of(config, Vec::new()).await.map(drop).unwrap_err();
         assert_eq!(
             format!("{refused:#}"),
-            "The configuration has a section 'libraries.x' that no library claims",
+            "the configuration has a section 'libraries.x' that nobody claims",
             "{refused:#}"
+        );
+    }
+
+    /// Where a plugin's and a library's section are both unclaimed, the plugin's is named, whatever
+    /// their names.
+    #[test]
+    fn a_plugin_s_section_is_named_before_a_library_s() {
+        let config = AppConfig::from_yaml("plugins:\n  y: {}\nlibraries:\n  x: {}\n").unwrap();
+        let refused = microkernel_of(&config).build().map(drop).unwrap_err();
+        assert_eq!(
+            refused.to_string(),
+            "the configuration has a section 'plugins.y' that nobody claims",
+            "the platform's sections are checked first"
         );
     }
 
@@ -420,7 +445,8 @@ mod tests {
             Arc::<SharedStore>::clone(&shared),
             Arc::new(KernelPlugin::new(config)),
         ];
-        let wired = MicrokernelBuilder::new().with_platform(platform).build().unwrap();
+        let wired =
+            MicrokernelBuilder::new(Sections::default()).with_platform(platform).build().unwrap();
         let frontend = FrontendDecl::new("test", |wiring| wiring.get::<Kernel>());
         let microkernel = wired.open().await.unwrap();
         let kernel = microkernel.frontend(frontend.uses::<Kernel>()).unwrap();
@@ -448,7 +474,7 @@ mod tests {
             "persistence:\n  entity_store:\n    type: probe\n  state_store:\n    type: probe\n",
         )
         .unwrap();
-        kernel_of(config, |_| vec![Arc::new(probe)]).await.expect("made with the secrets");
+        kernel_of(config, vec![Arc::new(probe)]).await.expect("made with the secrets");
     }
 
     /// A backend of the stores that keeps the entities alone, as a database of the entities
@@ -487,13 +513,12 @@ mod tests {
             "persistence:\n  entity_store:\n    type: ledger\n  state_store:\n    type: memory\n",
         )
         .unwrap();
-        kernel_of(beside, |_| ledger()).await.expect("the states kept in memory");
+        kernel_of(beside, ledger()).await.expect("the states kept in memory");
         let alone = AppConfig::from_yaml(
             "persistence:\n  entity_store:\n    type: ledger\n  state_store:\n    type: ledger\n",
         )
         .unwrap();
-        let refused =
-            kernel_of(alone, |_| ledger()).await.map(drop).expect_err("it keeps no states");
+        let refused = kernel_of(alone, ledger()).await.map(drop).expect_err("it keeps no states");
         assert!(
             format!("{refused:#}").contains(&format!(
                 "the service {STORES} failed: backend: the ledger keeps no states"
@@ -535,9 +560,9 @@ mod tests {
             plugins.collect::<Vec<Arc<dyn caelumora_microkernel::Plugin>>>()
         };
         let kernel =
-            kernel_of(AppConfig::default(), |_| greets(&["hello"])).await.expect("offered once");
+            kernel_of(AppConfig::default(), greets(&["hello"])).await.expect("offered once");
         assert!(kernel.services().get::<dyn Greeter>().is_some(), "the kernel offers it");
-        let refused = kernel_of(AppConfig::default(), |_| greets(&["hello", "again"]))
+        let refused = kernel_of(AppConfig::default(), greets(&["hello", "again"]))
             .await
             .map(drop)
             .expect_err("offered twice");

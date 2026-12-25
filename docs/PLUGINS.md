@@ -56,14 +56,14 @@ levels, cut by Cargo features (issue
 [516](../issues/516-the-runtime-trusts-the-agents-linked-into-it.md)): what an agent's work does
 with their kind is the crate's part of the API (`api`: the faces, and the errors of their own),
 their manager and, where they have them, views and routes are the kernel's - a plugin (`kernel`, and
-`server` for the routes: `SkillsPlugin`, `ArtifactsPlugin` with `ArtifactRoutes`, `MemoryPlugin`,
-`NotesPlugin`), which binds the faces -, and their components a library's (`library`:
-`SkillsLibrary`, `ArtifactsLibrary`, `MemoryLibrary`, `NotesLibrary`). `caelumora-subagents` is a
-plugin whole: its operations are commands of the session, which an agent's model reaches through
-`session_operations` (issue 690). Each side builds without the other - the plugin without the agents
-(`kernel` alone), the library without the plugin (`library` alone), the entity and the wire types
-without either -, which the pre-commit hook checks. A program lists both; the library alone keeps
-the kernel from being built, as no plugin binds what its component reaches.
+`server` for the routes: `SkillsPlugin`, `ArtifactsPlugin`, `MemoryPlugin`, `NotesPlugin`), which
+binds the faces -, and their components a library's (`library`: `SkillsLibrary`, `ArtifactsLibrary`,
+`MemoryLibrary`, `NotesLibrary`). `caelumora-subagents` is a plugin whole: its operations are
+commands of the session, which an agent's model reaches through `session_operations` (issue 690).
+Each side builds without the other - the plugin without the agents (`kernel` alone), the library
+without the plugin (`library` alone), the entity and the wire types without either -, which the
+pre-commit hook checks. A program lists both; the library alone keeps the kernel from being built,
+as no plugin binds what its component reaches.
 
 A test builds the kernel with `testing::TestKernel`, naming the plugins, those of the microkernel
 (`platform`) and the libraries it needs (issue 375). A test of the agents' logic names the agents'
@@ -95,9 +95,9 @@ take refused before it is called, and asks the services it is given - the polici
     `caelumora-agent-body/src/program_prompts.yaml`. Its component kinds that write for a model use
     the catalogue as a service (see [AGENT-TURN.md](AGENT-TURN.md#the-prompt-catalogue)). A tool
     that names another plugin's tool writes its name as text: it does not know it as a value;
-*   is made with its section of the configuration, under `plugins`, which its plugin claims as the
-    program makes it (`SubAgentsPlugin::configured`); one that no plugin claims is an error, so that
-    a misspelt section is found.
+*   is made with its section of the configuration, under `plugins`, which its plugin claims as it
+    registers (`PluginBuilder::section`); one that no plugin claims is an error, so that a misspelt
+    section is found.
 
 What it asks the `AccessPolicy` about its kind is `AccessQuestions::may`, with the verbs every kind
 has or with one it brings (`CustomVerb`, the skills' `access::USE`): a plugin adds no question of
@@ -163,14 +163,16 @@ keep, and no library brings a section of it, so that it has nothing to keep apar
 plugins bring is refused as the kernel is built, and one in the files that no plugin brings as they
 are seeded, so that a misspelt section is found. A plugin logs the fields a document of its section
 writes and does not read (`seed::unread_in`), as the seed logs those of its own sections, so that a
-misspelt field is found too. A plugin of the microkernel with a section under `plugins` is made with
-it: it claims it of the program's `Sections` as the program makes it (`SubAgentsPlugin::configured`,
-`ModelPlugin::configured`). The program then requires every section claimed
-(`Sections::require_all_claimed`), so that a section nobody claims is an error. A service of the
-platform is handed its part of `AppConfig` instead, as `WorkspacesPlugin::new` is. A plugin may
-depend on another plugin to bring a backend of that plugin's service, as `caelumora-model-ollama`
-depends on `caelumora-model` (issue 520) and `caelumora-open-terminal` on `caelumora-workspaces`,
-whose processes its storages are built on, or to build a backend on one of that plugin's, as
+misspelt field is found too. A plugin of the microkernel with a section under `plugins` claims the
+one of its name as it registers (`PluginBuilder::section`, as `SubAgentsPlugin` and `ModelPlugin`
+do) and moves it into the factory of its service. A plugin claims only as it registers, so that
+every claim is made before the microkernel refuses a section nobody claimed, once every plugin
+registered. A service of the platform is handed its part of `AppConfig` instead, as
+`WorkspacesPlugin::new` is, until its section moves into its crate (issue
+[696](../issues/696-the-subjects-into-crates-of-their-own.md)). A plugin may depend on another
+plugin to bring a backend of that plugin's service, as `caelumora-model-ollama` depends on
+`caelumora-model` (issue 520) and `caelumora-open-terminal` on `caelumora-workspaces`, whose
+processes its storages are built on, or to build a backend on one of that plugin's, as
 `caelumora-store-home` builds its stores on those of `caelumora-store-json`. Where the faces of a
 plugin's service lie is decided by whether the service belongs to the platform, not by which crate
 brings it: the models the platform offers (language, image and decision models) give their faces in
@@ -235,9 +237,10 @@ they provide:
     library offers one today (issue 525); a library whose kinds share a service of their own need
     not become a plugin of the platform for it.
 
-A library's section of the configuration lies under `libraries`, by its name, among the program's
-`Sections`. No library claims one today, so a section written there is refused as the program
-starts.
+A library's section of the configuration lies under `libraries`, by its name, among the sections
+of the agent side the program gives the microkernel, which a library claims as it registers
+(`PluginBuilder::section`). No library claims one today, so a section written there is refused as
+the microkernel is built.
 
 The kernel is not built where a kind of a library provides a facet the kernel builds in its own
 name, a moderator of a channel or a command of a session, or uses a service that is neither a

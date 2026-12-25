@@ -1,9 +1,6 @@
 //! What a person writes for the program, and how it is read: the configuration (`AppConfig`) and
 //! its sections, YAML as the program reads it (`parse_yaml`), and the fields of what was written
-//! that the value read from it does not keep (`unread_fields`). The sections of what joins the
-//! program are claimed by it (`sections`).
-
-pub mod sections;
+//! that the value read from it does not keep (`unread_fields`).
 
 pub use caelumora_factory::BackendConfig;
 
@@ -206,10 +203,10 @@ pub struct LoggingConfig {
 }
 
 /// The configuration of a binary. Every section may be left out and then takes its default. The
-/// sections of the plugins lie under `plugins`, those of the libraries under `libraries` (issues
-/// 323, 516); one that none claims is an error when the kernel is built, rather than ignored, so
-/// that a misspelt section doesn't silently fall back to its default. A key it does not know is an
-/// error when it is read, at the top as within a section.
+/// sections of the plugins lie under `plugins`, those of the libraries under `libraries`; one that
+/// none claims is an error when the microkernel is built, rather than ignored, so that a misspelt
+/// section doesn't silently fall back to its default. A key it does not know is an error when it is
+/// read, at the top as within a section.
 #[derive(Debug, Deserialize, Clone)]
 #[serde(default, deny_unknown_fields)]
 pub struct AppConfig {
@@ -598,7 +595,7 @@ persistence:
         }
         let message = AppConfig::from_yaml("secret:\n  providers: []\n").expect_err("no section");
         assert!(message.to_string().contains("unknown field"), "at the top too: {message}");
-        // A section of a plugin or a library is theirs, refused by the kernel if none claims it.
+        // A section of a plugin or a library is theirs, refused by the microkernel unless claimed.
         let config =
             AppConfig::from_yaml("plugins:\n  secret: {}\nlibraries:\n  vault: {}\n").unwrap();
         assert_eq!(config.plugins.get("secret"), Some(&serde_json::json!({})));

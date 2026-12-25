@@ -16,7 +16,8 @@
 //!   (`extension`, issue 516); where the stores keep the work's session and channel on the host is
 //!   one of the kernel's (`directories`, issue 577).
 //! - The `KernelPlugin` (`plugin`) joins the kernel to a program as services of the microkernel:
-//!   the locks and the kernel itself.
+//!   the locks and the kernel itself. `microkernel_of` makes a program's composition of the
+//!   sections of its configuration.
 //! - In whose name an actor acts or a graph of components is built is an `Acting` (`acting`, issues
 //!   516, 520): what the kernel builds the context of each call from.
 
@@ -38,9 +39,9 @@ pub use agent::AgentRuntime;
 pub(crate) use builder::KernelBuilder;
 pub(crate) use channel::ChannelRuntime;
 pub use extension::WorkExtensions;
-pub use plugin::KernelPlugin;
 #[cfg(any(test, feature = "test-support"))]
 pub(crate) use plugin::{kernel_service, locks};
+pub use plugin::{microkernel_of, KernelPlugin};
 
 use crate::component::ComponentRegistry;
 use crate::lock::KernelExecutor;

@@ -151,7 +151,7 @@ mod tests {
     use caelumora_events::plugin::EventsPlugin;
     use caelumora_factory::{FactoryError, NoParams, RegisteredTwice};
     use caelumora_groups::plugin::GroupsPlugin;
-    use caelumora_microkernel::{Binding, Microkernel, MicrokernelBuilder};
+    use caelumora_microkernel::{Binding, Microkernel, MicrokernelBuilder, Sections};
     use caelumora_secrets::plugin::SecretsPlugin;
     use caelumora_security::confidentiality::ConfidentialityPolicy;
     use caelumora_security::plugin::PoliciesPlugin;
@@ -330,7 +330,7 @@ mod tests {
             Arc::new(probe),
         ];
         platform.extend(brought.into_iter().map(|brings| Arc::new(brings) as Arc<dyn Plugin>));
-        let wired = MicrokernelBuilder::new().with_platform(platform).build();
+        let wired = MicrokernelBuilder::new(Sections::default()).with_platform(platform).build();
         let wired = wired.map_err(|e| describe_chain(&e))?;
         wired.open().await.map_err(|e| describe_chain(&e))
     }

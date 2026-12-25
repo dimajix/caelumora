@@ -171,7 +171,7 @@ mod tests {
             config.commands.component_nodes.push(ComponentDescriptor::new("doubling", "doubling"));
         };
         let world =
-            World::configured(|_| Vec::new(), vec![Arc::new(Doubling)], |_| Ok(()), with_doubling)
+            World::configured(Vec::new(), vec![Arc::new(Doubling)], |_| Ok(()), with_doubling)
                 .await;
         let session = world.shared_session(&[], &[]).await;
         let main = Arc::clone(&session.channels()[0]);

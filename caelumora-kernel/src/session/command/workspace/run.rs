@@ -245,7 +245,7 @@ mod tests {
         let with_shell = |config: &mut AppConfig| {
             config.commands.component_nodes.push(ComponentDescriptor::new("shell", SHELL_KIND));
         };
-        let world = World::configured(|_| Vec::new(), Vec::new(), |_| Ok(()), with_shell).await;
+        let world = World::configured(Vec::new(), Vec::new(), |_| Ok(()), with_shell).await;
         let alice = World::as_user(world.alice);
         let session = world.shared_session(&[], &[]).await;
         let channel = Arc::clone(&session.channels()[0]);

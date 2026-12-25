@@ -301,13 +301,9 @@ mod tests {
         let with_shell = |config: &mut AppConfig| {
             config.commands.component_nodes.push(ComponentDescriptor::new("shell", SHELL_KIND));
         };
-        let world = World::configured(
-            |_| Vec::new(),
-            vec![Arc::new(InternalAgents)],
-            |_| Ok(()),
-            with_shell,
-        )
-        .await;
+        let world =
+            World::configured(Vec::new(), vec![Arc::new(InternalAgents)], |_| Ok(()), with_shell)
+                .await;
         let alice = World::as_user(world.alice);
         let personality = world.personality("plain", None, &[]).await;
         let helper = world.agent("helper", world.alice, &personality).await;

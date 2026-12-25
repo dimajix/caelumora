@@ -434,7 +434,7 @@ mod tests {
     use caelumora_kernel::component::testing::builder_of;
     use caelumora_kernel::component::testing::{built, descriptor};
     use caelumora_kernel::session::channel::ChannelLoop;
-    use caelumora_kernel::testing::{test_registry, Platform, TestKernel};
+    use caelumora_kernel::testing::{test_registry, TestKernel};
     use caelumora_model::plugin::ModelPlugin;
     use caelumora_security::confidentiality::{ConfidentialityPolicy, ConfidentialityRules};
     use serde_json::{json, Value};
@@ -876,10 +876,7 @@ mod tests {
     /// Issue 551: a policy needs a decision model the platform offers, and is not built without.
     #[tokio::test]
     async fn without_a_decision_model_it_is_not_built() {
-        let platform: Platform = Box::new(|sections| {
-            let models = ModelPlugin::configured(sections).expect("no section is one of none");
-            vec![Arc::new(models), Arc::new(DecisionPlugin)]
-        });
+        let platform = vec![Arc::new(ModelPlugin) as _, Arc::new(DecisionPlugin) as _];
         let kernel = TestKernel { platform, ..Default::default() }.build();
         let responders = descriptor("responders", DECISION_POLICY_KIND, json!({}));
         let refused = built::<dyn ResponderPolicy>(&kernel, responders).await.unwrap_err();

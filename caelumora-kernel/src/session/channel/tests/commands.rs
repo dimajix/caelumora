@@ -213,8 +213,7 @@ async fn an_agent_reaches_the_sessions_operations_through_its_work() {
     let shell = |config: &mut AppConfig| {
         config.commands.component_nodes.push(ComponentDescriptor::new("shell", SHELL_KIND));
     };
-    let world =
-        World::configured(|_| Vec::new(), vec![Arc::new(answering)], |_| Ok(()), shell).await;
+    let world = World::configured(Vec::new(), vec![Arc::new(answering)], |_| Ok(()), shell).await;
     let plain = world.personality("plain", Some(world.alice), &[]).await;
     let helper = world.agent("helper", world.alice, &plain).await;
     let session = world.shared_session(&[helper], &[]).await;

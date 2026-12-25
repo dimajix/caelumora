@@ -6,7 +6,7 @@
 mod common;
 
 use caelumora_microkernel::{
-    FrontendDecl, MicrokernelBuilder, Plugin, Provided, Reach, Role, ServiceDecl, Trust,
+    FrontendDecl, MicrokernelBuilder, Plugin, Provided, Reach, Role, Sections, ServiceDecl, Trust,
     WiredMicrokernel, WiringError,
 };
 use common::{built, refused, Brings, FRONTENDS};
@@ -96,7 +96,8 @@ async fn plugins_listed_later_are_collected_after() {
     let garden = Brings("garden", || vec![candle("torch", 2, Reach::SERVICES)]);
     let first: Vec<Arc<dyn Plugin>> = vec![Arc::new(house)];
     let later: Vec<Arc<dyn Plugin>> = vec![Arc::new(garden)];
-    let builder = MicrokernelBuilder::new().with_platform(first).with_platform(later);
+    let builder =
+        MicrokernelBuilder::new(Sections::default()).with_platform(first).with_platform(later);
     let microkernel = builder.build().expect("wired").open().await.expect("opened");
     let hall = microkernel.frontend(visitor()).expect("the hall reaches the frontends");
     assert_eq!(hall.0, [("house", 5), ("garden", 2)], "the garden after the house");
@@ -236,7 +237,10 @@ fn built_of(
     platform: Vec<Arc<dyn Plugin>>,
     agent_side: Vec<Arc<dyn Plugin>>,
 ) -> Result<WiredMicrokernel, WiringError> {
-    MicrokernelBuilder::new().with_platform(platform).with_agent_side(agent_side).build()
+    MicrokernelBuilder::new(Sections::default())
+        .with_platform(platform)
+        .with_agent_side(agent_side)
+        .build()
 }
 
 /// A collector that admits the agent side is handed what it provides, each with its trust.

@@ -12,7 +12,6 @@ use crate::manager::{lifecycle_of_artifacts, ArtifactManager, ArtifactsConfig};
 use crate::ARTIFACTS;
 use caelumora_api::component::Services;
 use caelumora_content::ContentStorage;
-use caelumora_domain::config::sections::{SectionError, Sections};
 use caelumora_domain::project::Project;
 use caelumora_entity::document::NamedGroups;
 use caelumora_entity::scoped::{HeldKind, ScopeHolders};
@@ -27,9 +26,11 @@ use caelumora_security::Policies;
 use caelumora_store::Persistence;
 use std::sync::Arc;
 
-/// The service `artifacts`: the manager of artifacts, in the storages of content its section of
-/// the configuration names, over a lifecycle asking its policies, announced on its event bus and
-/// guarded by the holders of scopes it binds, the kernel's, which hold the artifacts in turn.
+/// The service `artifacts`: the manager of artifacts, in the storages of content its section of the
+/// configuration names (`plugins.artifacts`), over a lifecycle asking its policies, announced on
+/// its event bus and guarded by the holders of scopes it binds, the kernel's, which hold the
+/// artifacts in turn. The plugin claims the section; left out, the manager has the default limits
+/// and the one storage of content there is.
 ///
 /// | Service | Uses | Binds | Provides |
 /// |---|---|---|---|
@@ -37,31 +38,17 @@ use std::sync::Arc;
 ///
 /// It provides the manager as `Services`, which the kernel offers every kind that is not a
 /// library's, the views and the routes.
-#[derive(Debug)]
-pub struct ArtifactsPlugin {
-    config: ArtifactsConfig,
-}
-
-impl ArtifactsPlugin {
-    /// The plugin as its section of `sections` (`plugins.artifacts`) says, which it claims; left
-    /// out, with the default limits and the one storage of content there is.
-    ///
-    /// # Errors
-    /// As `Sections::claim`: if the section was claimed before, or is no section of artifacts.
-    pub fn configured(sections: &mut Sections) -> Result<Self, SectionError> {
-        let config = sections.claim(ARTIFACTS, ARTIFACTS)?;
-        Ok(Self { config })
-    }
-}
+#[derive(Debug, Default)]
+pub struct ArtifactsPlugin;
 
 impl Plugin for ArtifactsPlugin {
     fn name(&self) -> &'static str {
         ARTIFACTS
     }
 
-    /// Registers the service `artifacts`.
+    /// Registers the service `artifacts`, as its section says.
     fn register(&self, builder: &mut PluginBuilder<'_>) -> Result<(), WiringError> {
-        let config = self.config.clone();
+        let config: ArtifactsConfig = builder.section()?;
         builder.service(
             ServiceDecl::new(ARTIFACTS, move |wiring| made(wiring, &config))
                 .uses::<Persistence>()

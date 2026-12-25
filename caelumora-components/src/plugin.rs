@@ -73,7 +73,7 @@ mod tests {
     use caelumora_factory::component::testing::{named, reference, Named, ASKED};
     use caelumora_factory::component::ComponentKind;
     use caelumora_groups::plugin::GroupsPlugin;
-    use caelumora_microkernel::MicrokernelBuilder;
+    use caelumora_microkernel::{MicrokernelBuilder, Sections};
     use caelumora_secrets::plugin::SecretsPlugin;
     use caelumora_security::plugin::PoliciesPlugin;
     use caelumora_security::SecurityContext;
@@ -132,7 +132,7 @@ mod tests {
             Arc::new(ComponentsPlugin),
             Arc::new(probe),
         ];
-        let wired = MicrokernelBuilder::new().with_platform(platform).build();
+        let wired = MicrokernelBuilder::new(Sections::default()).with_platform(platform).build();
         let _microkernel = wired.expect("the services are made").open().await.unwrap();
         let (builder, lifecycle, persistence) = handed.get().expect("what the probe was handed");
         let stores = EntityStores::open(persistence).unwrap();

@@ -405,7 +405,7 @@ mod tests {
     async fn the_original_is_left_out_where_it_would_not_be_kept_with_the_text() {
         let port = server().await;
         let world = World::configured(
-            |_| Vec::new(),
+            Vec::new(),
             vec![Arc::new(InternalAgents)],
             |_| Ok(()),
             |config| {

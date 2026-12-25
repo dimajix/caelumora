@@ -8,6 +8,7 @@
 use crate::artifact::{ArtifactId, VersionAccess};
 use crate::extension::ArtifactError;
 use crate::manager::ArtifactManager;
+use crate::plugin::ArtifactsPlugin;
 use crate::view::{ArtifactChannelViews, ArtifactProjectViews, ArtifactView};
 use crate::wire::{ArtifactResponse, ShareOptions};
 use axum::extract::State;
@@ -38,16 +39,7 @@ struct Artifacts {
     manager: Arc<ArtifactManager>,
 }
 
-/// The routes of artifacts, which serve the manager the plugin offers the kernel
-/// (`ArtifactsPlugin`).
-///
-/// They are a type of their own, where the skills and the notes serve theirs by their plugin: the
-/// plugin of artifacts is made of its section as the program composes its platform, so that the
-/// list of routes cannot hold the same value.
-#[derive(Debug)]
-pub struct ArtifactRoutes;
-
-impl PluginRoutes for ArtifactRoutes {
+impl PluginRoutes for ArtifactsPlugin {
     fn routes(&self, app: Arc<AppState>) -> Router {
         // Without the plugin joined to the program there are no artifacts to serve.
         let Some(manager) = app.kernel.services().get::<ArtifactManager>().map(Arc::clone) else {

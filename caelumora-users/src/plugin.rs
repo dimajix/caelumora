@@ -113,7 +113,7 @@ mod tests {
     use caelumora_domain::user::UserId;
     use caelumora_events::plugin::EventsPlugin;
     use caelumora_factory::NoParams;
-    use caelumora_microkernel::MicrokernelBuilder;
+    use caelumora_microkernel::{MicrokernelBuilder, Sections};
     use caelumora_security::confidentiality::{ConfidentialityPolicy, ConfidentialityRules};
     use caelumora_store::plugin::StorePlugin;
     use caelumora_store::EntityStores;
@@ -220,7 +220,7 @@ mod tests {
             vec![Arc::new(platform), Arc::new(EventsPlugin), Arc::new(stores)];
         plugins.extend(brought.iter().map(|name| Arc::new(Brings(name)) as Arc<dyn Plugin>));
         plugins.push(Arc::new(UsersPlugin::new(config)));
-        let wired = MicrokernelBuilder::new().with_platform(plugins).build();
+        let wired = MicrokernelBuilder::new(Sections::default()).with_platform(plugins).build();
         let wired = wired.map_err(|e| describe_chain(&e))?;
         wired.open().await.map_err(|e| describe_chain(&e))?;
         let users = used.lock().unwrap().take();

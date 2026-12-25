@@ -1690,7 +1690,7 @@ mod tests {
             Policies::permitting_all(),
         )
         .unwrap();
-        let platform = Box::new(move |_: &mut _| vec![Arc::new(plugin) as _]);
+        let platform = vec![Arc::new(plugin) as _];
         let kernel = TestKernel { store, platform, ..Default::default() }.build();
         let ctx = SecurityContext::default();
         let session = make_session("kept", UserId::new());

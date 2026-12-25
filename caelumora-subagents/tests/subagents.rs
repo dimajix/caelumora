@@ -24,7 +24,6 @@ use caelumora_domain::agent::{
 use caelumora_domain::channel::{GivenBack, Outcome, ThreadId, ThreadOrigin};
 use caelumora_domain::component::{ComponentConfig, ComponentDescriptor};
 use caelumora_domain::confidentiality::{Classification, Confidentiality};
-use caelumora_domain::config::sections::Sections;
 use caelumora_domain::config::AppConfig;
 use caelumora_domain::external_agent::TaskId;
 use caelumora_domain::lock::Key;
@@ -146,12 +145,8 @@ async fn configured_world(
         };
         config.commands.component_nodes.push(subagents);
     };
-    let platform = |sections: &mut Sections| {
-        let plugin = SubAgentsPlugin::configured(sections).unwrap();
-        vec![Arc::new(plugin) as _]
-    };
     World::configured(
-        platform,
+        vec![Arc::new(SubAgentsPlugin)],
         vec![Arc::new(InternalAgents), Arc::new(ExternalAgentLibrary)],
         register,
         configure,

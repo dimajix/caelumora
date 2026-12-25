@@ -860,7 +860,7 @@ mod tests {
         });
         let built = |again: Registers| {
             TestKernel {
-                platform: Box::new(move |_| vec![Arc::new(registers) as _]),
+                platform: vec![Arc::new(registers) as _],
                 libraries: vec![Arc::new(Brings("again", Reach::AGENT_SIDE, again))],
                 ..Default::default()
             }
@@ -919,9 +919,7 @@ mod tests {
                 builder.service(ServiceDecl::given(self.0).offers(offered, Reach::SERVICES))
             }
         }
-        let platform = Box::new(|_: &mut _| {
-            vec![Arc::new(Offers("first")) as _, Arc::new(Offers("second")) as _]
-        });
+        let platform = vec![Arc::new(Offers("first")) as _, Arc::new(Offers("second")) as _];
         let refused = TestKernel { platform, ..Default::default() }
             .try_build()
             .map(drop)
@@ -955,7 +953,7 @@ mod tests {
              library second",
             "{refused:#}"
         );
-        let platform = Box::new(|_: &mut _| vec![Arc::new(Kind("platform")) as _]);
+        let platform = vec![Arc::new(Kind("platform")) as _];
         let refused = TestKernel { platform, ..Default::default() }
             .try_build()
             .map(drop)
@@ -1060,14 +1058,12 @@ mod tests {
         };
         assert_eq!(
             refused(TestKernel {
-                platform: Box::new(|_| vec![Arc::new(Binds)]),
+                platform: vec![Arc::new(Binds)],
                 ..Default::default()
             }),
             "The extension WorkspaceReader is registered by the kernel and again by the plugin binds"
         );
-        let platform = Box::new(|_: &mut _| {
-            vec![Arc::new(Seeds("first")) as _, Arc::new(Seeds("second")) as _]
-        });
+        let platform = vec![Arc::new(Seeds("first")) as _, Arc::new(Seeds("second")) as _];
         assert_eq!(
             refused(TestKernel { platform, ..Default::default() }),
             "The section 'notes' of the seed is registered by the plugin first and again by the \
@@ -1108,7 +1104,7 @@ mod tests {
                     )?;
                     Ok(())
                 }),
-                platform: Box::new(move |_| vec![Arc::new(binds)]),
+                platform: vec![Arc::new(binds)],
                 ..Default::default()
             }
             .try_build()
@@ -1148,7 +1144,7 @@ mod tests {
             dir.path().display()
         ));
         let config = AppConfig::from_yaml(&config).unwrap();
-        let kernel = kernel_of(config.clone(), |_| Vec::new()).await.unwrap();
+        let kernel = kernel_of(config.clone(), Vec::new()).await.unwrap();
         let prompts = kernel.prompts();
         assert_eq!(
             prompts.render("kernel.given_up_cause.failed", ()).unwrap(),
@@ -1179,8 +1175,7 @@ mod tests {
 
         fs::write(dir.path().join("gemma4").join("kernel.yaml"), "given_up_cause:\n  gone: away\n")
             .unwrap();
-        let refused =
-            kernel_of(config, |_| Vec::new()).await.map(|_| ()).expect_err("no such text");
+        let refused = kernel_of(config, Vec::new()).await.map(|_| ()).expect_err("no such text");
         assert!(format!("{refused:#}").contains("'kernel.given_up_cause.gone'"), "{refused:#}");
     }
 

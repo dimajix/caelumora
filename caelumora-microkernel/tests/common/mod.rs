@@ -4,8 +4,8 @@
 #![allow(dead_code, reason = "each test crate uses a part of it")]
 
 use caelumora_microkernel::{
-    MicrokernelBuilder, Plugin, PluginBuilder, Reach, Role, ServiceDecl, Trust, WiredMicrokernel,
-    WiringError,
+    MicrokernelBuilder, Plugin, PluginBuilder, Reach, Role, Sections, ServiceDecl, Trust,
+    WiredMicrokernel, WiringError,
 };
 use std::sync::Arc;
 
@@ -30,7 +30,7 @@ impl<F: Fn() -> Vec<ServiceDecl>> Plugin for Brings<F> {
 
 /// The services of a program of these plugins of the platform, in the order listed, made.
 pub fn built(plugins: Vec<Arc<dyn Plugin>>) -> Result<WiredMicrokernel, WiringError> {
-    MicrokernelBuilder::new().with_platform(plugins).build()
+    MicrokernelBuilder::new(Sections::default()).with_platform(plugins).build()
 }
 
 /// Why a program of these plugins cannot be built.

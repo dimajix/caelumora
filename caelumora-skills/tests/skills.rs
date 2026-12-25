@@ -29,7 +29,6 @@ use caelumora_domain::channel::{ChannelId, ChannelState};
 use caelumora_domain::component::testing::make_components;
 use caelumora_domain::component::{ComponentConfig, ComponentDescriptor};
 use caelumora_domain::confidentiality::{Classification, Confidentiality, Place};
-use caelumora_domain::config::sections::Sections;
 use caelumora_domain::context::{KnowledgeRef, KnowledgeSource};
 use caelumora_domain::event::EntityChange;
 use caelumora_domain::group::GroupId;
@@ -77,7 +76,7 @@ use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
 /// The plugins of the platform of a world with skills: theirs.
-fn platform(_: &mut Sections) -> Vec<Arc<dyn caelumora_microkernel::Plugin>> {
+fn platform() -> Vec<Arc<dyn caelumora_microkernel::Plugin>> {
     vec![Arc::new(SkillsPlugin)]
 }
 
@@ -86,7 +85,7 @@ async fn world_of(
     libraries: Vec<Arc<dyn Plugin>>,
     register: impl FnOnce(&mut ComponentRegistry) -> Result<(), RegisteredTwice> + Send + 'static,
 ) -> World {
-    World::configured(platform, libraries, register, |_| {}).await
+    World::configured(platform(), libraries, register, |_| {}).await
 }
 
 /// The world with skills.
@@ -1199,8 +1198,7 @@ async fn making_a_skill_is_asked_before_its_session_is_read() {
 async fn a_skill_is_changed_once_more_when_it_was_written_meanwhile() {
     let (store, refusals) = ContendedStore::stores(Skill::KIND);
     let kernel =
-        TestKernel { store: store.clone(), platform: Box::new(platform), ..Default::default() }
-            .build();
+        TestKernel { store: store.clone(), platform: platform(), ..Default::default() }.build();
     let manager = kernel.services().get::<SkillManager>().expect("a service of the plugin");
     let system = SecurityContext::system();
     let mut heard = kernel.event_bus().subscribe_all();
@@ -1379,7 +1377,7 @@ fn the_library_needs_the_plugin() {
     let message = format!("{alone:#}");
     assert!(message.contains("SkillReader, which no plugin binds"), "{message}");
     let both = TestKernel {
-        platform: Box::new(platform),
+        platform: platform(),
         libraries: vec![Arc::new(SkillsLibrary)],
         ..Default::default()
     };

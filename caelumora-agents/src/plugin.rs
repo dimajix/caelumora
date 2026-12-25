@@ -116,7 +116,7 @@ mod tests {
     use caelumora_domain::work::Work;
     use caelumora_events::plugin::EventsPlugin;
     use caelumora_groups::plugin::GroupsPlugin;
-    use caelumora_microkernel::MicrokernelBuilder;
+    use caelumora_microkernel::{MicrokernelBuilder, Sections};
     use caelumora_secrets::plugin::SecretsPlugin;
     use caelumora_security::plugin::PoliciesPlugin;
     use caelumora_security::SecurityContext;
@@ -223,7 +223,7 @@ mod tests {
             Arc::new(AgentsPlugin),
             Arc::new(probe),
         ];
-        let wired = MicrokernelBuilder::new().with_platform(platform).build();
+        let wired = MicrokernelBuilder::new(Sections::default()).with_platform(platform).build();
         let _microkernel = wired.expect("the services are made").open().await.unwrap();
         let (agents, persistence) = handed.get().expect("what the probe was handed");
         let states = persistence.state_store();

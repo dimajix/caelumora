@@ -13,7 +13,6 @@ use crate::{
 };
 use caelumora_api::component::LibraryComponents;
 use caelumora_api::error::RegisteredTwice;
-use caelumora_domain::config::sections::{SectionError, Sections};
 use caelumora_domain::config::{AppConfig, BackendConfig};
 use caelumora_factory::component::Services;
 use caelumora_factory::type_map::TypeMap;
@@ -64,24 +63,10 @@ struct ModelConfig {
 /// It provides its kinds and, as `Services`, their `ModelManager`, which the kernel offers every
 /// kind that is not a library's, the views and the routes.
 ///
-/// A backend of a model may ask for the policies and the secrets.
-#[derive(Debug)]
-pub struct ModelPlugin {
-    config: ModelConfig,
-}
-
-impl ModelPlugin {
-    /// The plugin with the models of its section of `sections` (`plugins.model`), which it claims;
-    /// left out, with none.
-    ///
-    /// # Errors
-    /// As `Sections::claim`: if the section was claimed before, or does not hold the models by
-    /// their kind.
-    pub fn configured(sections: &mut Sections) -> Result<Self, SectionError> {
-        let config = sections.claim(MODEL, MODEL)?;
-        Ok(Self { config })
-    }
-}
+/// A backend of a model may ask for the policies and the secrets. The plugin claims its section
+/// (`plugins.model`); left out, it offers no model.
+#[derive(Debug, Default)]
+pub struct ModelPlugin;
 
 impl Plugin for ModelPlugin {
     fn name(&self) -> &'static str {
@@ -91,7 +76,7 @@ impl Plugin for ModelPlugin {
     /// Registers the service `model`, which collects the backends of the models the plugins of the
     /// platform bring, and offers the kernel its kinds and its manager.
     fn register(&self, builder: &mut PluginBuilder<'_>) -> Result<(), WiringError> {
-        let config = self.config.clone();
+        let config: ModelConfig = builder.section()?;
         builder.service(
             ServiceDecl::new(MODEL, move |wiring| {
                 let models = Arc::new(manager(wiring, &config)?);
@@ -191,7 +176,6 @@ pub fn with_default_language_model(
 mod tests {
     use super::*;
     use crate::testing::{configuring, kernel_of, ANSWERING};
-    use caelumora_commons::error::describe_chain;
     use serde_json::json;
 
     /// Issue 520: a program's model is configured where the section names no language model, and
@@ -220,8 +204,9 @@ mod tests {
     #[test]
     fn a_section_holds_the_models_by_their_kind() {
         let section = json!({ "gemma": { "type": ANSWERING, "answer": "ok" } });
-        let mut sections = Sections::of(&configuring(section));
-        let refused = describe_chain(&ModelPlugin::configured(&mut sections).unwrap_err());
+        let refused = kernel_of(configuring(section)).map(drop).expect_err("no kind gemma");
+        let refused = format!("{refused:#}");
+        assert!(refused.contains("section 'plugins.model'"), "{refused}");
         assert!(refused.contains("unknown field `gemma`"), "{refused}");
     }
 

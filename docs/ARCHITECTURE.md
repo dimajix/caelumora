@@ -21,7 +21,7 @@ sentence each, are in [MODULES.md](MODULES.md).
 | `caelumora-store` | The stores behind one checked interface (`EntityStore`, the state, history and transcript stores), opened from a backend; the store in memory and the suite every backend runs. See [STORAGE.md](STORAGE.md). |
 | `caelumora-entity` | The machinery every kind of entity is built on: its `Lifecycle` with what goes with a document, the writing of its document (`LiveDocument`, `StoredDocument`, `Writing`), the `LiveRegistry` and the shared controllers of a kind (`SharedControllers`). It knows no kind: what it needs of one it asks through a trait the kind's owner answers. The kernel and the plugins build their kinds on it; a library does not link it. |
 | `caelumora-commons` | Small generic functions that know no subject of Caelumora, each used by several crates: an error described with its causes (`error`), files on Caelumora's host written whole or not at all (`file`), locks taken also when a panic poisoned them (`sync`). It links no crate of the workspace, and every crate may link it. |
-| `caelumora-microkernel` | Makes the services of a program of each other, by type and by reach, and opens them. It knows no subject and links no crate of the workspace. See [The microkernel](#the-microkernel). |
+| `caelumora-microkernel` | Makes the services of a program of each other, by type and by reach, and opens them; hands each plugin its section among those of its trust and refuses one none claimed. It knows no subject and links no crate of the workspace. See [The microkernel](#the-microkernel). |
 | `caelumora-events` | The event bus: changes of entities, announced to whoever follows them and may read them. See [EVENTS.md](EVENTS.md). |
 | `caelumora-locks` | What keeps procedures apart: the trait `Procedure`, the `ProcedureExecutor`, which carries one out while it holds the objects it locks, the proof of a key held that a step takes (`Locked`), and the leases of sessions against the other processes (`SessionLeases`, `SessionLocks`). It holds no subject: the objects it locks and the sessions it leases are named by the domain (`Key`, `SessionId`). See [Managers and controllers](#managers-and-controllers). |
 | `caelumora-users` | The users: the sources of their identities (`UserBackend`), the verification of their credentials (`Credential`), their controllers (`UserController`) and the `UserManager`, which asks the backends in their order and keeps the records of the users; the service `users`, which makes the manager over the chain the configuration names (`UsersPlugin`), of files, the acceptance of anyone and the backends the plugins bring. See [SECURITY.md](SECURITY.md#users). |
@@ -72,18 +72,18 @@ each of which registers **services**. A service declares the interfaces it provi
 **reach** of the clients it may be handed to (a role, `Service` or `Frontend`, and the trust its
 code is given), and those it uses. An interface a service **collects** is an extension point: any
 number of services its collector admits provide it, and it is handed to that service alone
-(`Wiring::collected`). Every other interface has one provider and is handed to any number of
-services and frontends, as its reach admits. One a service **binds** is handed to it as a `Binding`,
-bound once the provider is made, which may be made of the service: the one cycle between services
-there may be. Any number of services may bind one interface. The crate of an interface implements it
-for its binding, answering while it is unbound, before its provider is made, so that nothing is
-granted or left behind (the memberships, the holders of scopes). `build` refuses a reach of the
-agent side beyond it, a use or a binding no service provides or whose reach does not admit its
-client, a provider its collector does not admit, an extension point another service uses, collects
-or binds too, and services that use each other, before any is made; then it makes each after the
-providers of what it uses and collects, without waiting, and refuses a factory that asks for what it
-did not declare. `open` opens what the services open (`Opens`) in that order, and only the running
-`Microkernel` builds a **frontend**, which declares what it uses as a service does.
+(`Wiring::collected`). Every other interface has one provider and is handed to whom its reach
+admits. One a service **binds** is handed to it as a `Binding`, bound once the provider is made,
+which may be made of the service: the one cycle between services there may be. Any number of
+services may bind one interface. The crate of an interface implements it for its binding, answering
+while it is unbound, so that nothing is granted or left behind (the memberships, the holders of
+scopes). `build` refuses a reach of the agent side beyond it, a use or a binding no service provides
+or whose reach does not admit its client, a provider its collector does not admit, an extension
+point another service uses, collects or binds too, and services that use each other, before any is
+made; then it makes each after the providers of what it uses and collects, without waiting, and
+refuses a factory that asks for what it did not declare. `open` opens what the services open
+(`Opens`) in that order, and only the running `Microkernel` builds a **frontend**, which declares
+what it uses as a service does.
 
 The services of today are the policies, which bind the groups' memberships (`PoliciesPlugin`), the
 event bus (`EventsPlugin`), the locks, the secrets (`SecretsPlugin`), the stores, which open their

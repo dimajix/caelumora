@@ -41,6 +41,12 @@ pub enum WiringError {
     /// The factory did not make an interface the service declared.
     #[error("{service} declared {interface} and does not provide it")]
     NotProvided { service: String, interface: &'static str },
+    /// A section of the configuration none claimed once every plugin registered.
+    #[error("the configuration has a section '{section}' that nobody claims")]
+    SectionUnclaimed { section: String },
+    /// A section of the configuration is not what its claimant reads it as.
+    #[error("cannot read the section '{section}' of the configuration")]
+    SectionUnreadable { section: String, source: serde_json::Error },
     /// The client failed for a reason of its own, as it registered or as it was made.
     #[error("{client} failed")]
     Failed { client: String, source: Box<dyn Error + Send + Sync> },

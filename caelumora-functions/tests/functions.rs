@@ -19,7 +19,7 @@ async fn the_calculator_among_the_commands_is_a_persons_calculate() {
         config.commands.component_nodes.push(calculator);
     };
     let world = World::configured(
-        |_| Vec::new(),
+        Vec::new(),
         vec![Arc::new(FunctionsLibrary)],
         |_| Ok(()),
         with_calculator,
@@ -44,7 +44,7 @@ async fn echo_among_the_commands_tells_its_message() {
         config.commands.component_nodes.push(ComponentDescriptor::new("echo", ECHO_KIND));
     };
     let world =
-        World::configured(|_| Vec::new(), vec![Arc::new(FunctionsLibrary)], |_| Ok(()), with_echo)
+        World::configured(Vec::new(), vec![Arc::new(FunctionsLibrary)], |_| Ok(()), with_echo)
             .await;
     let session = world.shared_session(&[], &[]).await;
     let main = Arc::clone(&session.channels()[0]);

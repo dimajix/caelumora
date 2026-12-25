@@ -5642,7 +5642,7 @@ async fn a_person_runs_a_command_in_the_workspace_if_they_may_change_its_files_t
         let group = ComponentDescriptor::new("shell", SHELL_KIND);
         config.commands.component_nodes.push(group);
     };
-    let world = World::configured(|_| Vec::new(), Vec::new(), |_| Ok(()), with_workspace).await;
+    let world = World::configured(Vec::new(), Vec::new(), |_| Ok(()), with_workspace).await;
     let alice = World::as_user(world.alice);
     let docs = world
         .kernel

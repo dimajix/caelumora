@@ -5,19 +5,23 @@ use crate::error::{OpenError, WiringError};
 use crate::opening::Opens;
 use crate::plugin::{register, Plugin};
 use crate::reach::Client;
+use crate::section::{Claims, Sections};
 use crate::wiring::{Interface, Made, Providers, Wiring};
 use std::sync::Arc;
 
-/// The composition of a program: its plugins, each with the trust and role the program gives it.
-#[derive(Default)]
+/// The composition of a program: the sections of its configuration, and its plugins, each with the
+/// trust and role the program gives it, which claim them.
 pub struct MicrokernelBuilder {
+    sections: Sections,
     plugins: Vec<(Arc<dyn Plugin>, Client)>,
 }
 
 impl MicrokernelBuilder {
-    /// A composition of no plugin yet.
-    pub fn new() -> Self {
-        Self::default()
+    /// A composition of no plugin yet, of the sections `sections` of the configuration: each plugin
+    /// claims its own as it registers (`PluginBuilder::section`), and `build` refuses one none
+    /// claimed.
+    pub fn new(sections: Sections) -> Self {
+        Self { sections, plugins: Vec::new() }
     }
 
     /// Lists `plugins` as plugins of the platform, after those listed before, in their order: what
@@ -43,9 +47,10 @@ impl MicrokernelBuilder {
     /// # Errors
     /// What a plugin registers is refused, or a service cannot be made:
     ///
-    /// - what a plugin's `register` answers;
-    /// - `RegisteredTwice` for a service registered twice, or an interface two services provide
-    ///   that no service collects;
+    /// - what a plugin's `register` answers, such as `RegisteredTwice` for a service registered
+    ///   twice or a section claimed twice, or `SectionUnreadable` for its section;
+    /// - `SectionUnclaimed` for a section that no plugin claimed, once every plugin registered;
+    /// - `RegisteredTwice` for an interface two services provide that no service collects;
     /// - `NotTheCollector` for an extension point a second service collects, another binds, or any
     ///   service uses;
     /// - `ReachesBeyond` for a service of the agent side that provides to a client of another
@@ -57,10 +62,13 @@ impl MicrokernelBuilder {
     /// - `Cycle` for services each made of the other, such as a provider that uses its collector;
     /// - `NotProvided` for an interface declared and not made, or what the factory answers.
     pub fn build(self) -> Result<WiredMicrokernel, WiringError> {
+        let Self { sections, plugins } = self;
+        let mut claims = Claims::of(sections);
         let mut services = Vec::new();
-        for (plugin, client) in self.plugins {
-            register(plugin.as_ref(), client, &mut services)?;
+        for (plugin, client) in plugins {
+            register(plugin.as_ref(), client, &mut services, &mut claims)?;
         }
+        claims.require_all_claimed()?;
         let providers = Providers::of(&services)?;
         let mut made = Made::of(&services);
         let mut openings = Vec::new();

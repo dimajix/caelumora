@@ -270,7 +270,6 @@ is in [ARCHITECTURE.md](ARCHITECTURE.md#crates). A file whose line is empty has 
 | `caelumora-domain/src/confidentiality/testing.rs` | Classifications and compartments as the tests of this crate and of others write them. |
 | `caelumora-domain/src/confidentiality/visibility.rs` | Who sees a part of what an actor produces (issue 133, `Visibility`): an ownership flag beside the classification, not a level of sensitivity. |
 | `caelumora-domain/src/config.rs` | What a person writes for the program, and how it is read: the configuration (`AppConfig`) and its sections, YAML as the program reads it (`parse_yaml`), and the fields of what was written that the value read from it does not keep (`unread_fields`). |
-| `caelumora-domain/src/config/sections.rs` | The sections of the configuration of what joins a program, the plugins' and the libraries' (`Sections`): each claimed by one of them, and read as it claims it. |
 | `caelumora-domain/src/content.rs` | References to binary content kept in a storage of content (issue 282): what is known of the content, how it is classified, and where its bytes lie. |
 | `caelumora-domain/src/context/item.rs` | What a context is made of and what refers to it (issues 06, 47, 49): the items a model is given (`ContextItem`), the prompt parts and the knowledge they come from (`PromptRef`, `PromptPart`, `KnowledgeRef`, `KnowledgeSource`), and the references a turn keeps (`ContextRef`, `FrameRef`). |
 | `caelumora-domain/src/context/mod.rs` | What an agent's model is given, and what is recorded of it (issues 06, 47, 49, 63; see `docs/AGENT-TURN.md`). |
@@ -601,13 +600,15 @@ is in [ARCHITECTURE.md](ARCHITECTURE.md#crates). A file whose line is empty has 
 | `caelumora-microkernel/src/lib.rs` | The microkernel: makes the services of a program of each other, by type and by reach, and opens them. |
 | `caelumora-microkernel/src/microkernel.rs` | The start of a program: its plugins listed, their services made, then opened, and its frontends built. |
 | `caelumora-microkernel/src/opening.rs` | What a service opens once every service is made. |
-| `caelumora-microkernel/src/plugin.rs` | What a plugin registers: its services, each as it is declared. |
+| `caelumora-microkernel/src/plugin.rs` | What a plugin registers: its services, each as it is declared, and the claim of its section of the configuration. |
 | `caelumora-microkernel/src/reach.rs` | Whom an interface may be handed to: how far code is trusted, the roles of each trust, and the reach over both. |
+| `caelumora-microkernel/src/section.rs` | The sections of a program's configuration (`Sections`): those of each trust, each claimed by the plugin of its name as it registers, and read as it claims it (`Claims`). |
 | `caelumora-microkernel/src/wiring.rs` | How the interfaces of the services reach those that use them: who provides which, in which order the services are made, and what each is handed as it is made. |
 | `caelumora-microkernel/tests/binding.rs` | How an interface is bound: handed to each service that binds it once its provider is made, which may be made of that service. |
 | `caelumora-microkernel/tests/common/mod.rs` | What the tests of the microkernel share: a plugin that registers the services a test gives it, and programs of such plugins. |
 | `caelumora-microkernel/tests/extension.rs` | How an extension point is collected: from every service that provides it, by the one that collects it, and by nobody else. |
 | `caelumora-microkernel/tests/opening.rs` | What the services open: after all are made, in their order, until one fails. |
+| `caelumora-microkernel/tests/sections.rs` | The sections of the configuration: claimed by the plugins as they register, among those of their trust, and refused where none claimed one once all registered. |
 | `caelumora-microkernel/tests/wiring.rs` | How services are made of each other: in which order, and what is refused. |
 
 ## caelumora-model-comfyui

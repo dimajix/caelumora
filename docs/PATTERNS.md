@@ -294,8 +294,9 @@ A service declares the interfaces it provides, each with its reach, those it use
 points it collects (`collects`) and of which trusts, and what it binds (`binds`), handed to it once
 its provider is made, where the two use each other; the microkernel makes it of what it declared,
 and refuses a use not declared or its reach does not admit, a collected one used by another, a
-provider of a trust its collector does not admit, and a reach of the agent side beyond its side.
-What it opens is opened once all are made. A frontend is built alike.
+provider of a trust its collector does not admit, and a reach of the agent side beyond its side. A
+plugin claims its section of the configuration as it registers; one none claimed is refused. What it
+opens is opened once all are made. A frontend is built alike.
 **Not:** a service fetched from another past the wiring; a reach checked by convention; a factory
 waiting on a network; a late binding bound by hand.
 [ARCHITECTURE.md](ARCHITECTURE.md#the-microkernel)

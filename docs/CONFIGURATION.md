@@ -21,11 +21,12 @@ of its own has no `shell` unless it names it -; what says nothing (`null`) chang
 Every section may be left out and then takes its default. A key the configuration does not know is
 an error when it is read, at the top as within a section. The sections of the plugins lie under
 `plugins`, those of the libraries under `libraries` (`AppConfig::plugins`, `libraries`, issues 323,
-516), each by the name of the one that claims it and reads it: a plugin of the microkernel as the
-program makes it, of the program's sections (`Sections::claim`, `SubAgentsPlugin::configured`). No
-library claims a section today. Once it made its plugins and libraries, the program requires every
-section claimed (`Sections::require_all_claimed`), so that a section none claims is an error as the
-program starts, and a misspelt key does not silently fall back to its default.
+516), each by the name of the plugin of the microkernel that claims it and reads it as it registers
+(`PluginBuilder::section`), among the sections of its trust, which the program gives the microkernel
+as it makes its composition (`Sections`, `microkernel_of`: the plugins' to the platform, the
+libraries' to the agent side). No library claims a section today. Once every plugin registered, the
+microkernel refuses a section none claimed, so that a misspelt key does not silently fall back to
+its default.
 
 Only `true` and `false` are booleans; `yes`, `no`, `on`, `off` and `y` are text (YAML 1.2), in the
 configuration as in the seed files. So a value that nothing types until later - the parameters of a
@@ -100,9 +101,10 @@ How backends are made:
 | `prompts` | The variants of the texts given to models, each by its name and the directory of its files - `default` overriding the defaults for every model. See [The texts given to models](#the-texts-given-to-models). | none - the texts compiled in |
 | `component_defaults` | Components that replace the default of a facet of which an agent or a channel has exactly one (`LanguageModelClient`, `ContextProvider`; `Moderator`, `ResponderPolicy`), for every personality or channel that does not configure its own, before the default of its kind of agent. One component per such facet; one that provides several is the default of each, built once. See [COMPONENTS.md](COMPONENTS.md#facets-of-which-there-is-exactly-one). | the built-in defaults - for the model, the kind `language_model` ([The model](#the-model)) |
 
-The approval rules and the compartments are checked when the configuration is read; the backends,
-`component_defaults`, the sections of the plugins and the variants of `prompts` when the kernel is
-built, the sections of the libraries before.
+The approval rules and the compartments are checked when the configuration is read; the sections of
+the plugins and of the libraries as their plugins register, and one none claimed once all
+registered, before any service is made; the backends, `component_defaults` and the variants of
+`prompts` when the kernel is built.
 
 ### Workspace storages
 

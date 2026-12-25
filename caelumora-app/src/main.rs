@@ -17,24 +17,22 @@ use caelumora_agent_internal::library::InternalAgentLibrary;
 use caelumora_agents::plugin::AgentsPlugin;
 use caelumora_artifacts::library::ArtifactsLibrary;
 use caelumora_artifacts::plugin::ArtifactsPlugin;
-use caelumora_artifacts::routes::ArtifactRoutes;
 use caelumora_compaction::library::CompactionLibrary;
 use caelumora_components::plugin::ComponentsPlugin;
 use caelumora_content::plugin::ContentPlugin;
 use caelumora_decision::plugin::DecisionPlugin;
-use caelumora_domain::config::sections::{SectionError, Sections};
 use caelumora_domain::config::AppConfig;
 use caelumora_events::plugin::EventsPlugin;
 use caelumora_functions::library::FunctionsLibrary;
 use caelumora_groups::plugin::GroupsPlugin;
-use caelumora_kernel::kernel::{Kernel, KernelPlugin};
+use caelumora_kernel::kernel::{microkernel_of, Kernel, KernelPlugin};
 use caelumora_kernel::lock::KernelExecutor;
 use caelumora_kernel::session::procedure;
 use caelumora_kernel::session::procedure::follower::SessionFollower;
 use caelumora_logging::{init, LogTarget};
 use caelumora_memory::library::MemoryLibrary;
 use caelumora_memory::plugin::MemoryPlugin;
-use caelumora_microkernel::{self as microkernel, FrontendDecl, MicrokernelBuilder};
+use caelumora_microkernel::{self as microkernel, FrontendDecl};
 use caelumora_model::plugin::ModelPlugin;
 use caelumora_model_comfyui::plugin::ComfyUiModelPlugin;
 use caelumora_model_ollama::plugin::{with_local_model, OllamaModelPlugin};
@@ -95,18 +93,13 @@ struct Args {
 /// loaded.
 ///
 /// # Errors
-/// If a plugin of the microkernel cannot read its section, or `config` has a section none claims;
-/// as `MicrokernelBuilder::build` and `WiredMicrokernel::open`.
+/// As `MicrokernelBuilder::build`, such as for a section a plugin cannot read or `config` has and
+/// none claims, and `WiredMicrokernel::open`.
 async fn kernel_of(
     config: &AppConfig,
     policies: PoliciesPlugin,
     stores: StorePlugin,
 ) -> Result<Arc<Kernel>> {
-    let mut sections = Sections::of(config);
-    let platform = platform(&mut sections)?;
-    let libraries = libraries();
-    // Each plugin and library with a section claimed it as the program made it.
-    sections.require_all_claimed()?;
     let secrets = SecretsPlugin::new(config.secrets.clone());
     let users = UsersPlugin::new(config.users.clone());
     let workspaces = WorkspacesPlugin::new(config.workspaces.clone());
@@ -127,8 +120,8 @@ async fn kernel_of(
         Arc::new(stores),
         Arc::new(plugin),
     ];
-    let microkernel = MicrokernelBuilder::new().with_platform([events]).with_platform(platform);
-    let microkernel = microkernel.with_platform(kernel).with_agent_side(libraries);
+    let microkernel = microkernel_of(config).with_platform([events]).with_platform(platform());
+    let microkernel = microkernel.with_platform(kernel).with_agent_side(libraries());
     let wired = microkernel.build()?;
     let server = FrontendDecl::new("rest server", |wiring| wiring.get::<Kernel>());
     Ok(wired.open().await?.frontend(server.uses::<Kernel>())?)
@@ -257,22 +250,19 @@ async fn signalled() {
 
 /// The routes of the plugins of the program, which it builds its API with.
 fn plugin_routes() -> Vec<Arc<dyn PluginRoutes>> {
-    vec![Arc::new(SkillsPlugin), Arc::new(ArtifactRoutes), Arc::new(NotesPlugin)]
+    vec![Arc::new(SkillsPlugin), Arc::new(ArtifactsPlugin), Arc::new(NotesPlugin)]
 }
 
 /// The plugins of the microkernel beside the services of the platform: those that bring backends of
 /// the kernel's services and of the models', component kinds and texts, and the services of the
-/// models, the artifacts, the skills, the notes and the memory. Those with a section claim it of
-/// `sections`.
-///
-/// # Errors
-/// As `Sections::claim`.
-fn platform(sections: &mut Sections) -> Result<Vec<Arc<dyn microkernel::Plugin>>, SectionError> {
-    Ok(vec![
+/// models, the artifacts, the skills, the notes and the memory. Those with a section claim it as
+/// they register.
+fn platform() -> Vec<Arc<dyn microkernel::Plugin>> {
+    vec![
         Arc::new(DecisionPlugin),
-        Arc::new(SubAgentsPlugin::configured(sections)?),
-        Arc::new(ModelPlugin::configured(sections)?),
-        Arc::new(ArtifactsPlugin::configured(sections)?),
+        Arc::new(SubAgentsPlugin),
+        Arc::new(ModelPlugin),
+        Arc::new(ArtifactsPlugin),
         Arc::new(SkillsPlugin),
         Arc::new(NotesPlugin),
         Arc::new(MemoryPlugin),
@@ -282,7 +272,7 @@ fn platform(sections: &mut Sections) -> Result<Vec<Arc<dyn microkernel::Plugin>>
         Arc::new(SystemOneModelPlugin),
         Arc::new(JsonStorePlugin),
         Arc::new(PostgresStorePlugin),
-    ])
+    ]
 }
 
 /// The libraries of the program, of the agent side (issues 252, 325, 326, 329, 428, 464, 516, 518,
@@ -751,10 +741,10 @@ mod tests {
     }
 
     /// A section of the configuration that none of the program's plugins and libraries claims keeps
-    /// the program from starting, naming it, before anything is built.
+    /// the program from starting, naming it, before any service is made.
     #[tokio::test]
     async fn a_section_none_of_the_program_claims_is_refused() {
-        for (key, claimant) in [("plugins", "plugin"), ("libraries", "library")] {
+        for key in ["plugins", "libraries"] {
             let yaml = format!("{key}:\n  modelz: {{}}\n");
             let config = with_local_model(AppConfig::from_yaml(&yaml).unwrap());
             let policies = Policies::new(
@@ -766,7 +756,7 @@ mod tests {
             let refused = kernel_of(&config, policies, stores).await.map(drop).unwrap_err();
             assert_eq!(
                 refused.to_string(),
-                format!("The configuration has a section '{key}.modelz' that no {claimant} claims"),
+                format!("the configuration has a section '{key}.modelz' that nobody claims"),
                 "{refused:#}"
             );
         }

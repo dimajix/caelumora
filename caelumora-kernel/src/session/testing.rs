@@ -225,7 +225,7 @@ pub fn shared_kernel() -> (Arc<Kernel>, Arc<SharedLocks>) {
     let mut config = AppConfig::default();
     SharedStore::configure(&mut config);
     let beside = shared.clone();
-    let platform = Box::new(move |_: &mut _| vec![Arc::new(beside) as _]);
+    let platform = vec![Arc::new(beside) as _];
     let kernel = TestKernel { config, platform, ..Default::default() }.build();
     (kernel, Arc::clone(&shared.locks))
 }

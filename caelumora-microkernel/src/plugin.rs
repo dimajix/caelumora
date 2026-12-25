@@ -1,17 +1,20 @@
-//! What a plugin registers: its services, each as it is declared.
+//! What a plugin registers: its services, each as it is declared, and the claim of its section of
+//! the configuration.
 
 use crate::error::WiringError;
 use crate::reach::{Client, Reach, Trust};
+use crate::section::Claims;
 use crate::wiring::{Collection, Factory, Interface, Provided, Provision, Service, Wiring};
+use serde::de::DeserializeOwned;
 use std::error::Error;
 use std::sync::Arc;
 
 /// A crate the program lists, which registers what it brings.
 pub trait Plugin {
-    /// Its name, as messages name it.
+    /// Its name, as messages name it, and the name of its section of the configuration.
     fn name(&self) -> &'static str;
 
-    /// Registers its services.
+    /// Registers its services, and claims its section if it has one.
     ///
     /// # Errors
     /// What `builder` refuses.
@@ -89,11 +92,12 @@ impl ServiceDecl {
     }
 }
 
-/// What a plugin registers its services with.
+/// What a plugin registers its services with, and claims its section of the configuration from.
 pub struct PluginBuilder<'b> {
     plugin: &'static str,
     client: Client,
     services: &'b mut Vec<Service>,
+    claims: &'b mut Claims,
 }
 
 impl PluginBuilder<'_> {
@@ -108,8 +112,8 @@ impl PluginBuilder<'_> {
         if let Some(first) = self.services.iter().find(|registered| registered.name == name) {
             return Err(WiringError::RegisteredTwice {
                 what: name,
-                first: format!("the plugin {}", first.plugin),
-                again: format!("the plugin {}", self.plugin),
+                first: named(first.plugin),
+                again: named(self.plugin),
             });
         }
         let (plugin, client) = (self.plugin, self.client);
@@ -119,13 +123,29 @@ impl PluginBuilder<'_> {
         Ok(())
     }
 
+    /// Claims the plugin's section of the configuration, of its name among those of its trust, for
+    /// what it registers, and reads it as `C`; left out, it is `C::default()`.
+    ///
+    /// # Errors
+    /// `RegisteredTwice` naming both plugins if it was claimed before, by a plugin of the same name
+    /// or by this one; `SectionUnreadable` if it is not a `C`.
+    pub fn section<C: DeserializeOwned + Default>(&mut self) -> Result<C, WiringError> {
+        self.claims.claim(self.client.trust, self.plugin, named(self.plugin))
+    }
+
     /// The error of the plugin it serves, which cannot register for a reason of its own.
     pub fn failed(&self, source: impl Into<Box<dyn Error + Send + Sync>>) -> WiringError {
-        WiringError::Failed { client: format!("the plugin {}", self.plugin), source: source.into() }
+        WiringError::Failed { client: named(self.plugin), source: source.into() }
     }
 }
 
-/// Adds what `plugin` registers to `services`, each a `client`.
+/// The plugin of the name `plugin`, as messages name it.
+fn named(plugin: &str) -> String {
+    format!("the plugin {plugin}")
+}
+
+/// Adds what `plugin` registers to `services`, each a `client`, and the claim of its section to
+/// `claims`, if it makes one.
 ///
 /// # Errors
 /// What the plugin answers.
@@ -133,6 +153,7 @@ pub(crate) fn register(
     plugin: &dyn Plugin,
     client: Client,
     services: &mut Vec<Service>,
+    claims: &mut Claims,
 ) -> Result<(), WiringError> {
-    plugin.register(&mut PluginBuilder { plugin: plugin.name(), client, services })
+    plugin.register(&mut PluginBuilder { plugin: plugin.name(), client, services, claims })
 }

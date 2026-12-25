@@ -140,7 +140,7 @@ mod tests {
     use caelumora_commons::error::describe_chain;
     use caelumora_domain::user::testing::make_user;
     use caelumora_domain::user::User;
-    use caelumora_microkernel::MicrokernelBuilder;
+    use caelumora_microkernel::{MicrokernelBuilder, Sections};
     use caelumora_security::SecurityContext;
     use serde_json::{json, Value};
     use std::sync::Mutex;
@@ -201,7 +201,7 @@ mod tests {
         let used = Arc::new(Mutex::new(None));
         let platform = Platform { policies: policies.clone(), used: Arc::clone(&used) };
         let plugins: Vec<Arc<dyn Plugin>> = vec![Arc::new(platform), Arc::new(stores)];
-        let wired = MicrokernelBuilder::new().with_platform(plugins).build();
+        let wired = MicrokernelBuilder::new(Sections::default()).with_platform(plugins).build();
         let wired = wired.map_err(|e| describe_chain(&e))?;
         wired.open().await.map_err(|e| describe_chain(&e))?;
         let persistence = used.lock().unwrap().take();

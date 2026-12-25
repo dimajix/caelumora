@@ -293,3 +293,37 @@ sessions service, the end of 696.
   One point of *Done when* does not hold yet: the `KernelBuilder` still collects the component
   kinds; the texts and the seed are collected as it is made, nothing added to them later, so that
   they can become services of their own.
+- **2026-12-25** — Step 9: the microkernel owns the sections of the configuration, as in the
+  prototype. The maintainer changed E1 on 2026-12-25: the order "make what claims, then check" is
+  held by the structure, not by each composition, and it is the end state of
+  [696](696-the-subjects-into-crates-of-their-own.md), where each service claims its section. A
+  `MicrokernelBuilder` is made of the sections of each trust (`MicrokernelBuilder::new(Sections)`,
+  `platform` under `plugins`, `agent_side` under `libraries`), so that no composition is built
+  without them; the program gives them by `caelumora_kernel::kernel::microkernel_of`, a test with
+  no configuration `Sections::default()`. A plugin claims the section of its own name alone, among
+  those of its trust, as it registers (`PluginBuilder::section::<C>()`, with no name), and `build`
+  refuses a section none claimed once every plugin registered. `SectionError` is gone: its cases
+  are `WiringError::SectionUnclaimed`, `SectionUnreadable` and `RegisteredTwice`. `Sections` left
+  the domain for the microkernel, which links `serde` and `serde_json` now. `SubAgentsPlugin`,
+  `ModelPlugin` and `ArtifactsPlugin` are units again and read their sections in `register`; their
+  `configured` constructors are gone, and so is `ArtifactRoutes`: the routes are
+  `ArtifactsPlugin`'s as the skills' and the notes' are their plugins'. `testing::Platform`, the
+  closure that made a test's plugins of the sections, is gone: the programs,
+  `testing::kernel_of`, `TestKernel` and `World` hand the plugins as they are and check nothing
+  themselves. Behaviour changes: a section none claims is refused by `MicrokernelBuilder::build`,
+  after every plugin registered and before any service is made, where the program refused it
+  before building the microkernel, so that what a plugin's registration refuses (a service
+  registered twice) is now told first; an unreadable section is refused as its plugin registers,
+  no longer as the program makes the plugin; the messages are the microkernel's, in its style:
+  "the configuration has a section 'plugins.x' that nobody claims" (no longer "The … that no plugin
+  claims" or "no library claims"), "cannot read the section 'plugins.x' of the configuration" and
+  "the section 'plugins.x' of the configuration is registered by the plugin x and again by the
+  plugin x"; a plugin of the agent side can claim a section under `libraries`, which none does; a
+  plugin's unclaimed section is named before a library's. Since a plugin claims only its own name,
+  two claim one section only as two plugins of one name and trust, which the microkernel does not
+  refuse of its own. The keys of the file stay (`plugins.x`, `libraries.x`) until 696 moves every
+  service's section into its crate and changes them at once (`x`, `agents.x`); the typed sections
+  of `AppConfig` are still handed to their plugins' constructors until then. Open for 696: in the
+  end state the platform's sections lie at the top level, so that the key of the platform's
+  sections, `plugins` today and fixed in the microkernel (`Sections`), changes its form then: a
+  platform's section is named by its plugin's name alone.
