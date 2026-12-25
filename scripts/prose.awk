@@ -1,7 +1,7 @@
 # How prose is read, in a Markdown document or in a comment of Rust or TypeScript, by the rules of
 # docs/CODING-GUIDELINES.md, "Comments and documentation": a line, a code span, the first sentence
-# of a text, a heading and its anchor - loaded with `awk -f` beside a program; it defines functions only. A
-# comment's lines are read as Markdown.
+# of a text, a heading and its anchor - loaded with `awk -f` beside a program; it defines functions
+# only. A comment's lines are read as Markdown.
 
 # Reads `l`, a line of a file of `kind` ("md", "rs" or "ts"), and returns whether it can hold
 # prose: any line of a document, the line of a comment in code. It sets `P_marker`, what the line
@@ -41,14 +41,15 @@ function read_line(l, kind,    rest) {
 # What a line whose prose begins with `text` is if it is no line of a paragraph: a code block's
 # fence, a heading, a table row, a field line of an issue, a quote, a tag, a rule or a heading's
 # underline, a link's reference, a tag of a TypeScript comment (`@param`); "" for a line of a
-# paragraph. A field line is one only outside a list item, and a line indented by a tab, whose
-# columns Markdown counts otherwise, is none of a paragraph either (`read_line`).
+# paragraph. A field line is one of the fields of issues/README.md, and one only outside a list
+# item (`read_line`); a paragraph that begins with another title in bold is a paragraph. A line
+# indented by a tab, whose columns Markdown counts otherwise, is none of a paragraph either.
 function kind_of(text, kind) {
     if (text ~ /^(```|~~~)/) return "a fence"
     if (text ~ /^#+([ \t]|$)/) return "a heading"
     if (text ~ /^\|/ || text ~ /\|/ && text ~ /^:?-+:?[ \t]*(\|[ \t]*:?-+:?[ \t]*)*\|?[ \t]*$/)
         return "a table row"
-    if (text ~ /^\*\*[A-Za-z ]+:\*\*/) return "a field line"
+    if (text ~ /^\*\*(Status|Type|Priority|Area|Epic|Summary):\*\*/) return "a field line"
     if (text ~ /^>/) return "a quote"
     if (text ~ /^</) return "a tag"
     if (text ~ /^(=+|-+|(\*[ \t]*){3,}|(_[ \t]*){3,}|(-[ \t]*){3,})[ \t]*$/)
