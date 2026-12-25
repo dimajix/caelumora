@@ -68,7 +68,7 @@ by hand or with another tool.
 | What a library of the agent side may link | `scripts/check-library-deps.sh` |
 | No issue number in a comment a change adds | `scripts/check-comment-issues.sh` |
 | No method or field a change adds with a reach of its own | `scripts/check-member-visibility.sh` |
-| The public API of `caelumora-api` and `caelumora-factory` as their snapshots say | `scripts/check-public-api.sh` |
+| The public API of what the agent side is given, as its snapshots say | `scripts/check-public-api.sh` |
 | The rulebook within its budget | `scripts/check-rules-size.sh` |
 | The graph of the crates in CRATES.md as the manifests say | `scripts/gen-crate-graph.sh --check` |
 | Every document of `docs/` linked from AGENTS.md, *Documentation* | `scripts/check-documents.sh` |
@@ -198,10 +198,10 @@ A type is the unit of its interface, as a class is:
     value made of it (`SecurityContext::with_roles`) is no change: the one handed out stays as made.
     So with building: what builds is done before what it built is used, and a runtime holds no
     builder; what is to be built while others run is built by a factory (`AgentBuilder`).
-*   **What the agent side is given** (`caelumora-api`, and `caelumora-factory`, whose items it
-    re-exports) is kept in a snapshot of its public API: a change of it is a change of the grants,
-    made with `scripts/check-public-api.sh --update` and reviewed as such. The script needs a
-    nightly toolchain and `cargo-public-api`.
+*   **What the agent side is given** (`caelumora-api`, the `caelumora-factory` it re-exports,
+    `caelumora-microkernel`) is kept in a snapshot of its public API: a change of it is a change of
+    the grants, made with `scripts/check-public-api.sh --update` and reviewed as such. The script
+    needs a nightly toolchain and `cargo-public-api`.
 
 ### A module's manager
 

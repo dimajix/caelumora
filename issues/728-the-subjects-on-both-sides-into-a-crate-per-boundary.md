@@ -84,3 +84,9 @@ Steps:
 - 2026-12-25 — Opened under [696](696-the-subjects-into-crates-of-their-own.md), after
   [727](727-the-kernels-plugins-into-plugins-of-the-microkernel.md), with the alternatives weighed
   with the maintainer in *Considerations*.
+- 2026-12-25 — The public API of `caelumora-microkernel` is kept in a snapshot beside those of
+  `caelumora-api` and `caelumora-factory` (`scripts/check-public-api.sh`), as the agent side links
+  it since [727](727-the-kernels-plugins-into-plugins-of-the-microkernel.md). The domain crates of
+  this issue are given to the agent side too: as they come, the script's list of crates is derived
+  from the rule, every crate the agent side links that is not of it, from `scripts/crates.sh`, not
+  written by hand.

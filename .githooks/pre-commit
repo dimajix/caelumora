@@ -53,9 +53,9 @@
 #   "Visibility"): `scripts/check-member-visibility.sh --cached` must find none in the Rust lines
 #   staged.
 # - The public API of the crates at the trust boundary is the snapshot committed with it
-#   (docs/CODING-GUIDELINES.md, "Visibility"): whenever caelumora-api, the domain, a Cargo manifest
-#   or the snapshot is part of a commit, `scripts/check-public-api.sh` must find the API of the
-#   working tree as the snapshot is staged.
+#   (docs/CODING-GUIDELINES.md, "Visibility"): whenever caelumora-api, the factory, the
+#   microkernel, the domain, a Cargo manifest or the script is part of a commit,
+#   `scripts/check-public-api.sh` must find the API of the working tree as the snapshot is staged.
 # - Every document of docs/ is linked from AGENTS.md, "Documentation", and every document linked
 #   there exists: whenever AGENTS.md, a document of docs/ or scripts/check-documents.sh is part of a
 #   commit, `scripts/check-documents.sh` must find none missing.
@@ -145,8 +145,8 @@ if ! git diff --cached --quiet -- '*.rs'; then
     scripts/check-member-visibility.sh --cached
 fi
 
-if ! git diff --cached --quiet -- caelumora-api caelumora-domain '*Cargo.toml' Cargo.lock \
-    scripts/check-public-api.sh; then
+if ! git diff --cached --quiet -- caelumora-api caelumora-factory caelumora-microkernel \
+    caelumora-domain '*Cargo.toml' Cargo.lock scripts/check-public-api.sh; then
     scripts/check-public-api.sh
 fi
 
