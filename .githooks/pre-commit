@@ -29,10 +29,10 @@
 #   (docs/CODING-GUIDELINES.md, "Imports"): `scripts/check-import-blocks.sh` must find none out of
 #   order, no split block and no import after code in the Rust files a commit adds or changes, read
 #   whole from the working tree.
-# - The agent side links nothing that decides (issues 516, 517): whenever a Cargo manifest or
-#   `scripts/crates.sh` is part of a commit, `scripts/check-library-deps.sh` must find no plugin of
+# - A crate links by its trust in `scripts/crates.sh` (docs/CRATES.md): whenever a Cargo manifest
+#   or `scripts/crates.sh` is part of a commit, `scripts/check-crate-links.sh` must find no crate of
 #   the agent side with `caelumora-kernel`, `caelumora-security` or `caelumora-store` among its
-#   normal dependencies, nor a plugin of the platform with one of the agent side, nor the domain
+#   normal dependencies, nor a crate of the platform with one of the agent side, nor the domain
 #   with a crate of Caelumora but the factory, nor `caelumora-api` with one but the domain and the
 #   factory, nor `caelumora-microkernel` with one but the factory, nor a subject's domain with one
 #   but the domain, the API, the REST API and the factory, nor `caelumora-factory` or
@@ -41,8 +41,8 @@
 # - The graph of the crates is kept in step with the manifests (docs/CRATES.md): whenever a Cargo
 #   manifest, the binary of a crate, docs/CRATES.md or a script it is written by is part of a
 #   commit, `scripts/gen-crate-graph.sh --check` must find the document as it is staged as it would
-#   write it, or the commit is refused. It reads the manifests of the working tree, as clippy
-#   does.
+#   write it, and every crate but the programs in one list of `scripts/crates.sh`, or the commit is
+#   refused. It reads the manifests of the working tree, as clippy does.
 # - No issue number in a comment a commit adds (docs/CODING-GUIDELINES.md, "Comments and
 #   documentation"): `scripts/check-comment-issues.sh --cached` must find none in the Rust and
 #   TypeScript lines staged.
@@ -98,7 +98,7 @@ if ! git diff --cached --quiet -- '*.rs' '*Cargo.toml' Cargo.lock clippy.toml; t
 fi
 
 if ! git diff --cached --quiet -- '*Cargo.toml' Cargo.lock scripts/crates.sh; then
-    scripts/check-library-deps.sh
+    scripts/check-crate-links.sh
 fi
 
 if ! git diff --cached --quiet -- '*Cargo.toml' '*/src/main.rs' '*/src/bin/*' docs/CRATES.md \

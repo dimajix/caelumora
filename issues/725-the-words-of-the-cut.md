@@ -1,6 +1,6 @@
 # 725 — The words of the cut: trust, role, plugin and library
 
-**Status:** open
+**Status:** done
 **Type:** refactoring
 **Priority:** medium
 **Area:** Code structure
@@ -162,3 +162,27 @@ The words, as proposed (to be settled in the work, each with its glossary entry)
   over PLUGINS.md for "plugin" meaning one of the platform waits for issue 728, which cuts the
   crates on both sides. The boxes of the crate graph are titled by trust; the graph by trust and
   role stays for part 2.
+- 2026-12-25 — Part 2: the crate graph by where each crate lies. `scripts/crates.sh` lists every
+  crate but the programs where it lies: in the microkernel, in a trust, the platform or the agent
+  side, in outside's wire (`caelumora-rest-api`), or among the libraries; `commons` stays apart. The
+  microkernel and outside are no trusts. Within the platform a crate lies in a box by what it
+  brings. A crate whose plugin's service offers nothing but `BackendFactories` brings backends. One
+  whose service offers nothing but component kinds and texts brings components: `caelumora-decision`
+  and `caelumora-subagents`. The REST server and the `-rest` crates bring routes, what the program's
+  frontend is built of; the role `Frontend` only the program declares. Every other crate of the
+  platform that registers something is a service, `caelumora-locks` too, which the kernel's plugin
+  registers. A library is a crate that registers nothing. It lies where what it links places it:
+  within a trust if it links a crate of that trust, beside the trusts otherwise. So
+  `caelumora-entity`, which links the store and the policies, lies among the platform's libraries,
+  and the domain, the API, the factory, the logging and each subject's domain beside the trusts.
+  The glossary's entry `library` and CRATES.md say this rule. `gen-crate-graph.sh` draws a box for
+  each, the platform's five within its own. It draws an arrow from the platform's box where all its
+  crates have it. It refuses a crate in no list, in two, or not of the graph, and
+  `scripts/tests/gen-crate-graph.sh` tests this with lists and metadata of its own. The check of
+  the dependencies is `check-crate-links.sh`. It refuses a link to the agent side from every crate
+  of the platform, `caelumora-entity` included. It used to refuse one only from the plugins, which
+  only the programs link. PLUGINS.md says "of the platform" where a plugin means one of the
+  platform alone. Where any plugin claims its section, it says that a plugin of either trust claims
+  the section of its name under its trust's key. A personality lists or includes its components;
+  no document or comment says it wires them. No document or comment says library in the old sense.
+  The key `libraries` and `AppConfig::libraries` keep their names until issue 696.

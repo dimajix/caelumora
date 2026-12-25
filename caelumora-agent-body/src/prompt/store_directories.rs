@@ -4,8 +4,8 @@
 //!
 //! What it tells it reads from the kernel's `StoreDirectoriesReader`, bound where a backend beside
 //! the stores tells where they keep what lies in a scope - `home` has one -; elsewhere the part is
-//! empty. Below the data directory lies every session, user and channel of the program, so the
-//! part comes only where a personality wires the kind, and says so. It never changes: in the system
+//! empty. Below the data directory lies every session, user and channel of the program, so the part
+//! comes only where a personality lists the kind, and says so. It never changes: in the system
 //! prompt by default (parameter `position`). It names the channel's directory, and is classified as
 //! the channel.
 

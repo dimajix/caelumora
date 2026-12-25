@@ -3,11 +3,11 @@
 //! summaries and briefings as whoever may change them wrote them -, so that it need not be told
 //! again in every request.
 //!
-//! Both are read afresh at the start of every turn through the agent's views, so that a change -
-//! a new name too - reaches it with its next turn; the session's come first. Each part names its
-//! place and gives its purpose as written by its owner - not by whoever the agent talks
-//! with -, and comes where the personality wires the component in, after its own instructions. In
-//! the system prompt by default (parameter `position`): it changes rarely.
+//! Both are read afresh at the start of every turn through the agent's views, so that a change - a
+//! new name too - reaches it with its next turn; the session's come first. Each part names its
+//! place and gives its purpose as written by its owner - not by whoever the agent talks with -, and
+//! comes where the personality includes the component, after its own instructions. In the system
+//! prompt by default (parameter `position`): it changes rarely.
 //!
 //! The ids are what the program's log carries and what a session is resumed by, so that an agent
 //! can look for them there. A session's name, id and purpose are public; a channel's purpose is

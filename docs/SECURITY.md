@@ -204,7 +204,7 @@ list. This is the one place ownership and access are recorded; see [Access lists
     read by its user alone - their rules on tool calls among it, which the kernel evaluates in their
     name, as their own answer.
 *   What a session or channel is for - its summary and briefing - is written by whoever may change
-    the place and given to every agent there whose personality wires it in, also to agents owned by
+    the place and given to every agent there whose personality includes it, also to agents owned by
     others. It steers what they say with the weight of the system prompt, never what they may do;
     the prompt part names it as the owner's. A session's purpose is public to everybody in it,
     external agents included; a channel's is classified as the channel.

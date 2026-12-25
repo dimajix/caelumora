@@ -52,7 +52,7 @@ impl ModelCall {
     }
 
     /// Asks the model for the turn `turn`, copied as the call started, with `request` - the turn's
-    /// context: prompt parts, a planning nudge among them if `planning` is wired in, and the tools
+    /// context: prompt parts, a planning nudge among them if `planning` is included, and the tools
     /// the turn began with (issue 137) -, the content of the attachments given along loaded first
     /// (`Turn::load_attachments`), and shows its partials as they stream. What the model produces
     /// is derived from what it is given along: classified as the turn is once it has seen it - its

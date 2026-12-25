@@ -3,9 +3,9 @@
 //! and what the log's lines about its session and its channel carry.
 //!
 //! Where the log lies is the program's to know, by its configuration's `logging.file` or its own
-//! default, so the program builds the plugin with it when it lists it; a program that writes no
-//! log to a file lists none. The log holds every session, user and channel of the program, so the
-//! part comes only where a personality wires the kind, and says so. It never changes: in the system
+//! default, so the program builds the plugin with it when it lists it; a program that writes no log
+//! to a file lists none. The log holds every session, user and channel of the program, so the part
+//! comes only where a personality lists the kind, and says so. It never changes: in the system
 //! prompt by default (parameter `position`). It names the ids of the session and the channel, and
 //! is classified as the channel.
 
@@ -137,7 +137,7 @@ mod tests {
     use caelumora_kernel::testing::TestKernel;
     use caelumora_security::SecurityContext;
 
-    /// The part a personality wires of the kernel with the plugin names the file the plugin was
+    /// The part a personality lists of the kernel with the plugin names the file the plugin was
     /// built with, says that it holds more than the agent's session, and gives the ids of the
     /// session and the channel to look for, classified as the channel.
     #[tokio::test]

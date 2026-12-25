@@ -109,10 +109,11 @@ take refused before it is called, and asks the services it is given (the policie
     section is found.
 
 What it asks the `AccessPolicy` about its kind is `AccessQuestions::may`, with the verbs every kind
-has or with one it brings (`CustomVerb`, the skills' `access::USE`): a plugin adds no question of
-its own (issue [640](../issues/640-views-and-access-questions-are-written-per-kind.md)). What
-someone wrote in it is asked as the kernel asks of a message, `ActionType::Authored` with a `what`
-of the plugin's - the notes plugin's `note` -, so that the core names no plugin's kind.
+has or with one it brings (`CustomVerb`, the skills' `access::USE`): a plugin of the platform adds
+no question of its own (issue
+[640](../issues/640-views-and-access-questions-are-written-per-kind.md)). What someone wrote in it
+is asked as the kernel asks of a message, `ActionType::Authored` with a `what` of the plugin's (the
+notes plugin's `note`), so that the core names no plugin's kind.
 
 The node of its kind is an `EntityView`, reached as the kernel's kinds are (issue
 [640](../issues/640-views-and-access-questions-are-written-per-kind.md)): by its id
@@ -172,8 +173,8 @@ the seed holds what the plugins keep, and no plugin of the agent side brings a s
 that it has nothing to keep apart. A section two plugins bring is refused as the kernel is built,
 and one in the files that no plugin brings as they are seeded, so that a misspelt section is found.
 A plugin logs the fields a document of its section writes and does not read (`seed::unread_in`), as
-the seed logs those of its own sections, so that a misspelt field is found too. A plugin of the
-microkernel with a section under `plugins` claims the one of its name as it registers
+the seed logs those of its own sections, so that a misspelt field is found too. A plugin of either
+trust claims the section of its name under its trust's key (`plugins`, `libraries`) as it registers
 (`PluginBuilder::section`, as `SubAgentsPlugin` and `ModelPlugin` do) and moves it into the factory
 of its service. A plugin claims only as it registers, so that every claim is made before the
 microkernel refuses a section nobody claimed, once every plugin registered. A service of the
@@ -220,7 +221,7 @@ the test "would this work across a process boundary?" (see
 (`caelumora-api`), the domain, the microkernel and other crates of the agent side, never the kernel,
 `caelumora-security` or `caelumora-store`. Those are dev-dependencies of its tests alone, which
 build the kernel's world, for the agents' crates their `testing` too, under `test-support`.
-`scripts/check-library-deps.sh` checks it, run by the pre-commit hook. The programs list these
+`scripts/check-crate-links.sh` checks it, run by the pre-commit hook. The programs list these
 plugins in `agent_side()`, the agents' first, after the plugins of the platform
 (`MicrokernelBuilder::with_agent_side`, `Trust::AgentSide`). Such a plugin may be built with what
 only the program knows: `ProgramPlugin` of `caelumora-agent-body` with the file the program logs to,
@@ -290,11 +291,11 @@ affair, and its credentials only the secrets the kernel lets it read.
 
 A service with a manager of its own that extends the kernel is a **system service** (issue
 [516](../issues/516-the-runtime-trusts-the-agents-linked-into-it.md)): skills, artifacts, an agent's
-notes and its memory, which plugins bring, and the workspace, whose reader and writer the kernel's
-extension offers. It runs on the kernel's side, its manager decides and keeps, asking the kernel's
-policies about its kind with verbs of its own (the skills' `USE`), never rules of its own, and its
-views serve the frontends. What an agent's work does with its kind it offers as **extensions**, by
-one pattern:
+notes and its memory, which plugins of the platform bring, and the workspace, whose reader and
+writer the kernel's extension offers. It runs on the kernel's side, its manager decides and keeps,
+asking the kernel's policies about its kind with verbs of its own (the skills' `USE`), never rules
+of its own, and its views serve the frontends. What an agent's work does with its kind it offers as
+**extensions**, by one pattern:
 
 *   **Two faces.** What the work reads by is a **reader** (`SkillReader`), handed out where it reads
     (`Situation::reader`); what it acts by is a **writer** (`SkillWriter`, `ArtifactPublisher`),
@@ -302,17 +303,18 @@ one pattern:
     workspace's files are read through the situation and changed through the turn's view. Whether
     there is a writer, without being given it, the situation answers (`has_writer`) - for a tool
     provider that offers what acts by it.
-*   **Bound by the plugin, per work.** The plugin - the kernel for its own, the workspace, the
-    session's operations an agent invokes (`SessionOperationsReader`, `SessionOperationsWriter`,
-    issue 645) and where the stores keep the work's session and channel (`StoreDirectoriesReader`) -
-    binds each face to every piece of work (`WorkExtensions::reader`, `writer`), once: a type bound
-    already is refused, so that none replaces what another binds. A binding is given the work's
-    session as the work reads it (`SessionView`), reached by the kernel asking `GetSession`, makes
-    the face from its views - as the plugin's own views are built - so that it acts in the work's
-    context, may make it asynchronously, and may answer none where it is not offered - the
-    artifacts' writer where no storage of content is configured, the workspace's reader where the
-    work may use none, the directories of the stores where their backend tells none. A face reaches
-    no running object: the work's `SessionView` gives none out, as a view offers nothing that acts
+*   **Bound by the plugin of the platform, per work.** The plugin of the platform that brings the
+    service binds each face to every piece of work (`WorkExtensions::reader`, `writer`), once, and
+    the kernel binds its own: the workspace, the session's operations an agent invokes
+    (`SessionOperationsReader`, `SessionOperationsWriter`) and where the stores keep the work's
+    session and channel (`StoreDirectoriesReader`). A type bound already is refused, so that none
+    replaces what another binds. A binding is given the work's session as the work reads it
+    (`SessionView`), reached by the kernel asking `GetSession`, makes the face from its views - as
+    the plugin's own views are built - so that it acts in the work's context, may make it
+    asynchronously, and may answer none where it is not offered - the artifacts' writer where no
+    storage of content is configured, the workspace's reader where the work may use none, the
+    directories of the stores where their backend tells none. A face reaches no running object: the
+    work's `SessionView` gives none out, as a view offers nothing that acts
     ([SECURITY.md](SECURITY.md)). No method of a face takes a context or an identity, and what it
     hands out is data, not an object of the kernel - but for a handle, named as one, that carries a
     right beyond the call: the workspace's files and shell.
@@ -322,13 +324,14 @@ one pattern:
     until it completes - the agent's notes, its memory - the turn stages by the kind of the change
     (a `StagedChange`, with the output of a tool's call or a command, `TurnChanges::stage`, issue
     667), kept with its working state; when the turn completes, the kernel hands it, kind by kind,
-    to the writer the plugin paired with that kind (`WorkExtensions::commits`, a writer that is
-    `Committing`), made for the work as any writer is, which checks every change and applies all or
-    none. A kind no writer commits is lost and logged; a turn given up commits nothing.
+    to the writer the plugin of the platform paired with that kind (`WorkExtensions::commits`, a
+    writer that is `Committing`), made for the work as any writer is, which checks every change and
+    applies all or none. A kind no writer commits is lost and logged; a turn given up commits
+    nothing.
 *   **Declared.** A component kind declares the faces it reads and writes by
-    (`ComponentKind::reads`, `writes`); a kernel in which a declared face is bound by no plugin is
-    not built. The declaration guards the build alone: a face is handed to whichever component asks
-    for it, as the situation and the turn know no kinds.
+    (`ComponentKind::reads`, `writes`); a kernel in which a declared face is bound by none is not
+    built. The declaration guards the build alone: a face is handed to whichever component asks for
+    it, as the situation and the turn know no kinds.
 *   **Named alike.** A reader is a `…Reader`, a writer a `…Writer`, unless what it does names it
     better (`ArtifactPublisher`).
 

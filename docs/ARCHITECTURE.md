@@ -103,10 +103,11 @@ kernel, and when, is epic [692](../issues/692-epic-a-service-architecture.md).
 A **plugin** is a crate the **program**, of no trust itself, lists in one trust; it registers its
 services there, which provide what it brings. One of the platform brings a subject the kernel does
 not know: a kind with its manager, components, views and routes, or a service. One of the agent side
-runs an agent or serves its facets, and reaches nothing of the platform. A **library** is of no
-trust itself and registers nothing: the domain, the entity machinery, the factory. A **system
-service** (workspace, skills, artifacts, memory, notes) decides by its manager and the kernel's
-policies, and offers an agent's work a reader and a writer. Details: [PLUGINS.md](PLUGINS.md).
+runs an agent or serves its facets, and reaches nothing of the platform. A **library** registers
+nothing and lies where its links place it: the domain beside the trusts, the entity machinery on the
+platform. A **system service** (workspace, skills, artifacts, memory, notes) decides by its manager
+and the kernel's policies, and offers an agent's work a reader and a writer. Details:
+[PLUGINS.md](PLUGINS.md).
 
 ## Backends
 
@@ -331,7 +332,7 @@ of [PATTERNS.md](PATTERNS.md); these need the overall picture.
     component of a channel) is trusted as the kernel. A plugin of the agent side sees the kernel
     through its API alone: an actor its `ActorRuntime`, a component its `ComponentContext` and
     `Turn`. It builds no `SecurityContext`, asks no policy and holds no manager, store or
-    controller. `scripts/check-library-deps.sh` holds what it may link, so the compiler refuses it
+    controller. `scripts/check-crate-links.sh` holds what it may link, so the compiler refuses it
     what decides.
 *   **The kernel enforces, the agent side is trusted for its honesty.** The kernel enforces access
     to its resources where they are touched, in the name of the actor it gave its API to. Within

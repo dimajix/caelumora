@@ -669,7 +669,7 @@ is in [ARCHITECTURE.md](ARCHITECTURE.md#crates). A file whose line is empty has 
 |---|---|
 | `caelumora-model-systemone/src/lib.rs` | Decision models reached through the contract `POST /v1/systemone` (issue 551), which Ollama serves since version 0.35 and some hosted services implement too: the backend `systemone` of the decision models of `caelumora-model` (`model`) and the plugin that registers it (`plugin`). |
 | `caelumora-model-systemone/src/model.rs` | The backend `systemone` (issue 551): a decision model reached through the contract `POST /v1/systemone`, which answers typed questions about one text with probabilities. |
-| `caelumora-model-systemone/src/plugin.rs` | How decision models reached through `/v1/systemone` are joined to a program: as a plugin of the microkernel that brings backends of the decision models of the plugin `caelumora-model` alone. |
+| `caelumora-model-systemone/src/plugin.rs` | How decision models reached through `/v1/systemone` are joined to a program: as a plugin of the platform that brings backends of the decision models of the plugin `caelumora-model` alone. |
 
 ## caelumora-model
 
@@ -870,7 +870,7 @@ is in [ARCHITECTURE.md](ARCHITECTURE.md#crates). A file whose line is empty has 
 | `caelumora-store-home/src/layout.rs` | Where the documents and the states of the backend `home` lie (issue 554): the layouts its `FileDocuments` and `JsonStates` are given, over its `Places`. |
 | `caelumora-store-home/src/lib.rs` | The backends of a program of one person (issue 554), each laying out what it keeps below one data directory: the stores (`HomeStore`), every session a directory of its own and what lies in a scope in that scope's directory, with what holds their sessions (`HomeLocks`) and tells those directories (`Places`), and the content (`HomeContent`), with what it belongs to; registered as the backends `home` by its plugin (`HomeStorePlugin`). |
 | `caelumora-store-home/src/places.rs` | Where things lie below the data and the configuration directory (issue 554), told from their ids, names and scopes: a kind's documents are found by looking through the directories things can lie in, and what is found is remembered. |
-| `caelumora-store-home/src/plugin.rs` | How the stores and the content of a program of one person are joined to it: as a plugin of the microkernel that brings backends alone, what holds the sessions of the stores and tells their directories among them. |
+| `caelumora-store-home/src/plugin.rs` | How the stores and the content of a program of one person are joined to it: as a plugin of the platform that brings backends alone, what holds the sessions of the stores and tells their directories among them. |
 
 ## caelumora-store-json
 

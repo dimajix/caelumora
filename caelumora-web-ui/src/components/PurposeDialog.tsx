@@ -1,8 +1,7 @@
-// What a session or channel is for (issue 245): its summary, a line, and
-// its briefing, what an agent should know before it works there - read by
-// everybody there, changed by who may change the place. Its agents are told
-// from their next answer on, if their personality wires the briefing in.
-// How long each may be, and what it may hold, is the server's to say.
+// What a session or channel is for: its summary, a line, and its briefing, what an agent should
+// know before it works there - read by everybody there, changed by who may change the place. Its
+// agents are told from their next answer on, if their personality includes the briefing. How long
+// each may be, and what it may hold, is the server's to say.
 
 import React, {useState} from 'react';
 import {X} from 'lucide-react';

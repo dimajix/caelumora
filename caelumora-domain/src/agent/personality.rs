@@ -22,10 +22,9 @@ pub enum PersonalityKind {
     /// `AgentActor`.
     #[default]
     Internal,
-    /// An agent that runs elsewhere, reached through the one component of
-    /// the personality that provides `ExternalAgent`, by an
-    /// `ExternalAgentActor`. Whatever else the personality wires in is not
-    /// read.
+    /// An agent that runs elsewhere, reached through the one component of the personality that
+    /// provides `ExternalAgent`, by an `ExternalAgentActor`. Whatever else the personality includes
+    /// is not read.
     External,
 }
 
@@ -221,11 +220,10 @@ pub struct Personality {
     /// personality is, to whoever chooses one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub introduction: Option<Introduction>,
-    /// Whether the agent first analyzes the request and proposes a
-    /// structured plan requiring user approval before executing it, instead
-    /// of answering directly, is derived from whether `components` wires in
-    /// the `planning` component - not a separate flag here, since
-    /// extended planning is just another tool a personality opts into.
+    /// Whether the agent first analyzes the request and proposes a structured plan requiring user
+    /// approval before executing it, instead of answering directly, is derived from whether
+    /// `components` includes the `planning` component - not a separate flag here, since extended
+    /// planning is just another tool a personality opts into.
     #[serde(default)]
     pub components: ComponentConfig,
     #[serde(default = "SecurityAttributes::systems")]

@@ -1,5 +1,5 @@
 //! How the stores and the content of a program of one person are joined to it: as a plugin of the
-//! microkernel that brings backends alone, what holds the sessions of the stores and tells their
+//! platform that brings backends alone, what holds the sessions of the stores and tells their
 //! directories among them.
 
 use crate::{HomeContent, HomeContentConfig, HomeLocks, HomeStore, HomeStoreConfig, HOME};

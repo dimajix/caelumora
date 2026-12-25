@@ -1,15 +1,16 @@
 #!/bin/sh
-# Tests `scripts/check-library-deps.sh` against a `cargo` of its own: one that fails, which fails
-# the check too, as it does not pass on the empty lists a failed `cargo tree` leaves; and one whose
-# tree of each crate is that crate alone but for the one `LINKER` names, which links what `LINKS`
-# names: the microkernel, the skills' domain and the memory's agent side pass with what they may
-# link and fail with what decides, the memory's service passes with its domain and fails with its
-# agent side. Silent where it passes, it prints what the check did otherwise, and fails.
+# Tests `scripts/check-crate-links.sh` against a `cargo` of its own: one that fails, which fails the
+# check too, as it does not pass on the empty lists a failed `cargo tree` leaves; and one whose tree
+# of each crate is that crate alone but for the one `LINKER` names, which links what `LINKS` names:
+# the microkernel, the skills' domain and the memory's agent side pass with what they may link and
+# fail with what decides, the memory's service passes with its domain and fails with its agent side,
+# as the REST server, a frontend, fails with a crate of the agent side. Silent where it passes, it
+# prints what the check did otherwise, and fails.
 #
-#   scripts/tests/check-library-deps.sh
+#   scripts/tests/check-crate-links.sh
 set -eu
 
-check=$(cd "$(dirname "$0")/.." && pwd -P)/check-library-deps.sh
+check=$(cd "$(dirname "$0")/.." && pwd -P)/check-crate-links.sh
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
@@ -48,23 +49,27 @@ export LINKER=caelumora-microkernel LINKS=caelumora-factory
 expect 0 "the microkernel linking the factory"
 LINKS=caelumora-kernel
 expect 1 "the microkernel linking the kernel" \
-    "check-library-deps.sh: caelumora-microkernel depends on a crate of Caelumora but the factory"
+    "check-crate-links.sh: caelumora-microkernel depends on a crate of Caelumora but the factory"
 LINKER=caelumora-skills-domain
 LINKS="caelumora-domain caelumora-api caelumora-rest-api caelumora-factory"
 expect 0 "a subject's domain linking the domain, the API, the REST API and the factory"
 LINKS=caelumora-kernel
 beyond="but the domain, the API, the REST API and the factory"
 expect 1 "a subject's domain linking the kernel" \
-    "check-library-deps.sh: caelumora-skills-domain depends on a crate of Caelumora $beyond"
+    "check-crate-links.sh: caelumora-skills-domain depends on a crate of Caelumora $beyond"
 LINKER=caelumora-memory-agent
 LINKS="caelumora-memory-domain caelumora-domain caelumora-api caelumora-microkernel"
 expect 0 "a crate of the agent side linking its domain, the domain, the API and the microkernel"
 LINKS=caelumora-store
 expect 1 "a crate of the agent side linking the store" \
-    "check-library-deps.sh: caelumora-memory-agent depends on caelumora-store"
+    "check-crate-links.sh: caelumora-memory-agent depends on caelumora-store"
 LINKER=caelumora-memory LINKS="caelumora-memory-domain caelumora-kernel"
-expect 0 "a plugin of the platform linking its domain and the kernel"
+expect 0 "a service of the platform linking its domain and the kernel"
 LINKS=caelumora-memory-agent
 side="caelumora-memory-agent of the agent side"
-expect 1 "a plugin of the platform linking its agent side" \
-    "check-library-deps.sh: caelumora-memory of the platform depends on $side"
+expect 1 "a service of the platform linking its agent side" \
+    "check-crate-links.sh: caelumora-memory of the platform depends on $side"
+LINKER=caelumora-rest-server LINKS=caelumora-agent-body
+side="caelumora-agent-body of the agent side"
+expect 1 "a frontend of the platform linking the agent side" \
+    "check-crate-links.sh: caelumora-rest-server of the platform depends on $side"

@@ -10,10 +10,10 @@
 //! `ComponentContainer` and is handed a built component as one of its facets (`ComponentImpl`).
 //! What building one fails with is a `ComponentError`.
 //!
-//! Components are wired the way Spring Boot wires beans: a component kind declares, when it is
+//! Components are joined the way Spring Boot wires beans: a component kind declares, when it is
 //! registered, which facets it provides; what a component needs, its factory asks its context for
 //! by type while it is built (`context.all::<dyn PromptProvider>()`), which builds the components
-//! that provide it on demand. Nothing is wired by hand, so nothing can be forgotten.
+//! that provide it on demand. Nothing is joined by hand, so nothing can be forgotten.
 //!
 //! Of most facets there may be any number. Of some there is exactly one per container
 //! (`ComponentRegistry::single`, such as what assembles the model's context): two components

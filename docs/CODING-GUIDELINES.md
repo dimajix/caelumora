@@ -34,7 +34,7 @@ reported.
     gives it an `EntityView`, extends `Views` by a trait of its own, and adds nothing about its kind
     to the kernel ([PLUGINS.md](PLUGINS.md)).
 *   A plugin of the agent side links nothing that decides: not the kernel, `caelumora-security` or
-    `caelumora-store` (`scripts/check-library-deps.sh`). It asks through `ActorRuntime`,
+    `caelumora-store` (`scripts/check-crate-links.sh`). It asks through `ActorRuntime`,
     `WorkRuntime`, `Situation` and `Turn`, and reads through the readers.
 *   A new act in someone's name, or a change of what an act asks, comes with its test in the
     security suite (`caelumora-kernel/tests/security_suite.rs`, an agent's in the
@@ -64,7 +64,7 @@ by hand or with another tool.
 | Prose in comments and Markdown within 100 characters, no line of it starting with a dash | `scripts/check-wrapping.sh` |
 | Imports: one block after `mod` and `pub use`, none after code | `scripts/check-import-blocks.sh` |
 | A tuple binding on one line of at most 100 characters | `scripts/check-tuple-bindings.sh` |
-| What the agent side may link | `scripts/check-library-deps.sh` |
+| What a crate may link by its trust | `scripts/check-crate-links.sh` |
 | No issue number in a comment a change adds | `scripts/check-comment-issues.sh` |
 | No method or field a change adds with a reach of its own | `scripts/check-member-visibility.sh` |
 | The public API of what the agent side is given, as its snapshots say | `scripts/check-public-api.sh` |

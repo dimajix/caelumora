@@ -1109,7 +1109,7 @@ an agent has, so the same providers serve an external agent as well. What only r
 `Situation`; a tool's call and an activity read the turn's view and bring what they
 change with their output (issue 667).
 
-The agents bring four parts of their own, which a personality wires in as components. They go into
+The agents bring four parts of their own, which a personality includes as components. They go into
 the system prompt by default, since they change rarely.
 
 An external agent's remote agent keeps its conversation, so it is given a part only when it changed,
@@ -1182,19 +1182,19 @@ them there with a shell that reaches the file. Where the log lies only the progr
 `logging.file`, or its own default ([CONFIGURATION.md](CONFIGURATION.md)) -, so the kind is not
 `AgentBodyPlugin`'s but `ProgramPlugin`'s, which the program builds with the file it logs to: the
 terminal lists it, the REST server none. The log holds every session, user and channel of the
-program, so the part comes only where a personality wires it, and says so.
+program, so the part comes only where a personality lists it, and says so.
 
 ### Where the program keeps its data
 
 `store_directories` tells the agent the directory the program keeps its data below, and those of its
-session and its channel, so that an agent asked how something was kept can look there with a
-shell that reaches them. The layout is the store's: a backend beside it tells where it keeps what
-lies in a scope ([STORAGE.md](STORAGE.md#in-a-home-directory)), and the kernel binds what the
-work is told of it as a reader of its own, as it binds the workspace's
-([PLUGINS.md](PLUGINS.md#what-a-system-service-offers-an-agents-work)). Where no backend tells
-such directories - `json`, `postgres`, the stores in memory -, the part is empty. Below
-the data directory lies every session, user and channel of the program, so the part comes only
-where a personality wires it, says so, and says that the files are the program's to write.
+session and its channel, so that an agent asked how something was kept can look there with a shell
+that reaches them. The layout is the store's: a backend beside it tells where it keeps what lies in
+a scope ([STORAGE.md](STORAGE.md#in-a-home-directory)), and the kernel binds what the work is told
+of it as a reader of its own, as it binds the workspace's
+([PLUGINS.md](PLUGINS.md#what-a-system-service-offers-an-agents-work)). Where no backend tells such
+directories - `json`, `postgres`, the stores in memory -, the part is empty. Below the data
+directory lies every session, user and channel of the program, so the part comes only where a
+personality lists it, says so, and says that the files are the program's to write.
 
 ### Its workspace
 
