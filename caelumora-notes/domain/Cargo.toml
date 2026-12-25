@@ -1,0 +1,15 @@
+[package]
+name = "caelumora-notes-domain"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+caelumora-domain.workspace = true
+caelumora-api.workspace = true
+serde.workspace = true
+uuid = { workspace = true, features = ["v4", "v5", "serde"] }
+async-trait.workspace = true
+
+[lints]
+workspace = true

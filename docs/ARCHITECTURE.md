@@ -43,7 +43,7 @@ sentence each, are in [MODULES.md](MODULES.md).
 | `caelumora-tui` | A terminal frontend that runs the kernel in its own process. |
 | `caelumora-web-ui` | The browser frontend (React, TypeScript). See [WEB-UI.md](WEB-UI.md). |
 | `caelumora-logging` | The one setup of the `tracing` subscriber, from `AppConfig::logging`. |
-| `caelumora-skills`, `-artifacts`, `-memory`, `-notes` | A plugin of each trust, cut into layers by Cargo features: a kind with its manager, views, routes and components. See [SKILLS.md](SKILLS.md), [TOOLS.md](TOOLS.md#artifacts), [MEMORY.md](MEMORY.md). |
+| `caelumora-skills/*`, `-artifacts/*`, `-notes/*`, `-memory/*` | A subject of both trusts, cut by boundary: a kind with its manager, views, routes and components. See [SKILLS.md](SKILLS.md), [TOOLS.md](TOOLS.md#artifacts), [MEMORY.md](MEMORY.md). |
 | `caelumora-subagents`, `-decision` | Plugins of the platform that bring one component: a session's sub-agents ([COMMANDS.md](COMMANDS.md#sub-agents)), a channel's `decision_policy` ([CHANNELS.md](CHANNELS.md#choosing-by-what-was-said)) with its texts. |
 | `caelumora-model`, `-model-ollama`, `-model-comfyui`, `-model-systemone` | The models the platform offers (language, image, decision) and their backends, as plugins of the platform. See [CONFIGURATION.md](CONFIGURATION.md#the-model). |
 | `caelumora-store-json`, `-store-home`, `-store-postgres`, `-open-terminal` | Plugins of the platform that bring backends alone: of the stores ([STORAGE.md](STORAGE.md)), of the storages of content ([STORAGE.md](STORAGE.md#content)) and of the storages of workspaces ([WORKSPACE.md](WORKSPACE.md#storages)). |

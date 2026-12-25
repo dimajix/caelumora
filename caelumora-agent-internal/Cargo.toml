@@ -24,8 +24,8 @@ tracing.workspace = true
 
 [features]
 # The world of the tests of an agent whose model runs here (`testing`), on
-# that of the security suite, for its suite and for the tests of a library
-# of tools.
+# that of the security suite, for its suite and for the tests of a plugin of
+# tools of the agent side.
 test-support = [
     "dep:caelumora-kernel",
     "caelumora-kernel/test-support",

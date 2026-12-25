@@ -14,7 +14,9 @@
 #
 # The first sentence is taken from the first paragraph of the `//!` lines, joined, as
 # `scripts/prose.awk` finds it (`first_sentence`). A file without module docs has an empty line. A
-# `|` is written `\|`, so that the table holds.
+# `|` is written `\|`, so that the table holds. A crate is named by its directory, the one that
+# holds its `src/` or `tests/`, as `caelumora-skills/service` for a crate of a subject cut by its
+# boundaries.
 set -eu
 
 check=
@@ -73,7 +75,8 @@ awk -F '\t' '
     }
     {
         crate = $1
-        sub(/\/.*/, "", crate)
+        if (match(crate, /\/(src|tests|benches|examples)\//)) crate = substr(crate, 1, RSTART - 1)
+        else sub(/\/[^\/]*$/, "", crate)
         if (crate != current) {
             current = crate
             print ""

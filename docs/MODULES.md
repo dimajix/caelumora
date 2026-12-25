@@ -165,23 +165,43 @@ is in [ARCHITECTURE.md](ARCHITECTURE.md#crates). A file whose line is empty has 
 | `caelumora-app/src/main.rs` | Caelumora as one program: the composition root that lists the plugins of the platform and of the agent side, builds the kernel with them, serves the REST API with the plugins' routes under `/api` and - with the feature `web-ui` - the web UI at `/`, from the binary. |
 | `caelumora-app/src/web_ui.rs` | The web UI, served from the binary (issue 323): what `npm run build` made in `caelumora-web-ui/dist`, embedded in a release build and read from there in a debug build, so that a new build of the UI needs no new build of the program while it is developed. |
 
-## caelumora-artifacts
+## caelumora-artifacts/agent
 
 | File | Responsibility |
 |---|---|
-| `caelumora-artifacts/src/agent_plugin.rs` | Artifacts as a plugin of the agent side: the `artifacts` component, which publishes through the `ArtifactPublisher` the plugin binds, and its texts. |
-| `caelumora-artifacts/src/artifact.rs` | An artifact (issue 271): a result an agent published, kept as fixed versions beyond the workspace it was copied from. |
-| `caelumora-artifacts/src/component/mod.rs` | The component kind `artifacts` (issues 271, 534): what it is configured with - whether a publication is asked for, what its tool set is for -; its tool `publish_artifact`, which publishes a file of the session's workspace as a version of an artifact, is `tool`'s; the component is its `ToolProvider`, which offers it where a file can be published. |
-| `caelumora-artifacts/src/component/tool.rs` | The tool of `artifacts` (issues 271, 584): `publish_artifact`, which publishes a file of the session's workspace as a version of an artifact: a fixed copy, kept beyond the workspace, downloaded at the message that published it. |
-| `caelumora-artifacts/src/controller.rs` | `ArtifactController`: the one writer of an artifact's attributes (issue 677) - what it says it is, who may read and change it, and the versions published of it -, writing it as stored, since nothing holds an artifact live (`StoredDocument`). |
-| `caelumora-artifacts/src/extension.rs` | The part of the kernel's API that is artifacts': what an agent's work does with them, and what that fails with. |
-| `caelumora-artifacts/src/lib.rs` | Artifacts: results an agent published, kept as fixed versions beyond the workspace they were copied from, a service of the platform and a plugin of the agent side. |
-| `caelumora-artifacts/src/manager.rs` | The one owner of "an artifact and its content" (issue 271): it publishes versions - their content kept first, then the document, made with its first or added to by its controller (`ArtifactController`, issue 677), then announced -, deletes, restores and purges them - also with the project that holds their scope (`scoped`), by their `Lifecycle` -, hands their controllers out, and is the only code that keeps content in the key space `artifacts` of the storages of content (issue 282): a version under `artifacts/<project>/<artifact>/<content>` - a key of its publication's own, which the version names (issue 492) -, an artifact's versions under `artifacts/<project>/<artifact>`. |
-| `caelumora-artifacts/src/plugin.rs` | How artifacts are joined to a program: as the service `artifacts` of the microkernel, which makes their `ArtifactManager` as its section of the configuration says (`ArtifactsPlugin`). |
-| `caelumora-artifacts/src/routes.rs` | Artifacts (issue 271) in the API: their owner describes, shares, deletes and restores theirs; whoever the artifact's list lets read it reads the versions whose own list lets them as well (issues 23, 316), by the artifact, never through a channel - a channel lists what was published in it, a project what lies in it (issue 467). |
-| `caelumora-artifacts/src/view.rs` | Artifacts as a viewer reaches them (issues 271, 23, 316): their own and those shared with them by name, among their artifacts; those published in a channel they read, through the channel; those that lie in a project they read, through the project (issue 467) - the node of an artifact (`ArtifactView`, an `EntityView` of the kernel's views, issue 640), and the plugin's extensions of the kernel's views (`ArtifactViews`), of the channel's view (`ArtifactChannelViews`, issue 328) and of the project's (`ArtifactProjectViews`); they serve the `ArtifactPublisher` an agent's work publishes through (`extension`, issue 516). |
-| `caelumora-artifacts/src/wire.rs` | The wire of artifacts (issue 271): as their owner or a reader of a channel sees them, and how they are kept. |
-| `caelumora-artifacts/tests/artifacts.rs` | Artifacts through the whole kernel (issues 271, 23, 316, 328): the plugin joined to the world of the security suite - the ownership policy, recording what it is asked, and alice, bob and carol (`caelumora_kernel::testing`), whose storage of content "kept" lies beside the workspaces' files. |
+| `caelumora-artifacts/agent/src/component/mod.rs` | The component kind `artifacts` (issues 271, 534): what it is configured with - whether a publication is asked for, what its tool set is for -; its tool `publish_artifact`, which publishes a file of the session's workspace as a version of an artifact, is `tool`'s; the component is its `ToolProvider`, which offers it where a file can be published. |
+| `caelumora-artifacts/agent/src/component/tool.rs` | The tool of `artifacts`, `publish_artifact`: it publishes a file of the session's workspace as a version of an artifact. |
+| `caelumora-artifacts/agent/src/lib.rs` | Artifacts on the agent side: the `artifacts` component, which publishes through the `ArtifactPublisher` the platform binds, and the plugin that registers it with its texts. |
+| `caelumora-artifacts/agent/src/plugin.rs` | How artifacts are joined to the agent side: the plugin that registers the `artifacts` component and its texts (`ArtifactsAgentPlugin`). |
+| `caelumora-artifacts/agent/tests/artifacts.rs` | Artifacts through the whole kernel as an agent publishes them, with both plugins of artifacts. |
+
+## caelumora-artifacts/domain
+
+| File | Responsibility |
+|---|---|
+| `caelumora-artifacts/domain/src/artifact.rs` | An artifact (issue 271): a result an agent published, kept as fixed versions beyond the workspace it was copied from. |
+| `caelumora-artifacts/domain/src/extension.rs` | The part of the kernel's API that is artifacts': what an agent's work does with them, and what that fails with. |
+| `caelumora-artifacts/domain/src/lib.rs` | What every trust names of artifacts: the artifact, what an agent's work publishes through, and the wire. |
+| `caelumora-artifacts/domain/src/wire.rs` | The wire of artifacts (issue 271): as their owner or a reader of a channel sees them, and how they are kept. |
+
+## caelumora-artifacts/rest
+
+| File | Responsibility |
+|---|---|
+| `caelumora-artifacts/rest/src/lib.rs` | Artifacts in the API, the routes of the REST server: their owner describes, shares, deletes and restores theirs. |
+| `caelumora-artifacts/rest/tests/artifacts.rs` | The routes of artifacts through the whole kernel, served behind its login as the web UI reads them. |
+
+## caelumora-artifacts/service
+
+| File | Responsibility |
+|---|---|
+| `caelumora-artifacts/service/src/controller.rs` | `ArtifactController`: the one writer of an artifact's attributes (issue 677) - what it says it is, who may read and change it, and the versions published of it -, writing it as stored, since nothing holds an artifact live (`StoredDocument`). |
+| `caelumora-artifacts/service/src/lib.rs` | Artifacts: results an agent published, kept as fixed versions beyond the workspace they were copied from, as the service of the platform that keeps them. |
+| `caelumora-artifacts/service/src/manager.rs` | The one owner of an artifact and its content (`ArtifactManager`): it publishes versions, deletes, restores and purges artifacts, and hands their controllers out. |
+| `caelumora-artifacts/service/src/plugin.rs` | How artifacts are joined to a program: as the service `artifacts` of the microkernel, which makes their `ArtifactManager` as its section of the configuration says (`ArtifactsPlugin`). |
+| `caelumora-artifacts/service/src/testing.rs` | What the tests of artifacts share, behind the feature `test-support` as the kernel's `testing` is: the plugins of the platform, the artifacts' manager and store, a file, and publishing one. |
+| `caelumora-artifacts/service/src/view.rs` | Artifacts as a viewer reaches them: the node of an artifact (`ArtifactView`, an `EntityView` of the kernel's views) and the plugin's extensions of the views. |
+| `caelumora-artifacts/service/tests/artifacts.rs` | The service of artifacts through the whole kernel, without the plugin of their agent side. |
 
 ## caelumora-commons
 
@@ -574,22 +594,36 @@ is in [ARCHITECTURE.md](ARCHITECTURE.md#crates). A file whose line is empty has 
 |---|---|
 | `caelumora-logging/src/lib.rs` | Log setup shared by the binaries (issues 01, 330). |
 
-## caelumora-memory
+## caelumora-memory/agent
 
 | File | Responsibility |
 |---|---|
-| `caelumora-memory/src/agent_plugin.rs` | An agent's memory as a plugin of the agent side: the `agent_memory` component, which reaches the memory through the `MemoryReader` and the `MemoryWriter` the plugin binds, and its texts. |
-| `caelumora-memory/src/component/mod.rs` | The `agent_memory` component (issues 62, 518): an agent remembers what it should know across its channels and sessions - kept by the plugin for the agent, not in one channel. |
-| `caelumora-memory/src/component/tool.rs` | The tools of `agent_memory`: `remember`, `update_memory`, `forget` and `reclassify_memory`, each a type of its own (issue 584), translating a call into what `TurnMemory` does; what they answer tells only what the model asked for. |
-| `caelumora-memory/src/component/turn.rs` | An agent's memory as a turn sees and changes it (issues 62, 518). |
-| `caelumora-memory/src/controller.rs` | `MemoryController`: the one writer of an agent's memory in this instance. |
-| `caelumora-memory/src/extension.rs` | An agent's memory as its work reaches it (issue 518): what of it the work may recall where it reads from (`MemoryReader`), and what a turn changes of it (`MemoryWriter`), each bound by the plugin to every piece of work, which decides what may be recalled and checks every change as it commits it. |
-| `caelumora-memory/src/lib.rs` | An agent's memory: what an agent remembers across its channels and sessions, a service of the platform and a plugin of the agent side. |
-| `caelumora-memory/src/manager.rs` | `MemoryManager`: the one keeper of agents' memory. |
-| `caelumora-memory/src/memory.rs` | What an agent remembers across its channels and sessions (issues 62, 518): its entries, the changes a turn stages of them, and the document that keeps them, one per agent. |
-| `caelumora-memory/src/plugin.rs` | How an agent's memory is joined to a program: as the service `memory` of the microkernel, which makes the `MemoryManager` (`MemoryPlugin`). |
-| `caelumora-memory/src/view.rs` | How an agent's work reaches its memory (issue 518): its reader and its writer (`crate::extension`), made by the plugin from the session of every piece of work as the work reads it, which decide what of the memory may be recalled where the work reads from and check every change a turn staged as they commit it, in the work's context. |
-| `caelumora-memory/tests/memory.rs` | An agent's memory through the whole kernel: both its plugins joined to the world of the security suite - the ownership policy, recording what it is asked, and alice, bob and carol (`caelumora_kernel::testing`). |
+| `caelumora-memory/agent/src/component/mod.rs` | The `agent_memory` component (issues 62, 518): an agent remembers what it should know across its channels and sessions - kept by the plugin for the agent, not in one channel. |
+| `caelumora-memory/agent/src/component/tool.rs` | The tools of `agent_memory`: `remember`, `update_memory`, `forget` and `reclassify_memory`, each a type of its own. |
+| `caelumora-memory/agent/src/component/turn.rs` | An agent's memory as a turn sees and changes it (issues 62, 518). |
+| `caelumora-memory/agent/src/lib.rs` | An agent's memory on the agent side: the `agent_memory` component, and the plugin that registers it with its texts. |
+| `caelumora-memory/agent/src/plugin.rs` | How an agent's memory is joined to the agent side: the plugin that registers the `agent_memory` component and its texts (`MemoryAgentPlugin`). |
+| `caelumora-memory/agent/tests/memory.rs` | An agent that remembers, through the whole kernel with both plugins of the memory. |
+
+## caelumora-memory/domain
+
+| File | Responsibility |
+|---|---|
+| `caelumora-memory/domain/src/extension.rs` | An agent's memory as its work reaches it (issue 518): what of it the work may recall where it reads from (`MemoryReader`), and what a turn changes of it (`MemoryWriter`), each bound by the plugin to every piece of work, which decides what may be recalled and checks every change as it commits it. |
+| `caelumora-memory/domain/src/lib.rs` | What every trust names of an agent's memory: the memory and what an agent's work reaches it by. |
+| `caelumora-memory/domain/src/memory.rs` | What an agent remembers across its channels and sessions (issues 62, 518): its entries, the changes a turn stages of them, and the document that keeps them, one per agent. |
+
+## caelumora-memory/service
+
+| File | Responsibility |
+|---|---|
+| `caelumora-memory/service/src/controller.rs` | `MemoryController`: the one writer of an agent's memory in this instance. |
+| `caelumora-memory/service/src/lib.rs` | An agent's memory: what an agent remembers across its channels and sessions, as the service of the platform that keeps it. |
+| `caelumora-memory/service/src/manager.rs` | `MemoryManager`: the one keeper of agents' memory. |
+| `caelumora-memory/service/src/plugin.rs` | How an agent's memory is joined to a program: as the service `memory` of the microkernel, which makes the `MemoryManager` (`MemoryPlugin`). |
+| `caelumora-memory/service/src/testing.rs` | What the tests of agents' memory share, behind the feature `test-support` as the kernel's `testing` is. |
+| `caelumora-memory/service/src/view.rs` | How an agent's work reaches its memory: its reader (`RecalledMemory`) and its writer (`MemoryUse`), made by the plugin from the session of every piece of work. |
+| `caelumora-memory/service/tests/memory.rs` | The service of agents' memory through the whole kernel, without the plugin of its agent side. |
 
 ## caelumora-microkernel
 
@@ -649,26 +683,45 @@ is in [ARCHITECTURE.md](ARCHITECTURE.md#crates). A file whose line is empty has 
 | `caelumora-model/src/plugin.rs` | How the models are joined to a program: as the service `model` of the microkernel, which builds the clients of the models its section names and brings the kinds of components that offer them. |
 | `caelumora-model/src/testing.rs` | The models of the tests of this crate: the backend `answering`, a language model that answers what it is configured to, the backend `drawing`, an image model that draws what it is asked, the backend `judging`, a decision model that answers every question alike, and the kernel that offers the models a section configures. |
 
-## caelumora-notes
+## caelumora-notes/agent
 
 | File | Responsibility |
 |---|---|
-| `caelumora-notes/src/agent_plugin.rs` | An agent's notes as a plugin of the agent side: the components `notes` and `private_notes`, which reach the notes through the `NotesReader` and the `NotesWriter` the plugin binds, and their texts. |
-| `caelumora-notes/src/command.rs` | The command `/channel notes` (issues 574, 607): what the agents noted in a channel, read as the channel's, as a notice board is read - of the component `agent_notes`, which a session's components name (the seed's bundle `session-basics`). |
-| `caelumora-notes/src/component/mod.rs` | The components of an agent's notes (issues 17, 51, 607): `notes`, by which it notes what it publishes in a channel and is given what every agent there noted, and `private_notes`, by which it notes what it keeps for itself - both reaching the notes through the `NotesReader` and the `NotesWriter` the plugin binds, and changing them by the logic of a turn (`turn`). |
-| `caelumora-notes/src/component/notes.rs` | The `notes` component (issue 17): an agent notes what it wants to remember in a channel, and is given what every agent of the channel noted. |
-| `caelumora-notes/src/component/private_notes.rs` | The `private_notes` component (issue 51): an agent notes what only it should remember, and recalls it in all its channels of the session where that tells no one anything new. |
-| `caelumora-notes/src/component/turn.rs` | An agent's notes in a channel (issue 17) and its private notes there (issue 51), as a turn sees and changes them (issue 607). |
-| `caelumora-notes/src/controller.rs` | `NotesController`: the one writer of the notes of an agent in a channel in this instance. |
-| `caelumora-notes/src/extension.rs` | An agent's notes as its work reaches them (issue 607): what the work reads of them - its agent's own in its channel, those published where it may read, its agent's private notes of the session's other channels (`NotesReader`) -, and what a turn changes of them (`NotesWriter`), each bound by the plugin to every piece of work, which decides what may be read and checks every change as it commits it. |
-| `caelumora-notes/src/lib.rs` | An agent's notes in a channel: what it publishes there and what it keeps there for itself, a service of the platform and a plugin of the agent side. |
-| `caelumora-notes/src/manager.rs` | `NotesManager`: the one keeper of agents' notes. |
-| `caelumora-notes/src/note.rs` | What an agent notes in a channel (issues 17, 51, 607): its notes, published there, and its private notes, read by it alone - each a ledger (`caelumora_domain::ledger`, issue 92) of the agent in the channel, kept in one document of the plugin's kind per agent and channel. |
-| `caelumora-notes/src/plugin.rs` | How agents' notes are joined to a program: as the service `notes` of the microkernel, which makes their `NotesManager` (`NotesPlugin`). |
-| `caelumora-notes/src/routes.rs` | Agents' notes in the API (issues 17, 233, 607): the board of a channel, which a client reads as it opens the channel and again on the channel's `NOTES_CHANGED`, and an agent's private notes, for whoever may read what it saw. |
-| `caelumora-notes/src/view.rs` | How agents' notes are reached (issue 607): by an agent's work, through its reader and its writer (`crate::extension`), made by the plugin from the session of every piece of work as the work reads it; and by whoever reads a channel or an agent, through the extensions of the kernel's views - the channel's board (`AgentNotesBoard`), an agent's private notes (`SessionAgentNotes`). |
-| `caelumora-notes/src/wire.rs` | The wire of notes (issues 17, 233, 607): the notes of a channel's board, and an agent's private notes, as a client reads them. |
-| `caelumora-notes/tests/notes.rs` | Agents' notes through the whole kernel: both its plugins joined to the world of the security suite - the ownership policy, recording what it is asked, and alice, bob and carol (`caelumora_kernel::testing`). |
+| `caelumora-notes/agent/src/component/mod.rs` | The components of an agent's notes: `notes`, by which it notes what it publishes in a channel and is given what every agent there noted, and `private_notes`, for what it keeps for itself. |
+| `caelumora-notes/agent/src/component/notes.rs` | The `notes` component (issue 17): an agent notes what it wants to remember in a channel, and is given what every agent of the channel noted. |
+| `caelumora-notes/agent/src/component/private_notes.rs` | The `private_notes` component (issue 51): an agent notes what only it should remember, and recalls it in all its channels of the session where that tells no one anything new. |
+| `caelumora-notes/agent/src/component/turn.rs` | An agent's notes in a channel (issue 17) and its private notes there (issue 51), as a turn sees and changes them (issue 607). |
+| `caelumora-notes/agent/src/lib.rs` | An agent's notes on the agent side: the components `notes` and `private_notes`, and the plugin that registers them with their texts. |
+| `caelumora-notes/agent/src/plugin.rs` | How agents' notes are joined to the agent side: the plugin that registers the components `notes` and `private_notes` and their texts (`NotesAgentPlugin`). |
+| `caelumora-notes/agent/tests/notes.rs` | Agents' notes through the whole kernel as an agent reaches them, with both plugins of the notes. |
+
+## caelumora-notes/domain
+
+| File | Responsibility |
+|---|---|
+| `caelumora-notes/domain/src/extension.rs` | An agent's notes as its work reaches them (issue 607): what the work reads of them - its agent's own in its channel, those published where it may read, its agent's private notes of the session's other channels (`NotesReader`) -, and what a turn changes of them (`NotesWriter`), each bound by the plugin to every piece of work, which decides what may be read and checks every change as it commits it. |
+| `caelumora-notes/domain/src/lib.rs` | What every trust names of an agent's notes: the notes, what an agent's work reaches them by, and the wire. |
+| `caelumora-notes/domain/src/note.rs` | What an agent notes in a channel (issues 17, 51, 607): its notes, published there, and its private notes, read by it alone - each a ledger (`caelumora_domain::ledger`, issue 92) of the agent in the channel, kept in one document of the plugin's kind per agent and channel. |
+| `caelumora-notes/domain/src/wire.rs` | The wire of notes (issues 17, 233, 607): the notes of a channel's board, and an agent's private notes, as a client reads them. |
+
+## caelumora-notes/rest
+
+| File | Responsibility |
+|---|---|
+| `caelumora-notes/rest/src/lib.rs` | Agents' notes in the API, the routes of the REST server: the board of a channel and an agent's private notes. |
+
+## caelumora-notes/service
+
+| File | Responsibility |
+|---|---|
+| `caelumora-notes/service/src/command.rs` | The command `/channel notes` (issues 574, 607): what the agents noted in a channel, read as the channel's, as a notice board is read - of the component `agent_notes`, which a session's components name (the seed's bundle `session-basics`). |
+| `caelumora-notes/service/src/controller.rs` | `NotesController`: the one writer of the notes of an agent in a channel in this instance. |
+| `caelumora-notes/service/src/lib.rs` | An agent's notes in a channel: what it publishes there and what it keeps there for itself, as the service of the platform that keeps them. |
+| `caelumora-notes/service/src/manager.rs` | `NotesManager`: the one keeper of agents' notes. |
+| `caelumora-notes/service/src/plugin.rs` | How agents' notes are joined to a program: as the service `notes` of the microkernel, which makes their `NotesManager` (`NotesPlugin`). |
+| `caelumora-notes/service/src/testing.rs` | What the tests of agents' notes share, behind the feature `test-support` as the kernel's `testing` is. |
+| `caelumora-notes/service/src/view.rs` | How agents' notes are reached: by an agent's work, through its reader and its writer, and by whoever reads a channel or an agent, through the extensions of the kernel's views. |
+| `caelumora-notes/service/tests/notes.rs` | The service of agents' notes through the whole kernel, without the plugin of their agent side. |
 
 ## caelumora-open-terminal
 
@@ -768,26 +821,45 @@ is in [ARCHITECTURE.md](ARCHITECTURE.md#crates). A file whose line is empty has 
 | `caelumora-security/src/privacy.rs` | The policies of privacy between sessions (issue 134): whom a session lets read what was said in it (`PrivacyPolicy`), one for each policy a session may choose (`PrivacyConfig`). |
 | `caelumora-security/src/testing.rs` | What tests decide by: the policies a test opens the stores by (`Policies::permitting_all`, `Policies::by_default_rules`), for the tests of this crate and of others; and what this crate's tests share (`fixtures`). |
 
-## caelumora-skills
+## caelumora-skills/agent
 
 | File | Responsibility |
 |---|---|
-| `caelumora-skills/src/access.rs` | What a skill is asked about beside what every kind is (issues 22, 640): the skill's own verb, which `AccessQuestions::may` asks like the verbs every kind has. |
-| `caelumora-skills/src/agent_plugin.rs` | Skills as a plugin of the agent side: the `skills` component, which reaches skills through the `SkillReader` and the `SkillWriter` the plugin binds, and its texts. |
-| `caelumora-skills/src/component/knowledge.rs` | The facet `KnowledgeRestorer` of `skills` (issue 323): the skills loaded in what a compaction summarises, given again as they are now - where the agent may still load them. |
-| `caelumora-skills/src/component/mod.rs` | The component kind `skills` (issues 22, 534): what an agent can look up - skills, instructions written down for it to follow - and how a skill reaches it; configured with where its catalogue goes and whether writing a skill is asked. |
-| `caelumora-skills/src/component/prompt.rs` | The facet `PromptProvider` of `skills` (issue 22): the catalogue - name and description of every skill the agent may load where it is (`SkillReader::usable_skills`), in the system prompt by default (parameter `position`) - it changes rarely, and the model has to know what it could load. |
-| `caelumora-skills/src/component/tool.rs` | The tools of `skills` (issues 22, 281, 301, 584): those that list and load the skills the agent may load, and write and change those of its owner's, each a type of its own. |
-| `caelumora-skills/src/controller.rs` | `SkillController`: the one writer of a skill's attributes (issue 677) - its name, what it is for, what it tells the model and how it is classified -, writing it as stored, since nothing holds a skill live (`StoredDocument`). |
-| `caelumora-skills/src/extension.rs` | The part of the kernel's API that is skills': what an agent's work does with them, and what that fails with. |
-| `caelumora-skills/src/lib.rs` | Skills: instructions written down for agents to follow, a service of the platform and a plugin of the agent side. |
-| `caelumora-skills/src/manager.rs` | The one maker of skills (issue 22): it makes, deletes, restores and purges them - stored first, then announced -, and hands out their controllers, which change them (`SkillController`, issue 677). |
-| `caelumora-skills/src/plugin.rs` | How skills are joined to a program: as the service `skills` of the microkernel, which makes their `SkillManager` (`SkillsPlugin`). |
-| `caelumora-skills/src/routes.rs` | Skills (issue 22) in the API: whoever may read them lists and reads them, their owner makes, changes, deletes and restores them. |
-| `caelumora-skills/src/skill.rs` | A skill (issue 22): a named, self-contained piece of procedural knowledge - "how we write a release note" - that exists apart from any personality and is loaded into a turn when it is needed. |
-| `caelumora-skills/src/view.rs` | Skills as a viewer reaches them (issue 22): among the skills they may read - the node of a skill (`SkillView`, an `EntityView` of the kernel's views, issue 640) and what else the plugin's views offer (`SkillViews`, issue 323). |
-| `caelumora-skills/src/wire.rs` | The wire of skills (issue 22): as whoever may read them sees them, and how they are written. |
-| `caelumora-skills/tests/skills.rs` | Skills through the whole kernel (issues 22, 323): the plugin joined to the world of the security suite - the ownership policy, recording what it is asked, and alice, bob and carol (`caelumora_kernel::testing`). |
+| `caelumora-skills/agent/src/component/knowledge.rs` | The facet `KnowledgeRestorer` of `skills` (issue 323): the skills loaded in what a compaction summarises, given again as they are now - where the agent may still load them. |
+| `caelumora-skills/agent/src/component/mod.rs` | The component kind `skills` (issues 22, 534): what an agent can look up - skills, instructions written down for it to follow - and how a skill reaches it; configured with where its catalogue goes and whether writing a skill is asked. |
+| `caelumora-skills/agent/src/component/prompt.rs` | The facet `PromptProvider` of `skills` (issue 22): the catalogue - name and description of every skill the agent may load where it is (`SkillReader::usable_skills`), in the system prompt by default (parameter `position`) - it changes rarely, and the model has to know what it could load. |
+| `caelumora-skills/agent/src/component/tool.rs` | The tools of `skills` (issues 22, 281, 301, 584): those that list and load the skills the agent may load, and write and change those of its owner's, each a type of its own. |
+| `caelumora-skills/agent/src/lib.rs` | Skills on the agent side: the `skills` component, which reaches skills through the `SkillReader` and the `SkillWriter` the platform binds, and the plugin that registers it with its texts. |
+| `caelumora-skills/agent/src/plugin.rs` | How skills are joined to the agent side: the plugin that registers the `skills` component and its texts (`SkillsAgentPlugin`). |
+| `caelumora-skills/agent/tests/skills.rs` | Skills through the whole kernel as an agent reaches them, with both plugins of skills. |
+
+## caelumora-skills/domain
+
+| File | Responsibility |
+|---|---|
+| `caelumora-skills/domain/src/extension.rs` | The part of the kernel's API that is skills': what an agent's work does with them, and what that fails with. |
+| `caelumora-skills/domain/src/lib.rs` | What every trust names of skills: the skill, what an agent's work does with skills, and the wire. |
+| `caelumora-skills/domain/src/skill.rs` | A skill (issue 22): a named, self-contained piece of procedural knowledge - "how we write a release note" - that exists apart from any personality and is loaded into a turn when it is needed. |
+| `caelumora-skills/domain/src/wire.rs` | The wire of skills (issue 22): as whoever may read them sees them, and how they are written. |
+
+## caelumora-skills/rest
+
+| File | Responsibility |
+|---|---|
+| `caelumora-skills/rest/src/lib.rs` | Skills in the API, the routes of the REST server: whoever may read them lists and reads them, their owner makes, changes, deletes and restores them. |
+
+## caelumora-skills/service
+
+| File | Responsibility |
+|---|---|
+| `caelumora-skills/service/src/access.rs` | What a skill is asked about beside what every kind is (issues 22, 640): the skill's own verb, which `AccessQuestions::may` asks like the verbs every kind has. |
+| `caelumora-skills/service/src/controller.rs` | `SkillController`: the one writer of a skill's attributes (issue 677) - its name, what it is for, what it tells the model and how it is classified -, writing it as stored, since nothing holds a skill live (`StoredDocument`). |
+| `caelumora-skills/service/src/lib.rs` | Skills: instructions written down for agents to follow, as the service of the platform that keeps them. |
+| `caelumora-skills/service/src/manager.rs` | The one maker of skills (issue 22): it makes, deletes, restores and purges them - stored first, then announced -, and hands out their controllers, which change them (`SkillController`, issue 677). |
+| `caelumora-skills/service/src/plugin.rs` | How skills are joined to a program: as the service `skills` of the microkernel, which makes their `SkillManager` (`SkillsPlugin`). |
+| `caelumora-skills/service/src/testing.rs` | What the tests of skills share, behind the feature `test-support` as the kernel's `testing` is: the plugins of the platform, the skills' manager and store, and a session with an agent. |
+| `caelumora-skills/service/src/view.rs` | Skills as a viewer reaches them: among the skills they may read, the node of a skill (`SkillView`, an `EntityView` of the kernel's views) and what else the plugin's views offer (`SkillViews`). |
+| `caelumora-skills/service/tests/skills.rs` | The service of skills through the whole kernel, without the plugin of their agent side. |
 
 ## caelumora-store-home
 

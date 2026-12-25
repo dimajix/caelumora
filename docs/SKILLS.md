@@ -3,9 +3,9 @@
 A skill is a named, self-contained piece of procedural knowledge - "how we write a release note",
 "how this schema is migrated" - that exists apart from any personality and is loaded into a turn
 when a task calls for it. This document describes what a skill is and is not, where it lives, who
-may use and write one, and how it reaches the model. Skills are a plugin of each trust, the crate
-`caelumora-skills` (issues 323, 516, see [PLUGINS.md](PLUGINS.md)): the kernel knows nothing of
-them. How a person's call of an agent's operation is carried out is in
+may use and write one, and how it reaches the model. Skills are a plugin of each trust, in the
+crates of `caelumora-skills/` (issues 323, 516, 728, see [PLUGINS.md](PLUGINS.md)): the kernel knows
+nothing of them. How a person's call of an agent's operation is carried out is in
 [COMMANDS.md](COMMANDS.md#operations-of-an-agent); how far information may travel in
 [CONFIDENTIALITY.md](CONFIDENTIALITY.md).
 
@@ -18,11 +18,11 @@ them. How a person's call of an agent's operation is carried out is in
 *   **Not memory.** Memory holds what an agent knows, written by the agent, with the provenance of
     every entry ([MEMORY.md](MEMORY.md)). A skill holds how a task is done, belongs to a user, is
     read and changed by people as a document, and is shared like one.
-*   **An entity** (`caelumora_skills::skill::Skill`), kept in the `EntityStore` like a workspace: a
-    name unique in its scope - the global one, a user's (its owner's) or a session's, where an
-    agent made it and with which it is deleted, restored and purged; no channel's, since a skill
-    serves a session's channels alike. A one-line `description` is what the catalogue shows the
-    model, which decides by it whether to load the skill; the `body` is what the model is given
+*   **An entity** (`caelumora_skills_domain::skill::Skill`), kept in the `EntityStore` like a
+    workspace: a name unique in its scope - the global one, a user's (its owner's) or a session's,
+    where an agent made it and with which it is deleted, restored and purged; no channel's, since a
+    skill serves a session's channels alike. A one-line `description` is what the catalogue shows
+    the model, which decides by it whether to load the skill; the `body` is what the model is given
     when it is loaded. One classification holds for all of it. Its owner is a user, or the system
     for a skill of the seed, which lies in the global scope alone.
 *   **No versions.** What was loaded stands in the transcript word for word, with its digest in
@@ -137,21 +137,29 @@ given to it to its remote agent with its next call.
 
 ## Where the code lives
 
-The crate `caelumora-skills` holds all of it, in layers by feature (issue 323, cut 11; issue 516):
-without features the entity, its body, digest and snapshot (`skill`) and the wire types (`wire`),
-which a client reads; `api` adds what an agent's work does with skills (`extension::SkillReader`,
-`SkillWriter`) and what that fails with (`SkillError`) - the crate's part of the kernel's API;
-`kernel` adds the `SkillManager` (`manager`), the `SkillController` (`controller`), the node of a
-skill (`view::SkillView`, an `EntityView`) and what else the views offer of skills
-(`view::SkillViews`), which serve the reader and the writer too, the verb of using a skill
-(`access::USE`), and `SkillsPlugin` (`plugin`), which joins them to the program; `library` adds the
-`skills` component (`component`) and `SkillsAgentPlugin` (`agent_plugin`), which registers it with
-its texts; `server` adds the routes and how a `SkillError` is answered (`routes`). The platform's
-side builds without the agents (`kernel` alone), the agent side's without the platform's (`library`
-alone) and links no kernel, which the pre-commit hook checks; the agent side's without the
-platform's keeps the kernel from being built, as no plugin binds the reader it reaches skills by.
-Its tests run in the world of the security suite (`tests/skills.rs`). `caelumora-app` lists both
-plugins and the routes, `caelumora-tui` both plugins without the routes.
+The directory `caelumora-skills/` holds a crate per boundary (issue 728, see
+[CRATES.md](CRATES.md#what-the-graph-keeps)), none with features:
+
+*   `domain/`, `caelumora-skills-domain`, what every trust names: the entity, its body, digest and
+    snapshot (`skill`), what an agent's work does with skills (`extension::SkillReader`,
+    `SkillWriter`) and what that fails with (`SkillError`), and the wire types (`wire`), which a
+    client reads.
+*   `service/`, `caelumora-skills`, the service of the platform: the `SkillManager` (`manager`), the
+    `SkillController` (`controller`), the node of a skill (`view::SkillView`, an `EntityView`), what
+    else the views offer of skills (`view::SkillViews`), the reader and the writer of a work
+    (`view::SkillsRead`, `SkillsWrite`), the verb of using a skill (`access::USE`), and
+    `SkillsPlugin` (`plugin`), which joins them to the program. Its tests (`tests/skills.rs`) run it
+    in the world of the security suite without the agent side: seeding, deleting with a session,
+    writing and reaching a skill.
+*   `agent/`, `caelumora-skills-agent`, the agent side: the `skills` component (`component`) and
+    `SkillsAgentPlugin` (`plugin`), which registers it with its texts. It links no kernel, and
+    alone it keeps the kernel from being built, as no plugin binds the reader it reaches skills by.
+    Its tests run both plugins in the world of the security suite (`tests/skills.rs`), the service
+    a dev-dependency: the component, the views a work is handed and who may do what with them.
+*   `rest/`, `caelumora-skills-rest`, the routes (`SkillsRoutes`) and how a `SkillError` is
+    answered.
+
+`caelumora-app` lists both plugins and the routes, `caelumora-tui` both plugins without the routes.
 
 ## Not decided yet
 

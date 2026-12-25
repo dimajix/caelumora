@@ -1,0 +1,29 @@
+[package]
+name = "caelumora-memory-agent"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+caelumora-memory-domain.workspace = true
+caelumora-domain.workspace = true
+caelumora-api.workspace = true
+caelumora-microkernel.workspace = true
+caelumora-agent-body.workspace = true
+caelumora-agent-internal.workspace = true
+async-trait.workspace = true
+serde_json.workspace = true
+
+# The tests run both plugins of the memory in a kernel: the service is linked by the tests alone.
+[dev-dependencies]
+caelumora-memory = { workspace = true, features = ["test-support"] }
+caelumora-security.workspace = true
+caelumora-store = { workspace = true, features = ["test-support"] }
+caelumora-agent-body = { workspace = true, features = ["test-support"] }
+caelumora-agent-internal = { workspace = true, features = ["test-support"] }
+caelumora-kernel = { workspace = true, features = ["test-support"] }
+caelumora-domain = { workspace = true, features = ["test-support"] }
+tokio = { workspace = true, features = ["full"] }
+
+[lints]
+workspace = true

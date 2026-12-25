@@ -48,9 +48,10 @@ The `notes` component lets an agent note what it wants to remember in a channel.
 `write_note`, `update_note` and `revoke_note` change the agent's own notes; its prompt part gives
 the model the notes of every agent in the channel. Notes belong to the agent that wrote them and are
 published in the channel. The notes, public and private, are a system service of their own, brought
-by `caelumora-notes`: a plugin of the platform that keeps and decides, and one of the agent side
-with the components `notes` and `private_notes`, which a program lists as it lists the memory (issue
-607).
+by the crates of `caelumora-notes/`: a plugin of the platform that keeps and decides
+(`caelumora-notes`), one of the agent side with the components `notes` and `private_notes`
+(`caelumora-notes-agent`), which a program lists as it lists the memory, what both name of them
+(`caelumora-notes-domain`) and their routes (`caelumora-notes-rest`).
 
 *   **Where they live.** The notes of an agent in a channel are one document of the plugin's kind
     (`notes`), kept under the agent and the channel (`AgentNotesId::of`) and owned by the agent's
@@ -140,9 +141,10 @@ public notes.
 
 The `agent_memory` component lets an agent remember what it should know across its channels and, for
 agents of user or global scope, across sessions. It is an alternative to private notes, chosen per
-personality. The memory is a system service of its own, brought by `caelumora-memory`: a plugin of
-the platform that keeps and decides, and one of the agent side with the component, which a program
-lists as it lists the skills.
+personality. The memory is a system service of its own, cut into a crate per boundary as the skills
+are: `caelumora-memory` the plugin of the platform that keeps and decides, `caelumora-memory-agent`
+the plugin of the agent side with the component, and `caelumora-memory-domain` what both name, the
+memory and the faces the work reaches it by. A program lists both plugins.
 
 *   **Where it lives.** The memory of an agent is one document of the plugin's kind (`memory`), kept
     under the agent's id and owned by its owner; it holds the ledger. Every change records where it

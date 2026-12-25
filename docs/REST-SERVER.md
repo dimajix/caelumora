@@ -51,14 +51,15 @@ everything it serves.
 
 ### The routes of a plugin
 
-A plugin that serves routes of its own (issue 323) implements `PluginRoutes`, a trait of its own
-with `routes(state)`: a `Router` built with the `AppState`, from which the plugin takes what its
-handlers need - its manager among the kernel's services - into a state of their own, so that a
-handler does not reach it through the kernel at every request. `routes::api` merges the routes of
-every plugin the program lists behind the same login as the kernel's (`require_auth`). A handler
-builds on the public modules of this crate - `auth`, `error`, `state`, `sse` -, answers its errors
-as the kernel's do (a plugin implements `From<…> for ApiError` for its own error types, see
-[Errors](#errors)), and its paths are the plugin's to choose, as long as no kernel route has them.
+A plugin that serves routes of its own (issue 323) has them served by a `PluginRoutes`, a trait of
+its own with `routes(state)`. A subject cut by boundary implements it on a type of its `-rest` crate
+(`SkillsRoutes`, `ArtifactsRoutes`, `NotesRoutes`), any other plugin on itself. The routes are a
+`Router` built with the `AppState`, from which the plugin takes what its handlers need - its manager
+among the kernel's services - into a state of their own, so that a handler does not reach it through
+the kernel at every request. `routes::api` merges the routes of every plugin the program lists
+behind the same login as the kernel's (`require_auth`). A handler builds on the public modules of
+this crate - `auth`, `error`, `state`, `sse` -, answers its errors as the kernel's do
+([Errors](#errors)), and its paths are the plugin's to choose, as long as no kernel route has them.
 
 ## How a handler works
 
@@ -117,14 +118,14 @@ list (`AccessEntry`), is a bare UUID.
 | `PUT /sessions/{id}/language`, `…/time-zone`, `…/privacy`, `…/purpose`, `…/approval-rules`; `PUT`, `DELETE /sessions/{id}/workspace`; `PUT`, `DELETE /sessions/{id}/project` | Change the language its channels without one of their own are held in, its time zone, whom the session lets read what was said, what it is for, what it restricts of tool calls; attach or take away its workspace; put it into a shared project or take it out into its own (issue 467) |
 | `POST /sessions/{id}/participants`, `…/join`; `GET /sessions/{id}/candidates?prefix=&channel=` | Take a user or agent into the session - and a channel at once; join it by one's own act; search whom to take in by the beginning of their name, with whether they take part and why they cannot be taken in |
 | `DELETE /sessions/{id}/participants/{aid}`; `POST /sessions/{id}/participants/{aid}/leave` | Let a participant go from the session and every channel of it, as whoever may change the session; take oneself, or one's own agent, out of it by one's own act - `404 participant_not_found` for one who takes part in neither |
-| `GET /sessions/{id}/actors/{aid}/private_notes` | The private notes an agent wrote in the channels of the session the user may read - served by the notes plugin (issue 607) |
+| `GET /sessions/{id}/actors/{aid}/private_notes` | The private notes an agent wrote in the channels of the session the user may read, served by their routes `caelumora-notes-rest` |
 | `GET`, `POST /agents`; `GET`, `PATCH`, `DELETE /agents/{id}`; `POST /agents/{id}/restore`, `…/purge`; `GET /personalities` | Agents: list, make one of a personality in the user's scope, the global one or a session's or channel's they may read, fetch with the channels it takes part in that the user may read, rename, delete (it rests in its channels as a former participant), restore (back into them), purge; the personalities the user may make an agent of |
 | `GET`, `POST /workspaces`; `GET /workspaces/storages`; `GET`, `PATCH`, `DELETE /workspaces/{id}`; `PUT /workspaces/{id}/access`, `…/description`, `…/classification`; `POST /workspaces/{id}/restore`, `…/purge` | Workspaces: list, make, the storages they can be made in, fetch, rename, delete, share, describe, reclassify, restore, purge |
 | `GET /workspaces/{id}/files?path=`; `GET`, `PUT`, `DELETE /workspaces/{id}/files/{path}` | List a directory of a workspace, download, upload or delete a file |
-| `GET`, `POST /skills`; `GET`, `PATCH`, `DELETE /skills/{id}`; `PUT /skills/{id}/description`, `…/body`, `…/classification`; `POST /skills/{id}/restore`, `…/purge` | Skills, served by the plugin `caelumora-skills`: list without bodies, make, fetch with body, rename, delete, change, restore, purge |
+| `GET`, `POST /skills`; `GET`, `PATCH`, `DELETE /skills/{id}`; `PUT /skills/{id}/description`, `…/body`, `…/classification`; `POST /skills/{id}/restore`, `…/purge` | Skills, served by their routes `caelumora-skills-rest`: list without bodies, make, fetch with body, rename, delete, change, restore, purge |
 | `GET`, `POST /groups`; `GET`, `PATCH`, `DELETE /groups/{id}`; `PUT /groups/{id}/members`; `POST /groups/{id}/restore`, `…/purge` | Teams, and the groups of the participants of a session or channel, or of the members of a project (`scope: project`, `project_id`), the user reads: list, make, fetch, rename, delete, set a team's members, restore, purge |
 | `GET`, `POST /projects`; `GET`, `PATCH`, `DELETE /projects/{id}`; `GET /projects/{id}/sessions`; `PUT /projects/{id}/description`, `…/members`, `…/access`; `POST /projects/{id}/lift`, `…/restore`, `…/purge` | Projects (issue 467): list the shared ones the user reaches, make one, fetch any they read - a session's own too, `name: own` with its `session_id` -, list the sessions in it they read, rename, describe, set its members, share, lift a session's own into the user's scope or the global one, delete with its sessions and what lies in it, restore, purge. An access entry names a project's members as `kind: project` with the project's id |
-| `GET /artifacts`; `GET`, `DELETE /artifacts/{id}`; `PUT /artifacts/{id}/description`, `…/access`; `POST /artifacts/{id}/restore`, `…/purge`; `GET /projects/{id}/artifacts` | Artifacts, served by the plugin `caelumora-artifacts`: list the user's own and those shared with them, fetch, delete, describe, share, restore, purge; those that lie in a project (issue 467) |
+| `GET /artifacts`; `GET`, `DELETE /artifacts/{id}`; `PUT /artifacts/{id}/description`, `…/access`; `POST /artifacts/{id}/restore`, `…/purge`; `GET /projects/{id}/artifacts` | Artifacts, served by their routes `caelumora-artifacts-rest`: list the user's own and those shared with them, fetch, delete, describe, share, restore, purge; those that lie in a project (issue 467) |
 | `GET /artifacts/{id}/versions/{n}/content` | Download a version's content (the plugin's) |
 | `GET`, `POST …/channels`; `GET`, `DELETE …/channels/{cid}`; `POST …/channels/{cid}/restore` | Channels: list, create, fetch (with its former participants), delete, restore |
 | `PUT …/channels/{cid}/classification`, `…/language`, `…/purpose`, `…/uses-workspace`, `…/approval-rules` | Change a channel: reclassify it, its language, what it is for, whether it uses the session's workspace, what it restricts of tool calls |
@@ -146,7 +147,7 @@ list (`AccessEntry`), is a bare UUID.
 | `POST …/participants/{aid}/leave` | Take oneself, or one's own agent, out of the channel by one's own act, without the right to change it; they stay in the session |
 | `POST …/threads/{tid}/participants`, `DELETE …/threads/{tid}/participants/{aid}` | Take a participant of the channel into a further thread of it (`participant`), or let them go from one thread alone, as whoever may change the channel (issue 602): `409 already_in_thread`, `409 in_one_thread_alone` for an external agent, `409 closed_circle` for a thread whose circle is closed - a sub-agent's -, `409 last_thread` for the one thread they take part in |
 | `POST …/threads/{tid}/participants/{aid}/join`, `…/leave` | Take oneself, or one's own agent, into a further thread of the channel, or out of one, by one's own act |
-| `GET …/notes` | The notes the channel's agents published - served by the notes plugin (issue 607) |
+| `GET …/notes` | The notes the channel's agents published, served by their routes `caelumora-notes-rest` |
 | `GET …/actors/{aid}/messages/{mid}/context` | What an agent's model saw when it wrote a message, its transcript read from the store on whichever branch: `403 agent_forbidden`, `404 context_not_recorded` (not produced by that actor), `404 context_unavailable` (recorded, no longer resolvable), `500 context_failed` (the store could not be read) |
 | `GET …/actors/{aid}/history`, `…/components`, `…/tools` | A page of all that was offered to an agent and what it said; the components it was built from in the channel; the tools it has now |
 | `GET`, `POST …/commands` | The commands of the channel the user may see; issue one, as the line after the slash (`line`), in the thread `thread` names, the line if none - where what it sends happens, a nudge among it (issue 602); said in its thread, as a message is, and refused as one there is, asked before the command is looked for (issue 690): `404 thread_not_found` for a thread closed or not the channel's, `409 closed_circle` for one whose circle is closed to the user |
@@ -270,8 +271,10 @@ of `error.rs` in place of axum's: a malformed body is `invalid_request_body`, a 
 `invalid_path`, a malformed query string - `?limit=abc` - `400 invalid_query` (issue 384).
 
 Every error answers itself, by its type and its variant, not by what the handler was doing (issue
-323): each error type that reaches a handler implements `From<…> for ApiError` in `error.rs` - or,
-for a plugin's, in the plugin - and a handler passes it on with `?`. A plugin's error reaches only
+323), and a handler passes it on with `?`. Each error type that reaches a handler is converted to
+an `ApiError` beside the handlers: by `From<…> for ApiError` where their crate owns the error (the
+kernel's in `error.rs`, a plugin's beside its routes), else by a function of their crate
+(`caelumora-skills-rest`, whose errors are the skills' domain's). A plugin's error reaches only
 the plugin's own handlers; to the kernel, a plugin answers in the kernel's types (see
 [PLUGINS.md](PLUGINS.md#errors-a-plugin-answers-the-kernel-in-the-kernels-types)).
 

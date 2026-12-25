@@ -1,15 +1,17 @@
 #!/bin/sh
 # Finds a plugin of the agent side that links what decides, against the rule of
-# docs/ARCHITECTURE.md, "The kernel decides, the agent side asks" (issues 516, 517): a crate of the
-# agent side, whole, or the agent side of a crate on both sides, built with its feature `library`
-# alone, links `caelumora-api`, the domain, the microkernel and other crates of its side, never
-# `caelumora-kernel`, `caelumora-security` or `caelumora-store`; the domain links no crate of
-# Caelumora but the factory, `caelumora-api` none but the domain and the factory,
-# `caelumora-microkernel` none but the factory, and `caelumora-factory` and `caelumora-commons`,
-# which know no subject, none at all. No rule counts a link to `caelumora-commons`, which every
-# crate may link. Only normal dependencies count (`cargo tree -e normal`): the tests of the agent
-# side may build the kernel's world. Every crate found is named on stderr, with what it links, and
-# the script fails if there is one, or if `cargo tree` fails.
+# docs/ARCHITECTURE.md, "The kernel decides, the agent side asks", and a plugin of the platform that
+# links one of the agent side (docs/CRATES.md): a crate of the agent side links `caelumora-api`, the
+# domain, the microkernel, a subject's domain, `caelumora-rest-api` and other crates of its side,
+# never `caelumora-kernel`, `caelumora-security` or `caelumora-store`; a plugin of the platform
+# links no crate of the agent side; the domain links no crate of Caelumora but the factory,
+# `caelumora-api` none but the domain and the factory, `caelumora-microkernel` none but the factory,
+# the domain of a subject (`caelumora-skills/domain`) none but the domain, `caelumora-api`,
+# `caelumora-rest-api` and the factory, and `caelumora-factory` and `caelumora-commons`, which know
+# no subject, none at all. No rule counts a link to `caelumora-commons`, which every crate may link.
+# Only normal dependencies count (`cargo tree -e normal`): the tests of the agent side may build the
+# kernel's world. Every crate found is named on stderr, with what it links, and the script fails if
+# there is one, or if `cargo tree` fails.
 #
 #   check-library-deps.sh
 set -eu
@@ -52,18 +54,37 @@ links_only() {
     fi
 }
 
+# Names on stderr each crate of `libraries` that `found`, the dependencies of `plugin`, a plugin of
+# the platform, holds.
+refuse_agent_side() {
+    plugin=$1
+    found=$2
+    for library in $libraries; do
+        if printf '%s\n' "$found" | grep -qx "$library"; then
+            side="$library of the agent side"
+            echo "check-library-deps.sh: $plugin of the platform depends on $side" >&2
+            failed=1
+        fi
+    done
+}
+
 failed=0
 for library in $libraries; do
     found=$(dependencies -p "$library") || exit 1
     refuse "$library" "$found"
 done
-for crate in $both_levels; do
-    found=$(dependencies -p "$crate" --no-default-features --features library) || exit 1
-    refuse "the library side of $crate" "$found"
+for plugin in $plugins; do
+    found=$(dependencies -p "$plugin") || exit 1
+    refuse_agent_side "$plugin" "$found"
 done
 links_only caelumora-domain caelumora-factory ' but the factory'
 links_only caelumora-api 'caelumora-domain\|caelumora-factory' ' but the domain and the factory'
 links_only caelumora-microkernel caelumora-factory ' but the factory'
 links_only caelumora-factory '' ''
+for directory in caelumora-*/domain; do
+    crate=$(sed -n 's/^name = "\(.*\)"$/\1/p' "$directory/Cargo.toml" | head -n 1)
+    allowed='caelumora-domain\|caelumora-api\|caelumora-rest-api\|caelumora-factory'
+    links_only "$crate" "$allowed" ' but the domain, the API, the REST API and the factory'
+done
 links_only "$commons" '' ''
 exit $failed

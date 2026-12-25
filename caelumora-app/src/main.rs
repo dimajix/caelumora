@@ -16,8 +16,9 @@ use caelumora_agent_body::plugin::AgentBodyPlugin;
 use caelumora_agent_external::plugin::ExternalAgentPlugin;
 use caelumora_agent_internal::plugin::InternalAgentPlugin;
 use caelumora_agents::plugin::AgentsPlugin;
-use caelumora_artifacts::agent_plugin::ArtifactsAgentPlugin;
 use caelumora_artifacts::plugin::ArtifactsPlugin;
+use caelumora_artifacts_agent::plugin::ArtifactsAgentPlugin;
+use caelumora_artifacts_rest::ArtifactsRoutes;
 use caelumora_compaction::plugin::CompactionPlugin;
 use caelumora_components::plugin::ComponentsPlugin;
 use caelumora_content::plugin::ContentPlugin;
@@ -31,15 +32,16 @@ use caelumora_kernel::lock::KernelExecutor;
 use caelumora_kernel::session::procedure;
 use caelumora_kernel::session::procedure::follower::SessionFollower;
 use caelumora_logging::{init, LogTarget};
-use caelumora_memory::agent_plugin::MemoryAgentPlugin;
 use caelumora_memory::plugin::MemoryPlugin;
+use caelumora_memory_agent::plugin::MemoryAgentPlugin;
 use caelumora_microkernel::{self as microkernel, FrontendDecl};
 use caelumora_model::plugin::ModelPlugin;
 use caelumora_model_comfyui::plugin::ComfyUiModelPlugin;
 use caelumora_model_ollama::plugin::{with_local_model, OllamaModelPlugin};
 use caelumora_model_systemone::plugin::SystemOneModelPlugin;
-use caelumora_notes::agent_plugin::NotesAgentPlugin;
 use caelumora_notes::plugin::NotesPlugin;
+use caelumora_notes_agent::plugin::NotesAgentPlugin;
+use caelumora_notes_rest::NotesRoutes;
 use caelumora_open_terminal::plugin::OpenTerminalPlugin;
 use caelumora_projects::plugin::ProjectsPlugin;
 use caelumora_rest_server::auth::{Auth, TokenService};
@@ -49,8 +51,9 @@ use caelumora_rest_server::routes;
 use caelumora_rest_server::state::AppState;
 use caelumora_secrets::plugin::SecretsPlugin;
 use caelumora_security::plugin::PoliciesPlugin;
-use caelumora_skills::agent_plugin::SkillsAgentPlugin;
 use caelumora_skills::plugin::SkillsPlugin;
+use caelumora_skills_agent::plugin::SkillsAgentPlugin;
+use caelumora_skills_rest::SkillsRoutes;
 use caelumora_store::plugin::StorePlugin;
 use caelumora_store_json::plugin::JsonStorePlugin;
 use caelumora_store_postgres::plugin::PostgresStorePlugin;
@@ -251,7 +254,7 @@ async fn signalled() {
 
 /// The routes of the plugins of the program, which it builds its API with.
 fn plugin_routes() -> Vec<Arc<dyn PluginRoutes>> {
-    vec![Arc::new(SkillsPlugin), Arc::new(ArtifactsPlugin), Arc::new(NotesPlugin)]
+    vec![Arc::new(SkillsRoutes), Arc::new(ArtifactsRoutes), Arc::new(NotesRoutes)]
 }
 
 /// The plugins of the platform beside its services: those that bring backends of the kernel's
@@ -335,7 +338,7 @@ mod tests {
     use caelumora_model_ollama::client::OLLAMA_BACKEND;
     use caelumora_security::confidentiality::ConfidentialityRules;
     use caelumora_security::{AllowAllPolicy, Policies, SecurityContext};
-    use caelumora_skills::skill::Skill;
+    use caelumora_skills_domain::skill::Skill;
     use caelumora_store::Persistence;
     use caelumora_tool_mcp::component::MCP_SERVER_KIND;
     use serde_json::{json, Value};
