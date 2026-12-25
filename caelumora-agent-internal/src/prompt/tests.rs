@@ -56,7 +56,7 @@ fn kernel_with_gemma(config: AppConfig) -> Arc<Kernel> {
         store: Persistence::in_memory(Policies::permitting_all()),
         config,
         components: Box::new(with_gemma),
-        libraries: vec![Arc::new(InternalAgents)],
+        agent_side: vec![Arc::new(InternalAgents)],
         ..Default::default()
     }
     .build()

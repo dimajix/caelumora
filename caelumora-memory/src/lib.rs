@@ -8,7 +8,7 @@
 //! agent's work reaches it and what may be recalled where (`view`), and the plugin of the platform
 //! that joins all of it to the program (`plugin`); an entry is reclassified by the kernel's verb
 //! (`RECLASSIFY`). `library` adds the `agent_memory` component and the plugin of the agent side
-//! that registers it (`library`).
+//! that registers it (`agent_plugin`).
 
 pub mod memory;
 
@@ -24,13 +24,13 @@ pub const NAMESPACE: &str = "memory";
 pub const PROMPTS: &str = include_str!("prompts.yaml");
 
 #[cfg(feature = "library")]
+pub mod agent_plugin;
+#[cfg(feature = "library")]
 pub mod component;
 #[cfg(feature = "kernel")]
 mod controller;
 #[cfg(feature = "api")]
 pub mod extension;
-#[cfg(feature = "library")]
-pub mod library;
 #[cfg(feature = "kernel")]
 mod manager;
 #[cfg(feature = "kernel")]

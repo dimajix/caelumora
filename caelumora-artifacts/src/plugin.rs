@@ -36,8 +36,8 @@ use std::sync::Arc;
 /// |---|---|---|---|
 /// | `artifacts` | `Persistence`, `EventBus`, `Policies`, `GroupManager`, `NamedBackends<dyn ContentStorage>` | `dyn ScopeHolders` | `Services`, `dyn HeldKind`, `WorkExtensions` |
 ///
-/// It provides the manager as `Services`, which the kernel offers every kind that is not a
-/// library's, the views and the routes.
+/// It provides the manager as `Services`, which the kernel offers every kind that is not of the
+/// agent side, the views and the routes.
 #[derive(Debug, Default)]
 pub struct ArtifactsPlugin;
 

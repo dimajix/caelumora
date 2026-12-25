@@ -20,16 +20,16 @@ mod under_way;
 
 use anyhow::Context;
 use anyhow::Result;
-use caelumora_a2a::library::A2aLibrary;
-use caelumora_agent_body::library::AgentBodyLibrary;
-use caelumora_agent_body::program::ProgramLibrary;
-use caelumora_agent_external::library::ExternalAgentLibrary;
-use caelumora_agent_internal::library::InternalAgentLibrary;
+use caelumora_a2a::plugin::A2aPlugin;
+use caelumora_agent_body::plugin::AgentBodyPlugin;
+use caelumora_agent_body::program::ProgramPlugin;
+use caelumora_agent_external::plugin::ExternalAgentPlugin;
+use caelumora_agent_internal::plugin::InternalAgentPlugin;
 use caelumora_agents::plugin::AgentsPlugin;
 use caelumora_api::component::Params;
-use caelumora_artifacts::library::ArtifactsLibrary;
+use caelumora_artifacts::agent_plugin::ArtifactsAgentPlugin;
 use caelumora_artifacts::plugin::ArtifactsPlugin;
-use caelumora_compaction::library::CompactionLibrary;
+use caelumora_compaction::plugin::CompactionPlugin;
 use caelumora_components::plugin::ComponentsPlugin;
 use caelumora_content::plugin::ContentPlugin;
 use caelumora_decision::plugin::DecisionPlugin;
@@ -40,28 +40,28 @@ use caelumora_domain::config::AppConfig;
 use caelumora_domain::template::SessionTemplate;
 use caelumora_events::bus::EventBus;
 use caelumora_events::plugin::EventsPlugin;
-use caelumora_functions::library::FunctionsLibrary;
+use caelumora_functions::plugin::FunctionsPlugin;
 use caelumora_groups::plugin::GroupsPlugin;
 use caelumora_kernel::kernel::{microkernel_of, Kernel, KernelPlugin};
 use caelumora_kernel::session::procedure::follower::SessionFollower;
 use caelumora_kernel::session::view::{Viewer, Views};
 use caelumora_kernel::session::{procedure, SessionLoop};
 use caelumora_logging::{init, LogTarget};
-use caelumora_memory::library::MemoryLibrary;
+use caelumora_memory::agent_plugin::MemoryAgentPlugin;
 use caelumora_memory::plugin::MemoryPlugin;
 use caelumora_microkernel::{self as microkernel, FrontendDecl};
 use caelumora_model::plugin::ModelPlugin;
 use caelumora_model_comfyui::plugin::ComfyUiModelPlugin;
 use caelumora_model_ollama::plugin::{with_local_model, OllamaModelPlugin};
 use caelumora_model_systemone::plugin::SystemOneModelPlugin;
-use caelumora_notes::library::NotesLibrary;
+use caelumora_notes::agent_plugin::NotesAgentPlugin;
 use caelumora_notes::plugin::NotesPlugin;
 use caelumora_open_terminal::plugin::OpenTerminalPlugin;
 use caelumora_projects::plugin::ProjectsPlugin;
 use caelumora_secrets::plugin::SecretsPlugin;
 use caelumora_security::plugin::PoliciesPlugin;
 use caelumora_security::SecurityContext;
-use caelumora_skills::library::SkillsLibrary;
+use caelumora_skills::agent_plugin::SkillsAgentPlugin;
 use caelumora_skills::plugin::SkillsPlugin;
 use caelumora_skills::skill::Skill;
 use caelumora_store::plugin::StorePlugin;
@@ -71,12 +71,12 @@ use caelumora_store_json::plugin::JsonStorePlugin;
 use caelumora_store_postgres::plugin::PostgresStorePlugin;
 use caelumora_subagents::plugin::SubAgentsPlugin;
 use caelumora_templates::plugin::TemplatesPlugin;
-use caelumora_tool_attachment::library::AttachmentToolLibrary;
-use caelumora_tool_image::library::ImageToolLibrary;
-use caelumora_tool_mcp::library::McpToolLibrary;
-use caelumora_tool_openapi::library::OpenApiToolLibrary;
-use caelumora_tool_web::library::WebToolLibrary;
-use caelumora_tool_workspace::library::WorkspaceToolLibrary;
+use caelumora_tool_attachment::plugin::AttachmentToolPlugin;
+use caelumora_tool_image::plugin::ImageToolPlugin;
+use caelumora_tool_mcp::plugin::McpToolPlugin;
+use caelumora_tool_openapi::plugin::OpenApiToolPlugin;
+use caelumora_tool_web::plugin::WebToolPlugin;
+use caelumora_tool_workspace::plugin::WorkspaceToolPlugin;
 use caelumora_users::plugin::UsersPlugin;
 use caelumora_users::{Credential, UserController};
 use caelumora_workspaces::plugin::WorkspacesPlugin;
@@ -220,35 +220,36 @@ fn platform() -> Vec<Arc<dyn microkernel::Plugin>> {
     ]
 }
 
-/// The libraries the terminal builds its kernel with, of the agent side: first the essential ones,
-/// the agents', the last telling the agents where `log` lies, if it is a file.
-fn libraries(log: LogTarget) -> Vec<Arc<dyn microkernel::Plugin>> {
-    let mut libraries: Vec<Arc<dyn microkernel::Plugin>> = vec![
-        Arc::new(AgentBodyLibrary),
-        Arc::new(InternalAgentLibrary),
-        Arc::new(ExternalAgentLibrary),
-        Arc::new(FunctionsLibrary),
-        Arc::new(CompactionLibrary),
-        Arc::new(McpToolLibrary),
-        Arc::new(OpenApiToolLibrary),
-        Arc::new(A2aLibrary),
-        Arc::new(WorkspaceToolLibrary),
-        Arc::new(ImageToolLibrary),
-        Arc::new(AttachmentToolLibrary),
-        Arc::new(WebToolLibrary),
-        Arc::new(SkillsLibrary),
-        Arc::new(ArtifactsLibrary),
-        Arc::new(MemoryLibrary),
-        Arc::new(NotesLibrary),
+/// The plugins of the agent side the terminal builds its kernel with: first the essential ones, the
+/// agents', the last telling the agents where `log` lies, if it is a file.
+fn agent_side(log: LogTarget) -> Vec<Arc<dyn microkernel::Plugin>> {
+    let mut agent_side: Vec<Arc<dyn microkernel::Plugin>> = vec![
+        Arc::new(AgentBodyPlugin),
+        Arc::new(InternalAgentPlugin),
+        Arc::new(ExternalAgentPlugin),
+        Arc::new(FunctionsPlugin),
+        Arc::new(CompactionPlugin),
+        Arc::new(McpToolPlugin),
+        Arc::new(OpenApiToolPlugin),
+        Arc::new(A2aPlugin),
+        Arc::new(WorkspaceToolPlugin),
+        Arc::new(ImageToolPlugin),
+        Arc::new(AttachmentToolPlugin),
+        Arc::new(WebToolPlugin),
+        Arc::new(SkillsAgentPlugin),
+        Arc::new(ArtifactsAgentPlugin),
+        Arc::new(MemoryAgentPlugin),
+        Arc::new(NotesAgentPlugin),
     ];
     if let LogTarget::File(log) = log {
-        libraries.push(Arc::new(ProgramLibrary::new(log)));
+        agent_side.push(Arc::new(ProgramPlugin::new(log)));
     }
-    libraries
+    agent_side
 }
 
-/// The kernel of the program, as `config` describes it, with its plugins and libraries, the agents
-/// told where `log` lies (`libraries`): built, its stores opened and its seed loaded.
+/// The kernel of the program, as `config` describes it, with its plugins of the platform and of the
+/// agent side, the agents told where `log` lies (`agent_side`): built, its stores opened and its
+/// seed loaded.
 ///
 /// # Errors
 /// As `MicrokernelBuilder::build`, such as for a section a plugin cannot read or `config` has and
@@ -277,7 +278,7 @@ async fn kernel_of(config: &AppConfig, log: LogTarget) -> Result<Arc<Kernel>> {
         Arc::new(plugin),
     ];
     let microkernel = microkernel_of(config).with_platform([events]).with_platform(platform());
-    let microkernel = microkernel.with_platform(kernel).with_agent_side(libraries(log));
+    let microkernel = microkernel.with_platform(kernel).with_agent_side(agent_side(log));
     let wired = microkernel.build()?;
     let terminal = FrontendDecl::new("terminal", |wiring| wiring.get::<Kernel>());
     Ok(wired.open().await?.frontend(terminal.uses::<Kernel>())?)
@@ -582,8 +583,8 @@ mod tests {
     use caelumora_security::SecurityContext;
     use clap::CommandFactory;
 
-    /// A section of the configuration that none of the terminal's plugins and libraries claims
-    /// keeps it from starting, naming it, before any service is made.
+    /// A section of the configuration that none of the terminal's plugins claims keeps it from
+    /// starting, naming it, before any service is made.
     #[tokio::test]
     async fn a_section_none_of_the_terminal_claims_is_refused() {
         for key in ["plugins", "libraries"] {

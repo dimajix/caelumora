@@ -1559,8 +1559,8 @@ An **actor** is anything that sends and receives events in a channel.
     reached through the personality's one `ExternalAgent` component. What builds the actor of each
     kind, which facets its components are asked for and on which defaults, is brought to the kernel
     (`AgentKind`, collected into `AgentKinds`, issue 370) - each by the library of its kind
-    (`InternalAgentLibrary`, `ExternalAgentLibrary`), beside what every agent is given
-    (`AgentBodyLibrary`); essential ones. The channel builds an agent's actor through the
+    (`InternalAgentPlugin`, `ExternalAgentPlugin`), beside what every agent is given
+    (`AgentBodyPlugin`); essential ones. The channel builds an agent's actor through the
     `AgentBuilder`, which the kernel makes of them as it is built, once its `ComponentBuilder` and
     services exist, and names no actor of an agent itself, reading the personality as the agent may
     read it; a kind the program registered nothing for is refused

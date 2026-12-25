@@ -15,7 +15,7 @@ use crate::prompt::{
 };
 use crate::situation::Situation;
 use async_trait::async_trait;
-use caelumora_api::component::{ComponentFacets, ComponentKind, LibraryComponents};
+use caelumora_api::component::{ComponentFacets, ComponentKind, ComponentRegistration};
 use caelumora_api::directories::StoreDirectoriesReader;
 use caelumora_api::error::RegisteredTwice;
 use caelumora_domain::confidentiality::Classification;
@@ -70,8 +70,8 @@ fn render(
     )
 }
 
-pub fn register(registry: &mut LibraryComponents<'_>) -> Result<(), RegisteredTwice> {
-    registry.register_async(
+pub fn register(kinds: &mut ComponentRegistration<'_>) -> Result<(), RegisteredTwice> {
+    kinds.register_async(
         writing_for_the_model(
             ComponentKind::new(STORE_DIRECTORIES_KIND)
                 .params::<PositionParams>()
@@ -93,7 +93,7 @@ pub fn register(registry: &mut LibraryComponents<'_>) -> Result<(), RegisteredTw
 mod tests {
     use super::*;
     use crate::agent_channel::AgentChannel;
-    use crate::library::AgentBodyLibrary;
+    use crate::plugin::AgentBodyPlugin;
     use crate::testing;
     use crate::testing::TurnWork;
     use caelumora_domain::actor::ActorId;
@@ -161,7 +161,7 @@ mod tests {
     #[tokio::test]
     async fn nothing_is_told_where_the_stores_tell_no_places() {
         let kernel = TestKernel {
-            libraries: vec![Arc::new(AgentBodyLibrary), Arc::new(ScriptedAgents(Script::Hangs))],
+            agent_side: vec![Arc::new(AgentBodyPlugin), Arc::new(ScriptedAgents(Script::Hangs))],
             ..Default::default()
         }
         .build();

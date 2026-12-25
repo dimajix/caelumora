@@ -1,7 +1,7 @@
-//! Agents' notes through the whole kernel (issue 607): the plugin and the library joined to the
-//! world of the security suite - the ownership policy, recording what it is asked, and alice, bob
-//! and carol (`caelumora_kernel::testing`). The tests of an action that acts in someone's name
-//! assert what it asks, as the suite does for the kernel's.
+//! Agents' notes through the whole kernel: both its plugins joined to the world of the security
+//! suite - the ownership policy, recording what it is asked, and alice, bob and carol
+//! (`caelumora_kernel::testing`). The tests of an action that acts in someone's name assert what it
+//! asks, as the suite does for the kernel's.
 #![expect(
     clippy::unwrap_used,
     clippy::expect_used,
@@ -47,11 +47,11 @@ use caelumora_kernel::testing::{
     approval_put, call_answered, participant_runtime_in, permissions, quiet, Script,
     ScriptedAgents, World,
 };
+use caelumora_notes::agent_plugin::NotesAgentPlugin;
 use caelumora_notes::command::AGENT_NOTES_KIND;
 use caelumora_notes::component::notes::NOTES_KIND;
 use caelumora_notes::component::private_notes::PRIVATE_NOTES_KIND;
 use caelumora_notes::extension::{NotesReader, NotesWriter};
-use caelumora_notes::library::NotesLibrary;
 use caelumora_notes::note::{AgentNotes, AgentNotesId, NoteChange, NoteId, NoteKind};
 use caelumora_notes::plugin::NotesPlugin;
 use caelumora_notes::view::{AgentNotesBoard, SessionAgentNotes};
@@ -72,7 +72,7 @@ async fn world_noting(text: &str) -> World {
     };
     World::configured(
         vec![Arc::new(NotesPlugin) as _],
-        vec![Arc::new(InternalAgents), Arc::new(NotesLibrary)],
+        vec![Arc::new(InternalAgents), Arc::new(NotesAgentPlugin)],
         |registry| register_scripted(registry, "noting", vec![note, answer]),
         with_agent_notes,
     )
@@ -365,7 +365,7 @@ async fn read_notes_reads_of_every_channel_it_reaches_what_was_released() {
     let reading = calling("read_notes", serde_json::json!({}));
     let world = World::configured(
         vec![Arc::new(NotesPlugin) as _],
-        vec![Arc::new(InternalAgents), Arc::new(NotesLibrary)],
+        vec![Arc::new(InternalAgents), Arc::new(NotesAgentPlugin)],
         |registry| register_scripted(registry, "reading", vec![reading, saying("read")]),
         |_| {},
     )
@@ -744,7 +744,7 @@ async fn channel_notes_asks_what_reading_the_channel_asks() {
 async fn a_person_does_not_have_an_agent_read_the_notes() {
     let world = World::with(
         vec![Arc::new(NotesPlugin)],
-        vec![Arc::new(InternalAgents), Arc::new(NotesLibrary)],
+        vec![Arc::new(InternalAgents), Arc::new(NotesAgentPlugin)],
         |registry| {
             register_scripted(registry, "silent", vec![Message::new(Classification::PUBLIC)])?;
             Ok(())
@@ -774,7 +774,7 @@ async fn a_person_does_not_have_an_agent_read_the_notes() {
 async fn an_agents_private_notes_are_shown_to_whoever_invoked_them_and_reads_its_context() {
     let world = World::with(
         vec![Arc::new(NotesPlugin)],
-        vec![Arc::new(InternalAgents), Arc::new(NotesLibrary)],
+        vec![Arc::new(InternalAgents), Arc::new(NotesAgentPlugin)],
         |registry| {
             register_scripted(registry, "silent", vec![Message::new(Classification::PUBLIC)])?;
             Ok(())
@@ -887,7 +887,7 @@ impl Tool for Noting {
 async fn what_a_turn_given_up_noted_is_not_committed() {
     let world = World::with(
         vec![Arc::new(NotesPlugin)],
-        vec![Arc::new(InternalAgents), Arc::new(NotesLibrary)],
+        vec![Arc::new(InternalAgents), Arc::new(NotesAgentPlugin)],
         |registry| {
             register_scripted(registry, "silent", vec![Message::new(Classification::PUBLIC)])?;
             registry.register(

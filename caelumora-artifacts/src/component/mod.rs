@@ -11,7 +11,7 @@ use crate::extension::ArtifactPublisher;
 use crate::NAMESPACE;
 use caelumora_agent_body::prompt::{texts_of, writing_for_the_model};
 use caelumora_agent_internal::tool::{ApprovalMode, Tool, ToolProvider};
-use caelumora_api::component::{ComponentFacets, ComponentKind, LibraryComponents, Params};
+use caelumora_api::component::{ComponentFacets, ComponentKind, ComponentRegistration, Params};
 use caelumora_api::error::RegisteredTwice;
 use caelumora_api::operation::tool_text;
 use caelumora_api::workspace::WorkspaceReader;
@@ -68,8 +68,8 @@ impl ArtifactsComponent {
 ///
 /// # Errors
 /// `RegisteredTwice` if what it registers is registered already.
-pub(crate) fn register(registry: &mut LibraryComponents<'_>) -> Result<(), RegisteredTwice> {
-    registry.register_async(
+pub(crate) fn register(kinds: &mut ComponentRegistration<'_>) -> Result<(), RegisteredTwice> {
+    kinds.register_async(
         writing_for_the_model(
             ComponentKind::new(ARTIFACTS_KIND)
                 .params::<ArtifactsParams>()

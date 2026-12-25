@@ -8,8 +8,8 @@
 //! Beside them lie the errors of making, registering and finding one (`FactoryError`,
 //! `BackendError`, `RegisteredTwice`, `StorageGone`).
 //!
-//! It depends on no crate of the workspace, so that the services of the platform and the libraries
-//! of the agent side lie above it alike. The domain and the API re-export what of it they offer.
+//! It depends on no crate of the workspace, so that the services of the platform and the plugins of
+//! the agent side lie above it alike. The domain and the API re-export what of it they offer.
 
 mod backend;
 pub mod component;

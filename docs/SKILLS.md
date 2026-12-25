@@ -145,8 +145,8 @@ which a client reads; `api` adds what an agent's work does with skills (`extensi
 skill (`view::SkillView`, an `EntityView`) and what else the views offer of skills
 (`view::SkillViews`), which serve the reader and the writer too, the verb of using a skill
 (`access::USE`), and `SkillsPlugin` (`plugin`), which joins them to the program; `library` adds the
-`skills` component (`component`) and `SkillsLibrary` (`library`), which registers it with its
-texts; `server` adds the routes and how a `SkillError` is answered (`routes`). The plugin's side
+`skills` component (`component`) and `SkillsAgentPlugin` (`agent_plugin`), which registers it with
+its texts; `server` adds the routes and how a `SkillError` is answered (`routes`). The plugin's side
 builds without the agents (`kernel` alone), the library's without the plugin (`library` alone) and
 links no kernel, which the pre-commit hook checks; the library without the plugin keeps the kernel
 from being built, as no plugin binds the reader it reaches skills by. Its tests run in the world of

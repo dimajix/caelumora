@@ -1,7 +1,9 @@
-//! What the kernel runs of a library's actor (see CHANNELS.md): the `Actor` trait, the turns of one
-//! that answers in turns of its own (`Turns`), and the context an actor answers in (`Answering`).
+//! What the kernel runs of the actor of a plugin of the agent side (see CHANNELS.md): the `Actor`
+//! trait, the turns of one that answers in turns of its own (`Turns`), and the context an actor
+//! answers in (`Answering`).
 //!
-//! A library brings the kernel what runs the actors of its agents as a kind of agent (`AgentKind`).
+//! A plugin of the agent side brings the kernel what runs the actors of its agents as a kind of
+//! agent (`AgentKind`).
 
 use crate::component::ComponentContainer;
 use crate::runtime::ActorRuntime;
@@ -48,10 +50,11 @@ pub type AgentFactory = Box<
         + Sync,
 >;
 
-/// A kind of agent, as a library brings it to the service that collects the kinds: the agents of
-/// personalities of `kind` are built by `factory` from the agent's runtime and its components,
-/// which are asked for `facets` and built on `defaults` after the configuration's for the singles
-/// none of them provides, and take part in as many threads of a channel as `threads` says.
+/// A kind of agent, as a plugin of the agent side brings it to the service that collects the kinds:
+/// the agents of personalities of `kind` are built by `factory` from the agent's runtime and its
+/// components, which are asked for `facets` and built on `defaults` after the configuration's for
+/// the singles none of them provides, and take part in as many threads of a channel as `threads`
+/// says.
 pub struct AgentKind {
     pub kind: PersonalityKind,
     pub facets: &'static [TypeKey],

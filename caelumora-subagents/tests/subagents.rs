@@ -7,7 +7,7 @@
 use caelumora_agent_body::testing::{agent_runtime, work_for};
 use caelumora_agent_external::external::testing::{register_remote, ScriptedExternalAgent};
 use caelumora_agent_external::external::{ExternalAgentError, ExternalEvent};
-use caelumora_agent_external::library::ExternalAgentLibrary;
+use caelumora_agent_external::plugin::ExternalAgentPlugin;
 use caelumora_agent_internal::testing::InternalAgents;
 use caelumora_agent_internal::testing::{
     calling, prompts_with, register_answering, register_scripted, Answer,
@@ -147,7 +147,7 @@ async fn configured_world(
     };
     World::configured(
         vec![Arc::new(SubAgentsPlugin)],
-        vec![Arc::new(InternalAgents), Arc::new(ExternalAgentLibrary)],
+        vec![Arc::new(InternalAgents), Arc::new(ExternalAgentPlugin)],
         register,
         configure,
     )

@@ -24,10 +24,10 @@ pub trait Operation: Send + Sync + Debug {
 }
 
 /// The text `key` of `prompts` about the operations the component kind `kind` offers (issue 57),
-/// among the texts of `namespace` - the agents' or a library's or plugin's -, rendered with
-/// `values`: `description` that of its set, `<operation>` that of an operation,
-/// `<operation>.<path>` that of a parameter (`Parameters::describe`), any other a text a result
-/// gives. The texts of operations are rendered once, when their component is made.
+/// among the texts of `namespace` (the agents' or a plugin's), rendered with `values`:
+/// `description` that of its set, `<operation>` that of an operation, `<operation>.<path>` that of
+/// a parameter (`Parameters::describe`), any other a text a result gives. The texts of operations
+/// are rendered once, when their component is made.
 ///
 /// # Errors
 /// `PromptError` if the catalogue has no such text, or it cannot be rendered with `values`.

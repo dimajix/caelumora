@@ -11,7 +11,7 @@ use crate::NAMESPACE;
 use caelumora_agent_body::prompt::{texts_of, writing_for_the_model};
 use caelumora_agent_internal::tool::{ApprovalMode, FixedTools, KeepWholeAbove, ToolProvider};
 use caelumora_api::component::{ComponentError, ComponentFacets, ComponentKind};
-use caelumora_api::component::{LibraryComponents, Params};
+use caelumora_api::component::{ComponentRegistration, Params};
 use caelumora_api::error::describe_request_error;
 use caelumora_api::error::RegisteredTwice;
 use caelumora_api::operation::tool_text;
@@ -76,8 +76,8 @@ fn tools(
 ///
 /// # Errors
 /// `RegisteredTwice` if what it registers is registered already.
-pub(super) fn register(registry: &mut LibraryComponents<'_>) -> Result<(), RegisteredTwice> {
-    registry.register_async(
+pub(super) fn register(kinds: &mut ComponentRegistration<'_>) -> Result<(), RegisteredTwice> {
+    kinds.register_async(
         writing_for_the_model(
             ComponentKind::new(WEB_FETCH_KIND)
                 .params::<WebFetchParams>()
@@ -103,19 +103,19 @@ pub(super) fn register(registry: &mut LibraryComponents<'_>) -> Result<(), Regis
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::library::WebToolLibrary;
+    use crate::plugin::WebToolPlugin;
     use caelumora_agent_internal::testing::InternalAgents;
     use caelumora_domain::confidentiality::Classification;
     use caelumora_kernel::component::testing::{built, descriptor};
     use caelumora_kernel::testing::TestKernel;
     use serde_json::json;
 
-    /// Built of nothing but the library: its tool asks for no approval unless configured, and its
+    /// Built of nothing but its plugin: its tool asks for no approval unless configured, and its
     /// URLs go where everything is public.
     #[tokio::test]
     async fn a_component_is_built_with_its_tool_and_cleared_for_public_alone() {
         let kernel = TestKernel {
-            libraries: vec![Arc::new(InternalAgents), Arc::new(WebToolLibrary)],
+            agent_side: vec![Arc::new(InternalAgents), Arc::new(WebToolPlugin)],
             ..Default::default()
         }
         .build();

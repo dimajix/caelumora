@@ -7,7 +7,7 @@
 //! adds the one maker of skills (`manager`), the writer of each (`controller`), how a viewer and an
 //! agent's work reach them (`view`), the verb of using one (`access`) and the plugin of the
 //! platform that joins all of it to the program (`plugin`). `library` adds the `skills` component
-//! and the plugin of the agent side that registers it (`library`). `server` adds the routes.
+//! and the plugin of the agent side that registers it (`agent_plugin`). `server` adds the routes.
 
 pub mod skill;
 pub mod wire;
@@ -26,13 +26,13 @@ pub const PROMPTS: &str = include_str!("prompts.yaml");
 #[cfg(feature = "kernel")]
 pub mod access;
 #[cfg(feature = "library")]
+pub mod agent_plugin;
+#[cfg(feature = "library")]
 pub mod component;
 #[cfg(feature = "kernel")]
 pub mod controller;
 #[cfg(feature = "api")]
 pub mod extension;
-#[cfg(feature = "library")]
-pub mod library;
 #[cfg(feature = "kernel")]
 pub mod manager;
 #[cfg(feature = "kernel")]

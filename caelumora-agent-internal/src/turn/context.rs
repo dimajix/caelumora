@@ -184,7 +184,7 @@ mod tests {
         };
         let kernel = TestKernel {
             config: AppConfig { content, ..Default::default() },
-            libraries: vec![Arc::new(InternalAgents)],
+            agent_side: vec![Arc::new(InternalAgents)],
             ..Default::default()
         }
         .build();

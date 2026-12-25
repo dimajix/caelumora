@@ -3,10 +3,10 @@
 //! change of code.
 //!
 //! Every crate brings the texts it writes, a file of its own compiled in (`include_str!`), under
-//! its namespace: the kernel adds its own, and a plugin of the microkernel or a library provides
-//! its as `NamespaceTexts`, which the kernel collects: `agents.channel_mentions` is the text
-//! `channel_mentions` of the agents. The catalogue is a service of the kernel; whoever writes for a
-//! model gets it when it is made and keeps it.
+//! its namespace: the kernel adds its own, and a plugin of the platform or of the agent side
+//! provides its as `NamespaceTexts`, which the kernel collects: `agents.channel_mentions` is the
+//! text `channel_mentions` of the agents. The catalogue is a service of the kernel; whoever writes
+//! for a model gets it when it is made and keeps it.
 //!
 //! A text is a whole part - the roster with its participants, the notes with
 //! their sections -, a template of `minijinja` (Jinja2) that may branch and

@@ -14,7 +14,7 @@ use crate::{CompactionError, CompactionStrategy, Replacement};
 use async_trait::async_trait;
 use caelumora_agent_body::prompt::{texts_of, writing_for_the_model};
 use caelumora_agent_internal::turn::Turn;
-use caelumora_api::component::{ComponentFacets, ComponentKind, LibraryComponents};
+use caelumora_api::component::{ComponentFacets, ComponentKind, ComponentRegistration};
 use caelumora_api::error::RegisteredTwice;
 use caelumora_api::model::LanguageModelClient;
 use caelumora_domain::actor::ActorId;
@@ -176,12 +176,12 @@ fn named_in(answer: &str, given: &[String]) -> Option<Vec<String>> {
     (!named.is_empty() || none).then_some(named)
 }
 
-/// Registers the kind `summary_compaction` with `registry`.
+/// Registers the kind `summary_compaction` with `kinds`.
 ///
 /// # Errors
 /// `RegisteredTwice` if what it registers is registered already.
-pub fn register(registry: &mut LibraryComponents<'_>) -> Result<(), RegisteredTwice> {
-    registry.register_async(
+pub fn register(kinds: &mut ComponentRegistration<'_>) -> Result<(), RegisteredTwice> {
+    kinds.register_async(
         writing_for_the_model(
             ComponentKind::new(SUMMARY_COMPACTION_KIND)
                 .provides::<dyn CompactionStrategy>()

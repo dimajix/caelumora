@@ -883,7 +883,7 @@ mod tests {
         let kernel = TestKernel {
             store: Persistence::in_memory(Policies::new(access_policy, confidentiality)),
             config,
-            libraries: vec![Arc::new(InternalAgents)],
+            agent_side: vec![Arc::new(InternalAgents)],
             ..Default::default()
         }
         .build();

@@ -24,7 +24,7 @@ use caelumora_agent_internal::tool::{
     Invocation, Tool, ToolError, ToolOutput, ToolProvider, ToolResult, NOTE_PRESENTATION,
 };
 use caelumora_agent_internal::turn::Turn;
-use caelumora_api::component::{ComponentFacets, ComponentKind, LibraryComponents};
+use caelumora_api::component::{ComponentFacets, ComponentKind, ComponentRegistration};
 use caelumora_api::error::RegisteredTwice;
 use caelumora_api::operation::{arguments, described, tool_text, Operation};
 use caelumora_domain::actor::ActorId;
@@ -497,8 +497,8 @@ fn render<'a>(
     )
 }
 
-pub(crate) fn register(registry: &mut LibraryComponents<'_>) -> Result<(), RegisteredTwice> {
-    registry.register_async(
+pub(crate) fn register(kinds: &mut ComponentRegistration<'_>) -> Result<(), RegisteredTwice> {
+    kinds.register_async(
         writing_for_the_model(
             ComponentKind::new(NOTES_KIND)
                 .params::<PositionParams>()

@@ -1,6 +1,7 @@
-//! The kernel's API: the interface of the agent side, what a library is given and brings, and
-//! nothing that decides. It depends on the domain and the factory alone; the kernel implements its
-//! traits, and a library links it, the domain and the microkernel, never the kernel.
+//! The kernel's API: the interface of the agent side, what a plugin of the agent side is given and
+//! brings, and nothing that decides. It depends on the domain and the factory alone; the kernel
+//! implements its traits, and a plugin of the agent side links it, the domain and the microkernel,
+//! never the kernel.
 
 pub mod actor;
 pub mod cache;

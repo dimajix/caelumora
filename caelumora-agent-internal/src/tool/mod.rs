@@ -42,7 +42,7 @@ pub(crate) use result::unrun_results;
 use crate::turn::Turn;
 use async_trait::async_trait;
 use caelumora_agent_body::situation::Situation;
-use caelumora_api::component::LibraryComponents;
+use caelumora_api::component::ComponentRegistration;
 use caelumora_api::error::RegisteredTwice;
 use caelumora_api::operation::Operation;
 use caelumora_api::workspace::{WorkspaceError, WorkspaceReader, WorkspaceResult, WorkspaceWriter};
@@ -246,15 +246,15 @@ impl TryFrom<Value> for ApprovalMode {
     }
 }
 
-/// Registers the tool kinds with `registry`.
+/// Registers the tool kinds with `kinds`.
 ///
 /// # Errors
 /// `RegisteredTwice` if what it registers is registered already.
-pub fn register_all(registry: &mut LibraryComponents<'_>) -> Result<(), RegisteredTwice> {
-    ask_user::register(registry)?;
-    session_operations::register(registry)?;
-    sleep::register(registry)?;
-    turn_end::register(registry)?;
+pub fn register_all(kinds: &mut ComponentRegistration<'_>) -> Result<(), RegisteredTwice> {
+    ask_user::register(kinds)?;
+    session_operations::register(kinds)?;
+    sleep::register(kinds)?;
+    turn_end::register(kinds)?;
     Ok(())
 }
 

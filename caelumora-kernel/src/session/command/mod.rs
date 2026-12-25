@@ -403,18 +403,18 @@ pub struct CommandExecutor {
 
 impl CommandExecutor {
     /// The facets the commands of a session are built for (`Kernel::new_command_executor`), in the
-    /// name of its owner: those of `KERNEL_FACETS` and of `LIBRARY_FACETS`.
+    /// name of its owner: those of `KERNEL_FACETS` and of `AGENT_SIDE_FACETS`.
     pub const COMPONENT_FACETS: &[TypeKey] =
         &[TypeKey::of::<dyn CommandProvider>(), TypeKey::of::<dyn FunctionProvider>()];
 
     /// The facets of a session's commands the kernel keeps to itself and its plugins: commands,
-    /// which act in the issuer's name - none a library's (issue 516).
+    /// which act in the issuer's name, none of the agent side.
     pub const KERNEL_FACETS: &[TypeKey] = &[TypeKey::of::<dyn CommandProvider>()];
 
-    /// The facets of a session's commands a library may bring as long as its kind needs no other
-    /// component: functions (`command_providers`, issue 645), which reach nothing but the arguments
-    /// of their calls.
-    pub const LIBRARY_FACETS: &[TypeKey] = &[TypeKey::of::<dyn FunctionProvider>()];
+    /// The facets of a session's commands a plugin of the agent side may bring as long as its kind
+    /// needs no other component: functions (`command_providers`), which reach nothing but the
+    /// arguments of their calls.
+    pub const AGENT_SIDE_FACETS: &[TypeKey] = &[TypeKey::of::<dyn FunctionProvider>()];
 
     /// An executor for the commands `providers` contribute, each named by its component should
     /// one of them not be told apart. Building them is up to whoever owns their configuration -

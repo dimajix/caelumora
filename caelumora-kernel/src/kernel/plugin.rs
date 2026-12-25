@@ -158,11 +158,11 @@ fn kernel(config: &Arc<AppConfig>) -> ServiceDecl {
 
 /// The service `kernel`, made by `factory`, with what it uses, collects and provides: the services
 /// the kernel is made of, the backends of what it serves, the component kinds, the services, the
-/// texts the plugins of the platform and the libraries bring, the kinds of agent the libraries
-/// bring, the extensions of the work, the kinds held in scopes, the sections of the seed and the
-/// dependents of channels the plugins of the platform bring, what its builder provides to the
-/// services beside the kernel (`KernelBuilder::scope_holders`), and the registry of the kinds of
-/// components, which the kernel provides once it is built.
+/// texts the plugins of the platform and of the agent side bring, the kinds of agent the plugins of
+/// the agent side bring, the extensions of the work, the kinds held in scopes, the sections of the
+/// seed and the dependents of channels the plugins of the platform bring, what its builder provides
+/// to the services beside the kernel (`KernelBuilder::scope_holders`), and the registry of the
+/// kinds of components, which the kernel provides once it is built.
 pub(crate) fn kernel_service(
     factory: impl Fn(&Wiring<'_>) -> Result<Provided, WiringError> + Send + Sync + 'static,
 ) -> ServiceDecl {
@@ -393,9 +393,9 @@ mod tests {
         assert!(message.contains("nowhere"), "{message}");
     }
 
-    /// A section of a library none claims is refused by its name, as the programs refuse it.
+    /// A section of the agent side none claims is refused by its name, as the programs refuse it.
     #[tokio::test]
-    async fn a_section_of_a_library_none_claims_is_refused() {
+    async fn a_section_of_the_agent_side_none_claims_is_refused() {
         let config = AppConfig::from_yaml("libraries:\n  x: {}\n").unwrap();
         let refused = kernel_of(config, Vec::new()).await.map(drop).unwrap_err();
         assert_eq!(
@@ -405,10 +405,10 @@ mod tests {
         );
     }
 
-    /// Where a plugin's and a library's section are both unclaimed, the plugin's is named, whatever
-    /// their names.
+    /// Where a section of the platform and one of the agent side are both unclaimed, the platform's
+    /// is named, whatever their names.
     #[test]
-    fn a_plugin_s_section_is_named_before_a_library_s() {
+    fn the_platforms_sections_are_named_before_the_agent_sides() {
         let config = AppConfig::from_yaml("plugins:\n  y: {}\nlibraries:\n  x: {}\n").unwrap();
         let refused = microkernel_of(&config).build().map(drop).unwrap_err();
         assert_eq!(

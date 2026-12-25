@@ -5,7 +5,7 @@
 use crate::view::AgentNotesBoard;
 use async_trait::async_trait;
 use caelumora_api::command::CommandResult;
-use caelumora_api::component::{ComponentFacets, ComponentKind, LibraryComponents};
+use caelumora_api::component::{ComponentFacets, ComponentKind, ComponentRegistration};
 use caelumora_api::error::RegisteredTwice;
 use caelumora_api::operation::{arguments, Operation};
 use caelumora_domain::command::CommandOutput;
@@ -97,7 +97,7 @@ impl ChannelCommand for NotesCommand {
 ///
 /// # Errors
 /// `RegisteredTwice` if what it registers is registered already.
-pub(crate) fn register(kinds: &mut LibraryComponents<'_>) -> Result<(), RegisteredTwice> {
+pub(crate) fn register(kinds: &mut ComponentRegistration<'_>) -> Result<(), RegisteredTwice> {
     kinds.register(
         ComponentKind::new(AGENT_NOTES_KIND).provides::<dyn CommandProvider>(),
         |_descriptor, _context| {

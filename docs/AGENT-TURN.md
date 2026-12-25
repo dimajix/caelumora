@@ -1180,7 +1180,7 @@ The channel's name is part of the channel, so the part is classified as the chan
 its session and its channel carries their ids, so that an agent asked what went wrong can search for
 them there with a shell that reaches the file. Where the log lies only the program knows - its
 `logging.file`, or its own default ([CONFIGURATION.md](CONFIGURATION.md)) -, so the kind is not
-`AgentBodyLibrary`'s but `ProgramLibrary`'s, which the program builds with the file it logs to: the
+`AgentBodyPlugin`'s but `ProgramPlugin`'s, which the program builds with the file it logs to: the
 terminal lists it, the REST server none. The log holds every session, user and channel of the
 program, so the part comes only where a personality wires it, and says so.
 

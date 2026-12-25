@@ -2,12 +2,12 @@
 //! components by them (`AgentBuilder`). For each kind of personality, the kinds say how the actor
 //! of an agent of that kind is built, and with which facets and defaults its components are built.
 //! They are built after the pattern of `ComponentRegistry` and `Backends`: empty to begin with,
-//! filled with what the libraries bring (`AgentKind`), each kind's own (`InternalAgentLibrary`,
-//! `ExternalAgentLibrary`), as the kernel is built, and read alone afterwards. The `AgentBuilder`
-//! builds by them as the `ComponentBuilder` builds by its registry: made as the kernel is built,
-//! once its `ComponentBuilder` and services exist, it holds what building takes. The channel builds
-//! an agent's actor through it and knows no actor of an agent by name; the users' and the
-//! approvers' actors are the kernel's own.
+//! filled with what the plugins of the agent side bring (`AgentKind`), each kind's own
+//! (`InternalAgentPlugin`, `ExternalAgentPlugin`), as the kernel is built, and read alone
+//! afterwards. The `AgentBuilder` builds by them as the `ComponentBuilder` builds by its registry:
+//! made as the kernel is built, once its `ComponentBuilder` and services exist, it holds what
+//! building takes. The channel builds an agent's actor through it and knows no actor of an agent by
+//! name; the users' and the approvers' actors are the kernel's own.
 
 use crate::kernel::{AgentRuntime, ParticipantRuntime};
 use crate::session::channel::ChannelError;

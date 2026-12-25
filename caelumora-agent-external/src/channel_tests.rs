@@ -2,10 +2,10 @@
 //! tasks it keeps open.
 
 use crate::external::testing::{register_remote, CallsRead, ScriptedExternalAgent};
-use crate::library::ExternalAgentLibrary;
+use crate::plugin::ExternalAgentPlugin;
 use anyhow::Result;
 use caelumora_agent_body::agent_channel::AgentChannel;
-use caelumora_agent_body::library::AgentBodyLibrary;
+use caelumora_agent_body::plugin::AgentBodyPlugin;
 use caelumora_agent_body::prompt::PromptProvider;
 use caelumora_agent_body::prompt::{ContextError, Prompt};
 use caelumora_agent_body::situation::Situation;
@@ -120,7 +120,7 @@ async fn external_channel(
     let kernel = TestKernel {
         store,
         components: Box::new(components),
-        libraries: vec![Arc::new(AgentBodyLibrary), Arc::new(ExternalAgentLibrary)],
+        agent_side: vec![Arc::new(AgentBodyPlugin), Arc::new(ExternalAgentPlugin)],
         ..Default::default()
     }
     .build();
@@ -1579,7 +1579,7 @@ async fn an_external_agent_taken_in_again_while_stopped_gives_its_task_up_as_it_
     };
     let kernel = TestKernel {
         components: Box::new(components),
-        libraries: vec![Arc::new(AgentBodyLibrary), Arc::new(ExternalAgentLibrary)],
+        agent_side: vec![Arc::new(AgentBodyPlugin), Arc::new(ExternalAgentPlugin)],
         ..Default::default()
     }
     .build();
@@ -2492,7 +2492,7 @@ async fn an_external_agent_is_told_who_is_in_its_channel_and_who_joined_or_left_
     let kernel = TestKernel {
         store: store.clone(),
         components: Box::new(components),
-        libraries: vec![Arc::new(AgentBodyLibrary), Arc::new(ExternalAgentLibrary)],
+        agent_side: vec![Arc::new(AgentBodyPlugin), Arc::new(ExternalAgentPlugin)],
         ..Default::default()
     }
     .build();

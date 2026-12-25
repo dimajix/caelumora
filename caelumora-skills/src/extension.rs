@@ -1,11 +1,11 @@
-//! The part of the kernel's API that is skills' (issue 516): what an agent's work does with them,
-//! and what that fails with. The work loads the skills it may where it reads from (`SkillReader`),
-//! and writes those of its owner (`SkillWriter`) - the plugin's service a library reaches, its two
-//! faces bound by the plugin to the views of every piece of work, so that they act in the work's
-//! context: the reader handed out where the work reads (`Situation::reader`), the writer where it
-//! acts (`Turn::writer`). The component of skills names these traits, never the `SkillManager`
-//! or the views. Their error, `SkillError`, is the one error of skills, which the manager, the
-//! views and the routes answer in as well.
+//! The part of the kernel's API that is skills': what an agent's work does with them, and what that
+//! fails with. The work loads the skills it may where it reads from (`SkillReader`), and writes
+//! those of its owner (`SkillWriter`), the plugin's service the agent side reaches, its two faces
+//! bound by the plugin to the views of every piece of work, so that they act in the work's context:
+//! the reader handed out where the work reads (`Situation::reader`), the writer where it acts
+//! (`Turn::writer`). The component of skills names these traits, never the `SkillManager` or the
+//! views. Their error, `SkillError`, is the one error of skills, which the manager, the views and
+//! the routes answer in as well.
 
 use crate::skill::{Skill, SkillId};
 use async_trait::async_trait;

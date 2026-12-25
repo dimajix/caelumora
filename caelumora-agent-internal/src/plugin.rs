@@ -1,37 +1,37 @@
-//! The kind of agent whose model runs here, as a library (`InternalAgentLibrary`): its actor, the
-//! kinds of its components and its texts.
+//! The kind of agent whose model runs here, as a plugin of the agent side (`InternalAgentPlugin`):
+//! its actor, the kinds of its components and its texts.
 
 use crate::actor::agent::AgentActor;
 use crate::prompt::{request_reason, tool_sets, turn_context};
 use crate::{components, tool, NAMESPACE, PROMPTS};
 use caelumora_api::actor::{agent_factory, Actor, AgentKind, Threads};
-use caelumora_api::component::{ComponentFactories, LibraryComponents};
+use caelumora_api::component::{ComponentFactories, ComponentRegistration};
 use caelumora_api::error::RegisteredTwice;
 use caelumora_domain::agent::PersonalityKind;
 use caelumora_domain::prompt_catalogue::NamespaceTexts;
 use caelumora_microkernel::{Plugin, PluginBuilder, Reach, ServiceDecl, WiringError};
 use std::sync::Arc;
 
-/// Registers with `registry` the kinds of components of an agent whose model runs here: its context
+/// Registers with `kinds` the kinds of components of an agent whose model runs here: its context
 /// (`turn_context`) and the prompt parts only it is given, its tools (`tool`) and what offers
 /// several facets (`components`); its model is the kind `language_model` of the plugin
-/// `caelumora-model`, or one a library brings.
+/// `caelumora-model`, or one a plugin of the agent side brings.
 ///
 /// # Errors
 /// `RegisteredTwice` if one of them is registered already.
-pub fn register_components(registry: &mut LibraryComponents<'_>) -> Result<(), RegisteredTwice> {
-    components::register_all(registry)?;
-    tool::register_all(registry)?;
-    request_reason::register(registry)?;
-    tool_sets::register(registry)?;
-    turn_context::register(registry)
+pub fn register_components(kinds: &mut ComponentRegistration<'_>) -> Result<(), RegisteredTwice> {
+    components::register_all(kinds)?;
+    tool::register_all(kinds)?;
+    request_reason::register(kinds)?;
+    tool_sets::register(kinds)?;
+    turn_context::register(kinds)
 }
 
-/// The kind of agent whose model runs here, as a library.
+/// The kind of agent whose model runs here, as a plugin of the agent side.
 #[derive(Debug, Default)]
-pub struct InternalAgentLibrary;
+pub struct InternalAgentPlugin;
 
-impl Plugin for InternalAgentLibrary {
+impl Plugin for InternalAgentPlugin {
     fn name(&self) -> &'static str {
         "agent_internal"
     }
@@ -51,15 +51,15 @@ impl Plugin for InternalAgentLibrary {
         let texts = Arc::new(NamespaceTexts::new(NAMESPACE, PROMPTS));
         builder.service(
             ServiceDecl::given(self.name())
-                .offers::<dyn ComponentFactories>(Arc::new(InternalAgentLibrary), Reach::AGENT_SIDE)
+                .offers::<dyn ComponentFactories>(Arc::new(InternalAgentPlugin), Reach::AGENT_SIDE)
                 .offers::<NamespaceTexts>(texts, Reach::AGENT_SIDE)
                 .offers(Arc::new(kind), Reach::AGENT_SIDE),
         )
     }
 }
 
-impl ComponentFactories for InternalAgentLibrary {
-    fn register(&self, kinds: &mut LibraryComponents<'_>) -> Result<(), RegisteredTwice> {
+impl ComponentFactories for InternalAgentPlugin {
+    fn register(&self, kinds: &mut ComponentRegistration<'_>) -> Result<(), RegisteredTwice> {
         register_components(kinds)
     }
 }
@@ -92,12 +92,11 @@ mod tests {
         facets.map(|facets| facets.iter().map(TypeKey::name).collect())
     }
 
-    /// The library brings its kind of agent alone, its components asked for what its actor asks
-    /// for.
+    /// The plugin brings its kind of agent alone, its components asked for what its actor asks for.
     #[test]
-    fn the_library_brings_its_kind_of_agent() {
+    fn the_plugin_brings_its_kind_of_agent() {
         let kernel =
-            TestKernel { libraries: vec![Arc::new(InternalAgents)], ..Default::default() }.build();
+            TestKernel { agent_side: vec![Arc::new(InternalAgents)], ..Default::default() }.build();
         let kinds = kernel.agent_kinds();
         assert_eq!(
             names(kinds.facets(PersonalityKind::Internal)),
@@ -162,7 +161,7 @@ mod tests {
         let context_of = |configured: ComponentConfig| async move {
             let kernel = TestKernel {
                 config: AppConfig { component_defaults: configured, ..Default::default() },
-                libraries: vec![Arc::new(InternalAgents)],
+                agent_side: vec![Arc::new(InternalAgents)],
                 ..Default::default()
             }
             .build();
@@ -189,7 +188,7 @@ mod tests {
             let defaults: ComponentConfig = serde_json::from_value(defaults).unwrap();
             TestKernel {
                 config: AppConfig { component_defaults: defaults, ..Default::default() },
-                libraries: vec![Arc::new(InternalAgents)],
+                agent_side: vec![Arc::new(InternalAgents)],
                 ..Default::default()
             }
             .try_build()

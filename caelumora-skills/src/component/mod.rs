@@ -30,7 +30,7 @@ use caelumora_agent_body::prompt::{
 };
 use caelumora_agent_body::situation::Situation;
 use caelumora_agent_internal::tool::{ApprovalMode, ToolProvider};
-use caelumora_api::component::{ComponentFacets, ComponentKind, LibraryComponents, Params};
+use caelumora_api::component::{ComponentFacets, ComponentKind, ComponentRegistration, Params};
 use caelumora_api::error::RegisteredTwice;
 use caelumora_compaction::KnowledgeRestorer;
 use caelumora_domain::confidentiality::Classification;
@@ -99,8 +99,8 @@ async fn reader_in(situation: &Situation<'_>) -> Option<Arc<dyn SkillReader>> {
 ///
 /// # Errors
 /// `RegisteredTwice` if what it registers is registered already.
-pub(crate) fn register(registry: &mut LibraryComponents<'_>) -> Result<(), RegisteredTwice> {
-    registry.register_async(
+pub(crate) fn register(kinds: &mut ComponentRegistration<'_>) -> Result<(), RegisteredTwice> {
+    kinds.register_async(
         writing_for_the_model(
             ComponentKind::new(SKILLS_KIND)
                 .params::<SkillsParams>()

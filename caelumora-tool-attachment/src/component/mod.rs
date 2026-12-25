@@ -8,7 +8,7 @@ mod tool;
 use crate::NAMESPACE;
 use caelumora_agent_body::prompt::{texts_of, writing_for_the_model};
 use caelumora_agent_internal::tool::{Tool, ToolProvider};
-use caelumora_api::component::{ComponentFacets, ComponentKind, LibraryComponents};
+use caelumora_api::component::{ComponentFacets, ComponentKind, ComponentRegistration};
 use caelumora_api::error::RegisteredTwice;
 use caelumora_api::operation::tool_text;
 use caelumora_api::workspace::{WorkspaceReader, WorkspaceWriter};
@@ -57,8 +57,8 @@ impl AttachmentsComponent {
 ///
 /// # Errors
 /// `RegisteredTwice` if what it registers is registered already.
-pub(crate) fn register(registry: &mut LibraryComponents<'_>) -> Result<(), RegisteredTwice> {
-    registry.register_async(
+pub(crate) fn register(kinds: &mut ComponentRegistration<'_>) -> Result<(), RegisteredTwice> {
+    kinds.register_async(
         writing_for_the_model(
             ComponentKind::new(ATTACHMENTS_KIND)
                 .provides::<dyn ToolProvider>()

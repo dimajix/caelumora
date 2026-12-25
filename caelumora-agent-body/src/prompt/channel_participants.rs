@@ -20,7 +20,7 @@ use crate::prompt::{
 };
 use crate::situation::Situation;
 use async_trait::async_trait;
-use caelumora_api::component::{ComponentFacets, ComponentKind, LibraryComponents};
+use caelumora_api::component::{ComponentFacets, ComponentKind, ComponentRegistration};
 use caelumora_api::error::RegisteredTwice;
 use caelumora_domain::actor::{ActorDescription, ActorId};
 use caelumora_domain::confidentiality::Classification;
@@ -126,8 +126,8 @@ fn one_line(introduction: &Introduction) -> String {
     introduction.as_str().split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-pub fn register(registry: &mut LibraryComponents<'_>) -> Result<(), RegisteredTwice> {
-    registry.register_async(
+pub fn register(kinds: &mut ComponentRegistration<'_>) -> Result<(), RegisteredTwice> {
+    kinds.register_async(
         writing_for_the_model(
             ComponentKind::new(CHANNEL_PARTICIPANTS_KIND)
                 .params::<PositionParams>()
@@ -148,7 +148,7 @@ pub fn register(registry: &mut LibraryComponents<'_>) -> Result<(), RegisteredTw
 mod tests {
     use super::*;
     use crate::agent_channel::AgentChannel;
-    use crate::library::AgentBodyLibrary;
+    use crate::plugin::AgentBodyPlugin;
     use crate::testing::TurnWork;
     use crate::testing::{self, agent_runtime};
     use caelumora_api::reader::ViewError;
@@ -268,7 +268,7 @@ mod tests {
         let store = Persistence::in_memory(Policies::permitting_all());
         let kernel = TestKernel {
             store: store.clone(),
-            libraries: vec![Arc::new(AgentBodyLibrary), Arc::new(ScriptedAgents(Script::Hangs))],
+            agent_side: vec![Arc::new(AgentBodyPlugin), Arc::new(ScriptedAgents(Script::Hangs))],
             ..Default::default()
         }
         .build();

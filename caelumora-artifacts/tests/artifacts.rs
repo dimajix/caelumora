@@ -27,6 +27,7 @@ use caelumora_api::error::ContentError;
 use caelumora_api::error::StorageGone;
 use caelumora_api::reader::ViewError;
 use caelumora_api::workspace::files::WorkspacePath;
+use caelumora_artifacts::agent_plugin::ArtifactsAgentPlugin;
 use caelumora_artifacts::artifact::{
     Artifact, ArtifactId, ArtifactUpdateEvent, PublicationSnapshot, VersionAccess,
 };
@@ -34,7 +35,6 @@ use caelumora_artifacts::component::{
     ARTIFACTS_KIND, ARTIFACT_PUBLISH_PRESENTATION, PUBLISH_ARTIFACT,
 };
 use caelumora_artifacts::extension::ArtifactError;
-use caelumora_artifacts::library::ArtifactsLibrary;
 use caelumora_artifacts::manager::ArtifactManager;
 use caelumora_artifacts::plugin::ArtifactsPlugin;
 use caelumora_artifacts::view::{ArtifactChannelViews, ArtifactProjectViews, ArtifactView};
@@ -99,7 +99,7 @@ fn artifacts() -> Vec<Arc<dyn caelumora_microkernel::Plugin>> {
 async fn world() -> World {
     World::configured(
         artifacts(),
-        vec![Arc::new(InternalAgents), Arc::new(ArtifactsLibrary)],
+        vec![Arc::new(InternalAgents), Arc::new(ArtifactsAgentPlugin)],
         |_| Ok(()),
         |_| {},
     )
@@ -322,7 +322,7 @@ async fn the_tool_is_offered_where_the_channel_uses_a_workspace() {
 async fn the_tool_is_not_offered_without_a_storage_of_content() {
     let world = World::configured(
         artifacts(),
-        vec![Arc::new(InternalAgents), Arc::new(ArtifactsLibrary)],
+        vec![Arc::new(InternalAgents), Arc::new(ArtifactsAgentPlugin)],
         |_| Ok(()),
         |config| {
             config.content = Default::default();
@@ -402,7 +402,7 @@ async fn kept_in(store: Persistence) -> Kept {
         store,
         config,
         platform: artifacts(),
-        libraries: vec![Arc::new(InternalAgents), Arc::new(ArtifactsLibrary)],
+        agent_side: vec![Arc::new(InternalAgents), Arc::new(ArtifactsAgentPlugin)],
         ..Default::default()
     }
     .build();
@@ -478,7 +478,7 @@ async fn new_artifacts_go_to_the_storage_the_section_names_or_the_one_there_is()
         TestKernel {
             config,
             platform: artifacts(),
-            libraries: vec![Arc::new(InternalAgents), Arc::new(ArtifactsLibrary)],
+            agent_side: vec![Arc::new(InternalAgents), Arc::new(ArtifactsAgentPlugin)],
             ..Default::default()
         }
         .try_build()
@@ -634,13 +634,13 @@ async fn get(api: &Router, cookie: &str, uri: &str) -> (StatusCode, Vec<u8>) {
 /// content, and the artifacts of a channel.
 #[tokio::test]
 async fn the_routes_serve_artifacts_as_the_web_ui_knows_them() {
-    let libraries: Vec<Arc<dyn Plugin>> =
-        vec![Arc::new(InternalAgents), Arc::new(ArtifactsLibrary)];
+    let agent_side: Vec<Arc<dyn Plugin>> =
+        vec![Arc::new(InternalAgents), Arc::new(ArtifactsAgentPlugin)];
     let anybody_on_the_staff = |config: &mut AppConfig| {
         let params = json!({ "default_roles": ["staff"] });
         config.users.backends = vec![BackendConfig::new("accept_any", params)];
     };
-    let world = World::configured(artifacts(), libraries, |_| Ok(()), anybody_on_the_staff).await;
+    let world = World::configured(artifacts(), agent_side, |_| Ok(()), anybody_on_the_staff).await;
     let api = api_of(&world);
     let anonymous =
         api.clone().oneshot(Request::get("/artifacts").body(Body::empty()).unwrap()).await.unwrap();
@@ -1664,7 +1664,7 @@ async fn an_agents_artifact_is_published_for_its_owner() {
     let call = calling(PUBLISH_ARTIFACT, json!({ "path": "notes/a.md" }));
     let world = World::configured(
         artifacts(),
-        vec![Arc::new(InternalAgents), Arc::new(ArtifactsLibrary)],
+        vec![Arc::new(InternalAgents), Arc::new(ArtifactsAgentPlugin)],
         |registry| register_scripted(registry, ONCE_MODEL_KIND, vec![call]),
         |_| {},
     )
@@ -1769,7 +1769,7 @@ async fn a_purge_that_fails_between_is_restored_by_nobody_and_finished_by_the_ne
     let elsewhere = TestKernel {
         store: persistence.clone(),
         platform: artifacts(),
-        libraries: vec![Arc::new(InternalAgents), Arc::new(ArtifactsLibrary)],
+        agent_side: vec![Arc::new(InternalAgents), Arc::new(ArtifactsAgentPlugin)],
         ..Default::default()
     }
     .build();
@@ -1788,18 +1788,20 @@ async fn a_purge_that_fails_between_is_restored_by_nobody_and_finished_by_the_ne
     assert!(manager.purge(&system, artifact.id).await.expect("finished"), "purged");
 }
 
-/// Issue 516: the library brings the tool, the plugin what it publishes through - the library alone
-/// keeps the kernel from being built, as no plugin binds the publisher.
+/// The plugin of the agent side brings the tool, the plugin of the platform what it publishes
+/// through: the plugin of the agent side alone keeps the kernel from being built, as no plugin
+/// binds the publisher.
 #[test]
-fn the_library_needs_the_plugin() {
-    let alone = TestKernel { libraries: vec![Arc::new(ArtifactsLibrary)], ..Default::default() }
-        .try_build()
-        .expect_err("no plugin binds the publisher");
+fn the_plugin_of_the_agent_side_needs_the_platforms() {
+    let alone =
+        TestKernel { agent_side: vec![Arc::new(ArtifactsAgentPlugin)], ..Default::default() }
+            .try_build()
+            .expect_err("no plugin binds the publisher");
     let message = format!("{alone:#}");
     assert!(message.contains("ArtifactPublisher, which no plugin binds"), "{message}");
     let both = TestKernel {
         platform: artifacts(),
-        libraries: vec![Arc::new(ArtifactsLibrary)],
+        agent_side: vec![Arc::new(ArtifactsAgentPlugin)],
         ..Default::default()
     };
     both.try_build().expect("both");

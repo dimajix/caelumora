@@ -22,7 +22,7 @@ use caelumora_kernel::testing::{asked_for, TestKernel, World};
 use caelumora_security::{Policies, SecurityContext};
 use caelumora_store::{EntityStores, Persistence};
 use caelumora_tool_mcp::component::MCP_SERVER_KIND;
-use caelumora_tool_mcp::library::McpToolLibrary;
+use caelumora_tool_mcp::plugin::McpToolPlugin;
 use rmcp::handler::server::router::tool::ToolRouter;
 use rmcp::handler::server::wrapper::Parameters;
 use rmcp::model::{CallToolResult, ContentBlock, ServerConfig};
@@ -116,11 +116,11 @@ fn names(tools: &[OperationDescription]) -> Vec<String> {
     names
 }
 
-/// A kernel over `store` with the library of MCP servers, as the programs build theirs.
+/// A kernel over `store` with the plugin of MCP servers, as the programs build theirs.
 fn kernel(store: &Persistence) -> Arc<Kernel> {
     TestKernel {
         store: store.clone(),
-        libraries: vec![Arc::new(InternalAgents), Arc::new(McpToolLibrary)],
+        agent_side: vec![Arc::new(InternalAgents), Arc::new(McpToolPlugin)],
         ..Default::default()
     }
     .build()
@@ -425,11 +425,12 @@ async fn a_server_gone_leaves_the_tools_discovered_before() {
 /// for alice's agent, asked by bob, as its turn begins.
 #[tokio::test]
 async fn the_tools_are_discovered_in_the_name_of_whoever_acts() {
-    let world =
-        World::with(Vec::new(), vec![Arc::new(InternalAgents), Arc::new(McpToolLibrary)], |_| {
-            Ok(())
-        })
-        .await;
+    let world = World::with(
+        Vec::new(),
+        vec![Arc::new(InternalAgents), Arc::new(McpToolPlugin)],
+        |_| Ok(()),
+    )
+    .await;
     let mcp = ComponentDescriptor {
         params: json!({
             "endpoint": {

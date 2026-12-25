@@ -11,11 +11,11 @@ use std::fmt::Debug;
 use std::sync::Arc;
 
 /// An operation that needs no host (issue 645): neither an agent's turn nor the kernel - carried
-/// out alike as a tool its agent's model calls and as a command a person gives. It is given
-/// nothing but its call's arguments, and its kind needs no other component: on that alone rests
-/// that a library's function is among a session's commands, which the kernel builds in its
-/// owner's name (`CommandExecutor::LIBRARY_FACETS`, issue 516) - whoever gives it a context
-/// revisits that.
+/// out alike as a tool its agent's model calls and as a command a person gives. It is given nothing
+/// but its call's arguments, and its kind needs no other component: on that alone rests that the
+/// function of a plugin of the agent side is among a session's commands, which the kernel builds in
+/// its owner's name (`CommandExecutor::AGENT_SIDE_FACETS`); whoever gives it a context revisits
+/// that.
 #[async_trait]
 pub trait Function: Operation {
     /// Carries out a call with `arguments`, read as its parameters name them

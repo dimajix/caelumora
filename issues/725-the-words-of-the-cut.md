@@ -128,3 +128,18 @@ The words, as proposed (to be settled in the work, each with its glossary entry)
   secrets", "by the stores", "by the users" and "by the workspaces" read "by the plugin content",
   "secrets", "stores", "users" and "workspaces"; each plugin's name is the constant of its service
   (`STORES`, `SECRETS`, `USERS`).
+- 2026-12-25 — Step 2: the plugins of the agent side are named so in the Rust code. In the crates of
+  the agent side alone `…Library` is `…Plugin` in a module `plugin` (`WebToolPlugin`, `A2aPlugin`,
+  `ProgramPlugin`); in the four crates on both sides `…AgentPlugin` in a module `agent_plugin`,
+  their services `skills_agent`, `notes_agent`, `memory_agent` and `artifacts_agent`, which a
+  message naming one names so. `LibraryComponents` is `ComponentRegistration`, handed by
+  `ComponentRegistry::registration`, and a parameter of that type is named `kinds`; `LIBRARY_FACETS`
+  is `AGENT_SIDE_FACETS`, and `TestKernel::libraries` and the programs' lists `agent_side`. The two
+  checks that keep the agent side apart, the registry's `keeps_libraries_to_their_side` and the
+  kernel builder's `libraries_keep_to_their_side`, are both
+  `require_agent_side_apart_from_the_kernel`, stating the rule and why it holds; the tests that
+  named a library name the plugin of the agent side
+  (`the_plugin_of_the_agent_side_needs_the_platforms`,
+  `the_platforms_sections_are_named_before_the_agent_sides`). The comments say "plugin of the agent
+  side" where they said "library". The key `libraries` of the configuration and the feature
+  `library` keep their names, as decided.

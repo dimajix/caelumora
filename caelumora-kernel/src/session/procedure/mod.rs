@@ -2285,7 +2285,7 @@ mod tests {
         let store = Persistence::in_memory(Policies::permitting_all());
         let kernel = TestKernel {
             store: store.clone(),
-            libraries: vec![Arc::new(ScriptedAgents(Script::Hangs))],
+            agent_side: vec![Arc::new(ScriptedAgents(Script::Hangs))],
             ..Default::default()
         }
         .build();

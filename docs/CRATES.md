@@ -229,7 +229,8 @@ as well, which are a part of it: `caelumora-skills`, `caelumora-artifacts`. The 
 operations that need no host is named after what it holds, `caelumora-functions`: its functions are
 no agent's tools alone (issue 645). The name of a crate's plugin or library, and the namespace of
 its texts, is the crate's name without `caelumora-`, with `_` for `-` (`tool_image`); its type names
-the subject before the kind, then `Plugin` or `Library` (`ImageToolLibrary`, `OllamaModelPlugin`).
+the subject before the kind, then `Plugin`, or `AgentPlugin` for the plugin of the agent side of a
+crate on both sides (`ImageToolPlugin`, `OllamaModelPlugin`, `SkillsAgentPlugin`).
 
 ## How the graph is written
 

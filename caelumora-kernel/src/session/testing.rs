@@ -86,8 +86,8 @@ pub fn owned_kernel_under(confidentiality: Arc<dyn ConfidentialityPolicy>) -> Ar
 /// The stores of the entities in `entities` and of the states in `states` under the ownership
 /// policy, with `confidentiality` beside it, and the memberships the policy learns who belongs to a
 /// group from, bound to what the groups of the stores tell (`TestKernel::memberships`): for a
-/// kernel that checks as `owned_kernel`'s does, which a test names more of - the plugins and the
-/// libraries it runs with, what it writes before.
+/// kernel that checks as `owned_kernel`'s does, which a test names more of - the plugins of the
+/// platform and of the agent side it runs with, what it writes before.
 pub fn owned_stores(
     entities: Arc<dyn PersistenceBackend>,
     states: Arc<dyn PersistenceBackend>,

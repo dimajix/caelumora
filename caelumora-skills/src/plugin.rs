@@ -37,8 +37,8 @@ use tracing::{info, warn};
 /// |---|---|---|---|
 /// | `skills` | `Persistence`, `EventBus`, `Policies`, `GroupManager` | `dyn ScopeHolders` | `Services`, `dyn HeldKind`, `WorkExtensions`, `dyn SeedSection` |
 ///
-/// It provides the manager as `Services`, which the kernel offers every kind that is not a
-/// library's, the views and the routes.
+/// It provides the manager as `Services`, which the kernel offers every kind that is not of the
+/// agent side, the views and the routes.
 #[derive(Debug, Default)]
 pub struct SkillsPlugin;
 

@@ -2,16 +2,16 @@
 //! their component kind alone.
 
 use crate::component;
-use caelumora_api::component::{ComponentFactories, LibraryComponents};
+use caelumora_api::component::{ComponentFactories, ComponentRegistration};
 use caelumora_api::error::RegisteredTwice;
 use caelumora_microkernel::{Plugin, PluginBuilder, Reach, ServiceDecl, WiringError};
 use std::sync::Arc;
 
-/// The operations of servers described by OpenAPI, as a library.
+/// The operations of servers described by OpenAPI, as a plugin of the agent side.
 #[derive(Debug, Default)]
-pub struct OpenApiToolLibrary;
+pub struct OpenApiToolPlugin;
 
-impl Plugin for OpenApiToolLibrary {
+impl Plugin for OpenApiToolPlugin {
     fn name(&self) -> &'static str {
         "tool_openapi"
     }
@@ -20,13 +20,13 @@ impl Plugin for OpenApiToolLibrary {
     fn register(&self, builder: &mut PluginBuilder<'_>) -> Result<(), WiringError> {
         builder.service(
             ServiceDecl::given(self.name())
-                .offers::<dyn ComponentFactories>(Arc::new(OpenApiToolLibrary), Reach::AGENT_SIDE),
+                .offers::<dyn ComponentFactories>(Arc::new(OpenApiToolPlugin), Reach::AGENT_SIDE),
         )
     }
 }
 
-impl ComponentFactories for OpenApiToolLibrary {
-    fn register(&self, kinds: &mut LibraryComponents<'_>) -> Result<(), RegisteredTwice> {
+impl ComponentFactories for OpenApiToolPlugin {
+    fn register(&self, kinds: &mut ComponentRegistration<'_>) -> Result<(), RegisteredTwice> {
         component::register(kinds)
     }
 }

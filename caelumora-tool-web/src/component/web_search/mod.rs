@@ -10,7 +10,7 @@ use crate::{NAMESPACE, USER_AGENT};
 use caelumora_agent_body::prompt::{texts_of, writing_for_the_model};
 use caelumora_agent_internal::tool::{ApprovalMode, FixedTools, ToolProvider};
 use caelumora_api::component::{ComponentError, ComponentFacets, ComponentKind};
-use caelumora_api::component::{LibraryComponents, Params};
+use caelumora_api::component::{ComponentRegistration, Params};
 use caelumora_api::error::describe_request_error;
 use caelumora_api::error::RegisteredTwice;
 use caelumora_api::operation::tool_text;
@@ -110,8 +110,8 @@ fn tools(
 ///
 /// # Errors
 /// `RegisteredTwice` if what it registers is registered already.
-pub(super) fn register(registry: &mut LibraryComponents<'_>) -> Result<(), RegisteredTwice> {
-    registry.register_async(
+pub(super) fn register(kinds: &mut ComponentRegistration<'_>) -> Result<(), RegisteredTwice> {
+    kinds.register_async(
         writing_for_the_model(
             ComponentKind::new(WEB_SEARCH_KIND)
                 .extracts(|params: &WebSearchParams| vec![&params.endpoint])
@@ -147,7 +147,7 @@ pub(super) fn register(registry: &mut LibraryComponents<'_>) -> Result<(), Regis
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::library::WebToolLibrary;
+    use crate::plugin::WebToolPlugin;
     use caelumora_agent_internal::testing::InternalAgents;
     use caelumora_domain::confidentiality::Confidentiality;
     use caelumora_kernel::component::testing::{built, descriptor};
@@ -167,12 +167,12 @@ mod tests {
         params
     }
 
-    /// Built of nothing but the library: its tool asks for no approval unless configured, and its
+    /// Built of nothing but its plugin: its tool asks for no approval unless configured, and its
     /// queries go where the provider is cleared for, public unless configured.
     #[tokio::test]
     async fn a_component_is_built_with_its_tool_and_cleared_as_configured() {
         let kernel = TestKernel {
-            libraries: vec![Arc::new(InternalAgents), Arc::new(WebToolLibrary)],
+            agent_side: vec![Arc::new(InternalAgents), Arc::new(WebToolPlugin)],
             ..Default::default()
         }
         .build();
@@ -198,7 +198,7 @@ mod tests {
     #[tokio::test]
     async fn a_search_without_a_known_provider_or_a_key_is_refused() {
         let kernel = TestKernel {
-            libraries: vec![Arc::new(InternalAgents), Arc::new(WebToolLibrary)],
+            agent_side: vec![Arc::new(InternalAgents), Arc::new(WebToolPlugin)],
             ..Default::default()
         }
         .build();

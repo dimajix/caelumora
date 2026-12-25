@@ -12,7 +12,7 @@ use crate::manager::NotesManager;
 use crate::note::{AgentNotes, NoteChange};
 use crate::view::{NotesRead, NotesUse};
 use crate::NOTES;
-use caelumora_api::component::{LibraryComponents, Services};
+use caelumora_api::component::{ComponentRegistration, Services};
 use caelumora_api::error::RegisteredTwice;
 use caelumora_domain::agent::Agent;
 use caelumora_domain::channel::Channel;
@@ -35,8 +35,8 @@ use std::sync::Arc;
 /// |---|---|---|
 /// | `notes` | `Persistence`, `EventBus`, `Policies` | `Services`, `WorkExtensions`, `dyn Dependent<Agent>`, `dyn Dependent<Channel>`, `dyn ComponentFactories` |
 ///
-/// It provides the manager as `Services`, which the kernel offers every kind that is not a
-/// library's, the views and the routes.
+/// It provides the manager as `Services`, which the kernel offers every kind that is not of the
+/// agent side, the views and the routes.
 #[derive(Debug, Default)]
 pub struct NotesPlugin;
 
@@ -62,7 +62,7 @@ impl Plugin for NotesPlugin {
 }
 
 impl ComponentFactories for NotesPlugin {
-    fn register(&self, kinds: &mut LibraryComponents<'_>) -> Result<(), RegisteredTwice> {
+    fn register(&self, kinds: &mut ComponentRegistration<'_>) -> Result<(), RegisteredTwice> {
         command::register(kinds)
     }
 }

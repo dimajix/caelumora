@@ -1,5 +1,5 @@
-//! The errors the kernel's calls answer a library in, beside those of their own module, and how
-//! the API's errors are judged: what a person is told of them.
+//! The errors the kernel's calls answer a plugin of the agent side in, beside those of their own
+//! module, and how the API's errors are judged: what a person is told of them.
 //!
 //! Beside a module's own errors lie what is kept as content (`ContentError`), an attachment
 //! (`AttachmentError`), a storage since removed (`StorageGone`) and a registration under a key that

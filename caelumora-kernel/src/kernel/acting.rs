@@ -16,7 +16,7 @@ use std::sync::Arc;
 /// acts in that name later, such as the models' client of an agent, which is given it as a service
 /// of the components it builds (`build_context`). A participant's is made by the kernel alone, one
 /// given once by whoever builds in that name (`given`). It is never part of `caelumora-api`: a
-/// library, which does not link the kernel, cannot name it.
+/// plugin of the agent side, which does not link the kernel, cannot name it.
 #[derive(Debug, Clone)]
 pub struct Acting(pub(crate) ActingKind);
 

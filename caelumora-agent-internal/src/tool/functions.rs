@@ -95,7 +95,7 @@ mod tests {
     use caelumora_domain::component::testing::make_components;
     use caelumora_domain::value::operation_name::OperationName;
     use caelumora_functions::echo::ECHO_KIND;
-    use caelumora_functions::library::FunctionsLibrary;
+    use caelumora_functions::plugin::FunctionsPlugin;
     use caelumora_kernel::kernel::Acting;
     use caelumora_kernel::testing::TestKernel;
     use caelumora_security::SecurityContext;
@@ -165,7 +165,7 @@ mod tests {
     #[tokio::test]
     async fn functions_and_tools_stand_as_they_are_configured() {
         let kernel = TestKernel {
-            libraries: vec![Arc::new(InternalAgents), Arc::new(FunctionsLibrary)],
+            agent_side: vec![Arc::new(InternalAgents), Arc::new(FunctionsPlugin)],
             ..Default::default()
         }
         .build();

@@ -1,11 +1,11 @@
 //! The models the platform offers (issues 520, 525, 551), as a plugin: a service whose backends
 //! other plugins bring - of language models (`LanguageModelBackend`), of image models
-//! (`ImageModelBackend`) and of decision models (`DecisionModelBackend`) -, configured by kind
-//! and name in the section `plugins.model`. Such a model is asked through a client the plugin
-//! builds for whoever asks it alone (`ModelManager::language_client_for`, `image_client_for`,
+//! (`ImageModelBackend`) and of decision models (`DecisionModelBackend`) -, configured by kind and
+//! name in the section `plugins.model`. Such a model is asked through a client the plugin builds
+//! for whoever asks it alone (`ModelManager::language_client_for`, `image_client_for`,
 //! `decision_client_for`), which makes each call in their name as the kernel holds it at that call:
 //! the one place where what is called of the models the platform offers, by whom, can be known. A
-//! model an agent's library brings itself is the agent's affair, and passes no such place.
+//! model a plugin of the agent side brings itself is the agent's affair, and passes no such place.
 //!
 //! An agent is given its language model as a component of the kind `language_model` (module
 //! `language_model`), the default of both its model's facets, `LanguageModelClient` and

@@ -2,17 +2,17 @@
 //! `calculator` and `echo`.
 
 use crate::{calculator, echo, NAMESPACE, PROMPTS};
-use caelumora_api::component::{ComponentFactories, LibraryComponents};
+use caelumora_api::component::{ComponentFactories, ComponentRegistration};
 use caelumora_api::error::RegisteredTwice;
 use caelumora_domain::prompt_catalogue::NamespaceTexts;
 use caelumora_microkernel::{Plugin, PluginBuilder, Reach, ServiceDecl, WiringError};
 use std::sync::Arc;
 
-/// The functions, as a library.
+/// The functions, as a plugin of the agent side.
 #[derive(Debug, Default)]
-pub struct FunctionsLibrary;
+pub struct FunctionsPlugin;
 
-impl Plugin for FunctionsLibrary {
+impl Plugin for FunctionsPlugin {
     fn name(&self) -> &'static str {
         "functions"
     }
@@ -23,14 +23,14 @@ impl Plugin for FunctionsLibrary {
         let texts = Arc::new(NamespaceTexts::new(NAMESPACE, PROMPTS));
         builder.service(
             ServiceDecl::given(self.name())
-                .offers::<dyn ComponentFactories>(Arc::new(FunctionsLibrary), Reach::AGENT_SIDE)
+                .offers::<dyn ComponentFactories>(Arc::new(FunctionsPlugin), Reach::AGENT_SIDE)
                 .offers::<NamespaceTexts>(texts, Reach::AGENT_SIDE),
         )
     }
 }
 
-impl ComponentFactories for FunctionsLibrary {
-    fn register(&self, kinds: &mut LibraryComponents<'_>) -> Result<(), RegisteredTwice> {
+impl ComponentFactories for FunctionsPlugin {
+    fn register(&self, kinds: &mut ComponentRegistration<'_>) -> Result<(), RegisteredTwice> {
         calculator::register(kinds)?;
         echo::register(kinds)
     }

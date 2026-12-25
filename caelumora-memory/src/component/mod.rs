@@ -27,7 +27,7 @@ use caelumora_agent_body::prompt::{
 };
 use caelumora_agent_body::situation::Situation;
 use caelumora_agent_internal::tool::ToolProvider;
-use caelumora_api::component::{ComponentFacets, ComponentKind, LibraryComponents};
+use caelumora_api::component::{ComponentFacets, ComponentKind, ComponentRegistration};
 use caelumora_api::error::RegisteredTwice;
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::confidentiality::Classification;
@@ -132,8 +132,8 @@ fn render(prompts: &PromptTexts, recalled: &[Memory]) -> Result<String, PromptEr
     )
 }
 
-pub fn register(registry: &mut LibraryComponents<'_>) -> Result<(), RegisteredTwice> {
-    registry.register_async(
+pub fn register(kinds: &mut ComponentRegistration<'_>) -> Result<(), RegisteredTwice> {
+    kinds.register_async(
         writing_for_the_model(
             ComponentKind::new(AGENT_MEMORY_KIND)
                 .params::<PositionParams>()
@@ -159,7 +159,7 @@ pub fn register(registry: &mut LibraryComponents<'_>) -> Result<(), RegisteredTw
 #[cfg(feature = "kernel")]
 mod tests {
     use super::*;
-    use crate::library::MemoryLibrary;
+    use crate::agent_plugin::MemoryAgentPlugin;
     use crate::memory::{AgentMemory, AgentMemoryId, MemoryChange, MemoryId};
     use crate::plugin::MemoryPlugin;
     use crate::NAMESPACE;
@@ -291,9 +291,9 @@ mod tests {
     }
 
     impl Sessions {
-        /// The sessions of a kernel with the memory's plugin and library under the ownership
-        /// policy, which learns who belongs to a group from its store, with `rules` as the
-        /// confidentiality policy (`owned`).
+        /// The sessions of a kernel with the memory's two plugins under the ownership policy, which
+        /// learns who belongs to a group from its store, with `rules` as the confidentiality policy
+        /// (`owned`).
         fn under(rules: ConfidentialityRules) -> Self {
             Self::policed(Arc::new(rules))
         }
@@ -309,7 +309,7 @@ mod tests {
                 store,
                 memberships,
                 platform: vec![Arc::new(MemoryPlugin) as _],
-                libraries: vec![Arc::new(InternalAgents), Arc::new(MemoryLibrary)],
+                agent_side: vec![Arc::new(InternalAgents), Arc::new(MemoryAgentPlugin)],
                 ..Default::default()
             }
             .build();

@@ -168,7 +168,7 @@ imports as one block that rustfmt sorts; imports are not grouped by origin.
 *   **Compatibility inside the workspace:** a change of `caelumora-domain` keeps the kernel
     compatible; a change of the REST API keeps `caelumora-web-ui` compatible.
 *   **Components:** a new kind is registered in the `ComponentRegistry`, a plugin's or a library's
-    through a `LibraryComponents` ([COMPONENTS.md](COMPONENTS.md)).
+    through a `ComponentRegistration` ([COMPONENTS.md](COMPONENTS.md)).
 *   **A new crate** takes `version`, `edition` and `license` from `[workspace.package]` and its
     lints from `[workspace.lints]` (`[lints] workspace = true`).
 *   **Dependencies** are declared once in `[workspace.dependencies]` with version,
@@ -440,9 +440,9 @@ is a [finding](../AGENTS.md#findings), and no visibility is widened for it.
     (`actor::testing::context_in`, or `EventContext::new`), never `EventContext::default()`.
     Store fixtures are `caelumora_store::testing`'s, policies `caelumora_security::testing`'s.
 *   **A kernel** is built with `testing::TestKernel`, naming only what differs:
-    `TestKernel { libraries: vec![Arc::new(InternalAgents)], ..Default::default() }.build()`
-    (`try_build()` for one that must fail). It checks by the policies of its stores (`store`):
-    what a test writes before it runs what it tests, it writes through them as the system. Only
+    `TestKernel { agent_side: vec![Arc::new(InternalAgents)], ..Default::default() }.build()`
+    (`try_build()` for one that must fail). It checks by the policies of its stores (`store`): what
+    a test writes before it runs what it tests, it writes through them as the system. Only
     `TestKernel` and `KernelPlugin` call `KernelBuilder::new`. A test of the configuration goes
     through the microkernel, as the programs do (`testing::kernel_of`); one of a program's kernel
     through the program's `kernel_of`. Most tests share `session::testing::test_kernel()` and

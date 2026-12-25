@@ -9,7 +9,7 @@
 //! (`view`), the command `/channel notes` (`command`) and the plugin of the platform that joins all
 //! of it to the program (`plugin`). `server` adds the routes (`routes`). `library` adds the
 //! components `notes` and `private_notes` and the plugin of the agent side that registers them
-//! (`library`).
+//! (`agent_plugin`).
 
 pub mod note;
 pub mod wire;
@@ -29,6 +29,8 @@ pub const NAMESPACE: &str = "notes";
 #[cfg(feature = "library")]
 pub const PROMPTS: &str = include_str!("prompts.yaml");
 
+#[cfg(feature = "library")]
+pub mod agent_plugin;
 #[cfg(feature = "kernel")]
 pub mod command;
 #[cfg(feature = "library")]
@@ -37,8 +39,6 @@ pub mod component;
 mod controller;
 #[cfg(feature = "api")]
 pub mod extension;
-#[cfg(feature = "library")]
-pub mod library;
 #[cfg(feature = "kernel")]
 mod manager;
 #[cfg(feature = "kernel")]

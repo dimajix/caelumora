@@ -21,7 +21,7 @@ use caelumora_kernel::testing::{asked_for, TestKernel, World};
 use caelumora_security::Policies;
 use caelumora_store::Persistence;
 use caelumora_tool_openapi::component::OPENAPI_SERVER_KIND;
-use caelumora_tool_openapi::library::OpenApiToolLibrary;
+use caelumora_tool_openapi::plugin::OpenApiToolPlugin;
 use serde_json::{json, Value};
 use std::fs;
 use std::sync::Arc;
@@ -94,11 +94,11 @@ async fn start_server() -> String {
     url
 }
 
-/// A kernel over `store` with the library of OpenAPI servers, as the programs build theirs.
+/// A kernel over `store` with the plugin of OpenAPI servers, as the programs build theirs.
 fn kernel(store: &Persistence) -> Arc<Kernel> {
     TestKernel {
         store: store.clone(),
-        libraries: vec![Arc::new(InternalAgents), Arc::new(OpenApiToolLibrary)],
+        agent_side: vec![Arc::new(InternalAgents), Arc::new(OpenApiToolPlugin)],
         ..Default::default()
     }
     .build()
@@ -290,7 +290,7 @@ async fn an_answer_above_the_bound_is_kept_whole() {
 async fn the_document_is_read_in_the_name_of_whoever_acts() {
     let world = World::with(
         Vec::new(),
-        vec![Arc::new(InternalAgents), Arc::new(OpenApiToolLibrary)],
+        vec![Arc::new(InternalAgents), Arc::new(OpenApiToolPlugin)],
         |_| Ok(()),
     )
     .await;

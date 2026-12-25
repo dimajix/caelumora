@@ -8,7 +8,7 @@ mod tool;
 use caelumora_agent_body::prompt::{texts_of, writing_for_the_model};
 use caelumora_agent_internal::tool::{ApprovalMode, DiscoveredTools, KeepWholeAbove, ToolProvider};
 use caelumora_api::cache::ExpiringCache;
-use caelumora_api::component::{ComponentFacets, ComponentKind, LibraryComponents, Params};
+use caelumora_api::component::{ComponentFacets, ComponentKind, ComponentRegistration, Params};
 use caelumora_api::error::RegisteredTwice;
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::operation::OperationDescription;
@@ -128,8 +128,8 @@ fn provider(
 ///
 /// # Errors
 /// `RegisteredTwice` if what it registers is registered already.
-pub(crate) fn register(registry: &mut LibraryComponents<'_>) -> Result<(), RegisteredTwice> {
-    registry.register_async(
+pub(crate) fn register(kinds: &mut ComponentRegistration<'_>) -> Result<(), RegisteredTwice> {
+    kinds.register_async(
         writing_for_the_model(
             ComponentKind::new(MCP_SERVER_KIND)
                 .extracts(|params: &McpServerParams| vec![&params.endpoint])

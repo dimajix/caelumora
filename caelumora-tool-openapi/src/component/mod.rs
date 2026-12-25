@@ -11,8 +11,8 @@ use caelumora_agent_body::prompt::{texts_of, writing_for_the_model};
 use caelumora_agent_internal::tool::{ApprovalMode, DiscoveredTools, KeepWholeAbove, ToolProvider};
 use caelumora_api::cache::ExpiringCache;
 use caelumora_api::component::{
-    ComponentError, ComponentFacets, ComponentKind, ComponentResult, FactoryError, FactoryResult,
-    LibraryComponents, Params,
+    ComponentError, ComponentFacets, ComponentKind, ComponentRegistration, ComponentResult,
+    FactoryError, FactoryResult, Params,
 };
 use caelumora_api::error::describe_request_error;
 use caelumora_api::error::RegisteredTwice;
@@ -202,8 +202,8 @@ fn provider(
 ///
 /// # Errors
 /// `RegisteredTwice` if what it registers is registered already.
-pub(crate) fn register(registry: &mut LibraryComponents<'_>) -> Result<(), RegisteredTwice> {
-    registry.register_async(
+pub(crate) fn register(kinds: &mut ComponentRegistration<'_>) -> Result<(), RegisteredTwice> {
+    kinds.register_async(
         writing_for_the_model(
             ComponentKind::new(OPENAPI_SERVER_KIND)
                 .extracts(|params: &OpenApiServerParams| vec![&params.endpoint])

@@ -259,7 +259,7 @@ pub(super) async fn scripted_channel(
         alice_and_an_agent(&store, "helper", make_personality("plain")).await;
     let kernel = TestKernel {
         store,
-        libraries: vec![Arc::new(ScriptedAgents(script))],
+        agent_side: vec![Arc::new(ScriptedAgents(script))],
         ..Default::default()
     }
     .build();

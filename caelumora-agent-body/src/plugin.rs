@@ -1,18 +1,18 @@
-//! What every agent is given, as a library (`AgentBodyLibrary`): the facet of its context, the
-//! kinds of the prompt parts any agent may have, and their texts.
+//! What every agent is given, as a plugin of the agent side (`AgentBodyPlugin`): the facet of its
+//! context, the kinds of the prompt parts any agent may have, and their texts.
 
 use crate::{prompt, NAMESPACE, PROMPTS};
-use caelumora_api::component::{ComponentFactories, LibraryComponents};
+use caelumora_api::component::{ComponentFactories, ComponentRegistration};
 use caelumora_api::error::RegisteredTwice;
 use caelumora_domain::prompt_catalogue::NamespaceTexts;
 use caelumora_microkernel::{Plugin, PluginBuilder, Reach, ServiceDecl, WiringError};
 use std::sync::Arc;
 
-/// What every agent is given, as a library.
+/// What every agent is given, as a plugin of the agent side.
 #[derive(Debug, Default)]
-pub struct AgentBodyLibrary;
+pub struct AgentBodyPlugin;
 
-impl Plugin for AgentBodyLibrary {
+impl Plugin for AgentBodyPlugin {
     fn name(&self) -> &'static str {
         "agent_body"
     }
@@ -23,14 +23,14 @@ impl Plugin for AgentBodyLibrary {
         let texts = Arc::new(NamespaceTexts::new(NAMESPACE, PROMPTS));
         builder.service(
             ServiceDecl::given(self.name())
-                .offers::<dyn ComponentFactories>(Arc::new(AgentBodyLibrary), Reach::AGENT_SIDE)
+                .offers::<dyn ComponentFactories>(Arc::new(AgentBodyPlugin), Reach::AGENT_SIDE)
                 .offers::<NamespaceTexts>(texts, Reach::AGENT_SIDE),
         )
     }
 }
 
-impl ComponentFactories for AgentBodyLibrary {
-    fn register(&self, kinds: &mut LibraryComponents<'_>) -> Result<(), RegisteredTwice> {
+impl ComponentFactories for AgentBodyPlugin {
+    fn register(&self, kinds: &mut ComponentRegistration<'_>) -> Result<(), RegisteredTwice> {
         prompt::register_all(kinds)
     }
 }

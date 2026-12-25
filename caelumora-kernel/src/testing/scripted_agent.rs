@@ -1,5 +1,5 @@
 //! An agent whose answers are scripted: an actor of a kind of agent, registered in place of those
-//! of the agents' libraries (`ScriptedAgents`), with nothing of an agent's logic - no model, no
+//! of the agents' plugins (`ScriptedAgents`), with nothing of an agent's logic - no model, no
 //! tools, no turn - for the tests of what a channel, a session and the views do with an agent among
 //! their participants. It tells where it stands, begins and ends its answers as an agent does, and
 //! keeps what it hears.
@@ -39,8 +39,8 @@ pub enum Script {
     Hangs,
 }
 
-/// Scripted agents in place of those of the agents' libraries, as a library: every agent, of either
-/// kind, is a `ScriptedAgent` that follows the script.
+/// Scripted agents in place of those of the agents' plugins, as a plugin of the agent side: every
+/// agent, of either kind, is a `ScriptedAgent` that follows the script.
 #[derive(Debug, Clone)]
 pub struct ScriptedAgents(pub Script);
 
@@ -68,9 +68,9 @@ impl Plugin for ScriptedAgents {
     }
 }
 
-/// The service `name` of a library, which brings the kind of agent `kind` of no facets and no
-/// defaults, its agents taking part in as many threads as `threads` says, their actor built by
-/// `factory`.
+/// The service `name` of a plugin of the agent side, which brings the kind of agent `kind` of no
+/// facets and no defaults, its agents taking part in as many threads as `threads` says, their actor
+/// built by `factory`.
 pub(crate) fn agent_kind(
     name: &'static str,
     kind: PersonalityKind,

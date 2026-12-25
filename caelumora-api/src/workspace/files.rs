@@ -1,4 +1,4 @@
-//! The files of a workspace as a library is handed them (issue 251): the handle to them
+//! The files of a workspace as a plugin of the agent side is handed them: the handle to them
 //! (`WorkspaceFiles`), its reading part (`WorkspaceFilesReader`), the paths inside a workspace
 //! (`WorkspacePath`) and what a directory lists (`FileEntry`); how they are served is the storages'
 //! (`caelumora_workspaces::storage`).

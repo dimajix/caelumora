@@ -71,8 +71,8 @@ use std::path::PathBuf;
 use std::sync::{Arc, Weak};
 
 /// What builds the `Kernel`: the kernel's services and managers, made first, their backends
-/// collected from the plugins of the platform, and what the plugins of the platform and the
-/// libraries bring to the extension points the kernel collects. `build` makes the kernel of it,
+/// collected from the plugins of the platform, and what the plugins of the platform and of the
+/// agent side bring to the extension points the kernel collects. `build` makes the kernel of it,
 /// with what goes with what the plugins brought: the lifecycle of channels with their dependents
 /// and the kinds held in scopes, the kernel's before the plugins'.
 pub struct KernelBuilder {
@@ -131,13 +131,12 @@ pub struct KernelBuilder {
     scope_holders: Arc<dyn ScopeHolders>,
     /// The services offered to the component kinds that use them, to the views and to the routes.
     services: Registrations<TypeKey, ErasedArc>,
-    /// What the plugins and the kernel bind to an agent's work (issue 516).
+    /// What the plugins and the kernel bind to an agent's work.
     extensions: Extensions,
-    /// The texts given to models, the kernel's and those the plugins and the libraries bring; a
-    /// service once the kernel is built.
+    /// The texts given to models, the kernel's and those the plugins of the platform and of the
+    /// agent side bring; a service once the kernel is built.
     prompts: PromptCatalogue,
-    /// The variants of the texts the configuration names, read once every plugin and library added
-    /// its texts.
+    /// The variants of the texts the configuration names, read once every plugin added its texts.
     prompt_variants: BTreeMap<String, PathBuf>,
     /// The sections of the seed files the plugins of the platform bring, by their names.
     seed_sections: BTreeMap<String, Arc<dyn SeedSection>>,
@@ -169,14 +168,14 @@ impl KernelBuilder {
     /// replace built-in defaults of facets of which an agent has one (`component_defaults`), what
     /// the system restricts of tool calls (`approvals`) and what a message may carry
     /// (`attachments`). The component kinds agents and sessions are built from are the kernel's own
-    /// (`session::register_all`); a plugin of the platform or a library brings its own
+    /// (`session::register_all`); a plugin of the platform or of the agent side brings its own
     /// (`ComponentFactories`), as it brings its texts (`NamespaceTexts`) and its services
     /// (`Services`), which the kernel offers beside its own to the views, the routes and every kind
-    /// that is not a library's, and a library's to the libraries' kinds; a library brings its kinds
-    /// of agent (`AgentKind`); a plugin of the platform brings what it binds to an agent's work
-    /// (`WorkExtensions`), bound beside the kernel's own extensions, the kinds that lie in scopes
-    /// (`dyn HeldKind`), which go with their holders after the kernel's, the sections of the seed
-    /// files they seed (`dyn SeedSection`), and the dependents of channels
+    /// that is not of the agent side, and those of the agent side to its kinds; a plugin of the
+    /// agent side brings its kinds of agent (`AgentKind`); a plugin of the platform brings what it
+    /// binds to an agent's work (`WorkExtensions`), bound beside the kernel's own extensions, the
+    /// kinds that lie in scopes (`dyn HeldKind`), which go with their holders after the kernel's,
+    /// the sections of the seed files they seed (`dyn SeedSection`), and the dependents of channels
     /// (`dyn Dependent<Channel>`), which the lifecycle of channels purges after the kernel's own; a
     /// test adds stand-ins, such as a model of its own (`register_test_kinds`). Their
     /// configurations are built by the `ComponentBuilder`, over the registry once the kernel is
@@ -264,7 +263,7 @@ impl KernelBuilder {
                 services.insert(service.key(), service.clone(), registrar)?;
             }
         }
-        // The kernel's texts and kinds, then what the plugins of the microkernel and the libraries
+        // The kernel's texts and kinds, then what the plugins of the platform and of the agent side
         // bring, before a test adds its own.
         let mut prompts = PromptCatalogue::new();
         prompts.add(KERNEL, KERNEL_PROMPTS)?;
@@ -380,7 +379,7 @@ impl KernelBuilder {
     /// routes (`Services`).
     ///
     /// # Errors
-    /// `RegisteredTwice` if a plugin or a library offers a service of its type already: none
+    /// `RegisteredTwice` if a plugin of either trust offers a service of its type already: none
     /// replaces it.
     fn provide<T: ?Sized + Send + Sync + 'static>(
         &mut self,
@@ -467,26 +466,30 @@ impl KernelBuilder {
         kernels.chain(self.plugin_held_kinds.iter().map(Arc::clone)).collect()
     }
 
-    /// Refuses what a library registered that reaches what is the kernel's (issue 516): a kind or a
-    /// single of a facet the kernel builds in its own name - for a channel (`ChannelLoop`) or for
-    /// the commands of a session (`CommandExecutor`) -, or a kind that uses a service that is
-    /// neither a library's nor the texts: a library is trusted for its honesty alone, and its
-    /// components reach nothing of the kernel but through the interface they are given. Functions
-    /// are no such facet, as long as their kind needs no other component: a function reaches
-    /// nothing but the arguments of its calls, so a library's is among the commands as among an
-    /// agent's tools (`CommandExecutor::LIBRARY_FACETS`, issue 645).
+    /// Requires that what the plugins of the agent side registered keeps apart from the kernel:
+    /// such a plugin is trusted for its honesty alone, and its components reach nothing of the
+    /// kernel but through the interface they are given. Refused are a kind or a single of a facet
+    /// the kernel builds in its own name, for a channel (`ChannelLoop`) or for the commands of a
+    /// session (`CommandExecutor`), and a kind that uses a service that is neither the agent side's
+    /// nor the texts. Functions are no such facet, as long as their kind needs no other component:
+    /// a function reaches nothing but the arguments of its calls, so one of the agent side is among
+    /// the commands as among an agent's tools (`CommandExecutor::AGENT_SIDE_FACETS`).
     ///
     /// # Errors
-    /// As `ComponentRegistry::keeps_libraries_to_their_side`.
-    fn libraries_keep_to_their_side(&self) -> Result<()> {
+    /// As `ComponentRegistry::require_agent_side_apart_from_the_kernel`.
+    fn require_agent_side_apart_from_the_kernel(&self) -> Result<()> {
         let channel = ChannelLoop::COMPONENT_FACETS.iter();
         let asked: Vec<TypeKey> = channel.chain(CommandExecutor::KERNEL_FACETS).copied().collect();
         let texts = TypeKey::of::<PromptCatalogue>();
-        let needless = CommandExecutor::LIBRARY_FACETS;
-        self.component_registry.keeps_libraries_to_their_side(&asked, needless, |service| {
-            service.id == texts.id
-                || self.services.registrar_of(service).is_some_and(Registrar::is_agent_side)
-        })
+        let needless = CommandExecutor::AGENT_SIDE_FACETS;
+        self.component_registry.require_agent_side_apart_from_the_kernel(
+            &asked,
+            needless,
+            |service| {
+                service.id == texts.id
+                    || self.services.registrar_of(service).is_some_and(Registrar::is_agent_side)
+            },
+        )
     }
 
     /// Requires that a plugin or the kernel binds every extension a component kind declares: a kind
@@ -547,7 +550,7 @@ impl KernelBuilder {
     ///   runtime runs (`ProcessReaper::new`).
     pub fn build(mut self) -> Result<Arc<Kernel>> {
         self.require_extensions_bound()?;
-        self.libraries_keep_to_their_side()?;
+        self.require_agent_side_apart_from_the_kernel()?;
         self.component_registry.set_defaults(&self.component_defaults)?;
         let prompts = self.complete_prompts()?;
         let states = Arc::new(States(self.persistence.state_store()));
@@ -656,7 +659,7 @@ mod tests {
     use crate::session::moderator::{Moderator, ResponderPolicy};
     use crate::testing::{agent_kind, kernel_of, TestKernel};
     use caelumora_api::actor::{agent_factory, Threads};
-    use caelumora_api::component::{ComponentFacets, ComponentKind, LibraryComponents};
+    use caelumora_api::component::{ComponentFacets, ComponentKind, ComponentRegistration};
     use caelumora_api::function::FunctionProvider;
     use caelumora_api::model::LanguageModelClient;
     use caelumora_domain::agent::PersonalityKind;
@@ -684,21 +687,25 @@ mod tests {
         }
     }
 
-    /// A component kind of a library keeps to the agent side: the kernel is not built where one,
-    /// registered either way, provides a facet the kernel builds in its own name, also one the
-    /// kernel's kinds need, or uses a service of the kernel but the texts, nor where a library
-    /// declares a single of the kernel's. The same kind, registered by the kernel or a plugin, may;
-    /// and a library's own service is the libraries' kinds' to use.
+    /// A component kind of a plugin of the agent side keeps to the agent side: the kernel is not
+    /// built where one, registered either way, provides a facet the kernel builds in its own name,
+    /// also one the kernel's kinds need, or uses a service of the kernel but the texts, nor where a
+    /// plugin of the agent side declares a single of the kernel's. The same kind, registered by the
+    /// kernel or a plugin of the platform, may; and the agent side's own service is its kinds' to
+    /// use.
     #[test]
-    fn the_kernel_is_not_built_where_a_library_reaches_what_is_the_kernel_s() {
-        /// A service a library offers its own kinds.
+    fn the_kernel_is_not_built_where_the_agent_side_reaches_what_is_the_kernel_s() {
+        /// A service a plugin of the agent side offers its own kinds.
         #[derive(Debug)]
         struct OwnService;
-        /// The kinds a library registers, beside its own service.
+        /// The kinds a plugin of the agent side registers, beside its own service.
         #[derive(Clone, Copy)]
-        struct Brings(fn(&mut LibraryComponents<'_>) -> Result<(), RegisteredTwice>);
+        struct Brings(fn(&mut ComponentRegistration<'_>) -> Result<(), RegisteredTwice>);
         impl ComponentFactories for Brings {
-            fn register(&self, kinds: &mut LibraryComponents<'_>) -> Result<(), RegisteredTwice> {
+            fn register(
+                &self,
+                kinds: &mut ComponentRegistration<'_>,
+            ) -> Result<(), RegisteredTwice> {
                 (self.0)(kinds)
             }
         }
@@ -715,7 +722,7 @@ mod tests {
         }
         /// Registers the kind "brought", as `declare` declares it.
         fn brought(
-            components: &mut LibraryComponents<'_>,
+            components: &mut ComponentRegistration<'_>,
             declare: fn(ComponentKind) -> ComponentKind,
         ) -> Result<(), RegisteredTwice> {
             components.register(declare(ComponentKind::new("brought")), |_, _| {
@@ -723,7 +730,7 @@ mod tests {
             })
         }
         let built = |brings: Brings| {
-            TestKernel { libraries: vec![Arc::new(brings)], ..Default::default() }
+            TestKernel { agent_side: vec![Arc::new(brings)], ..Default::default() }
                 .try_build()
                 .map(drop)
         };
@@ -792,9 +799,9 @@ mod tests {
         .expect("the kernel's own kinds may");
     }
 
-    /// A library offers no service in place of one of the kernel's.
+    /// A plugin of the agent side offers no service in place of one of the kernel's.
     #[test]
-    fn the_kernel_is_not_built_where_a_library_offers_a_service_of_the_kernel_s() {
+    fn the_kernel_is_not_built_where_the_agent_side_offers_a_service_of_the_kernel_s() {
         /// Offers an access policy of its own, in place of the kernel's.
         struct Replaces;
         impl caelumora_microkernel::Plugin for Replaces {
@@ -807,7 +814,7 @@ mod tests {
                 builder.service(ServiceDecl::given("replaces").offers(offered, Reach::AGENT_SIDE))
             }
         }
-        let refused = TestKernel { libraries: vec![Arc::new(Replaces)], ..Default::default() }
+        let refused = TestKernel { agent_side: vec![Arc::new(Replaces)], ..Default::default() }
             .try_build()
             .map(drop)
             .expect_err("the kernel's policy stays");
@@ -821,19 +828,22 @@ mod tests {
     }
 
     /// A component kind registered under a name that is taken, and a single declared again, keep
-    /// the kernel from being built, naming who made both: a plugin and a library, the kernel and a
-    /// test alike.
+    /// the kernel from being built, naming who made both: a plugin of the platform and one of the
+    /// agent side, the kernel and a test alike.
     #[test]
     fn the_kernel_is_not_built_where_a_kind_or_a_single_is_registered_twice() {
         trait Twice: Send + Sync {}
         /// What a plugin of the microkernel registers of component kinds.
-        type Registers = fn(&mut LibraryComponents<'_>) -> Result<(), RegisteredTwice>;
+        type Registers = fn(&mut ComponentRegistration<'_>) -> Result<(), RegisteredTwice>;
         /// Brings the kinds `Registers` registers, of the service of its name, reaching as far as
         /// its side.
         #[derive(Clone, Copy)]
         struct Brings(&'static str, Reach, Registers);
         impl ComponentFactories for Brings {
-            fn register(&self, kinds: &mut LibraryComponents<'_>) -> Result<(), RegisteredTwice> {
+            fn register(
+                &self,
+                kinds: &mut ComponentRegistration<'_>,
+            ) -> Result<(), RegisteredTwice> {
                 (self.2)(kinds)
             }
         }
@@ -854,7 +864,7 @@ mod tests {
         let built = |again: Registers| {
             TestKernel {
                 platform: vec![Arc::new(registers) as _],
-                libraries: vec![Arc::new(Brings("again", Reach::AGENT_SIDE, again))],
+                agent_side: vec![Arc::new(Brings("again", Reach::AGENT_SIDE, again))],
                 ..Default::default()
             }
             .try_build()
@@ -894,8 +904,8 @@ mod tests {
     }
 
     /// A service of a type offered already, and a kind of agent registered already, are refused,
-    /// naming the plugin or the library that offered or registered it again; a kind of agent a
-    /// plugin of the platform brings is refused, naming its service.
+    /// naming the plugin of the platform or of the agent side that offered or registered it again;
+    /// a kind of agent a plugin of the platform brings is refused, naming its service.
     #[test]
     fn a_service_or_a_kind_of_agent_registered_again_is_refused() {
         /// A service of a plugin.
@@ -923,7 +933,7 @@ mod tests {
             "{refused:#}"
         );
 
-        /// Brings the kind of agent `Internal`, as the library of its name.
+        /// Brings the kind of agent `Internal`, as the plugin of the agent side of its name.
         struct Kind(&'static str);
         impl caelumora_microkernel::Plugin for Kind {
             fn name(&self) -> &'static str {
@@ -935,8 +945,8 @@ mod tests {
                 builder.service(agent_kind(self.0, kind, Threads::Several, factory))
             }
         }
-        let libraries = vec![Arc::new(Kind("first")) as _, Arc::new(Kind("second")) as _];
-        let refused = TestKernel { libraries, ..Default::default() }
+        let agent_side = vec![Arc::new(Kind("first")) as _, Arc::new(Kind("second")) as _];
+        let refused = TestKernel { agent_side, ..Default::default() }
             .try_build()
             .map(drop)
             .expect_err("registered twice");
@@ -960,11 +970,11 @@ mod tests {
     }
 
     /// What the platform alone brings is refused of the agent side at each extension point that
-    /// collects it, naming the library's service and the collector.
+    /// collects it, naming the service of the plugin and the collector.
     #[test]
     fn the_agent_side_provides_nothing_the_platform_alone_brings() {
         type Declares = fn(ServiceDecl) -> ServiceDecl;
-        /// A library whose one service declares what `Declares` adds.
+        /// A plugin of the agent side whose one service declares what `Declares` adds.
         struct Intruder(Declares);
         impl caelumora_microkernel::Plugin for Intruder {
             fn name(&self) -> &'static str {
@@ -989,8 +999,8 @@ mod tests {
             }),
         ];
         for (interface, collector, declares) in points {
-            let libraries = vec![Arc::new(Intruder(declares)) as _];
-            let refused = TestKernel { libraries, ..Default::default() }
+            let agent_side = vec![Arc::new(Intruder(declares)) as _];
+            let refused = TestKernel { agent_side, ..Default::default() }
                 .try_build()
                 .map(drop)
                 .expect_err("the platform's alone");

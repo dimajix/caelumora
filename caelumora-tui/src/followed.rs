@@ -2293,7 +2293,7 @@ mod tests {
     #[tokio::test]
     async fn catching_up_keeps_the_answers_known_and_learns_of_the_others() {
         let kernel = TestKernel {
-            libraries: vec![Arc::new(ScriptedAgents(Script::Hangs))],
+            agent_side: vec![Arc::new(ScriptedAgents(Script::Hangs))],
             ..Default::default()
         }
         .build();

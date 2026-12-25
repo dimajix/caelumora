@@ -203,10 +203,10 @@ pub struct LoggingConfig {
 }
 
 /// The configuration of a binary. Every section may be left out and then takes its default. The
-/// sections of the plugins lie under `plugins`, those of the libraries under `libraries`; one that
-/// none claims is an error when the microkernel is built, rather than ignored, so that a misspelt
-/// section doesn't silently fall back to its default. A key it does not know is an error when it is
-/// read, at the top as within a section.
+/// sections of the plugins lie under `plugins`, those of the plugins of the agent side under
+/// `libraries`; one that none claims is an error when the microkernel is built, rather than
+/// ignored, so that a misspelt section doesn't silently fall back to its default. A key it does not
+/// know is an error when it is read, at the top as within a section.
 #[derive(Debug, Deserialize, Clone)]
 #[serde(default, deny_unknown_fields)]
 pub struct AppConfig {
@@ -262,8 +262,8 @@ pub struct AppConfig {
     /// The sections of the plugins, by name, as they were written: each
     /// read by the plugin that claims it (issue 323).
     pub plugins: BTreeMap<String, Value>,
-    /// The sections of the libraries, by name, as they were written: each
-    /// read by the library that claims it (issue 516).
+    /// The sections of the plugins of the agent side, by name, as they were written: each read by
+    /// the plugin that claims it.
     pub libraries: BTreeMap<String, Value>,
 }
 
@@ -595,7 +595,8 @@ persistence:
         }
         let message = AppConfig::from_yaml("secret:\n  providers: []\n").expect_err("no section");
         assert!(message.to_string().contains("unknown field"), "at the top too: {message}");
-        // A section of a plugin or a library is theirs, refused by the microkernel unless claimed.
+        // A section of a plugin of either trust is its own, refused by the microkernel unless
+        // claimed.
         let config =
             AppConfig::from_yaml("plugins:\n  secret: {}\nlibraries:\n  vault: {}\n").unwrap();
         assert_eq!(config.plugins.get("secret"), Some(&serde_json::json!({})));

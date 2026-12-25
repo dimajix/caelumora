@@ -59,21 +59,22 @@ levels, cut by Cargo features (issue
 with their kind is the crate's part of the API (`api`: the faces, and the errors of their own),
 their manager and, where they have them, views and routes are the kernel's - a plugin (`kernel`, and
 `server` for the routes: `SkillsPlugin`, `ArtifactsPlugin`, `MemoryPlugin`, `NotesPlugin`), which
-binds the faces -, and their components a library's (`library`: `SkillsLibrary`, `ArtifactsLibrary`,
-`MemoryLibrary`, `NotesLibrary`). `caelumora-subagents` is a plugin whole: its operations are
-commands of the session, which an agent's model reaches through `session_operations` (issue 690).
-Each side builds without the other - the plugin without the agents (`kernel` alone), the library
-without the plugin (`library` alone), the entity and the wire types without either -, which the
-pre-commit hook checks. A program lists both; the library alone keeps the kernel from being built,
-as no plugin binds what its component reaches.
+binds the faces -, and their components are those of a plugin of the agent side (`library`:
+`SkillsAgentPlugin`, `ArtifactsAgentPlugin`, `MemoryAgentPlugin`, `NotesAgentPlugin`).
+`caelumora-subagents` is a plugin whole: its operations are commands of the session, which an
+agent's model reaches through `session_operations` (issue 690). Each side builds without the other -
+the plugin without the agents (`kernel` alone), the library without the plugin (`library` alone),
+the entity and the wire types without either -, which the pre-commit hook checks. A program lists
+both; the library alone keeps the kernel from being built, as no plugin binds what its component
+reaches.
 
-A test builds the kernel with `testing::TestKernel`, naming the plugins, those of the microkernel
-(`platform`) and the libraries it needs (issue 375). A test of the agents' logic names the agents'
-libraries (`caelumora_agent_internal::testing::InternalAgents`, or `AgentBodyLibrary` with
-`ExternalAgentLibrary`); the kernel's own tests name scripted agents (`testing::ScriptedAgents`, a
-library, issue 370) where an agent takes part, so that they test what the kernel does with an agent,
-not what an agent does. A backend's factory is registered in the backends of the service it serves
-(`Backends<dyn WorkspaceStorage>`, say) with the struct of its parameters, which implements
+A test builds the kernel with `testing::TestKernel`, naming the plugins, those of the platform
+(`platform`) and those of the agent side (`agent_side`) it needs. A test of the agents' logic names
+the agents' libraries (`caelumora_agent_internal::testing::InternalAgents`, or `AgentBodyPlugin`
+with `ExternalAgentPlugin`); the kernel's own tests name scripted agents (`testing::ScriptedAgents`,
+a library, issue 370) where an agent takes part, so that they test what the kernel does with an
+agent, not what an agent does. A backend's factory is registered in the backends of the service it
+serves (`Backends<dyn WorkspaceStorage>`, say) with the struct of its parameters, which implements
 `Params` - `NoParams` for a type that takes none -, is given them read and checked, one it does not
 take refused before it is called, and asks the services it is given - the policies, the
 `SecretManager`, the store of the users - with `service_of`. A plugin's service
@@ -87,7 +88,7 @@ take refused before it is called, and asks the services it is given - the polici
     (`Views::service`) and its routes take when they are built - a service of a type offered
     already, by whomever, is refused, not replaced; what an agent's work does with its kind it binds
     to the views of that work (`WorkExtensions`, below);
-*   offers its component kinds (`ComponentFactories`), registered through a `LibraryComponents`;
+*   offers its component kinds (`ComponentFactories`), registered through a `ComponentRegistration`;
 *   offers its texts for the prompt catalogue (`NamespaceTexts`), under a namespace of their own,
     from a file compiled in, as `subagents` those of its `src/prompts.yaml`, and so does a library
     (issue 57). The agents' `agent_body` come from `caelumora-agent-body/src/prompts.yaml` and
@@ -185,7 +186,7 @@ give none, being operations of the session. A backend of the stores runs the sto
 tests (`caelumora_store::suite`, feature `test-support`). A plugin's tests use the world of the
 security suite, `caelumora_kernel::testing`, as a dev-dependency with the feature `test-support`:
 the kernel with the recording ownership policy and three users. That world runs no agent unless a
-library brings them (`World::with(platform, libraries, …)`).
+library brings them (`World::with(platform, agent_side, …)`).
 
 ## What a library is
 
@@ -198,30 +199,30 @@ agent's facets - `caelumora-tool-mcp` (issue 325), `caelumora-tool-openapi` (iss
 464), `caelumora-tool-image` (issue 525), `caelumora-tool-attachment` (issue 533),
 `caelumora-tool-web` (issue 544), or functions for an agent's tools and a person's commands alike -
 `caelumora-functions` (issue 645) -, and the library sides of `caelumora-skills`,
-`caelumora-artifacts`, `caelumora-memory` and `caelumora-notes` (`SkillsLibrary`,
-`ArtifactsLibrary`, `MemoryLibrary`, `NotesLibrary`). It is linked into the program as a plugin is,
-but trusted for its honesty alone: the kernel enforces access to its resources in the name of the
-library's actors, and what the library states - the labels and content of what it writes, the bounds
-it checks on its side, an agent's transcript - is its word, and it is reviewed as kernel code is
-(see [SECURITY.md](SECURITY.md#where-permission-checks-go)). It is designed as if it ran in a
-process of its own and reached the kernel through the API alone; what the API offers a library has
-to pass the test "would this work across a process boundary?" (see
+`caelumora-artifacts`, `caelumora-memory` and `caelumora-notes` (`SkillsAgentPlugin`,
+`ArtifactsAgentPlugin`, `MemoryAgentPlugin`, `NotesAgentPlugin`). It is linked into the program as a
+plugin is, but trusted for its honesty alone: the kernel enforces access to its resources in the
+name of the library's actors, and what the library states - the labels and content of what it
+writes, the bounds it checks on its side, an agent's transcript - is its word, and it is reviewed as
+kernel code is (see [SECURITY.md](SECURITY.md#where-permission-checks-go)). It is designed as if it
+ran in a process of its own and reached the kernel through the API alone; what the API offers a
+library has to pass the test "would this work across a process boundary?" (see
 [ARCHITECTURE.md](ARCHITECTURE.md#principles)). A library links the kernel's API (`caelumora-api`),
 the domain, the microkernel and other libraries, never the kernel, `caelumora-security` or
 `caelumora-store`: they are dev-dependencies of its tests alone, which build the kernel's world -
 for the agents' crates their `testing` too, under `test-support` -, which
 `scripts/check-library-deps.sh` checks, run by the pre-commit hook. It is a plugin of the
-microkernel of the agent side (`Plugin`, `Trust::AgentSide`): the programs list it in `libraries()`,
-the agents' libraries first, after the plugins of the platform
+microkernel of the agent side (`Plugin`, `Trust::AgentSide`): the programs list it in
+`agent_side()`, the agents' libraries first, after the plugins of the platform
 (`MicrokernelBuilder::with_agent_side`). A library may be built with what only the program knows:
-`ProgramLibrary` of `caelumora-agent-body` with the file the program logs to, which a program lists
+`ProgramPlugin` of `caelumora-agent-body` with the file the program logs to, which a program lists
 only where it logs to a file (see [AGENT-TURN.md](AGENT-TURN.md#the-programs-log)). A service of the
 agent side reaches no interface of the platform's services, and what it provides reaches the agent
 side alone (`Reach::AGENT_SIDE`), but for the collector of an extension point that admits the agent
 side: the service `kernel`, for what follows. Nothing of the kernel is handed to it: no store, no
 policy, no secret, no controller. A library registers its services under names of its own: one named
-after it (`agent_internal`), or `<name>_library` in a crate that is also a plugin of the platform of
-that name (`skills_library`). A service provides one value of each interface, so that a library with
+after it (`agent_internal`), or `<name>_agent` in a crate that is also a plugin of the platform of
+that name (`skills_agent`). A service provides one value of each interface, so that a library with
 two kinds of agent registers a service for each (`ScriptedAgents` of the kernel's `testing`). What
 they provide:
 
@@ -231,7 +232,7 @@ they provide:
     (`agent_factory`) -, which facets their components are asked for and on which defaults they are
     built, and in how many threads of a channel they take part (`Threads`). Kinds of agent are the
     agent side's: the kernel collects them of the libraries alone. Each kind's library brings its
-    kind (`InternalAgentLibrary`, `ExternalAgentLibrary`); a program without them runs no agent. A
+    kind (`InternalAgentPlugin`, `ExternalAgentPlugin`); a program without them runs no agent. A
     kind brought again is refused, not replaced;
 *   its texts (`NamespaceTexts`), under a namespace of its own, as a plugin of the platform brings
     its - and nothing else of the catalogue: its variants are the configuration's;
@@ -312,7 +313,7 @@ A component kind in a crate of its own uses the kernel through what a component 
 too, and nothing else - there is no prelude that re-exports at large, so that it shows which types a
 plugin or a library depends on:
 
-*   **To register it:** `LibraryComponents::register` or `register_async` for a library's kind
+*   **To register it:** `ComponentRegistration::register` or `register_async` for a library's kind
     (`ComponentRegistry::register` for a plugin's), `ComponentKind` with the parameters it takes
     (`params`, a struct that implements `Params`, or `extracts` where it names a remote side), the
     facets it `provides`, those of others it `needs`, the services it `uses` and the extensions it

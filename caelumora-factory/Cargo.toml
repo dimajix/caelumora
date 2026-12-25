@@ -8,8 +8,8 @@ license.workspace = true
 # parameters read, the services found by their type, the components declared, registered and built
 # as a graph, what making fails with. It depends on no crate of Caelumora.
 [dependencies]
-# What a registration of a library is refused with
-# (`ComponentRegistry::keeps_libraries_to_their_side`).
+# What a registration of a plugin of the agent side is refused with
+# (`ComponentRegistry::require_agent_side_apart_from_the_kernel`).
 anyhow.workspace = true
 async-trait.workspace = true
 caelumora-commons.workspace = true

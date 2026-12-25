@@ -11,7 +11,7 @@ use crate::{
     decision_model, image_model, language_model, DecisionModelBackend, ImageModelBackend,
     LanguageModelBackend,
 };
-use caelumora_api::component::LibraryComponents;
+use caelumora_api::component::ComponentRegistration;
 use caelumora_api::error::RegisteredTwice;
 use caelumora_domain::config::{AppConfig, BackendConfig};
 use caelumora_factory::component::Services;
@@ -61,7 +61,7 @@ struct ModelConfig {
 /// | `model` | `Policies`, `SecretManager` | `dyn ComponentFactories`, `Services` |
 ///
 /// It provides its kinds and, as `Services`, their `ModelManager`, which the kernel offers every
-/// kind that is not a library's, the views and the routes.
+/// kind that is not of the agent side, the views and the routes.
 ///
 /// A backend of a model may ask for the policies and the secrets. The plugin claims its section
 /// (`plugins.model`); left out, it offers no model.
@@ -135,7 +135,7 @@ fn named<T: ?Sized + 'static>(
 struct ModelKinds;
 
 impl ComponentFactories for ModelKinds {
-    fn register(&self, kinds: &mut LibraryComponents<'_>) -> Result<(), RegisteredTwice> {
+    fn register(&self, kinds: &mut ComponentRegistration<'_>) -> Result<(), RegisteredTwice> {
         language_model::register_all(kinds)?;
         image_model::register_all(kinds)?;
         decision_model::register_all(kinds)

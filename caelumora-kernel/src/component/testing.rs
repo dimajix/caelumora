@@ -1,5 +1,5 @@
-//! What tests share to build components (`built`): for the tests of a kind that a library or a
-//! plugin registers, a component of it built through a kernel.
+//! What tests share to build components (`built`): for the tests of a kind that a plugin of the
+//! agent side or of the platform registers, a component of it built through a kernel.
 //!
 //! It offers the factory's facets, kinds and descriptors (`caelumora_factory::component::testing`)
 //! beside, and the builders of the service `components` (`caelumora_components::testing`).
@@ -15,9 +15,9 @@ use caelumora_domain::type_map::TypeKey;
 use caelumora_security::SecurityContext;
 use std::sync::Arc;
 
-/// The facet `T` of `component` (`descriptor`), built alone by the registry of `kernel` in
-/// nobody's name, as the owner of a container that asks for `T` builds it - for a test of a kind
-/// that a library or a plugin registers.
+/// The facet `T` of `component` (`descriptor`), built alone by the registry of `kernel` in nobody's
+/// name, as the owner of a container that asks for `T` builds it - for a test of a kind that a
+/// plugin of the agent side or of the platform registers.
 ///
 /// # Errors
 /// What building it reports.

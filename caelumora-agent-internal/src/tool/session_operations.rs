@@ -17,7 +17,7 @@ use caelumora_agent_body::situation::Situation;
 use caelumora_api::cache::ExpiringCache;
 use caelumora_api::command::CommandError;
 use caelumora_api::component::{
-    ComponentFacets, ComponentKind, FactoryError, FactoryResult, LibraryComponents, Params,
+    ComponentFacets, ComponentKind, ComponentRegistration, FactoryError, FactoryResult, Params,
 };
 use caelumora_api::error::RegisteredTwice;
 use caelumora_api::operation::{tool_text, Operation};
@@ -155,8 +155,8 @@ impl Tool for SessionOperationTool {
 ///
 /// # Errors
 /// `RegisteredTwice` if what it registers is registered already.
-pub(super) fn register(registry: &mut LibraryComponents<'_>) -> Result<(), RegisteredTwice> {
-    registry.register_async(
+pub(super) fn register(kinds: &mut ComponentRegistration<'_>) -> Result<(), RegisteredTwice> {
+    kinds.register_async(
         writing_for_the_model(
             ComponentKind::new(SESSION_OPERATIONS_KIND)
                 .params::<SessionOperationsParams>()

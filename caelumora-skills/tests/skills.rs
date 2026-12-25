@@ -20,7 +20,7 @@ use caelumora_agent_internal::turn::TurnUnderWay;
 use caelumora_api::error::RegisteredTwice;
 use caelumora_api::reader::ViewError;
 use caelumora_compaction::component::COMPACTION_KIND;
-use caelumora_compaction::library::CompactionLibrary;
+use caelumora_compaction::plugin::CompactionPlugin;
 use caelumora_compaction::KnowledgeRestorer;
 use caelumora_domain::actor::{ActorEvent, ActorId};
 use caelumora_domain::agent::{AgentChannelState, AgentId, Personality};
@@ -58,12 +58,12 @@ use caelumora_kernel::session::SessionLoop;
 use caelumora_kernel::testing::{approval_put, asked_for, call_answered, TestKernel, World, STAFF};
 use caelumora_microkernel::Plugin;
 use caelumora_security::SecurityContext;
+use caelumora_skills::agent_plugin::SkillsAgentPlugin;
 use caelumora_skills::component::{
     CREATE_SKILL_TOOL_NAME, LIST_SKILLS_TOOL_NAME, LOAD_SKILL_TOOL_NAME, SKILLS_KIND,
     SKILL_SHORT_FORM, UPDATE_SKILL_TOOL_NAME,
 };
 use caelumora_skills::extension::{SkillError, SkillReader, SkillWriter};
-use caelumora_skills::library::SkillsLibrary;
 use caelumora_skills::manager::SkillManager;
 use caelumora_skills::plugin::SkillsPlugin;
 use caelumora_skills::skill::{self, Skill, SkillBody};
@@ -80,17 +80,18 @@ fn platform() -> Vec<Arc<dyn caelumora_microkernel::Plugin>> {
     vec![Arc::new(SkillsPlugin)]
 }
 
-/// The world with skills, beside `libraries` and the component kinds `register` adds.
+/// The world with skills, beside the plugins of the agent side `agent_side` and the component kinds
+/// `register` adds.
 async fn world_of(
-    libraries: Vec<Arc<dyn Plugin>>,
+    agent_side: Vec<Arc<dyn Plugin>>,
     register: impl FnOnce(&mut ComponentRegistry) -> Result<(), RegisteredTwice> + Send + 'static,
 ) -> World {
-    World::configured(platform(), libraries, register, |_| {}).await
+    World::configured(platform(), agent_side, register, |_| {}).await
 }
 
 /// The world with skills.
 async fn world() -> World {
-    world_of(vec![Arc::new(InternalAgents), Arc::new(SkillsLibrary)], |_| Ok(())).await
+    world_of(vec![Arc::new(InternalAgents), Arc::new(SkillsAgentPlugin)], |_| Ok(())).await
 }
 
 /// The one writer of skills of `world`.
@@ -586,7 +587,7 @@ async fn a_compaction_gives_again_the_skills_given_in_the_part_it_replaces_that_
         measured(60, "skill release-notes"),
     ];
     let world = world_of(
-        vec![Arc::new(InternalAgents), Arc::new(SkillsLibrary), Arc::new(CompactionLibrary)],
+        vec![Arc::new(InternalAgents), Arc::new(SkillsAgentPlugin), Arc::new(CompactionPlugin)],
         |registry| register_scripted(registry, "scripted", script),
     )
     .await;
@@ -850,7 +851,7 @@ async fn the_skills_of_a_seed_are_the_systems_and_seeded_once() {
 /// channel; and how bob's stream shows him what comes of his commands.
 async fn with_a_skilled_agent() -> (World, Arc<SessionLoop>, Arc<ChannelLoop>, AgentId, ChannelWatch)
 {
-    let world = world_of(vec![Arc::new(InternalAgents), Arc::new(SkillsLibrary)], |registry| {
+    let world = world_of(vec![Arc::new(InternalAgents), Arc::new(SkillsAgentPlugin)], |registry| {
         register_scripted(registry, "silent", vec![Message::new(Classification::PUBLIC)])
     })
     .await;
@@ -1020,7 +1021,7 @@ async fn with_a_writing_agent(
         classification: Classification::general(Confidentiality::Internal),
         ..make_message(MessageId::new())
     };
-    let world = world_of(vec![Arc::new(InternalAgents), Arc::new(SkillsLibrary)], |registry| {
+    let world = world_of(vec![Arc::new(InternalAgents), Arc::new(SkillsAgentPlugin)], |registry| {
         register_scripted(registry, "writing", vec![call])
     })
     .await;
@@ -1367,18 +1368,19 @@ async fn a_skill_is_reclassified_only_by_whom_reaches_it_and_is_cleared_for_the_
     assert_eq!(stored.classification, Classification::default(), "unchanged");
 }
 
-/// Issue 516: the library brings the component, the plugin what it reaches skills by - the library
-/// alone keeps the kernel from being built, as no plugin binds the reader of skills.
+/// The plugin of the agent side brings the component, the plugin of the platform what it reaches
+/// skills by: the plugin of the agent side alone keeps the kernel from being built, as no plugin
+/// binds the reader of skills.
 #[test]
-fn the_library_needs_the_plugin() {
-    let alone = TestKernel { libraries: vec![Arc::new(SkillsLibrary)], ..Default::default() }
+fn the_plugin_of_the_agent_side_needs_the_platforms() {
+    let alone = TestKernel { agent_side: vec![Arc::new(SkillsAgentPlugin)], ..Default::default() }
         .try_build()
         .expect_err("no plugin binds the reader");
     let message = format!("{alone:#}");
     assert!(message.contains("SkillReader, which no plugin binds"), "{message}");
     let both = TestKernel {
         platform: platform(),
-        libraries: vec![Arc::new(SkillsLibrary)],
+        agent_side: vec![Arc::new(SkillsAgentPlugin)],
         ..Default::default()
     };
     both.try_build().expect("both");

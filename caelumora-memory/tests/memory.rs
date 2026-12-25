@@ -1,7 +1,7 @@
-//! An agent's memory through the whole kernel (issue 518): the plugin and the library joined to the
-//! world of the security suite - the ownership policy, recording what it is asked, and alice, bob
-//! and carol (`caelumora_kernel::testing`). The tests of an action that acts in someone's name
-//! assert what it asks, as the suite does for the kernel's.
+//! An agent's memory through the whole kernel: both its plugins joined to the world of the security
+//! suite - the ownership policy, recording what it is asked, and alice, bob and carol
+//! (`caelumora_kernel::testing`). The tests of an action that acts in someone's name assert what it
+//! asks, as the suite does for the kernel's.
 #![expect(
     clippy::unwrap_used,
     clippy::expect_used,
@@ -27,9 +27,9 @@ use caelumora_domain::tool::ToolResultStatus;
 use caelumora_domain::turn::{StagedChange, StagedChanges};
 use caelumora_kernel::session::SessionLoop;
 use caelumora_kernel::testing::{approval_put, call_answered, participant_runtime_in, World};
+use caelumora_memory::agent_plugin::MemoryAgentPlugin;
 use caelumora_memory::component::AGENT_MEMORY_KIND;
 use caelumora_memory::extension::MemoryWriter;
-use caelumora_memory::library::MemoryLibrary;
 use caelumora_memory::memory::{AgentMemory, AgentMemoryId, Memory, MemoryChange, MemoryId};
 use caelumora_memory::plugin::MemoryPlugin;
 use std::sync::Arc;
@@ -47,7 +47,7 @@ async fn world_remembering(text: &str) -> World {
     };
     World::with(
         vec![Arc::new(MemoryPlugin)],
-        vec![Arc::new(InternalAgents), Arc::new(MemoryLibrary)],
+        vec![Arc::new(InternalAgents), Arc::new(MemoryAgentPlugin)],
         |registry| {
             register_scripted(registry, "remembering", vec![remember, answer])?;
             Ok(())

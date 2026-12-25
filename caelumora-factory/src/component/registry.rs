@@ -7,7 +7,7 @@
 use super::{
     async_factory, factory, ComponentConfig, ComponentContext, ComponentDescriptor, ComponentError,
     ComponentFacets, ComponentFactories, ComponentFactory, ComponentGraph, ComponentKind,
-    ComponentKinds, ComponentResult, Face, LibraryComponents, Services,
+    ComponentKinds, ComponentRegistration, ComponentResult, Face, Services,
 };
 use crate::error::RegisteredTwice;
 use crate::registration::{Registrar, Registrations};
@@ -23,7 +23,7 @@ use std::future::Future;
 use std::sync::Arc;
 
 /// A registered kind.
-struct Registration {
+struct RegisteredKind {
     /// The kind, as it was declared.
     kind: ComponentKind,
     factory: ComponentFactory,
@@ -52,7 +52,7 @@ struct DefaultRef {
 /// The component kinds a program builds components of, and the singles with their defaults: filled
 /// while the program is built, read once it is.
 pub struct ComponentRegistry {
-    kinds: Registrations<String, Registration>,
+    kinds: Registrations<String, RegisteredKind>,
     /// The facets of which there is exactly one per container, each with the kind that is built if
     /// no component of the container provides it - if there is one that makes sense.
     singles: Registrations<TypeKey, Option<String>>,
@@ -91,50 +91,47 @@ impl ComponentRegistry {
     /// The extensions the registered kinds declare they need (`ComponentKind::reads`, `writes`),
     /// each with the name of the kind.
     pub fn extensions_declared(&self) -> impl Iterator<Item = (&str, Face, TypeKey)> {
-        self.kinds.iter().flat_map(|(name, registration, _)| {
-            registration
-                .kind
-                .extensions()
-                .iter()
-                .map(move |(face, key)| (name.as_str(), *face, *key))
+        self.kinds.iter().flat_map(|(name, registered, _)| {
+            registered.kind.extensions().iter().map(move |(face, key)| (name.as_str(), *face, *key))
         })
     }
 
-    /// Refuses what a library registered (`LibraryComponents`, issue 516) and may not: a kind that
-    /// provides one of the facets the kernel builds in its own name, from the containers that ask
-    /// for `asked` - those facets and, of the kinds a library did not register that provide one,
-    /// what they need, on and on -, a kind that provides one of the facets `needless` and needs
-    /// another component - which would be built in the system's name with it -, a single of one of
-    /// the former a library declared, and a kind that uses a service `of_libraries` does not answer
-    /// for.
+    /// Requires that what the plugins of the agent side registered (`ComponentRegistration`) keeps
+    /// apart from the kernel: such a plugin is trusted for its honesty alone, so its components
+    /// may be built in no name but their container's and reach no service but those open to them.
+    /// Refused are a kind that provides a facet the kernel builds in its own name for the
+    /// containers that ask for `asked`, which are those facets and, on and on, what the kinds not
+    /// of the agent side that provide one need; a kind that provides one of the facets `needless`
+    /// and needs another component, which would be built in the system's name with it; a single
+    /// of one of the former that the agent side declared; and a kind that uses a service
+    /// `open_to_agent_side` does not admit.
     ///
     /// # Errors
     /// Naming the first such kind or single and what it provides, needs, declares or uses.
-    pub fn keeps_libraries_to_their_side(
+    pub fn require_agent_side_apart_from_the_kernel(
         &self,
         asked: &[TypeKey],
         needless: &[TypeKey],
-        of_libraries: impl Fn(&TypeKey) -> bool,
+        open_to_agent_side: impl Fn(&TypeKey) -> bool,
     ) -> anyhow::Result<()> {
         let kernel = self.built_for(asked);
         let of_kernel = |facet: &TypeKey| kernel.iter().any(|c| c.id == facet.id);
-        for (kind, registration, registrar) in
+        for (kind, registered, registrar) in
             self.kinds.iter().filter(|(_, _, registrar)| registrar.is_agent_side())
         {
-            if let Some(facet) = registration.kind.provided().iter().find(|f| of_kernel(f)) {
+            if let Some(facet) = registered.kind.provided().iter().find(|f| of_kernel(f)) {
                 anyhow::bail!(
                     "The component kind '{kind}' of {registrar} provides {}, which the kernel builds \
                      in its own name",
                     facet.name()
                 );
             }
-            let in_systems_name = registration
+            let in_systems_name = registered
                 .kind
                 .provided()
                 .iter()
                 .find(|provided| needless.iter().any(|facet| facet.id == provided.id));
-            if let (Some(facet), Some(needed)) =
-                (in_systems_name, registration.kind.needed().first())
+            if let (Some(facet), Some(needed)) = (in_systems_name, registered.kind.needed().first())
             {
                 anyhow::bail!(
                     "The component kind '{kind}' of {registrar} provides {}, which the kernel builds \
@@ -143,7 +140,7 @@ impl ComponentRegistry {
                     needed.name()
                 );
             }
-            if let Some(service) = registration.kind.used().iter().find(|s| !of_libraries(s)) {
+            if let Some(service) = registered.kind.used().iter().find(|s| !open_to_agent_side(s)) {
                 anyhow::bail!(
                     "The component kind '{kind}' of {registrar} uses {}, a service of the kernel",
                     service.name()
@@ -180,14 +177,14 @@ impl ComponentRegistry {
         let before = self.registrar;
         let registered = collected.iter().try_for_each(|(registrar, kinds)| {
             self.registering(*registrar);
-            kinds.register(&mut self.library_components())
+            kinds.register(&mut self.registration())
         });
         self.registrar = before;
         registered
     }
 
-    /// The facets built for containers that ask for `asked`: those, and what the kinds that are no
-    /// library's and provide one of them need, on and on.
+    /// The facets built for containers that ask for `asked`: those, and what the kinds that are not
+    /// of the agent side and provide one of them need, on and on.
     fn built_for(&self, asked: &[TypeKey]) -> Vec<TypeKey> {
         let mut facets = asked.to_vec();
         let mut at = 0;
@@ -195,9 +192,9 @@ impl ComponentRegistry {
             let facet = facets[at];
             let not_of_agent_side =
                 self.kinds.iter().filter(|(_, _, registrar)| !registrar.is_agent_side());
-            for (_, registration, _) in not_of_agent_side {
-                if registration.kind.provided().iter().any(|p| p.id == facet.id) {
-                    for need in registration.kind.needed() {
+            for (_, registered, _) in not_of_agent_side {
+                if registered.kind.provided().iter().any(|p| p.id == facet.id) {
+                    for need in registered.kind.needed() {
                         if !facets.iter().any(|f| f.id == need.id) {
                             facets.push(*need);
                         }
@@ -240,12 +237,12 @@ impl ComponentRegistry {
         self.add(kind, async_factory(build))
     }
 
-    /// The kinds a library or a plugin registers with the registry, registered as here, as whoever
-    /// registers now (`registering`): a library's are marked as its own as they are collected, so
-    /// that the kernel is not built where one provides a facet the kernel builds in its own name or
-    /// uses a service of the kernel.
-    pub fn library_components(&mut self) -> LibraryComponents<'_> {
-        LibraryComponents::new(Box::new(ForLibrary(self)))
+    /// The kinds a plugin registers with the registry, registered as here, as whoever registers now
+    /// (`registering`): those of a plugin of the agent side are marked as its own as they are
+    /// collected, so that the kernel is not built where one provides a facet the kernel builds in
+    /// its own name or uses a service of the kernel.
+    pub fn registration(&mut self) -> ComponentRegistration<'_> {
+        ComponentRegistration::new(Box::new(ForPlugin(self)))
     }
 
     /// Registers `kind` as the kind of its name, built by `factory`, as `registrar`'s.
@@ -255,7 +252,7 @@ impl ComponentRegistry {
         factory: ComponentFactory,
     ) -> Result<(), RegisteredTwice> {
         let name = kind.name().to_string();
-        self.kinds.insert(name, Registration { kind, factory }, self.registrar)
+        self.kinds.insert(name, RegisteredKind { kind, factory }, self.registrar)
     }
 
     /// Makes `T` a facet of which there is exactly one per container, built
@@ -327,19 +324,19 @@ impl ComponentRegistry {
                     node.id
                 )));
             }
-            let registration = self.kinds.get(&node.kind).ok_or_else(|| {
+            let registered = self.kinds.get(&node.kind).ok_or_else(|| {
                 ComponentError::InvalidConfig(format!(
                     "component default '{}' has the unknown kind '{}'",
                     node.id, node.kind
                 ))
             })?;
-            registration.kind.check_params(&node.params).map_err(|cause| {
+            registered.kind.check_params(&node.params).map_err(|cause| {
                 ComponentError::InvalidConfig(format!(
                     "component default '{}' ({}): {cause}",
                     node.id, node.kind
                 ))
             })?;
-            let singles: Vec<&TypeKey> = registration
+            let singles: Vec<&TypeKey> = registered
                 .kind
                 .provided()
                 .iter()
@@ -404,7 +401,7 @@ impl ComponentRegistry {
 
     /// The kind registered under `name`, as it was declared; `None` for one that is not.
     pub fn kind(&self, name: &str) -> Option<&ComponentKind> {
-        self.kinds.get(name).map(|registration| &registration.kind)
+        self.kinds.get(name).map(|registered| &registered.kind)
     }
 
     /// The facets of which there is one per container (`single`).
@@ -483,23 +480,23 @@ impl ComponentRegistry {
         services: &Services,
         graph: Arc<dyn ComponentGraph>,
     ) -> ComponentResult<BoxFuture<'static, ComponentResult<ComponentFacets>>> {
-        let Some(registration) = self.kinds.get(&node.kind) else {
+        let Some(registered) = self.kinds.get(&node.kind) else {
             return Err(ComponentError::UnsupportedKind(node.kind.clone()));
         };
         let context = ComponentContext::new(
-            services.only(registration.kind.used()),
-            registration.kind.needed().to_vec(),
+            services.only(registered.kind.used()),
+            registered.kind.needed().to_vec(),
             graph,
             node.id.clone(),
         );
-        Ok((registration.factory)(node, context))
+        Ok((registered.factory)(node, context))
     }
 }
 
-/// The registry as a library registers with it (`ComponentRegistry::library_components`).
-struct ForLibrary<'a>(&'a mut ComponentRegistry);
+/// The registry as a plugin registers with it (`ComponentRegistry::registration`).
+struct ForPlugin<'a>(&'a mut ComponentRegistry);
 
-impl ComponentKinds for ForLibrary<'_> {
+impl ComponentKinds for ForPlugin<'_> {
     fn register(
         &mut self,
         kind: ComponentKind,
@@ -663,13 +660,13 @@ mod tests {
     struct Declares;
 
     impl ComponentFactories for Declares {
-        fn register(&self, kinds: &mut LibraryComponents<'_>) -> Result<(), RegisteredTwice> {
+        fn register(&self, kinds: &mut ComponentRegistration<'_>) -> Result<(), RegisteredTwice> {
             kinds.single::<dyn Choice>(None)
         }
     }
 
     impl ComponentFactories for Part {
-        fn register(&self, kinds: &mut LibraryComponents<'_>) -> Result<(), RegisteredTwice> {
+        fn register(&self, kinds: &mut ComponentRegistration<'_>) -> Result<(), RegisteredTwice> {
             kinds.register(ComponentKind::new("part"), |_, _| unreachable!("never built"))
         }
     }

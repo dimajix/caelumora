@@ -2,8 +2,8 @@
 //! its language model, `LanguageModelClient`, through which it asks it, the profile by which its
 //! context is written for that model (`ModelProfileProvider`), and the errors of a call of any
 //! model (`ModelError`) - an image model's facet is `image`'s. The models come from the plugin
-//! `caelumora-model`, which builds each agent its clients; a library may bring a model of its own,
-//! which is then the agent's affair (issue 520).
+//! `caelumora-model`, which builds each agent its clients; a plugin of the agent side may bring a
+//! model of its own, which is then the agent's affair.
 
 use async_trait::async_trait;
 use caelumora_domain::actor::ActorId;
