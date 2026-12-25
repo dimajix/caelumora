@@ -184,19 +184,6 @@ impl Extensions {
         self.bindings.insert(TypeKey::of::<T>(), (face, binding(bind)), origin)
     }
 
-    /// Lets the writer `T` commit what a turn stages as `C`, as `origin`'s: handed it when the turn
-    /// completes (`commit`).
-    ///
-    /// # Errors
-    /// As `committing`.
-    pub fn commits<C, T>(&mut self, origin: Origin) -> Result<()>
-    where
-        C: StagedChange,
-        T: ?Sized + Committing<C> + 'static,
-    {
-        self.committing(C::KIND, TypeKey::of::<T>(), committer::<C, T>(), origin)
-    }
-
     /// Binds what each of `collected` brings, each as the plugin it names, in their order: its
     /// readers and writers, then what its writers commit.
     ///
@@ -302,17 +289,14 @@ mod tests {
     /// commits it, and by one writer alone.
     #[test]
     fn what_a_turn_stages_of_a_kind_is_committed_by_one_bound_writer() {
+        let first = WorkExtensions::new()
+            .writer::<dyn Saying, _, _>(|_| async { Some(Arc::new(Says) as Arc<dyn Saying>) })
+            .commits::<Said, dyn Saying>();
+        let again = WorkExtensions::new().commits::<Said, dyn Saying>();
         let mut extensions = Extensions::default();
-        let (first, again) = (Origin::Plugin("first"), Origin::Plugin("again"));
-        let unbound = extensions.commits::<Said, dyn Saying>(first).expect_err("no writer bound");
-        assert!(format!("{unbound}").starts_with("No writer"), "{unbound}");
-        extensions
-            .insert::<dyn Saying, _, _>(Face::Writer, first, |_| async {
-                Some(Arc::new(Says) as Arc<dyn Saying>)
-            })
-            .unwrap();
-        extensions.commits::<Said, dyn Saying>(first).expect("its writer bound");
-        let refused = extensions.commits::<Said, dyn Saying>(again).expect_err("committed already");
+        extensions.collect(&[("first", Arc::new(first))]).expect("its writer bound");
+        let refused = extensions.collect(&[("again", Arc::new(again))]);
+        let refused = refused.expect_err("committed already");
         assert_eq!(
             format!("{refused}"),
             "The committer of what is staged as 'said' is registered by the plugin first and again \
@@ -321,8 +305,7 @@ mod tests {
     }
 
     /// What a plugin of the platform brings is bound as the face it brought it as, as that
-    /// plugin's, once; its writers are bound before they commit, as a plugin of the kernel binds
-    /// them.
+    /// plugin's, once; its writers are bound before they commit.
     #[test]
     fn what_a_plugin_of_the_platform_brings_is_bound_as_its_own() {
         let says = || async { Some(Arc::new(Says) as Arc<dyn Saying>) };

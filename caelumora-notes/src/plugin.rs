@@ -1,13 +1,10 @@
-//! How agents' notes are joined to the kernel.
+//! How agents' notes are joined to a program: as the service `notes` of the microkernel, which
+//! makes their `NotesManager` (`NotesPlugin`).
 //!
-//! It joins:
-//!
-//! - the store of their kind;
-//! - the `NotesManager`, announcing on the event bus, as a service, which the views reach them by,
-//!   and as a dependent of agents and of channels;
-//! - the `NotesReader` and the `NotesWriter`, bound to the views of an agent's work, the writer
-//!   committing what a turn staged of the notes;
-//! - the component that brings `/channel notes`.
+//! It offers the kernel the manager among its services, which the views reach them by, the
+//! `NotesReader` and the `NotesWriter` bound to the views of an agent's work, the writer committing
+//! what a turn staged of the notes, the manager as a dependent of agents and of channels, and the
+//! component that brings `/channel notes`.
 
 use crate::command;
 use crate::extension::{NotesReader, NotesWriter};
@@ -15,14 +12,31 @@ use crate::manager::NotesManager;
 use crate::note::{AgentNotes, NoteChange};
 use crate::view::{NotesRead, NotesUse};
 use crate::NOTES;
-use anyhow::Result;
+use caelumora_api::component::{LibraryComponents, Services};
+use caelumora_api::error::RegisteredTwice;
 use caelumora_domain::agent::Agent;
 use caelumora_domain::channel::Channel;
-use caelumora_kernel::kernel::KernelBuilder;
-use caelumora_kernel::plugin::Plugin;
+use caelumora_entity::dependent::Dependent;
+use caelumora_entity::lifecycle::Lifecycle;
+use caelumora_events::bus::EventBus;
+use caelumora_kernel::component::ComponentFactories;
+use caelumora_kernel::kernel::WorkExtensions;
+use caelumora_microkernel::{
+    Plugin, PluginBuilder, Provided, Reach, ServiceDecl, Wiring, WiringError,
+};
+use caelumora_security::Policies;
+use caelumora_store::Persistence;
 use std::sync::Arc;
 
-/// Agents' notes, as a plugin.
+/// The service `notes`: the manager of agents' notes, over a lifecycle asking its policies and
+/// announced on its event bus.
+///
+/// | Service | Uses | Provides |
+/// |---|---|---|
+/// | `notes` | `Persistence`, `EventBus`, `Policies` | `Services`, `WorkExtensions`, `dyn Dependent<Agent>`, `dyn Dependent<Channel>`, `dyn ComponentFactories` |
+///
+/// It provides the manager as `Services`, which the kernel offers every kind that is not a
+/// library's, the views and the routes.
 #[derive(Debug, Default)]
 pub struct NotesPlugin;
 
@@ -31,32 +45,64 @@ impl Plugin for NotesPlugin {
         NOTES
     }
 
-    fn register(&self, kernel: &mut KernelBuilder) -> Result<()> {
-        let notes = kernel.entity_store::<AgentNotes>()?;
-        let lifecycle = kernel.lifecycle(&notes, Vec::new());
-        let agents = &kernel.entity_stores().agents;
-        let manager =
-            Arc::new(NotesManager::new(lifecycle, agents, Arc::clone(kernel.event_bus())));
-        kernel.provide(Arc::clone(&manager))?;
-        kernel.dependent::<Agent>(Arc::<NotesManager>::clone(&manager));
-        kernel.dependent::<Channel>(Arc::<NotesManager>::clone(&manager));
-        let reading = Arc::clone(&manager);
-        kernel.extend_readers::<dyn NotesReader, _, _>(move |session| {
+    /// Registers the service `notes`.
+    fn register(&self, builder: &mut PluginBuilder<'_>) -> Result<(), WiringError> {
+        builder.service(
+            ServiceDecl::new(NOTES, made)
+                .uses::<Persistence>()
+                .uses::<EventBus>()
+                .uses::<Policies>()
+                .provides::<Services>(Reach::SERVICES)
+                .provides::<WorkExtensions>(Reach::SERVICES)
+                .provides::<dyn Dependent<Agent>>(Reach::SERVICES)
+                .provides::<dyn Dependent<Channel>>(Reach::SERVICES)
+                .offers::<dyn ComponentFactories>(Arc::new(NotesPlugin), Reach::SERVICES),
+        )
+    }
+}
+
+impl ComponentFactories for NotesPlugin {
+    fn register(&self, kinds: &mut LibraryComponents<'_>) -> Result<(), RegisteredTwice> {
+        command::register(kinds)
+    }
+}
+
+/// The manager of the notes kept in the stores the wiring hands, by the agents they are of, and
+/// the reader and the writer bound to every piece of work.
+///
+/// # Errors
+/// As `Wiring::get`; if the store of notes or of agents cannot be opened.
+fn made(wiring: &Wiring<'_>) -> Result<Provided, WiringError> {
+    let persistence = wiring.get::<Persistence>()?;
+    let notes = persistence.entity_store::<AgentNotes>().map_err(|e| wiring.failed(e))?;
+    let agents = persistence.entity_store::<Agent>().map_err(|e| wiring.failed(e))?;
+    let policies = wiring.get::<Policies>()?;
+    let events = wiring.get::<EventBus>()?;
+    let policy = Arc::clone(policies.access_policy());
+    let lifecycle = Lifecycle::new(&notes, Arc::<EventBus>::clone(&events), policy);
+    let manager = Arc::new(NotesManager::new(lifecycle, &agents, events));
+    let (reading, writing) = (Arc::clone(&manager), Arc::clone(&manager));
+    let extensions = WorkExtensions::new()
+        .reader::<dyn NotesReader, _, _>(move |session| {
             let manager = Arc::clone(&reading);
             async move {
                 let read = NotesRead::of_work(session, manager).await?;
                 Some(Arc::new(read) as Arc<dyn NotesReader>)
             }
-        })?;
-        kernel.extend_writers::<dyn NotesWriter, _, _>(move |session| {
-            let manager = Arc::clone(&manager);
+        })
+        .writer::<dyn NotesWriter, _, _>(move |session| {
+            let manager = Arc::clone(&writing);
             async move {
                 let used = NotesUse::of_work(session, &manager).await?;
                 Some(Arc::new(used) as Arc<dyn NotesWriter>)
             }
-        })?;
-        kernel.commits::<NoteChange, dyn NotesWriter>()?;
-        command::register(kernel.components())?;
-        Ok(())
-    }
+        })
+        .commits::<NoteChange, dyn NotesWriter>();
+    let of_agents: Arc<dyn Dependent<Agent>> = Arc::<NotesManager>::clone(&manager);
+    let of_channels: Arc<dyn Dependent<Channel>> = Arc::<NotesManager>::clone(&manager);
+    Ok(Provided::new()
+        .with(Arc::new(Services::empty().with(manager)))
+        .with(Arc::new(extensions))
+        .with(of_agents)
+        .with(of_channels))
 }

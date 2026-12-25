@@ -102,7 +102,6 @@ fn artifacts(sections: &mut Sections) -> Vec<Arc<dyn caelumora_microkernel::Plug
 async fn world() -> World {
     World::configured(
         artifacts,
-        Vec::new(),
         vec![Arc::new(InternalAgents), Arc::new(ArtifactsLibrary)],
         |_| Ok(()),
         |_| {},
@@ -326,7 +325,6 @@ async fn the_tool_is_offered_where_the_channel_uses_a_workspace() {
 async fn the_tool_is_not_offered_without_a_storage_of_content() {
     let world = World::configured(
         artifacts,
-        Vec::new(),
         vec![Arc::new(InternalAgents), Arc::new(ArtifactsLibrary)],
         |_| Ok(()),
         |config| {
@@ -645,8 +643,7 @@ async fn the_routes_serve_artifacts_as_the_web_ui_knows_them() {
         let params = json!({ "default_roles": ["staff"] });
         config.users.backends = vec![BackendConfig::new("accept_any", params)];
     };
-    let world =
-        World::configured(artifacts, Vec::new(), libraries, |_| Ok(()), anybody_on_the_staff).await;
+    let world = World::configured(artifacts, libraries, |_| Ok(()), anybody_on_the_staff).await;
     let api = api_of(&world);
     let anonymous =
         api.clone().oneshot(Request::get("/artifacts").body(Body::empty()).unwrap()).await.unwrap();
@@ -1670,7 +1667,6 @@ async fn an_agents_artifact_is_published_for_its_owner() {
     let call = calling(PUBLISH_ARTIFACT, json!({ "path": "notes/a.md" }));
     let world = World::configured(
         artifacts,
-        Vec::new(),
         vec![Arc::new(InternalAgents), Arc::new(ArtifactsLibrary)],
         |registry| register_scripted(registry, ONCE_MODEL_KIND, vec![call]),
         |_| {},

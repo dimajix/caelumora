@@ -17,14 +17,20 @@ kernel = [
     "dep:caelumora-kernel",
     "dep:caelumora-entity",
     "dep:caelumora-events",
+    "dep:caelumora-microkernel",
     "dep:caelumora-store",
     "dep:caelumora-security",
     "dep:tokio",
     "dep:tracing",
-    "dep:anyhow",
 ]
 # The component and the library: the agent side.
-library = ["api", "dep:caelumora-agent-body", "dep:caelumora-agent-internal", "dep:anyhow", "dep:serde_json"]
+library = [
+    "api",
+    "dep:caelumora-agent-body",
+    "dep:caelumora-agent-internal",
+    "dep:anyhow",
+    "dep:serde_json",
+]
 
 [dependencies]
 caelumora-domain.workspace = true
@@ -34,6 +40,7 @@ caelumora-api = { workspace = true, optional = true }
 caelumora-kernel = { workspace = true, optional = true }
 caelumora-entity = { workspace = true, optional = true }
 caelumora-events = { workspace = true, optional = true }
+caelumora-microkernel = { workspace = true, optional = true }
 caelumora-store = { workspace = true, optional = true }
 caelumora-security = { workspace = true, optional = true }
 caelumora-agent-body = { workspace = true, optional = true }

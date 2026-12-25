@@ -303,7 +303,6 @@ mod tests {
         };
         let world = World::configured(
             |_| Vec::new(),
-            Vec::new(),
             vec![Arc::new(InternalAgents)],
             |_| Ok(()),
             with_shell,

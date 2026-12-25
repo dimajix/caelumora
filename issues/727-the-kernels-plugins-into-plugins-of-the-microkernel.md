@@ -194,3 +194,32 @@ sessions service, the end of 696.
   a section '…' that no plugin brings", no longer "claims"; and the manager, the reader, the writer
   and the section are registered before what the plugins of the kernel bring, so that in a double
   registration the other side is refused now.
+- **2026-12-25** — Step 6 done: `caelumora-notes` and `caelumora-memory` are plugins of the
+  microkernel. Their services `notes` and `memory` open their stores of `Persistence`, make their
+  lifecycles and managers themselves, and provide the kernel their readers, writers and commits
+  (`WorkExtensions`); `notes` also its manager (`Services`) and the kind `agent_notes`
+  (`ComponentFactories`). The dependents of the kernel's kinds are collected by the service that
+  makes the kind's lifecycle, not by the kernel as the plan said: the interface `dyn Dependent<T>`
+  is the extension point itself, so that no type of its own is needed. The service `agents` collects
+  the dependents of agents, which it bound of the kernel before, and purges an agent's states in the
+  state store itself (`lifecycle_of_agents`, the one place of the order), after its controller and
+  before the plugins' dependents, as the kernel did; the kernel collects those of channels, after
+  its own. A dependent of agents is made before the agents are and uses nothing made of them, which
+  the microkernel refuses as a cycle. `KeepsBehind`, `KernelBuilder::dependent`, `lifecycle` as a
+  public method, `commits`, `service`, `entity_stores`, `event_bus`, `policies`, `access_policy` and
+  `secret_manager` are gone with their last callers, and so is the `Dependent` of a `Binding`. The
+  programs list both services in their platform and no plugin of the kernel; `World::with` takes
+  plugins of the microkernel, and `World::configured` no plugins of the kernel. Four behaviours
+  change: a store of notes or memories that cannot be opened fails the service, no longer the
+  registration of the plugin; the managers are made before the services `agents` and `kernel` are;
+  the terminal purges an agent's notes before its memory, as the app does; and what `notes` and
+  `memory` bring is registered before what the plugins of the kernel bring, so that in a double
+  registration the other side is refused now. Left for step 8, having no user outside tests now: the
+  kernel's `Plugin`, the `plugins` of `KernelPlugin::new` and of `Composition`,
+  `KernelBuilder::plugin`, `config`, `entity_store` and `extend_readers`, `extend_writers`,
+  `TestKernel::plugins`, and the documents that still describe the plugins of the kernel as a path
+  programs use. Found for the maintainer: a `dyn Dependent<T>` provided for a kind whose lifecycle
+  nobody collects dependents of (a workspace, a session, a project) is accepted by the microkernel
+  and never purged, which `KeepsBehind` made a compile error; a sharper rule would have the
+  microkernel refuse an interface provided to the services alone that no service uses, binds or
+  collects. No plugin does it today.

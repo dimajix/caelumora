@@ -86,7 +86,7 @@ flowchart TD
     artifacts -. "kernel" .-> factory
     artifacts & skills -. "kernel" .-> groups
     both -. "kernel" .-> kernel
-    artifacts & skills -. "kernel" .-> microkernel
+    both -. "kernel" .-> microkernel
     artifacts & rest_server & skills --> rest_api
     notes -. "server" .-> rest_api
     artifacts & notes & skills -. "server" .-> rest_server

@@ -465,8 +465,8 @@ mod tests {
     ) -> Result<Vec<(String, Participant)>> {
         let events = Arc::new(EventBus::new(store.policies()));
         let stores = EntityStores::open(store).unwrap();
-        let agents =
-            AgentManager::in_stores(&stores, &events, store.policies(), &scope_holders(&stores));
+        let (states, holders) = (store.state_store(), scope_holders(&stores));
+        let agents = AgentManager::in_stores(&stores, states, &events, store.policies(), &holders);
         let (mut participants, named) =
             resolve_participants(&stores, context, template, session_id, ActorId::User(owner))
                 .await?;

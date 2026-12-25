@@ -26,7 +26,7 @@ sentence each, are in [MODULES.md](MODULES.md).
 | `caelumora-locks` | What keeps procedures apart: the trait `Procedure`, the `ProcedureExecutor`, which carries one out while it holds the objects it locks, the proof of a key held that a step takes (`Locked`), and the leases of sessions against the other processes (`SessionLeases`, `SessionLocks`). It holds no subject: the objects it locks and the sessions it leases are named by the domain (`Key`, `SessionId`). See [Managers and controllers](#managers-and-controllers). |
 | `caelumora-users` | The users: the sources of their identities (`UserBackend`), the verification of their credentials (`Credential`), their controllers (`UserController`) and the `UserManager`, which asks the backends in their order and keeps the records of the users; the service `users`, which makes the manager over the chain the configuration names (`UsersPlugin`), of files, the acceptance of anyone and the backends the plugins bring. See [SECURITY.md](SECURITY.md#users). |
 | `caelumora-groups` | The groups: the teams users make (`GroupManager`, `TeamController`) and the groups that sessions, channels and projects keep of their participants and members, as a dependent part of their lifecycles (`ParticipantGroups`); the service `groups`, which makes them over the one lifecycle of groups and tells the policies who belongs to a group (`GroupsPlugin`). See [SECURITY.md](SECURITY.md#groups). |
-| `caelumora-agents` | The platform's agents as entities, with their personalities: the `AgentManager`, which makes, deletes, restores and purges them, their controllers (`AgentController`) and the personalities running agents answer by (`LivePersonality`); the service `agents`, which makes their manager over the lifecycle of agents and binds the dependents of agents and the holders of scopes from the kernel (`AgentsPlugin`). The actor that runs an agent in a channel is the agent side's. |
+| `caelumora-agents` | The platform's agents as entities, with their personalities: the `AgentManager`, which makes, deletes, restores and purges them, their controllers (`AgentController`) and the personalities running agents answer by (`LivePersonality`); the service `agents`, which makes their manager over the lifecycle of agents, collects the dependents of agents and binds the holders of scopes from the kernel (`AgentsPlugin`). The actor that runs an agent in a channel is the agent side's. |
 | `caelumora-projects` | The projects, which hold the results of sessions, as entities: the `ProjectManager`, which makes shared ones, their controllers (`ProjectController`), which change them and lift a session's own into a shared one, and a session's own project as the session's dependent part (`OwnProject`); the service `projects`, which makes their manager over the lifecycle of projects with the groups of their members (`ProjectsPlugin`). Deleting, restoring and purging a project with its sessions are the kernel's procedures. See [PROJECTS.md](PROJECTS.md). |
 | `caelumora-templates` | The service `templates` of the session templates, which makes their lifecycle (`TemplatesPlugin`); the entity is the domain's, which builds a `Session` of it, and the kernel's views read it (`TemplateView`). Making a session of one is the kernel's procedure. |
 | `caelumora-components` | The service `components`, which makes the `ComponentBuilder` and the lifecycle of the component bundles (`ComponentsPlugin`). The builder binds the registry of the kinds the kernel registers, resolves the `ref`s of a configuration in the store of the bundles and asks the `SecretManager` whether its credentials may be used; the factory plans and builds the graph. See [COMPONENTS.md](COMPONENTS.md). |
@@ -77,26 +77,27 @@ admits. One a service **binds** is handed to it as a `Binding`, bound once the p
 which may be made of the service: the one cycle between services there may be, declared. Any number
 of services may bind one interface. The crate of an interface implements it for its binding,
 answering while it is unbound, before its provider is made, so that nothing is granted or left
-behind (the memberships in `caelumora-security`, the dependents and the holders of scopes in
-`caelumora-entity`). `build` refuses a use or a binding no service provides, one whose reach does
-not admit its client, an extension point another service uses, collects or binds too, and services
-that use each other, before any is made; then it makes each after those it uses and the providers of
-what it collects, without waiting, and refuses a factory that asks for what it did not declare.
-`open` opens what the services open (`Opens`), in the same order, and only the running `Microkernel`
-builds a **frontend**, which declares what it uses as a service does.
+behind (`caelumora-security`'s memberships, `caelumora-entity`'s holders of scopes). `build` refuses
+a use or a binding no service provides, one whose reach does not admit its client, an extension
+point another service uses, collects or binds too, and services that use each other, before any is
+made; then it makes each after those it uses and the providers of what it collects, without waiting,
+and refuses a factory that asks for what it did not declare. `open` opens what the services open
+(`Opens`), in the same order, and only the running `Microkernel` builds a **frontend**, which
+declares what it uses as a service does.
 
 The services of today are the policies, which bind the groups' memberships (`PoliciesPlugin`), the
 event bus (`EventsPlugin`), the locks, the secrets (`SecretsPlugin`), the stores, which open their
 backends (`StorePlugin`), the users (`UsersPlugin`), the groups, which provide the memberships
-(`GroupsPlugin`), the agents, which bind their dependents and the holders of scopes
-(`AgentsPlugin`), the projects (`ProjectsPlugin`), the session templates (`TemplatesPlugin`), the
-components, which bind their kinds (`ComponentsPlugin`), the workspaces, which bind the holders of
-scopes (`WorkspacesPlugin`), the content (`ContentPlugin`), the kernel, which loads its seed as it
-opens and provides what the services bind (`KernelPlugin`), and those of the plugins, which provide
-their factories to the service they serve (`BackendFactories`), or what the kernel collects
-(`decision`, `subagents`, `model`, which collects the models' backends, `artifacts`, `skills`). The
-kernel reaches the frontends alone. Its plugins and libraries register with the `KernelBuilder`.
-What leaves the kernel, and when, is epic [692](../issues/692-epic-a-service-architecture.md).
+(`GroupsPlugin`), the agents, which bind the holders of scopes (`AgentsPlugin`), the projects
+(`ProjectsPlugin`), the session templates (`TemplatesPlugin`), the components, which bind their
+kinds (`ComponentsPlugin`), the workspaces, which bind the holders of scopes (`WorkspacesPlugin`),
+the content (`ContentPlugin`), the kernel, which loads its seed as it opens and provides what the
+services bind (`KernelPlugin`), and those of the plugins, which provide their factories to the
+service they serve (`BackendFactories`), or what the kernel or the agents collect (`decision`,
+`subagents`, `model`, which collects the models' backends, `artifacts`, `skills`, `notes`,
+`memory`). The kernel reaches the frontends alone. Its plugins and libraries register with the
+`KernelBuilder`. What leaves the kernel, and when, is epic
+[692](../issues/692-epic-a-service-architecture.md).
 
 ## Plugins
 
@@ -241,18 +242,19 @@ What changes an entity is split by what it changes:
     announces what balances what it undoes, so its states in between show. A purge announces
     nothing. No procedure announces anything.
 
-What goes with an entity is said by two families of words. What goes with it unconditionally, in
-the system's name, through its `Lifecycle`, has two forms. Its **dependents** (`Dependent`) are what
-an owner keeps for it, such as an agent's states, a workspace's place, a plugin's documents or the
+What goes with an entity is said by two families of words. What goes with it unconditionally, in the
+system's name, through its `Lifecycle`, has two forms. Its **dependents** (`Dependent`) are what an
+owner keeps for it, such as an agent's states, a workspace's place, a plugin's documents or the
 registry of its live controllers: they follow its deletion and restoring before it is announced
-(`follow_removal`), and are purged with it. Its **dependent parts** (`DependentPart`), such as the
-group of its participants or members and a session's own project, go and come back with it whole:
-they are made and restored before it, deleted right after its mark, purged last, and follow every
-change of it. **What a holder holds** goes with the holder (a session, a channel, a project) in the
-caller's name, as far as the caller may. The domain says what it holds (`Holding`). What lies in the
-scopes it holds is deleted and restored by its kind (`HeldKind`), and what lies within it apart from
-its scopes, a project's sessions, through `Within`. What is left keeps the holder (`ScopeNotEmpty`),
-and a purge removes all of it in the system's name.
+(`follow_removal`), and are purged with it. The maker of a kind's lifecycle collects its dependents
+(`dyn Dependent<T>`), made before it. Its **dependent parts** (`DependentPart`), such as the group
+of its participants or members and a session's own project, go and come back with it whole: they are
+made and restored before it, deleted right after its mark, purged last, and follow every change of
+it. **What a holder holds** goes with the holder (a session, a channel, a project) in the caller's
+name, as far as the caller may. The domain says what it holds (`Holding`). What lies in the scopes
+it holds is deleted and restored by its kind (`HeldKind`), and what lies within it apart from its
+scopes, a project's sessions, through `Within`. What is left keeps the holder (`ScopeNotEmpty`), and
+a purge removes all of it in the system's name.
 
 `Lifecycle` does what goes with a document unconditionally: its dependent parts, its dependents,
 and the guard of the holder of its scope, which asks before and after a write. Each of its changes

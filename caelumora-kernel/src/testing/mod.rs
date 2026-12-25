@@ -30,7 +30,7 @@ pub use unasked_language_model::with_unasked_language_model;
 use crate::component::ComponentRegistry;
 use crate::error::refusal;
 use crate::kernel::{
-    kernel_service, locks, provided, Kernel, KernelBuilder, KernelPlugin, ParticipantRuntime,
+    kernel_service, locks, Kernel, KernelBuilder, KernelPlugin, ParticipantRuntime,
 };
 use crate::plugin::Plugin;
 use crate::procedure::project::Move;
@@ -531,7 +531,7 @@ impl caelumora_microkernel::Plugin for Parts {
                 builder.registering_as(Origin::Test, |builder| {
                     with_unasked_language_model(builder.components())
                 })?;
-                provisions = provided(&builder);
+                provisions = Provided::new().with(Arc::clone(builder.scope_holders()));
                 builder.build()
             });
             if let Ok(kernel) = &kernel {
@@ -635,23 +635,23 @@ impl World {
         below(&self.files.path().join("content").join("attachments"))
     }
 
-    /// The world with `plugins` (issue 323) and `libraries` (issue 516), and the component kinds
-    /// `register` adds besides the built-in ones. It runs no agent unless a library brings them: in
-    /// the agents' tests, the kinds' own (`InternalAgentLibrary`, `ExternalAgentLibrary`) do.
+    /// The world with the plugins of the microkernel `platform`, which claim no section of the
+    /// configuration, the libraries `libraries` and the component kinds `register` adds besides the
+    /// built-in ones. It runs no agent unless a library brings them: in the agents' tests, the
+    /// kinds' own (`InternalAgentLibrary`, `ExternalAgentLibrary`) do.
     pub async fn with(
-        plugins: Vec<Arc<dyn Plugin>>,
+        platform: Vec<Arc<dyn caelumora_microkernel::Plugin>>,
         libraries: Vec<Arc<dyn Library>>,
         register: impl FnOnce(&mut ComponentRegistry) -> Result<(), RegisteredTwice> + Send + 'static,
     ) -> Self {
-        Self::configured(|_| Vec::new(), plugins, libraries, register, |_| {}).await
+        Self::configured(|_| platform, libraries, register, |_| {}).await
     }
 
-    /// The world `with` makes, beside the plugins of the microkernel `platform` makes of the
-    /// sections of its configuration, which `configure` changes before the kernel is built: to one
-    /// without a storage of content, say.
+    /// The world `with` makes, with the plugins of the microkernel `platform` makes of the sections
+    /// of its configuration, which `configure` changes before the kernel is built: to one without a
+    /// storage of content, say.
     pub async fn configured(
         platform: impl FnOnce(&mut Sections) -> Vec<Arc<dyn caelumora_microkernel::Plugin>> + 'static,
-        plugins: Vec<Arc<dyn Plugin>>,
         libraries: Vec<Arc<dyn Library>>,
         register: impl FnOnce(&mut ComponentRegistry) -> Result<(), RegisteredTwice> + Send + 'static,
         configure: impl FnOnce(&mut AppConfig),
@@ -704,7 +704,7 @@ impl World {
             memberships,
             config,
             components: Box::new(register),
-            plugins,
+            plugins: Vec::new(),
             platform: Box::new({
                 let shared = shared.clone();
                 move |sections| {

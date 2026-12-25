@@ -162,14 +162,9 @@ mod tests {
         let with_doubling = |config: &mut AppConfig| {
             config.commands.component_nodes.push(ComponentDescriptor::new("doubling", "doubling"));
         };
-        let world = World::configured(
-            |_| Vec::new(),
-            Vec::new(),
-            vec![Arc::new(Doubling)],
-            |_| Ok(()),
-            with_doubling,
-        )
-        .await;
+        let world =
+            World::configured(|_| Vec::new(), vec![Arc::new(Doubling)], |_| Ok(()), with_doubling)
+                .await;
         let session = world.shared_session(&[], &[]).await;
         let main = Arc::clone(&session.channels()[0]);
         let alice = main.user_actor(world.alice).unwrap();

@@ -1,53 +1,29 @@
-//! The dependents of the kernel's kinds, the kernel's own and those of the plugins.
+//! The dependents of the kernel's kinds, the kernel's own.
 //!
 //! Each is a `Dependent` of the entity machinery's (`caelumora_entity::dependent`). The kernel's
 //! own are:
 //!
-//! - the state store, a dependent of agents and of channels;
+//! - the state store, a dependent of channels;
 //! - the lifecycle of channels, a dependent of sessions.
 //!
-//! A plugin may add a dependent to the kinds `KeepsBehind` names. The kernel's own dependents come
-//! first, then those the plugins registered (`KernelBuilder::dependent`): in the lifecycle of
-//! channels, and as the one dependent of agents the kernel provides to the lifecycle of agents,
-//! which the service `agents` makes.
+//! The lifecycle of channels purges the dependents of channels the plugins of the microkernel
+//! provide after the kernel's own.
 
 use async_trait::async_trait;
-use caelumora_domain::actor::ActorId;
-use caelumora_domain::agent::Agent;
 use caelumora_domain::channel::{Channel, ChannelId};
 use caelumora_domain::query::Query;
 use caelumora_domain::scope::Holding;
 use caelumora_domain::session::Session;
-use caelumora_domain::store::{StoreResult, Stored};
+use caelumora_domain::store::StoreResult;
 use caelumora_entity::dependent::Dependent;
 use caelumora_entity::lifecycle::Lifecycle;
 use caelumora_security::SecurityContext;
 use caelumora_store::{Deleted, StateStore};
 use std::sync::Arc;
 
-/// A kind of the kernel's that a plugin may add a dependent to (`KernelBuilder::dependent`): agents
-/// and channels.
-///
-/// The builder gathers their dependents once the plugins registered, so that they reach the
-/// lifecycle of the kind.
-pub trait KeepsBehind: Stored {}
-
-impl KeepsBehind for Agent {}
-
-impl KeepsBehind for Channel {}
-
-/// The state store, as a dependent of agents and of channels.
-///
-/// It keeps an agent's states in every channel, and a channel's state with what its actors keep in
-/// it.
+/// The state store, as a dependent of channels: it keeps a channel's state with what its actors
+/// keep in it.
 pub(crate) struct States(pub(crate) Arc<dyn StateStore>);
-
-#[async_trait]
-impl Dependent<Agent> for States {
-    async fn purge(&self, agent: &Agent) -> StoreResult<()> {
-        self.0.delete_held_by(ActorId::Agent(agent.id)).await
-    }
-}
 
 #[async_trait]
 impl Dependent<Channel> for States {

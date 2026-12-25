@@ -30,7 +30,6 @@ use caelumora_functions::library::FunctionsLibrary;
 use caelumora_groups::plugin::GroupsPlugin;
 use caelumora_kernel::kernel::{Kernel, KernelPlugin};
 use caelumora_kernel::lock::KernelExecutor;
-use caelumora_kernel::plugin::Plugin;
 use caelumora_kernel::session::procedure;
 use caelumora_kernel::session::procedure::follower::SessionFollower;
 use caelumora_logging::{init, LogTarget};
@@ -92,9 +91,9 @@ struct Args {
     config: Option<PathBuf>,
 }
 
-/// The kernel of the program, as `config` describes it, with the kernel's `plugins` and the
-/// program's libraries, under the policies of `policies`, over the stores of `stores`: built, its
-/// stores opened and its seed loaded.
+/// The kernel of the program, as `config` describes it, with the program's libraries, under the
+/// policies of `policies`, over the stores of `stores`: built, its stores opened and its seed
+/// loaded.
 ///
 /// # Errors
 /// If a plugin of the microkernel cannot read its section of `config`; as
@@ -103,7 +102,6 @@ async fn kernel_of(
     config: &AppConfig,
     policies: PoliciesPlugin,
     stores: StorePlugin,
-    plugins: Vec<Arc<dyn Plugin>>,
 ) -> Result<Arc<Kernel>> {
     let mut sections = Sections::of_plugins(config);
     let platform = platform(&mut sections)?;
@@ -111,7 +109,7 @@ async fn kernel_of(
     let users = UsersPlugin::new(config.users.clone());
     let workspaces = WorkspacesPlugin::new(config.workspaces.clone());
     let content = ContentPlugin::new(config.content.clone());
-    let plugin = KernelPlugin::new(config.clone(), sections, plugins, libraries());
+    let plugin = KernelPlugin::new(config.clone(), sections, Vec::new(), libraries());
     let events: Arc<dyn microkernel::Plugin> = Arc::new(EventsPlugin);
     let kernel: Vec<Arc<dyn microkernel::Plugin>> = vec![
         Arc::new(policies),
@@ -148,7 +146,7 @@ async fn main() -> Result<()> {
     let plugin_routes = plugin_routes();
     let policies = PoliciesPlugin::new(&config);
     let stores = StorePlugin::new(config.persistence.clone());
-    let kernel = kernel_of(&config, policies, stores, plugins()).await?;
+    let kernel = kernel_of(&config, policies, stores).await?;
     // Whether the agents of the running sessions exist, and the delegations let go in them,
     // followed as long as the server runs.
     let _followed = SessionFollower::spawn(&kernel);
@@ -259,14 +257,10 @@ fn plugin_routes() -> Vec<Arc<dyn PluginRoutes>> {
     vec![Arc::new(SkillsPlugin), Arc::new(ArtifactRoutes), Arc::new(NotesPlugin)]
 }
 
-/// Every plugin of the kernel.
-fn plugins() -> Vec<Arc<dyn Plugin>> {
-    vec![Arc::new(NotesPlugin), Arc::new(MemoryPlugin)]
-}
-
 /// The plugins of the microkernel beside the services of the platform: those that bring backends of
 /// the kernel's services and of the models', component kinds and texts, and the services of the
-/// models, the artifacts and the skills. Those with a section claim it of `sections`.
+/// models, the artifacts, the skills, the notes and the memory. Those with a section claim it of
+/// `sections`.
 ///
 /// # Errors
 /// As `Sections::claim`.
@@ -277,6 +271,8 @@ fn platform(sections: &mut Sections) -> Result<Vec<Arc<dyn microkernel::Plugin>>
         Arc::new(ModelPlugin::configured(sections)?),
         Arc::new(ArtifactsPlugin::configured(sections)?),
         Arc::new(SkillsPlugin),
+        Arc::new(NotesPlugin),
+        Arc::new(MemoryPlugin),
         Arc::new(OpenTerminalPlugin),
         Arc::new(OllamaModelPlugin),
         Arc::new(ComfyUiModelPlugin),
@@ -433,8 +429,7 @@ mod tests {
         let store = Persistence::in_memory(policies.clone());
         let stores = StorePlugin::over(store.clone());
         let policies = PoliciesPlugin::over(policies, Binding::default());
-        let plugins = plugins();
-        (kernel_of(&config, policies, stores, plugins).await.unwrap(), store)
+        (kernel_of(&config, policies, stores).await.unwrap(), store)
     }
 
     /// Every component kind of the program refuses a parameter it does not
@@ -734,7 +729,7 @@ mod tests {
             );
             let stores = StorePlugin::over(Persistence::in_memory(policies.clone()));
             let policies = PoliciesPlugin::over(policies, Binding::default());
-            kernel_of(&config, policies, stores, plugins()).await
+            kernel_of(&config, policies, stores).await
         };
         let example = AppConfig::load(example("config.yaml")).unwrap();
         let kernel = kernel_with(example.workspaces).await.expect("every type is known");

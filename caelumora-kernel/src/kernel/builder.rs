@@ -1,17 +1,17 @@
 //! `KernelBuilder`: what makes the `Kernel` of a process, of its own services and managers and of
 //! what each plugin registers.
 //!
-//! The builder makes its own services and managers first, then what each plugin registers, then
-//! what goes with both: the members of a scope. What the kernel provides to the other services is
-//! made once the plugins registered (`provided`): the dependents of agents, the plugins' with the
-//! kernel's, and the holders of its scopes.
+//! The builder makes its own services and managers first, collecting what the plugins of the
+//! microkernel bring, then what each plugin of the kernel registers, then what goes with both: the
+//! lifecycle of channels with its dependents and the kinds held in scopes. What the kernel provides
+//! to the other services is the holders of its scopes (`scope_holders`).
 
 use super::directories::WorkDirectories;
 use super::extension::{Extensions, WorkExtensions};
 use super::Kernel;
 use crate::backend::brought;
 use crate::component::{ComponentFactories, ComponentRegistry};
-use crate::dependent::{KeepsBehind, SessionChannels, States};
+use crate::dependent::{SessionChannels, States};
 use crate::library::ForLibrary;
 use crate::lock;
 use crate::plugin::Plugin;
@@ -36,7 +36,6 @@ use caelumora_api::directories::StoreDirectoriesReader;
 use caelumora_api::error::RegisteredTwice;
 use caelumora_api::library::Library;
 use caelumora_api::session_operations::{SessionOperationsReader, SessionOperationsWriter};
-use caelumora_api::staging::Committing;
 use caelumora_api::workspace::{WorkspaceReader, WorkspaceWriter};
 use caelumora_components::ComponentBuilder;
 use caelumora_content::ContentStorage;
@@ -53,7 +52,6 @@ use caelumora_domain::prompt_catalogue::{
 use caelumora_domain::session::Session;
 use caelumora_domain::store::{StoreResult, Stored};
 use caelumora_domain::template::SessionTemplate;
-use caelumora_domain::turn::StagedChange;
 use caelumora_domain::type_map::{ErasedArc, TypeKey};
 use caelumora_domain::workspace::Workspace;
 use caelumora_entity::dependent::Dependent;
@@ -64,10 +62,10 @@ use caelumora_factory::NamedBackends;
 use caelumora_factory::{Origin, Registrations};
 use caelumora_groups::{GroupManager, ParticipantGroups};
 use caelumora_locks::{ProcedureExecutor, SessionLeases};
-use caelumora_microkernel::{Provided, Wiring};
+use caelumora_microkernel::Wiring;
 use caelumora_projects::{OwnProject, ProjectManager};
 use caelumora_secrets::SecretManager;
-use caelumora_security::{AccessPolicy, Policies};
+use caelumora_security::Policies;
 use caelumora_store::directories::StoreDirectories;
 use caelumora_store::{EntityStore, EntityStores, Persistence};
 use caelumora_users::UserManager;
@@ -75,7 +73,6 @@ use caelumora_workspaces::storage::WorkspaceStorage;
 use caelumora_workspaces::WorkspaceManager;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
-use std::any::TypeId;
 use std::collections::BTreeMap;
 use std::fmt;
 use std::future::Future;
@@ -86,10 +83,10 @@ use std::sync::{Arc, Weak};
 /// What builds the `Kernel`: the kernel's services and managers, made first, their backends
 /// collected from the plugins of the platform, what the plugins register with it
 /// (`Plugin::register`), and what the libraries register through a `LibraryBuilder`
-/// (`Library::register`). A plugin registers its component kinds, the stores of its kinds, the
-/// services it provides, the members of a scope, its dependents of agents and its sections of the
-/// configuration and of the seed. `build` makes the kernel of it, with what goes with what the
-/// plugins registered: the members of a scope, the kernel's before the plugins'.
+/// (`Library::register`). A plugin of the kernel registers its component kinds, the services it
+/// provides, the extensions it binds to a work and its section of the configuration. `build` makes
+/// the kernel of it, with what goes with what the plugins brought: the lifecycle of channels with
+/// their dependents and the kinds held in scopes, the kernel's before the plugins'.
 pub struct KernelBuilder {
     persistence: Persistence,
     /// What carries out the procedures, which the kernel binds to itself.
@@ -116,8 +113,7 @@ pub struct KernelBuilder {
     /// The dependent part by which the groups of participants follow sessions, channels and
     /// projects, given to the lifecycles and the documents of those kinds alike.
     participant_groups: Arc<ParticipantGroups>,
-    /// The manager of the agents, offered to the plugins only as the kernel is built, so that no
-    /// dependent of agents a plugin registers holds it: the agents' lifecycle holds those.
+    /// The manager of the agents, offered as a service once the kernel is built.
     agents: Arc<AgentManager>,
     /// The lifecycles of agents and personalities, which go with the holders of the scopes they
     /// lie in (`held_kinds`).
@@ -134,12 +130,9 @@ pub struct KernelBuilder {
     /// The lifecycle of the component bundles a `ref` names, which goes with the holders of the
     /// scopes they lie in (`held_kinds`).
     bundle_lifecycle: Arc<Lifecycle<ComponentBundle>>,
-    /// The plugins' dependents of agents and channels.
-    ///
-    /// The lifecycle of channels is made with the kernel, once the plugins registered; the agents'
-    /// is the service `agents`', which binds those of agents (`provided`). Each purges them with
-    /// each entity.
-    plugin_dependents: Vec<ErasedArc>,
+    /// The dependents of channels the plugins of the microkernel provide, which the lifecycle of
+    /// channels, made with the kernel, purges after the kernel's own.
+    channel_dependents: Vec<Arc<dyn Dependent<Channel>>>,
     /// The lifecycle of workspaces, which the `WorkspaceManager` holds and which goes with the
     /// holders of the scopes workspaces lie in (`held_kinds`).
     workspace_lifecycle: Arc<Lifecycle<Workspace>>,
@@ -200,23 +193,24 @@ impl KernelBuilder {
     /// (`NamespaceTexts`) and services (`Services`), which the kernel offers beside its own to
     /// every kind that is not a library's, the views and the routes, what it binds to an agent's
     /// work (`WorkExtensions`), bound beside the kernel's own extensions, the kinds that lie in
-    /// scopes (`dyn HeldKind`), which go with their holders after the kernel's, and the sections of
-    /// the seed files they seed (`dyn SeedSection`); a plugin of the kernel adds its own, and a
-    /// test stand-ins, such as a model of its own, through `components`. Their configurations are
-    /// built by the `ComponentBuilder`, over the registry once the kernel is built. Of the backends
-    /// `wiring` hands the service `kernel`, it makes what tells the directories beside the entity
-    /// store it names, where its type has it.
+    /// scopes (`dyn HeldKind`), which go with their holders after the kernel's, the sections of the
+    /// seed files they seed (`dyn SeedSection`), and the dependents of channels
+    /// (`dyn Dependent<Channel>`), which the lifecycle of channels purges after the kernel's own; a
+    /// plugin of the kernel adds its own, and a test stand-ins, such as a model of its own, through
+    /// `components`. Their configurations are built by the `ComponentBuilder`, over the registry
+    /// once the kernel is built. Of the backends `wiring` hands the service `kernel`, it makes what
+    /// tells the directories beside the entity store it names, where its type has it.
     ///
     /// # Errors
     /// `Undeclared` or `Uncollected` if `wiring` is not of a service that declares it uses these
     /// services and collects the factories of the backends it makes, the component kinds, the
-    /// services they use, the texts, the extensions, the held kinds and the sections of the seed,
-    /// as the service `kernel` does; if a plugin of the microkernel brings a kind registered
-    /// already, a service offered already, texts that cannot be added, an extension bound already,
-    /// a committer of a kind committed already, a commit by a writer bound by none, or a section of
-    /// the seed another brings; if a store of the kernel's kinds cannot be opened, or what tells
-    /// the directories cannot be made; if a plugin of the platform brings a type of backend
-    /// registered already.
+    /// services they use, the texts, the extensions, the held kinds, the sections of the seed and
+    /// the dependents of channels, as the service `kernel` does; if a plugin of the microkernel
+    /// brings a kind registered already, a service offered already, texts that cannot be added, an
+    /// extension bound already, a committer of a kind committed already, a commit by a writer bound
+    /// by none, or a section of the seed another brings; if a store of the kernel's kinds cannot be
+    /// opened, or what tells the directories cannot be made; if a plugin of the platform brings a
+    /// type of backend registered already.
     #[expect(clippy::too_many_lines, reason = "to be split, longer since rustfmt (issue 490)")]
     pub fn new(config: &AppConfig, plugin_sections: Sections, wiring: &Wiring<'_>) -> Result<Self> {
         let persistence = wiring.get::<Persistence>()?.as_ref().clone();
@@ -297,6 +291,8 @@ impl KernelBuilder {
         extensions.collect(&wiring.collected::<WorkExtensions>()?)?;
         let held = wiring.collected::<dyn HeldKind>()?.into_iter().map(|(_, kind)| kind).collect();
         let seed_sections = seed::sections(wiring.collected::<dyn SeedSection>()?)?;
+        let channel_dependents = wiring.collected::<dyn Dependent<Channel>>()?;
+        let channel_dependents = channel_dependents.into_iter().map(|(_, d)| d).collect();
         Ok(Self {
             persistence,
             procedures,
@@ -324,7 +320,7 @@ impl KernelBuilder {
             template_lifecycle,
             component_builder,
             bundle_lifecycle,
-            plugin_dependents: Vec::new(),
+            channel_dependents,
             workspace_lifecycle,
             plugin_held_kinds: held,
             scope_holders,
@@ -443,28 +439,6 @@ impl KernelBuilder {
         self.persistence.entity_store()
     }
 
-    /// The stores of the kernel's kinds.
-    pub fn entity_stores(&self) -> &EntityStores {
-        &self.entity_stores
-    }
-
-    pub fn event_bus(&self) -> &Arc<EventBus> {
-        &self.event_bus
-    }
-
-    /// The policies of the process, the pair its stores are checked by.
-    pub fn policies(&self) -> &Policies {
-        &self.policies
-    }
-
-    pub fn access_policy(&self) -> &Arc<dyn AccessPolicy> {
-        self.policies.access_policy()
-    }
-
-    pub fn secret_manager(&self) -> &Arc<SecretManager> {
-        &self.secret_manager
-    }
-
     /// The component kinds, to register a plugin's own with.
     pub fn components(&mut self) -> &mut ComponentRegistry {
         &mut self.component_registry
@@ -547,30 +521,10 @@ impl KernelBuilder {
         self.extensions.insert(Face::Writer, self.origin, bind)
     }
 
-    /// Lets the writer `T`, bound by `extend_writers`, commit what a turn stages as `C` (issue
-    /// 518): handed it when the turn completes (`WorkRuntime::commit_staged`).
-    ///
-    /// # Errors
-    /// If no writer is bound as `T`; `RegisteredTwice` if what is staged as `C` is committed
-    /// already.
-    pub fn commits<C, T>(&mut self) -> Result<()>
-    where
-        C: StagedChange,
-        T: ?Sized + Committing<C> + 'static,
-    {
-        self.extensions.commits::<C, T>(self.origin)
-    }
-
-    /// The service `T`, if the kernel or a plugin registered before provides it.
-    pub fn service<T: ?Sized + Send + Sync + 'static>(&self) -> Option<&Arc<T>> {
-        self.services.get(&TypeId::of::<T>()).and_then(ErasedArc::get::<T>)
-    }
-
-    /// The lifecycle of the documents in `store`, asked by the kernel's policy and announced on its
-    /// bus, purging `dependents` with a document, in their order, as it is purged or discarded.
-    ///
-    /// It is the lifecycle of the kernel's kinds, and of a plugin's kind that lies in no scope.
-    pub fn lifecycle<T: Stored>(
+    /// The lifecycle of the documents of a kernel's kind in `store`, asked by the kernel's policy
+    /// and announced on its bus, purging `dependents` with a document, in their order, as it is
+    /// purged or discarded.
+    fn lifecycle<T: Stored>(
         &self,
         store: &Arc<dyn EntityStore<T>>,
         dependents: Vec<Arc<dyn Dependent<T>>>,
@@ -578,22 +532,6 @@ impl KernelBuilder {
         let events = Arc::<EventBus>::clone(&self.event_bus);
         Lifecycle::new(store, events, Arc::clone(self.policies.access_policy()))
             .with_dependents(dependents)
-    }
-
-    /// Makes `dependent` a dependent of the entities of the kernel's kind `T`: purged when one is
-    /// purged or discarded, after the kernel's own dependents.
-    pub fn dependent<T: KeepsBehind>(&mut self, dependent: Arc<dyn Dependent<T>>) {
-        self.plugin_dependents.push(ErasedArc::of(dependent));
-    }
-
-    /// The dependents of the entities of kind `T`: the kernel's, `kernels`, then the plugins', in
-    /// the order they registered them.
-    fn dependents_of<T: KeepsBehind>(
-        &self,
-        kernels: impl IntoIterator<Item = Arc<dyn Dependent<T>>>,
-    ) -> Vec<Arc<dyn Dependent<T>>> {
-        let plugins = self.plugin_dependents.iter().filter_map(ErasedArc::get::<dyn Dependent<T>>);
-        kernels.into_iter().chain(plugins.cloned()).collect()
     }
 
     /// The lifecycle of channels, with `dependents` and the group of their participants as their
@@ -604,6 +542,11 @@ impl KernelBuilder {
     ) -> Arc<Lifecycle<Channel>> {
         let lifecycle = self.lifecycle(&self.entity_stores.channels, dependents);
         Arc::new(lifecycle.with_part(Arc::<ParticipantGroups>::clone(&self.participant_groups)))
+    }
+
+    /// The holders of the kernel's scopes, which the services that keep kinds in scopes bind.
+    pub fn scope_holders(&self) -> &Arc<dyn ScopeHolders> {
+        &self.scope_holders
     }
 
     /// The states of the users in channels, as the stores of the kernel keep them.
@@ -782,7 +725,8 @@ impl KernelBuilder {
         )?;
         let of_channels: [Arc<dyn Dependent<Channel>>; 2] =
             [states, Arc::<AttachmentManager>::clone(&self.attachments)];
-        let channel_lifecycle = self.channel_lifecycle(self.dependents_of(of_channels));
+        let of_channels = of_channels.into_iter().chain(mem::take(&mut self.channel_dependents));
+        let channel_lifecycle = self.channel_lifecycle(of_channels.collect());
         let own_projects = Arc::new(OwnProject::new(&self.project_lifecycle));
         let session_lifecycle = self.session_lifecycle(&channel_lifecycle, &own_projects);
         let scoped = Arc::new(ScopedEntities::new(self.held_kinds()));
@@ -849,18 +793,6 @@ impl KernelBuilder {
     }
 }
 
-/// What the kernel `builder` builds provides to the services beside itself, once the plugins
-/// registered: the dependents of agents, its state store then its plugins' dependents of agents,
-/// which the service `agents` binds, and the holders of its scopes.
-///
-/// It is no method of the builder, which every plugin is handed: the state store as a dependent
-/// purges any agent's state unasked.
-pub(crate) fn provided(builder: &KernelBuilder) -> Provided {
-    let own: Arc<dyn Dependent<Agent>> = Arc::new(States(builder.persistence.state_store()));
-    let of_agents: Arc<dyn Dependent<Agent>> = Arc::new(builder.dependents_of([own]));
-    Provided::new().with(of_agents).with(Arc::clone(&builder.scope_holders))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -871,11 +803,9 @@ mod tests {
     use caelumora_api::function::FunctionProvider;
     use caelumora_api::library::LibraryBuilder;
     use caelumora_api::model::LanguageModelClient;
-    use caelumora_domain::channel::ThreadId;
     use caelumora_domain::command::HELP_KIND;
     use caelumora_domain::prompt_catalogue::PromptVariant;
-    use caelumora_domain::turn::TurnState;
-    use caelumora_security::AllowAllPolicy;
+    use caelumora_security::{AccessPolicy, AllowAllPolicy};
     use std::fs;
 
     /// The processes of a storage with a shell are ended by a task, which needs a runtime.
@@ -1336,95 +1266,5 @@ mod tests {
         let refused = manager.controller(&system, agent.id).await;
         assert!(matches!(refused, Err(StoreError::NotFound { .. })), "though it is held");
         assert!(held.is_deleted(), "it knows");
-    }
-
-    /// A plugin's dependent of agents is purged when an agent is purged, after the kernel's own
-    /// state of it.
-    ///
-    /// Where it cannot be purged, the agent stays deleted, and the next purge tries again.
-    #[tokio::test]
-    async fn a_plugins_dependent_of_agents_goes_when_an_agent_is_purged() {
-        use caelumora_domain::actor::ActorId;
-        use caelumora_domain::agent::testing::make_personality;
-        use caelumora_domain::agent::{Agent, AgentChannelState, AgentId};
-        use caelumora_domain::channel::ChannelId;
-        use caelumora_domain::store::StoreError;
-        use caelumora_domain::user::UserId;
-        use caelumora_domain::work::Work;
-        use caelumora_entity::dependent::Dependent;
-        use caelumora_security::SecurityContext;
-        use caelumora_store::testing::stored_agent;
-        use caelumora_store::StateStore;
-        use std::sync::atomic::{AtomicBool, Ordering};
-        use std::sync::Mutex;
-
-        /// Records the agents whose purge reached it, and whether their state in `channel` was
-        /// gone by then; fails while `failing` is set.
-        struct Recorder {
-            state_store: Arc<dyn StateStore>,
-            channel: ChannelId,
-            purged: Mutex<Vec<(AgentId, bool)>>,
-            failing: AtomicBool,
-        }
-        #[async_trait::async_trait]
-        impl Dependent<Agent> for Recorder {
-            async fn purge(&self, agent: &Agent) -> StoreResult<()> {
-                if self.failing.load(Ordering::SeqCst) {
-                    return Err(StoreError::Backend("not now".to_string()));
-                }
-                let gone = self
-                    .state_store
-                    .get::<AgentChannelState>((agent.id, self.channel))
-                    .await?
-                    .is_none();
-                self.purged.lock().unwrap().push((agent.id, gone));
-                Ok(())
-            }
-        }
-        /// Registers `Recorder` as a dependent of agents.
-        struct AddsDependent(Arc<Recorder>);
-        impl Plugin for AddsDependent {
-            fn name(&self) -> &'static str {
-                "dependent"
-            }
-            fn register(&self, kernel: &mut KernelBuilder) -> Result<()> {
-                kernel.dependent::<Agent>(Arc::<Recorder>::clone(&self.0));
-                Ok(())
-            }
-        }
-
-        let store = Persistence::in_memory(Policies::permitting_all());
-        let channel = ChannelId::new();
-        let recorder = Arc::new(Recorder {
-            state_store: store.state_store(),
-            channel,
-            purged: Mutex::new(Vec::new()),
-            failing: AtomicBool::new(true),
-        });
-        let plugin = AddsDependent(Arc::clone(&recorder));
-        let kernel =
-            TestKernel { store, plugins: vec![Arc::new(plugin)], ..Default::default() }.build();
-        let owner = ActorId::User(UserId::new());
-        let personality = make_personality("helper");
-        let agent = stored_agent(kernel.entity_stores(), "helper", personality, owner).await;
-        let mut state = AgentChannelState::default();
-        let work = Work::new(Default::default(), None, Default::default(), Default::default());
-        state.threads.entry(ThreadId::default()).or_default().turn =
-            Some(TurnState { work, ..TurnState::default() });
-        kernel.state_store().put((agent.id, channel), &mut state).await.unwrap();
-        let agents = kernel.agent_manager();
-        let system = SecurityContext::system();
-        assert!(agents.delete(&system, agent.id).await.unwrap());
-
-        agents.purge(&system, agent.id).await.expect_err("its dependent cannot be purged");
-        assert!(recorder.purged.lock().unwrap().is_empty(), "nothing purged");
-        assert!(
-            kernel.entity_stores().agents.get_deleted(&system, agent.id).await.is_ok(),
-            "the agent stays deleted"
-        );
-
-        recorder.failing.store(false, Ordering::SeqCst);
-        assert!(agents.purge(&system, agent.id).await.expect("purged the second time"));
-        assert_eq!(*recorder.purged.lock().unwrap(), [(agent.id, true)], "after the agent's state");
     }
 }

@@ -20,7 +20,6 @@ async fn the_calculator_among_the_commands_is_a_persons_calculate() {
     };
     let world = World::configured(
         |_| Vec::new(),
-        Vec::new(),
         vec![Arc::new(FunctionsLibrary)],
         |_| Ok(()),
         with_calculator,
@@ -44,14 +43,9 @@ async fn echo_among_the_commands_tells_its_message() {
     let with_echo = |config: &mut AppConfig| {
         config.commands.component_nodes.push(ComponentDescriptor::new("echo", ECHO_KIND));
     };
-    let world = World::configured(
-        |_| Vec::new(),
-        Vec::new(),
-        vec![Arc::new(FunctionsLibrary)],
-        |_| Ok(()),
-        with_echo,
-    )
-    .await;
+    let world =
+        World::configured(|_| Vec::new(), vec![Arc::new(FunctionsLibrary)], |_| Ok(()), with_echo)
+            .await;
     let session = world.shared_session(&[], &[]).await;
     let main = Arc::clone(&session.channels()[0]);
     let alice = main.user_actor(world.alice).unwrap();

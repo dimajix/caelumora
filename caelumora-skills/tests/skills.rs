@@ -86,7 +86,7 @@ async fn world_of(
     libraries: Vec<Arc<dyn Library>>,
     register: impl FnOnce(&mut ComponentRegistry) -> Result<(), RegisteredTwice> + Send + 'static,
 ) -> World {
-    World::configured(platform, Vec::new(), libraries, register, |_| {}).await
+    World::configured(platform, libraries, register, |_| {}).await
 }
 
 /// The world with skills.

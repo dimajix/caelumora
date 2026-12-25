@@ -308,7 +308,7 @@ mod tests {
             let kernel = TestKernel {
                 store,
                 memberships,
-                plugins: vec![Arc::new(MemoryPlugin)],
+                platform: Box::new(|_| vec![Arc::new(MemoryPlugin) as _]),
                 libraries: vec![Arc::new(InternalAgents), Arc::new(MemoryLibrary)],
                 ..Default::default()
             }

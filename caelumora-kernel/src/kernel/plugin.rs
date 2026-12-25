@@ -1,6 +1,6 @@
 //! How the kernel is joined to a program: as services of the microkernel.
 
-use super::{provided, Kernel, KernelBuilder, WorkExtensions};
+use super::{Kernel, KernelBuilder, WorkExtensions};
 use crate::backend::brought;
 use crate::component::{ComponentFactories, ComponentRegistry};
 use crate::plugin::Plugin;
@@ -13,6 +13,7 @@ use caelumora_api::library::Library;
 use caelumora_components::ComponentBuilder;
 use caelumora_content::ContentStorage;
 use caelumora_domain::agent::{Agent, Personality};
+use caelumora_domain::channel::Channel;
 use caelumora_domain::component::ComponentBundle;
 use caelumora_domain::config::sections::Sections;
 use caelumora_domain::config::AppConfig;
@@ -53,7 +54,7 @@ const LOCKS: &str = "locks";
 /// | Service | Provides | Opens |
 /// |---|---|---|
 /// | `locks` | `ProcedureExecutor`, `SessionLeases` | |
-/// | `kernel` | `Kernel`; `dyn Dependent<Agent>`, `dyn ScopeHolders`, `ComponentRegistry` to the services | the seed |
+/// | `kernel` | `Kernel`; `dyn ScopeHolders`, `ComponentRegistry` to the services | the seed |
 ///
 /// The kernel uses the stores (`Persistence`), the secrets (`SecretManager`), the users
 /// (`UserManager`), the groups (`GroupManager`, `ParticipantGroups`), the agents (`AgentManager`
@@ -155,7 +156,7 @@ fn kernel(composition: &Arc<Composition>) -> ServiceDecl {
             KernelBuilder::new(&composition.config, composition.plugin_sections.clone(), wiring)
                 .map_err(|e| wiring.failed(e))?;
         composition.register(&mut builder).map_err(|e| wiring.failed(e))?;
-        let provisions = provided(&builder);
+        let provisions = Provided::new().with(Arc::clone(builder.scope_holders()));
         let kernel = builder.build().map_err(|e| wiring.failed(e))?;
         let provisions = provisions.with(Arc::clone(kernel.component_registry()));
         let files = composition.config.seed.clone();
@@ -167,10 +168,10 @@ fn kernel(composition: &Arc<Composition>) -> ServiceDecl {
 
 /// The service `kernel`, made by `factory`, with what it uses, collects and provides: the services
 /// the kernel is made of, the backends of what it serves, the component kinds, the services, the
-/// texts, the extensions of the work, the kinds held in scopes and the sections of the seed the
-/// plugins of the microkernel bring, what its builder provides to the services beside the kernel
-/// (`provided`), and the registry of the kinds of components, which the kernel provides once it is
-/// built.
+/// texts, the extensions of the work, the kinds held in scopes, the sections of the seed and the
+/// dependents of channels the plugins of the microkernel bring, what its builder provides to the
+/// services beside the kernel (`KernelBuilder::scope_holders`), and the registry of the kinds of
+/// components, which the kernel provides once it is built.
 pub(crate) fn kernel_service(
     factory: impl Fn(&Wiring<'_>) -> Result<Provided, WiringError> + Send + Sync + 'static,
 ) -> ServiceDecl {
@@ -202,7 +203,7 @@ pub(crate) fn kernel_service(
         .collects::<WorkExtensions>()
         .collects::<dyn HeldKind>()
         .collects::<dyn SeedSection>()
-        .provides::<dyn Dependent<Agent>>(Reach::SERVICES)
+        .collects::<dyn Dependent<Channel>>()
         .provides::<dyn ScopeHolders>(Reach::SERVICES)
         .provides::<ComponentRegistry>(Reach::SERVICES)
 }

@@ -1,6 +1,6 @@
 pub mod backend;
 pub mod component;
-pub mod dependent;
+pub(crate) mod dependent;
 pub mod error;
 pub mod kernel;
 mod library;

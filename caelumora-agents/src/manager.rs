@@ -16,6 +16,8 @@
 
 use super::controller::AgentLoader;
 use super::{AgentController, AgentError, AgentResult, AgentSpec, LivePersonality};
+use async_trait::async_trait;
+use caelumora_domain::actor::ActorId;
 use caelumora_domain::agent::{Agent, AgentId, Personality, PersonalityId};
 use caelumora_domain::removal::Removal;
 use caelumora_domain::store::{StoreError, StoreResult, StoreResultExt, Stored};
@@ -29,7 +31,7 @@ use caelumora_entity::scoped::found_or_made;
 use caelumora_entity::scoped::ScopeHolders;
 use caelumora_events::bus::EventBus;
 use caelumora_security::{AccessPolicy, ActionType, Enforcement, Policies, SecurityContext};
-use caelumora_store::EntityStore;
+use caelumora_store::{EntityStore, StateStore};
 use caelumora_users::UserManager;
 use std::fmt;
 use std::sync::Arc;
@@ -271,32 +273,44 @@ impl AgentManager {
 /// The lifecycle of the agents in `store`, announced on `events` and asking `policy`.
 ///
 /// It purges an agent with its controller in `controllers` first, which takes in a deletion or a
-/// restoring before anyone else learns of it, then with `dependents`; it puts an agent into a scope
-/// only while `holders` hold it.
+/// restoring before anyone else learns of it, then with its states in `states`, then with
+/// `dependents`, in their order; it puts an agent into a scope only while `holders` hold it.
 pub(crate) fn lifecycle_of_agents(
     store: &Arc<dyn EntityStore<Agent>>,
     events: &Arc<EventBus>,
     policy: Arc<dyn AccessPolicy>,
     controllers: &Arc<LiveRegistry<AgentId, AgentController>>,
-    dependents: Arc<dyn Dependent<Agent>>,
+    states: Arc<dyn StateStore>,
+    dependents: Vec<Arc<dyn Dependent<Agent>>>,
     holders: &Arc<dyn ScopeHolders>,
 ) -> Lifecycle<Agent> {
     let live: Arc<dyn Dependent<Agent>> =
         Arc::<LiveRegistry<AgentId, AgentController>>::clone(controllers);
+    let states: Arc<dyn Dependent<Agent>> = Arc::new(States(states));
     let announcing = Arc::<EventBus>::clone(events);
-    Lifecycle::new(store, announcing, policy)
-        .with_dependents(vec![live, dependents])
-        .guarded(holders)
+    let dependents = [live, states].into_iter().chain(dependents).collect();
+    Lifecycle::new(store, announcing, policy).with_dependents(dependents).guarded(holders)
+}
+
+/// The state store, as a dependent of agents: it keeps an agent's states in every channel.
+struct States(Arc<dyn StateStore>);
+
+#[async_trait]
+impl Dependent<Agent> for States {
+    async fn purge(&self, agent: &Agent) -> StoreResult<()> {
+        self.0.delete_held_by(ActorId::Agent(agent.id)).await
+    }
 }
 
 /// The manager tests make on its own.
 #[cfg(any(test, feature = "test-support"))]
 impl AgentManager {
-    /// The manager of the agents in `stores`, each put into a scope only while `holders` hold it,
-    /// following `events` and asking `policies`, as the manager of their owners does. Of the groups
-    /// the access lists name, everything is permitted.
+    /// The manager of the agents in `stores`, their states in `states`, each put into a scope only
+    /// while `holders` hold it, following `events` and asking `policies`, as the manager of their
+    /// owners does. Of the groups the access lists name, everything is permitted.
     pub fn in_stores(
         stores: &caelumora_store::EntityStores,
+        states: Arc<dyn StateStore>,
         events: &Arc<EventBus>,
         policies: &Policies,
         holders: &Arc<dyn ScopeHolders>,
@@ -304,9 +318,9 @@ impl AgentManager {
         use caelumora_groups::GroupManager;
         let policy = Arc::clone(policies.access_policy());
         let controllers = Arc::new(LiveRegistry::default());
-        let none: Arc<dyn Dependent<Agent>> = Arc::new(Vec::<Arc<dyn Dependent<Agent>>>::new());
+        let agents = &stores.agents;
         let agents =
-            lifecycle_of_agents(&stores.agents, events, policy, &controllers, none, holders);
+            lifecycle_of_agents(agents, events, policy, &controllers, states, Vec::new(), holders);
         let agents = Arc::new(agents);
         let users = Arc::new(UserManager::in_stores(stores, events, policies));
         let announcing = Arc::<EventBus>::clone(events);
@@ -339,10 +353,12 @@ mod tests {
 
     /// A manager of agents in the stores of `policies`, with those stores and the bus it follows.
     fn manager_checked_by(policies: &Policies) -> (EntityStores, Arc<EventBus>, AgentManager) {
-        let stores = EntityStores::open(&Persistence::in_memory(policies.clone())).unwrap();
+        let persistence = Persistence::in_memory(policies.clone());
+        let stores = EntityStores::open(&persistence).unwrap();
         let bus = Arc::new(EventBus::new(policies));
         let holders: Arc<dyn ScopeHolders> = Arc::new(UniversalHolders);
-        let manager = AgentManager::in_stores(&stores, &bus, policies, &holders);
+        let states = persistence.state_store();
+        let manager = AgentManager::in_stores(&stores, states, &bus, policies, &holders);
         (stores, bus, manager)
     }
 

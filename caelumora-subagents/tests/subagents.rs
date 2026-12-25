@@ -152,7 +152,6 @@ async fn configured_world(
     };
     World::configured(
         platform,
-        Vec::new(),
         vec![Arc::new(InternalAgents), Arc::new(ExternalAgentLibrary)],
         register,
         configure,

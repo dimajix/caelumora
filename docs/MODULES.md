@@ -422,7 +422,7 @@ is in [ARCHITECTURE.md](ARCHITECTURE.md#crates). A file whose line is empty has 
 | `caelumora-kernel/src/backend.rs` | The backends of the kernel's services, collected by the service each serves from the plugins that bring them, which reach that service alone as an extension point (`BackendFactories`). |
 | `caelumora-kernel/src/component/mod.rs` | What a plugin names of components through the kernel (`ComponentRegistry`): the registry it registers its kinds with, and the kinds of a `ref` and of a default. |
 | `caelumora-kernel/src/component/testing.rs` | What tests share to build components (`built`): for the tests of a kind that a library or a plugin registers, a component of it built through a kernel. |
-| `caelumora-kernel/src/dependent.rs` | The dependents of the kernel's kinds, the kernel's own and those of the plugins. |
+| `caelumora-kernel/src/dependent.rs` | The dependents of the kernel's kinds, the kernel's own. |
 | `caelumora-kernel/src/error.rs` | Turning errors into messages that may be shown to users (issue 02). |
 | `caelumora-kernel/src/kernel/acting.rs` | In whose name something acts or is built (`Acting`): what the kernel builds the context of each call from, never handed in by whoever acts. |
 | `caelumora-kernel/src/kernel/actor.rs` | `ParticipantRuntime`: what the actor of a participant runs with in its channel (issue 69), made by the kernel of the participant, and asking the kernel in its name. |
@@ -592,7 +592,7 @@ is in [ARCHITECTURE.md](ARCHITECTURE.md#crates). A file whose line is empty has 
 | `caelumora-memory/src/library.rs` | An agent's memory as a library (issue 518): the `agent_memory` component, which reaches the memory through the `MemoryReader` and the `MemoryWriter` the plugin binds, and its texts. |
 | `caelumora-memory/src/manager.rs` | `MemoryManager`: the one keeper of agents' memory. |
 | `caelumora-memory/src/memory.rs` | What an agent remembers across its channels and sessions (issues 62, 518): its entries, the changes a turn stages of them, and the document that keeps them, one per agent. |
-| `caelumora-memory/src/plugin.rs` | How an agent's memory is joined to the kernel. |
+| `caelumora-memory/src/plugin.rs` | How an agent's memory is joined to a program: as the service `memory` of the microkernel, which makes the `MemoryManager` (`MemoryPlugin`). |
 | `caelumora-memory/src/view.rs` | How an agent's work reaches its memory (issue 518): its reader and its writer (`crate::extension`), made by the plugin from the session of every piece of work as the work reads it, which decide what of the memory may be recalled where the work reads from and check every change a turn staged as they commit it, in the work's context. |
 | `caelumora-memory/tests/memory.rs` | An agent's memory through the whole kernel (issue 518): the plugin and the library joined to the world of the security suite - the ownership policy, recording what it is asked, and alice, bob and carol (`caelumora_kernel::testing`). |
 
@@ -667,7 +667,7 @@ is in [ARCHITECTURE.md](ARCHITECTURE.md#crates). A file whose line is empty has 
 | `caelumora-notes/src/library.rs` | An agent's notes as a library (issue 607): the components `notes` and `private_notes`, which reach the notes through the `NotesReader` and the `NotesWriter` the plugin binds, and their texts. |
 | `caelumora-notes/src/manager.rs` | `NotesManager`: the one keeper of agents' notes. |
 | `caelumora-notes/src/note.rs` | What an agent notes in a channel (issues 17, 51, 607): its notes, published there, and its private notes, read by it alone - each a ledger (`caelumora_domain::ledger`, issue 92) of the agent in the channel, kept in one document of the plugin's kind per agent and channel. |
-| `caelumora-notes/src/plugin.rs` | How agents' notes are joined to the kernel. |
+| `caelumora-notes/src/plugin.rs` | How agents' notes are joined to a program: as the service `notes` of the microkernel, which makes their `NotesManager` (`NotesPlugin`). |
 | `caelumora-notes/src/routes.rs` | Agents' notes in the API (issues 17, 233, 607): the board of a channel, which a client reads as it opens the channel and again on the channel's `NOTES_CHANGED`, and an agent's private notes, for whoever may read what it saw. |
 | `caelumora-notes/src/view.rs` | How agents' notes are reached (issue 607): by an agent's work, through its reader and its writer (`crate::extension`), made by the plugin from the session of every piece of work as the work reads it; and by whoever reads a channel or an agent, through the extensions of the kernel's views - the channel's board (`AgentNotesBoard`), an agent's private notes (`SessionAgentNotes`). |
 | `caelumora-notes/src/wire.rs` | The wire of notes (issues 17, 233, 607): the notes of a channel's board, and an agent's private notes, as a client reads them. |

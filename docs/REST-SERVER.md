@@ -30,8 +30,8 @@ is: a `Message`, a `ProcessState`.
 ### The program
 
 `caelumora-app` is the composition root: its `main.rs` reads the configuration, lists the plugins
-(`plugins()`, `platform()`), builds the kernel with them (`KernelPlugin`), makes the `AppState`, and
-serves:
+(`platform()`) and their routes (`plugin_routes()`), builds the kernel with them (`KernelPlugin`),
+makes the `AppState`, and serves:
 
 *   the API under `/api` - `routes::api` nested there, with the routes of the plugins
     (`plugin_routes()`), every path of this document below it, and a path no route takes answered as

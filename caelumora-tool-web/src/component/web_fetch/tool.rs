@@ -406,7 +406,6 @@ mod tests {
         let port = server().await;
         let world = World::configured(
             |_| Vec::new(),
-            Vec::new(),
             vec![Arc::new(InternalAgents)],
             |_| Ok(()),
             |config| {

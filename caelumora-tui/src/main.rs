@@ -45,7 +45,6 @@ use caelumora_events::plugin::EventsPlugin;
 use caelumora_functions::library::FunctionsLibrary;
 use caelumora_groups::plugin::GroupsPlugin;
 use caelumora_kernel::kernel::{Kernel, KernelPlugin};
-use caelumora_kernel::plugin::Plugin;
 use caelumora_kernel::session::procedure::follower::SessionFollower;
 use caelumora_kernel::session::view::{Viewer, Views};
 use caelumora_kernel::session::{procedure, SessionLoop};
@@ -200,14 +199,10 @@ impl Args {
     }
 }
 
-/// The plugins the terminal builds its kernel with (issue 323).
-fn plugins() -> Vec<Arc<dyn Plugin>> {
-    vec![Arc::new(MemoryPlugin), Arc::new(NotesPlugin)]
-}
-
 /// The plugins of the microkernel beside the services of the platform: those that bring backends of
 /// the kernel's services and of the models', component kinds and texts, and the services of the
-/// models, the artifacts and the skills. Those with a section claim it of `sections`.
+/// models, the artifacts, the skills, the notes and the memory. Those with a section claim it of
+/// `sections`.
 ///
 /// # Errors
 /// As `Sections::claim`.
@@ -218,6 +213,8 @@ fn platform(sections: &mut Sections) -> Result<Vec<Arc<dyn microkernel::Plugin>>
         Arc::new(ModelPlugin::configured(sections)?),
         Arc::new(ArtifactsPlugin::configured(sections)?),
         Arc::new(SkillsPlugin),
+        Arc::new(NotesPlugin),
+        Arc::new(MemoryPlugin),
         Arc::new(OpenTerminalPlugin),
         Arc::new(OllamaModelPlugin),
         Arc::new(ComfyUiModelPlugin),
@@ -270,7 +267,7 @@ async fn kernel_of(config: &AppConfig, log: LogTarget) -> Result<Arc<Kernel>> {
     let stores = StorePlugin::new(config.persistence.clone());
     let mut sections = Sections::of_plugins(config);
     let platform = platform(&mut sections)?;
-    let plugin = KernelPlugin::new(config.clone(), sections, plugins(), libraries(log));
+    let plugin = KernelPlugin::new(config.clone(), sections, Vec::new(), libraries(log));
     let events: Arc<dyn microkernel::Plugin> = Arc::new(EventsPlugin);
     let kernel: Vec<Arc<dyn microkernel::Plugin>> = vec![
         Arc::new(policies),

@@ -7,10 +7,8 @@
 //! of the kind holds and calls in the order it was given them.
 
 use async_trait::async_trait;
-use caelumora_domain::store::{StoreError, StoreResult, Stored};
-use caelumora_microkernel::Binding;
+use caelumora_domain::store::{StoreResult, Stored};
 use std::sync::Arc;
-use tracing::warn;
 
 /// What an owner keeps for each entity of kind `T`, which follows the entity's deletion and
 /// restoring, and is purged with it.
@@ -56,31 +54,12 @@ impl<T: Stored> Dependent<T> for Vec<Arc<dyn Dependent<T>>> {
     }
 }
 
-/// The dependent it is bound to, as a service binds another's (`Binding`). While it is bound to
-/// nothing, it refuses a purge, which would leave behind what is kept for the entity.
-#[async_trait]
-impl<T: Stored> Dependent<T> for Binding<dyn Dependent<T>> {
-    async fn purge(&self, entity: &T) -> StoreResult<()> {
-        let Some(dependent) = self.get() else {
-            let refused = format!("the dependents of {} are bound to nothing yet", T::KIND);
-            return Err(StoreError::Backend(refused));
-        };
-        dependent.purge(entity).await
-    }
-
-    async fn follow_removal(&self, entity: &T::Id) {
-        match self.get() {
-            Some(dependent) => dependent.follow_removal(entity).await,
-            None => warn!(kind = %T::KIND, "The dependents of a kind are bound to nothing yet"),
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use caelumora_domain::agent::testing::make_personality;
     use caelumora_domain::agent::Personality;
+    use caelumora_domain::store::StoreError;
     use std::sync::Mutex;
 
     /// A dependent that tells `seen` what it was asked, under its `name`, and fails its purges if
@@ -138,34 +117,5 @@ mod tests {
 
         assert!(matches!(purged, Err(StoreError::Backend(_))), "its error: {purged:?}");
         assert_eq!(*seen.lock().unwrap(), ["purge first"], "the second is not asked");
-    }
-
-    /// Bound to nothing, the dependents refuse a purge, so that nothing kept for the entity is left
-    /// behind as it goes.
-    #[tokio::test]
-    async fn unbound_dependents_refuse_a_purge() {
-        let dependents = Binding::<dyn Dependent<Personality>>::default();
-
-        let purged = dependents.purge(&make_personality("plain")).await;
-
-        assert!(matches!(purged, Err(StoreError::Backend(_))), "refused: {purged:?}");
-    }
-
-    /// Bound, the dependents follow a removal and are purged as those they are bound to.
-    #[tokio::test]
-    async fn bound_dependents_are_those_they_are_bound_to() {
-        let seen = Arc::new(Mutex::new(Vec::new()));
-        let dependents = Binding::<dyn Dependent<Personality>>::default();
-        dependents.bind(Arc::new(Recorder {
-            name: "bound",
-            fails: false,
-            seen: Arc::clone(&seen),
-        }));
-        let personality = make_personality("plain");
-
-        dependents.follow_removal(&personality.id()).await;
-        dependents.purge(&personality).await.unwrap();
-
-        assert_eq!(*seen.lock().unwrap(), ["follow bound", "purge bound"], "those bound to");
     }
 }
