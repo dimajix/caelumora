@@ -19,7 +19,7 @@ serde_json.workspace = true
 
 # The test runs both plugins of the skills in a kernel: the service is linked by the tests alone.
 [dev-dependencies]
-caelumora-skills.workspace = true
+caelumora-skills = { workspace = true, features = ["test-support"] }
 caelumora-security.workspace = true
 caelumora-store = { workspace = true, features = ["test-support"] }
 caelumora-agent-internal = { workspace = true, features = ["test-support"] }

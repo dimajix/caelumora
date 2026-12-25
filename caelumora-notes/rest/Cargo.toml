@@ -1,0 +1,16 @@
+[package]
+name = "caelumora-notes-rest"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+caelumora-notes.workspace = true
+caelumora-notes-domain.workspace = true
+caelumora-domain.workspace = true
+caelumora-rest-api.workspace = true
+caelumora-rest-server.workspace = true
+axum.workspace = true
+
+[lints]
+workspace = true

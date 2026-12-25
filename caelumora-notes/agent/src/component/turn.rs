@@ -9,12 +9,12 @@
 //! turn's own changes in them ([`TurnNotes::effective`], issue 156) and giving the change to stage.
 //! The tools of the `notes` and `private_notes` components use it.
 
-use crate::extension::{NotesReader, NotesWriter};
-use crate::note::{NoteChange, NoteId, NoteKind, Notes};
 use caelumora_agent_internal::tool::{ToolError, ToolResult};
 use caelumora_agent_internal::turn::Turn;
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::ledger::{Change, Staged};
+use caelumora_notes_domain::extension::{NotesReader, NotesWriter};
+use caelumora_notes_domain::note::{NoteChange, NoteId, NoteKind, Notes};
 use std::sync::Arc;
 
 /// An agent's ledgers of notes in a channel, as a turn sees them: every function takes the view of
@@ -143,8 +143,6 @@ impl TurnNotes {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::note::{AgentNotes, AgentNotesId};
-    use crate::plugin::NotesPlugin;
     use caelumora_agent_body::agent_channel::AgentChannel;
     use caelumora_agent_body::testing::agent_runtime;
     use caelumora_agent_internal::testing::InternalAgents;
@@ -156,6 +154,8 @@ mod tests {
     use caelumora_domain::work::Work;
     use caelumora_kernel::session::channel::ChannelLoop;
     use caelumora_kernel::testing::{participant_runtime_in, World};
+    use caelumora_notes::plugin::NotesPlugin;
+    use caelumora_notes_domain::note::{AgentNotes, AgentNotesId};
 
     /// The world with the notes, alice's agent `helper` in the main channel of a session she
     /// shares with bob, and that channel.

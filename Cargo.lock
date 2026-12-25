@@ -567,6 +567,8 @@ dependencies = [
  "caelumora-model-ollama",
  "caelumora-model-systemone",
  "caelumora-notes",
+ "caelumora-notes-agent",
+ "caelumora-notes-rest",
  "caelumora-open-terminal",
  "caelumora-projects",
  "caelumora-rest-server",
@@ -1040,7 +1042,6 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "async-trait",
- "axum",
  "caelumora-agent-body",
  "caelumora-agent-internal",
  "caelumora-api",
@@ -1049,16 +1050,57 @@ dependencies = [
  "caelumora-events",
  "caelumora-kernel",
  "caelumora-microkernel",
- "caelumora-rest-api",
- "caelumora-rest-server",
+ "caelumora-notes",
+ "caelumora-notes-domain",
  "caelumora-security",
  "caelumora-store",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
+name = "caelumora-notes-agent"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "caelumora-agent-body",
+ "caelumora-agent-internal",
+ "caelumora-api",
+ "caelumora-domain",
+ "caelumora-kernel",
+ "caelumora-microkernel",
+ "caelumora-notes",
+ "caelumora-notes-domain",
  "chrono",
  "serde",
  "serde_json",
  "tokio",
  "tracing",
+]
+
+[[package]]
+name = "caelumora-notes-domain"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "caelumora-api",
+ "caelumora-domain",
+ "serde",
  "uuid",
+]
+
+[[package]]
+name = "caelumora-notes-rest"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "caelumora-domain",
+ "caelumora-notes",
+ "caelumora-notes-domain",
+ "caelumora-rest-api",
+ "caelumora-rest-server",
 ]
 
 [[package]]
@@ -1202,6 +1244,7 @@ dependencies = [
  "caelumora-kernel",
  "caelumora-microkernel",
  "caelumora-security",
+ "caelumora-skills",
  "caelumora-skills-domain",
  "caelumora-store",
  "serde_json",
@@ -1559,6 +1602,7 @@ dependencies = [
  "caelumora-model-ollama",
  "caelumora-model-systemone",
  "caelumora-notes",
+ "caelumora-notes-agent",
  "caelumora-open-terminal",
  "caelumora-projects",
  "caelumora-secrets",

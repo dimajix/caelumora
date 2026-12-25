@@ -1,13 +1,13 @@
-//! An agent's notes as a plugin of the agent side: the components `notes` and `private_notes`,
-//! which reach the notes through the `NotesReader` and the `NotesWriter` the plugin binds, and
-//! their texts.
+//! How agents' notes are joined to the agent side: the plugin that registers the components `notes`
+//! and `private_notes` and their texts (`NotesAgentPlugin`).
 
 use crate::component;
-use crate::{NAMESPACE, NOTES, PROMPTS};
+use crate::{NAMESPACE, PROMPTS};
 use caelumora_api::component::{ComponentFactories, ComponentRegistration};
 use caelumora_api::error::RegisteredTwice;
 use caelumora_domain::prompt_catalogue::NamespaceTexts;
 use caelumora_microkernel::{Plugin, PluginBuilder, Reach, ServiceDecl, WiringError};
+use caelumora_notes_domain::NOTES;
 use std::sync::Arc;
 
 /// An agent's notes, as a plugin of the agent side: what of them an agent uses.

@@ -5,7 +5,6 @@
 //! agent and with their channel.
 
 use crate::controller::NotesController;
-use crate::note::{AgentNotes, AgentNotesId, NotesField};
 use async_trait::async_trait;
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::agent::{Agent, AgentId};
@@ -16,6 +15,7 @@ use caelumora_entity::dependent::Dependent;
 use caelumora_entity::lifecycle::Lifecycle;
 use caelumora_entity::registry::LiveRegistry;
 use caelumora_events::bus::EventBus;
+use caelumora_notes_domain::note::{AgentNotes, AgentNotesId, NotesField};
 use caelumora_security::SecurityContext;
 use caelumora_store::EntityStore;
 use std::convert::Infallible;
@@ -161,10 +161,10 @@ pub(crate) mod testing {
 mod tests {
     use super::testing::{keeper, with_agent_of, work_of};
     use super::*;
-    use crate::note::{NoteId, NoteKind};
     use caelumora_domain::channel::testing::bare_channel;
     use caelumora_domain::session::SessionId;
     use caelumora_domain::user::UserId;
+    use caelumora_notes_domain::note::{NoteId, NoteKind};
     use caelumora_security::Policies;
 
     /// The writer of an agent's notes in a channel is shared while it is in use, and made anew once

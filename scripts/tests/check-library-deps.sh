@@ -49,9 +49,10 @@ expect 0 "the microkernel linking the factory"
 LINKS=caelumora-kernel
 expect 1 "the microkernel linking the kernel" \
     "check-library-deps.sh: caelumora-microkernel depends on a crate of Caelumora but the factory"
-LINKER=caelumora-skills-domain LINKS="caelumora-domain caelumora-rest-api caelumora-factory"
-expect 0 "a subject's domain linking the domain, the REST API and the factory"
+LINKER=caelumora-skills-domain
+LINKS="caelumora-domain caelumora-api caelumora-rest-api caelumora-factory"
+expect 0 "a subject's domain linking the domain, the API, the REST API and the factory"
 LINKS=caelumora-kernel
-beyond="but the domain, the REST API and the factory"
+beyond="but the domain, the API, the REST API and the factory"
 expect 1 "a subject's domain linking the kernel" \
     "check-library-deps.sh: caelumora-skills-domain depends on a crate of Caelumora $beyond"

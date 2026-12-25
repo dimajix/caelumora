@@ -38,8 +38,9 @@ use caelumora_model::plugin::ModelPlugin;
 use caelumora_model_comfyui::plugin::ComfyUiModelPlugin;
 use caelumora_model_ollama::plugin::{with_local_model, OllamaModelPlugin};
 use caelumora_model_systemone::plugin::SystemOneModelPlugin;
-use caelumora_notes::agent_plugin::NotesAgentPlugin;
 use caelumora_notes::plugin::NotesPlugin;
+use caelumora_notes_agent::plugin::NotesAgentPlugin;
+use caelumora_notes_rest::NotesRoutes;
 use caelumora_open_terminal::plugin::OpenTerminalPlugin;
 use caelumora_projects::plugin::ProjectsPlugin;
 use caelumora_rest_server::auth::{Auth, TokenService};
@@ -252,7 +253,7 @@ async fn signalled() {
 
 /// The routes of the plugins of the program, which it builds its API with.
 fn plugin_routes() -> Vec<Arc<dyn PluginRoutes>> {
-    vec![Arc::new(SkillsRoutes), Arc::new(ArtifactsPlugin), Arc::new(NotesPlugin)]
+    vec![Arc::new(SkillsRoutes), Arc::new(ArtifactsPlugin), Arc::new(NotesRoutes)]
 }
 
 /// The plugins of the platform beside its services: those that bring backends of the kernel's

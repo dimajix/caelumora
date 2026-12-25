@@ -128,3 +128,32 @@ Steps:
     its directory.
   - **The build.** An incremental build of `caelumora-app` took 16 s before the split and 15 s
     after; the TUI links no axum.
+- 2026-12-25 — Step 2, the notes as the skills: `caelumora-notes/` holds `service/`
+  (`caelumora-notes`: `manager`, `controller`, `view`, `command`, `plugin`), `domain/`
+  (`caelumora-notes-domain`: `note`, `extension`, `wire`, with `NOTES` and `NOTES_CHANGED`),
+  `agent/` (`caelumora-notes-agent`: the components, `NotesAgentPlugin` in `plugin`, the texts) and
+  `rest/` (`caelumora-notes-rest`: the routes, `NotesRoutes`, where `PluginRoutes` was implemented
+  on `NotesPlugin`); their features are gone. The plugin name and the namespace stay `notes`. No
+  behaviour changes.
+  - **The domain links `caelumora-api`**, as the maintainer decided on 2026-12-25: what an agent's
+    work reaches the notes by answers in its `ViewResult` and commits by its `Committing`, and the
+    domains of the memory (`Committing`) and of the artifacts (`ByteStream`, `ContentError`,
+    `StorageGone`) need the same. The API links the domain and the factory alone and decides
+    nothing; `check-library-deps.sh` admits it in a subject's domain beside the domain,
+    `caelumora-rest-api` and the factory. The direction left open: these types move into domains of
+    their own, views being a general concept on the level of the controllers.
+  - **The orphan rule** asked nothing of the notes: their reader and writer were types of their own
+    (`NotesRead`, `NotesUse`), the extensions of the views (`AgentNotesBoard`, `SessionAgentNotes`)
+    are traits of the service, the command and the dependents of agents and channels stay in the
+    service, and the routes convert no error of the notes.
+  - **The tests.** The ten that run the service alone (the board, what is read entry by entry,
+    private notes, purging, `/channel notes`, what a commit of a turn checks and what a turn given
+    up leaves) lie in the service's `tests/notes.rs`, the four in which an agent notes or is asked
+    in the agent crate's. What both share (notes stored and noted, the board, a message said and a
+    note released openly, a personality with components) is the service's `testing`, behind
+    `test-support`; the skills' shared helpers (`platform`, `manager`, `store`, `with_an_agent`)
+    moved into the skills' `testing` alike. With the unit tests the notes' 37 tests and the skills'
+    27 are kept.
+  - **Visibility.** What the agent crates use alone is no longer public: the notes' components,
+    the names of their tools, `NOTE_LIST_PRESENTATION`, and `NAMESPACE` and `PROMPTS` of the notes
+    and the skills.

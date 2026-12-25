@@ -22,8 +22,6 @@
 //! what the prompt part shows the model: the private notes the agent recalls here.
 
 use crate::component::notes::{note_tools, NOTES};
-use crate::extension::{NotesReader, NotesWriter};
-use crate::note::{AgentNotes, Note, NoteKind, PrivateNotesElsewhere};
 use crate::NAMESPACE;
 use async_trait::async_trait;
 use caelumora_agent_body::prompt::{
@@ -47,16 +45,18 @@ use caelumora_domain::operation::{
 };
 use caelumora_domain::prompt_catalogue::{context, PromptError, PromptTexts};
 use caelumora_domain::value::operation_name::OperationName;
+use caelumora_notes_domain::extension::{NotesReader, NotesWriter};
+use caelumora_notes_domain::note::{AgentNotes, Note, NoteKind, PrivateNotesElsewhere};
 use serde_json::Value;
 use std::sync::Arc;
 use tracing::warn;
 
 pub const PRIVATE_NOTES_KIND: &str = "private_notes";
 
-pub const WRITE_PRIVATE_NOTE_TOOL_NAME: &str = "write_private_note";
-pub const UPDATE_PRIVATE_NOTE_TOOL_NAME: &str = "update_private_note";
-pub const REVOKE_PRIVATE_NOTE_TOOL_NAME: &str = "revoke_private_note";
-pub const RECLASSIFY_PRIVATE_NOTE_TOOL_NAME: &str = "reclassify_private_note";
+const WRITE_PRIVATE_NOTE_TOOL_NAME: &str = "write_private_note";
+const UPDATE_PRIVATE_NOTE_TOOL_NAME: &str = "update_private_note";
+const REVOKE_PRIVATE_NOTE_TOOL_NAME: &str = "revoke_private_note";
+const RECLASSIFY_PRIVATE_NOTE_TOOL_NAME: &str = "reclassify_private_note";
 
 /// The operation that shows a person the agent's private notes.
 const PRIVATE_NOTES_OPERATION_NAME: &str = "private-notes";
@@ -65,7 +65,7 @@ const PRIVATE_NOTES_OPERATION_NAME: &str = "private-notes";
 const TEXT: &str = "notes.private_notes";
 
 #[derive(Debug)]
-pub struct PrivateNotesComponent {
+struct PrivateNotesComponent {
     /// The texts of its prompt part (issue 57).
     prompts: PromptTexts,
     /// Where its prompt part goes: before the turn's input unless configured otherwise.
@@ -284,13 +284,13 @@ pub(crate) fn register(kinds: &mut ComponentRegistration<'_>) -> Result<(), Regi
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::note::NoteId;
     use crate::PROMPTS;
     use caelumora_agent_internal::testing::prompts_with;
     use caelumora_agent_internal::tool::NOTE_PRESENTATION;
     use caelumora_domain::channel::ChannelId;
     use caelumora_domain::message::MessageId;
     use caelumora_domain::operation::CallVisibility;
+    use caelumora_notes_domain::note::NoteId;
     use chrono::Utc;
 
     fn note(id: u32, text: &str) -> Note {

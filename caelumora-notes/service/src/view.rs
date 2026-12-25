@@ -1,26 +1,23 @@
-//! How agents' notes are reached (issue 607): by an agent's work, through its reader and its writer
-//! (`crate::extension`), made by the plugin from the session of every piece of work as the work
-//! reads it; and by whoever reads a channel or an agent, through the extensions of the kernel's
-//! views - the channel's board (`AgentNotesBoard`), an agent's private notes (`SessionAgentNotes`).
+//! How agents' notes are reached: by an agent's work, through its reader and its writer, and by
+//! whoever reads a channel or an agent, through the extensions of the kernel's views.
+//!
+//! The reader (`NotesRead`) and the writer (`NotesUse`) of a work are made by the plugin from the
+//! session of every piece of work as the work reads it. The extensions are the channel's board
+//! (`AgentNotesBoard`) and an agent's private notes (`SessionAgentNotes`).
 //!
 //! The board of a channel holds the notes of the agents taking part in it
-//! ([581](../../issues/581-the-notes-of-an-agent-that-left-fall-off-the-board.md)), read as the
-//! channel's: whoever reads the channel reads them, of a channel read in part those released
-//! to where they read from. An agent's private notes are read by itself - of the session's other
+//! ([581](../../../issues/581-the-notes-of-an-agent-that-left-fall-off-the-board.md)), read as the
+//! channel's: whoever reads the channel reads them, of a channel read in part those released to
+//! where they read from. An agent's private notes are read by itself (of the session's other
 //! channels as far as each may be copied into where it reads from, reached through itself rather
-//! than through the channels - and by whoever may read what it saw (`ReadContextAgent`), through
-//! the channels they read. The documents are read in the system's name once the view decided; a
-//! change is committed in the name of the work, checked: of the ledgers of the work's agent in the
-//! work's channel alone, a new note of a number reserved and never given, a note changed one that
-//! stands, each classified within the work, a reclassification as the policy lets the author.
+//! than through the channels) and by whoever may read what it saw (`ReadContextAgent`), through the
+//! channels they read. The documents are read in the system's name once the view decided; a change
+//! is committed in the name of the work, checked: of the ledgers of the work's agent in the work's
+//! channel alone, a new note of a number reserved and never given, a note changed one that stands,
+//! each classified within the work, a reclassification as the policy lets the author.
 
 use crate::controller::NotesController;
-use crate::extension::{NotesReader, NotesWriter};
 use crate::manager::NotesManager;
-use crate::note::{
-    AgentNotes, Note, NoteChange, NoteId, NoteKind, NoteLedger, PrivateNotesElsewhere,
-    PublishedNotes,
-};
 use anyhow::anyhow;
 use async_trait::async_trait;
 use caelumora_api::reader::{ViewError, ViewResult};
@@ -34,6 +31,11 @@ use caelumora_domain::ledger::Change;
 use caelumora_domain::message::MessageId;
 use caelumora_domain::store::StoreResult;
 use caelumora_kernel::session::view::{ChannelView, SessionView, Views};
+use caelumora_notes_domain::extension::{NotesReader, NotesWriter};
+use caelumora_notes_domain::note::{
+    AgentNotes, Note, NoteChange, NoteId, NoteKind, NoteLedger, PrivateNotesElsewhere,
+    PublishedNotes,
+};
 use caelumora_security::{ActionType, Enforcement, Verb, RECLASSIFY};
 use std::collections::HashSet;
 use std::sync::Arc;

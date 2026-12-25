@@ -1,7 +1,8 @@
-//! Skills through the whole kernel as an agent reaches them: both plugins of skills joined to the
-//! world of the security suite - the ownership policy, recording what it is asked, and alice, bob
-//! and carol (`caelumora_kernel::testing`). The tests of an action that acts in someone's name
-//! assert what it asks, as the suite does for the kernel's.
+//! Skills through the whole kernel as an agent reaches them, with both plugins of skills.
+//!
+//! They run in the world of the security suite (`caelumora_kernel::testing`), with its ownership
+//! policy, recording what it is asked, and alice, bob and carol. The tests of an action that acts
+//! in someone's name assert what it asks, as the suite does for the kernel's.
 #![expect(
     clippy::unwrap_used,
     clippy::expect_used,
@@ -50,8 +51,7 @@ use caelumora_kernel::session::SessionLoop;
 use caelumora_kernel::testing::{approval_put, asked_for, call_answered, TestKernel, World};
 use caelumora_microkernel::Plugin;
 use caelumora_security::SecurityContext;
-use caelumora_skills::manager::SkillManager;
-use caelumora_skills::plugin::SkillsPlugin;
+use caelumora_skills::testing::{manager, platform, store, with_an_agent};
 use caelumora_skills_agent::component::{
     CREATE_SKILL_TOOL_NAME, LIST_SKILLS_TOOL_NAME, LOAD_SKILL_TOOL_NAME, SKILLS_KIND,
     SKILL_SHORT_FORM, UPDATE_SKILL_TOOL_NAME,
@@ -59,14 +59,8 @@ use caelumora_skills_agent::component::{
 use caelumora_skills_agent::plugin::SkillsAgentPlugin;
 use caelumora_skills_domain::extension::{SkillReader, SkillWriter};
 use caelumora_skills_domain::skill::{self, Skill};
-use caelumora_store::EntityStore;
 use serde_json::{json, Value};
 use std::sync::Arc;
-
-/// The plugins of the platform of a world with skills: theirs.
-fn platform() -> Vec<Arc<dyn caelumora_microkernel::Plugin>> {
-    vec![Arc::new(SkillsPlugin)]
-}
 
 /// The world with skills, beside the plugins of the agent side `agent_side` and the component kinds
 /// `register` adds.
@@ -80,16 +74,6 @@ async fn world_of(
 /// The world with skills.
 async fn world() -> World {
     world_of(vec![Arc::new(InternalAgents), Arc::new(SkillsAgentPlugin)], |_| Ok(())).await
-}
-
-/// The one writer of skills of `world`.
-fn manager(world: &World) -> Arc<SkillManager> {
-    Arc::clone(world.kernel.services().get::<SkillManager>().expect("a service of the plugin"))
-}
-
-/// The store of skills of `world`, as the plugin has it.
-fn store(world: &World) -> Arc<dyn EntityStore<Skill>> {
-    world.entity_store::<Skill>()
 }
 
 /// The facet `T` of a `skills` component configured with `params`, as an agent's components are
@@ -112,14 +96,6 @@ async fn given_by(
     let invocation =
         Invocation { arguments: &arguments, answers: None, invoker: Invoker::Person(person) };
     turn.invoke(&*load, &invocation).await
-}
-
-/// A session of alice and bob with alice's agent `helper`, in a channel
-/// classified internal.
-async fn with_an_agent(world: &World) -> (Arc<SessionLoop>, AgentId) {
-    let personality = world.personality("plain", None, &[]).await;
-    let helper = world.agent("helper", world.alice, &personality).await;
-    (world.shared_session(&[helper], &[]).await, helper)
 }
 
 async fn call(

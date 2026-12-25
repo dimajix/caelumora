@@ -14,8 +14,6 @@
 //! reads the channel, as the channel's `NOTES_CHANGED`, so that whoever shows its board reads it
 //! again.
 
-use crate::note::{AgentNotes, AgentNotesId, NoteChange, NoteId, NoteKind};
-use crate::NOTES_CHANGED;
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::agent::{Agent, AgentId};
 use caelumora_domain::channel::{Channel, ChannelId};
@@ -24,6 +22,8 @@ use caelumora_domain::message::MessageId;
 use caelumora_domain::store::{StoreError, StoreResult, StoreResultExt, Stored};
 use caelumora_entity::lifecycle::Lifecycle;
 use caelumora_events::bus::EventBus;
+use caelumora_notes_domain::note::{AgentNotes, AgentNotesId, NoteChange, NoteId, NoteKind};
+use caelumora_notes_domain::NOTES_CHANGED;
 use caelumora_security::SecurityContext;
 use caelumora_store::EntityStore;
 use std::fmt;

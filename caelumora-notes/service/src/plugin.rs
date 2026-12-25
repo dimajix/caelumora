@@ -7,11 +7,8 @@
 //! component that brings `/channel notes`.
 
 use crate::command;
-use crate::extension::{NotesReader, NotesWriter};
 use crate::manager::NotesManager;
-use crate::note::{AgentNotes, NoteChange};
 use crate::view::{NotesRead, NotesUse};
-use crate::NOTES;
 use caelumora_api::component::{ComponentRegistration, Services};
 use caelumora_api::error::RegisteredTwice;
 use caelumora_domain::agent::Agent;
@@ -24,6 +21,9 @@ use caelumora_kernel::kernel::WorkExtensions;
 use caelumora_microkernel::{
     Plugin, PluginBuilder, Provided, Reach, ServiceDecl, Wiring, WiringError,
 };
+use caelumora_notes_domain::extension::{NotesReader, NotesWriter};
+use caelumora_notes_domain::note::{AgentNotes, NoteChange};
+use caelumora_notes_domain::NOTES;
 use caelumora_security::Policies;
 use caelumora_store::Persistence;
 use std::sync::Arc;

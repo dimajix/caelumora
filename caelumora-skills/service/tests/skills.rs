@@ -1,13 +1,12 @@
-//! The service of skills through the whole kernel: the plugin joined to the world of the security
-//! suite (`caelumora_kernel::testing`), with agents to own a session but no plugin of the agent
-//! side of skills. The tests of an action that acts in someone's name assert what it asks, as the
+//! The service of skills through the whole kernel, without the plugin of their agent side.
+//!
+//! The plugin runs in the world of the security suite (`caelumora_kernel::testing`), with agents to
+//! own a session. The tests of an action that acts in someone's name assert what it asks, as the
 //! suite does for the kernel's.
-#![expect(clippy::expect_used, reason = "test code: what fails here fails the test that runs it")]
 
 use caelumora_agent_internal::testing::InternalAgents;
 use caelumora_api::reader::ViewError;
 use caelumora_domain::actor::ActorId;
-use caelumora_domain::agent::AgentId;
 use caelumora_domain::confidentiality::{Classification, Confidentiality};
 use caelumora_domain::event::EntityChange;
 use caelumora_domain::group::GroupId;
@@ -16,52 +15,21 @@ use caelumora_domain::scope::Scope;
 use caelumora_domain::security::{AclEntry, Grant, Subject};
 use caelumora_domain::store::{StoreError, Stored};
 use caelumora_kernel::session::view::{EntityView, Viewer};
-use caelumora_kernel::session::SessionLoop;
 use caelumora_kernel::testing::{TestKernel, World};
 use caelumora_security::SecurityContext;
 use caelumora_skills::manager::SkillManager;
-use caelumora_skills::plugin::SkillsPlugin;
+use caelumora_skills::testing::{manager, platform, store, with_an_agent};
 use caelumora_skills::view::SkillView;
 use caelumora_skills_domain::extension::SkillError;
 use caelumora_skills_domain::skill::Skill;
 use caelumora_store::testing::ContendedStore;
-use caelumora_store::EntityStore;
 use std::fs;
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
-/// The plugins of the platform of a world with skills: theirs.
-fn platform() -> Vec<Arc<dyn caelumora_microkernel::Plugin>> {
-    vec![Arc::new(SkillsPlugin)]
-}
-
 /// The world with skills, and with agents.
 async fn world() -> World {
-    World::configured(
-        vec![Arc::new(SkillsPlugin)],
-        vec![Arc::new(InternalAgents)],
-        |_| Ok(()),
-        |_| {},
-    )
-    .await
-}
-
-/// The one writer of skills of `world`.
-fn manager(world: &World) -> Arc<SkillManager> {
-    Arc::clone(world.kernel.services().get::<SkillManager>().expect("a service of the plugin"))
-}
-
-/// The store of skills of `world`, as the plugin has it.
-fn store(world: &World) -> Arc<dyn EntityStore<Skill>> {
-    world.entity_store::<Skill>()
-}
-
-/// A session of alice and bob with alice's agent `helper`, in a channel
-/// classified internal.
-async fn with_an_agent(world: &World) -> (Arc<SessionLoop>, AgentId) {
-    let personality = world.personality("plain", None, &[]).await;
-    let helper = world.agent("helper", world.alice, &personality).await;
-    (world.shared_session(&[helper], &[]).await, helper)
+    World::configured(platform(), vec![Arc::new(InternalAgents)], |_| Ok(()), |_| {}).await
 }
 
 // --- The seed --------------------------------------------------------------

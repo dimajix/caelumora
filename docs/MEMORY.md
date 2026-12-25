@@ -48,9 +48,10 @@ The `notes` component lets an agent note what it wants to remember in a channel.
 `write_note`, `update_note` and `revoke_note` change the agent's own notes; its prompt part gives
 the model the notes of every agent in the channel. Notes belong to the agent that wrote them and are
 published in the channel. The notes, public and private, are a system service of their own, brought
-by `caelumora-notes`: a plugin of the platform that keeps and decides, and one of the agent side
-with the components `notes` and `private_notes`, which a program lists as it lists the memory (issue
-607).
+by the crates of `caelumora-notes/`: a plugin of the platform that keeps and decides
+(`caelumora-notes`), one of the agent side with the components `notes` and `private_notes`
+(`caelumora-notes-agent`), which a program lists as it lists the memory, what both name of them
+(`caelumora-notes-domain`) and their routes (`caelumora-notes-rest`).
 
 *   **Where they live.** The notes of an agent in a channel are one document of the plugin's kind
     (`notes`), kept under the agent and the channel (`AgentNotesId::of`) and owned by the agent's

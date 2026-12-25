@@ -649,26 +649,45 @@ is in [ARCHITECTURE.md](ARCHITECTURE.md#crates). A file whose line is empty has 
 | `caelumora-model/src/plugin.rs` | How the models are joined to a program: as the service `model` of the microkernel, which builds the clients of the models its section names and brings the kinds of components that offer them. |
 | `caelumora-model/src/testing.rs` | The models of the tests of this crate: the backend `answering`, a language model that answers what it is configured to, the backend `drawing`, an image model that draws what it is asked, the backend `judging`, a decision model that answers every question alike, and the kernel that offers the models a section configures. |
 
-## caelumora-notes
+## caelumora-notes/agent
 
 | File | Responsibility |
 |---|---|
-| `caelumora-notes/src/agent_plugin.rs` | An agent's notes as a plugin of the agent side: the components `notes` and `private_notes`, which reach the notes through the `NotesReader` and the `NotesWriter` the plugin binds, and their texts. |
-| `caelumora-notes/src/command.rs` | The command `/channel notes` (issues 574, 607): what the agents noted in a channel, read as the channel's, as a notice board is read - of the component `agent_notes`, which a session's components name (the seed's bundle `session-basics`). |
-| `caelumora-notes/src/component/mod.rs` | The components of an agent's notes (issues 17, 51, 607): `notes`, by which it notes what it publishes in a channel and is given what every agent there noted, and `private_notes`, by which it notes what it keeps for itself - both reaching the notes through the `NotesReader` and the `NotesWriter` the plugin binds, and changing them by the logic of a turn (`turn`). |
-| `caelumora-notes/src/component/notes.rs` | The `notes` component (issue 17): an agent notes what it wants to remember in a channel, and is given what every agent of the channel noted. |
-| `caelumora-notes/src/component/private_notes.rs` | The `private_notes` component (issue 51): an agent notes what only it should remember, and recalls it in all its channels of the session where that tells no one anything new. |
-| `caelumora-notes/src/component/turn.rs` | An agent's notes in a channel (issue 17) and its private notes there (issue 51), as a turn sees and changes them (issue 607). |
-| `caelumora-notes/src/controller.rs` | `NotesController`: the one writer of the notes of an agent in a channel in this instance. |
-| `caelumora-notes/src/extension.rs` | An agent's notes as its work reaches them (issue 607): what the work reads of them - its agent's own in its channel, those published where it may read, its agent's private notes of the session's other channels (`NotesReader`) -, and what a turn changes of them (`NotesWriter`), each bound by the plugin to every piece of work, which decides what may be read and checks every change as it commits it. |
-| `caelumora-notes/src/lib.rs` | An agent's notes in a channel: what it publishes there and what it keeps there for itself, a service of the platform and a plugin of the agent side. |
-| `caelumora-notes/src/manager.rs` | `NotesManager`: the one keeper of agents' notes. |
-| `caelumora-notes/src/note.rs` | What an agent notes in a channel (issues 17, 51, 607): its notes, published there, and its private notes, read by it alone - each a ledger (`caelumora_domain::ledger`, issue 92) of the agent in the channel, kept in one document of the plugin's kind per agent and channel. |
-| `caelumora-notes/src/plugin.rs` | How agents' notes are joined to a program: as the service `notes` of the microkernel, which makes their `NotesManager` (`NotesPlugin`). |
-| `caelumora-notes/src/routes.rs` | Agents' notes in the API (issues 17, 233, 607): the board of a channel, which a client reads as it opens the channel and again on the channel's `NOTES_CHANGED`, and an agent's private notes, for whoever may read what it saw. |
-| `caelumora-notes/src/view.rs` | How agents' notes are reached (issue 607): by an agent's work, through its reader and its writer (`crate::extension`), made by the plugin from the session of every piece of work as the work reads it; and by whoever reads a channel or an agent, through the extensions of the kernel's views - the channel's board (`AgentNotesBoard`), an agent's private notes (`SessionAgentNotes`). |
-| `caelumora-notes/src/wire.rs` | The wire of notes (issues 17, 233, 607): the notes of a channel's board, and an agent's private notes, as a client reads them. |
-| `caelumora-notes/tests/notes.rs` | Agents' notes through the whole kernel: both its plugins joined to the world of the security suite - the ownership policy, recording what it is asked, and alice, bob and carol (`caelumora_kernel::testing`). |
+| `caelumora-notes/agent/src/component/mod.rs` | The components of an agent's notes: `notes`, by which it notes what it publishes in a channel and is given what every agent there noted, and `private_notes`, for what it keeps for itself. |
+| `caelumora-notes/agent/src/component/notes.rs` | The `notes` component (issue 17): an agent notes what it wants to remember in a channel, and is given what every agent of the channel noted. |
+| `caelumora-notes/agent/src/component/private_notes.rs` | The `private_notes` component (issue 51): an agent notes what only it should remember, and recalls it in all its channels of the session where that tells no one anything new. |
+| `caelumora-notes/agent/src/component/turn.rs` | An agent's notes in a channel (issue 17) and its private notes there (issue 51), as a turn sees and changes them (issue 607). |
+| `caelumora-notes/agent/src/lib.rs` | An agent's notes on the agent side: the components `notes` and `private_notes`, and the plugin that registers them with their texts. |
+| `caelumora-notes/agent/src/plugin.rs` | How agents' notes are joined to the agent side: the plugin that registers the components `notes` and `private_notes` and their texts (`NotesAgentPlugin`). |
+| `caelumora-notes/agent/tests/notes.rs` | Agents' notes through the whole kernel as an agent reaches them, with both plugins of the notes. |
+
+## caelumora-notes/domain
+
+| File | Responsibility |
+|---|---|
+| `caelumora-notes/domain/src/extension.rs` | An agent's notes as its work reaches them (issue 607): what the work reads of them - its agent's own in its channel, those published where it may read, its agent's private notes of the session's other channels (`NotesReader`) -, and what a turn changes of them (`NotesWriter`), each bound by the plugin to every piece of work, which decides what may be read and checks every change as it commits it. |
+| `caelumora-notes/domain/src/lib.rs` | What every trust names of an agent's notes: the notes, what an agent's work reaches them by, and the wire. |
+| `caelumora-notes/domain/src/note.rs` | What an agent notes in a channel (issues 17, 51, 607): its notes, published there, and its private notes, read by it alone - each a ledger (`caelumora_domain::ledger`, issue 92) of the agent in the channel, kept in one document of the plugin's kind per agent and channel. |
+| `caelumora-notes/domain/src/wire.rs` | The wire of notes (issues 17, 233, 607): the notes of a channel's board, and an agent's private notes, as a client reads them. |
+
+## caelumora-notes/rest
+
+| File | Responsibility |
+|---|---|
+| `caelumora-notes/rest/src/lib.rs` | Agents' notes in the API, the routes of the REST server: the board of a channel and an agent's private notes. |
+
+## caelumora-notes/service
+
+| File | Responsibility |
+|---|---|
+| `caelumora-notes/service/src/command.rs` | The command `/channel notes` (issues 574, 607): what the agents noted in a channel, read as the channel's, as a notice board is read - of the component `agent_notes`, which a session's components name (the seed's bundle `session-basics`). |
+| `caelumora-notes/service/src/controller.rs` | `NotesController`: the one writer of the notes of an agent in a channel in this instance. |
+| `caelumora-notes/service/src/lib.rs` | An agent's notes in a channel: what it publishes there and what it keeps there for itself, as the service of the platform that keeps them. |
+| `caelumora-notes/service/src/manager.rs` | `NotesManager`: the one keeper of agents' notes. |
+| `caelumora-notes/service/src/plugin.rs` | How agents' notes are joined to a program: as the service `notes` of the microkernel, which makes their `NotesManager` (`NotesPlugin`). |
+| `caelumora-notes/service/src/testing.rs` | What the tests of agents' notes share, behind the feature `test-support` as the kernel's `testing` is. |
+| `caelumora-notes/service/src/view.rs` | How agents' notes are reached: by an agent's work, through its reader and its writer, and by whoever reads a channel or an agent, through the extensions of the kernel's views. |
+| `caelumora-notes/service/tests/notes.rs` | The service of agents' notes through the whole kernel, without the plugin of their agent side. |
 
 ## caelumora-open-terminal
 
@@ -778,7 +797,7 @@ is in [ARCHITECTURE.md](ARCHITECTURE.md#crates). A file whose line is empty has 
 | `caelumora-skills/agent/src/component/tool.rs` | The tools of `skills` (issues 22, 281, 301, 584): those that list and load the skills the agent may load, and write and change those of its owner's, each a type of its own. |
 | `caelumora-skills/agent/src/lib.rs` | Skills on the agent side: the `skills` component, which reaches skills through the `SkillReader` and the `SkillWriter` the platform binds, and the plugin that registers it with its texts. |
 | `caelumora-skills/agent/src/plugin.rs` | How skills are joined to the agent side: the plugin that registers the `skills` component and its texts (`SkillsAgentPlugin`). |
-| `caelumora-skills/agent/tests/skills.rs` | Skills through the whole kernel as an agent reaches them: both plugins of skills joined to the world of the security suite - the ownership policy, recording what it is asked, and alice, bob and carol (`caelumora_kernel::testing`). |
+| `caelumora-skills/agent/tests/skills.rs` | Skills through the whole kernel as an agent reaches them, with both plugins of skills. |
 
 ## caelumora-skills/domain
 
@@ -804,8 +823,9 @@ is in [ARCHITECTURE.md](ARCHITECTURE.md#crates). A file whose line is empty has 
 | `caelumora-skills/service/src/lib.rs` | Skills: instructions written down for agents to follow, as the service of the platform that keeps them. |
 | `caelumora-skills/service/src/manager.rs` | The one maker of skills (issue 22): it makes, deletes, restores and purges them - stored first, then announced -, and hands out their controllers, which change them (`SkillController`, issue 677). |
 | `caelumora-skills/service/src/plugin.rs` | How skills are joined to a program: as the service `skills` of the microkernel, which makes their `SkillManager` (`SkillsPlugin`). |
+| `caelumora-skills/service/src/testing.rs` | What the tests of skills share, behind the feature `test-support` as the kernel's `testing` is: the plugins of the platform, the skills' manager and store, and a session with an agent. |
 | `caelumora-skills/service/src/view.rs` | Skills as a viewer reaches them: among the skills they may read, the node of a skill (`SkillView`, an `EntityView` of the kernel's views) and what else the plugin's views offer (`SkillViews`). |
-| `caelumora-skills/service/tests/skills.rs` | The service of skills through the whole kernel: the plugin joined to the world of the security suite (`caelumora_kernel::testing`), with agents to own a session but no plugin of the agent side of skills. |
+| `caelumora-skills/service/tests/skills.rs` | The service of skills through the whole kernel, without the plugin of their agent side. |
 
 ## caelumora-store-home
 

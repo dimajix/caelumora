@@ -10,8 +10,6 @@
 //! the prompt cache (issue 47).
 
 use crate::component::turn::TurnNotes;
-use crate::extension::{NotesReader, NotesWriter};
-use crate::note::{AgentNotes, Note, NoteId, NoteKind, PublishedNotes};
 use crate::NAMESPACE;
 use async_trait::async_trait;
 use caelumora_agent_body::prompt::{
@@ -38,6 +36,8 @@ use caelumora_domain::operation::{
 use caelumora_domain::prompt_catalogue::{context, PromptError, PromptTexts};
 use caelumora_domain::session::SessionId;
 use caelumora_domain::value::operation_name::OperationName;
+use caelumora_notes_domain::extension::{NotesReader, NotesWriter};
+use caelumora_notes_domain::note::{AgentNotes, Note, NoteId, NoteKind, PublishedNotes};
 use serde::Deserialize;
 use serde_json::Value;
 use std::sync::Arc;
@@ -46,21 +46,21 @@ use tracing::warn;
 /// The notes of channels read (issue 303): the `channels` of its result,
 /// each with its `channel` name and its `notes` - each `by` whom, its
 /// `text` and, in the reader's own channel, its `id`.
-pub const NOTE_LIST_PRESENTATION: CallPresentation = CallPresentation::new("note_list");
+const NOTE_LIST_PRESENTATION: CallPresentation = CallPresentation::new("note_list");
 
 pub const NOTES_KIND: &str = "notes";
 
-pub const WRITE_NOTE_TOOL_NAME: &str = "write_note";
-pub const UPDATE_NOTE_TOOL_NAME: &str = "update_note";
-pub const REVOKE_NOTE_TOOL_NAME: &str = "revoke_note";
-pub const READ_NOTES_TOOL_NAME: &str = "read_notes";
-pub const RECLASSIFY_NOTE_TOOL_NAME: &str = "reclassify_note";
+const WRITE_NOTE_TOOL_NAME: &str = "write_note";
+const UPDATE_NOTE_TOOL_NAME: &str = "update_note";
+const REVOKE_NOTE_TOOL_NAME: &str = "revoke_note";
+const READ_NOTES_TOOL_NAME: &str = "read_notes";
+const RECLASSIFY_NOTE_TOOL_NAME: &str = "reclassify_note";
 
 /// The text of its prompt part in the prompt catalogue.
 const TEXT: &str = "notes.notes";
 
 #[derive(Debug)]
-pub struct NotesComponent {
+struct NotesComponent {
     /// The texts of its prompt part (issue 57).
     prompts: PromptTexts,
     /// Where its prompt part goes: before the turn's input unless configured otherwise.

@@ -1,15 +1,17 @@
-//! Agents' notes in the API (issues 17, 233, 607): the board of a channel, which a client reads as
-//! it opens the channel and again on the channel's `NOTES_CHANGED`, and an agent's private notes,
-//! for whoever may read what it saw. Served behind the kernel's login (`PluginRoutes`).
+//! Agents' notes in the API, the routes of the REST server: the board of a channel and an agent's
+//! private notes.
+//!
+//! A client reads the board as it opens the channel and again on the channel's `NOTES_CHANGED`; an
+//! agent's private notes are read by whoever may read what it saw. Served behind the kernel's login
+//! (`NotesRoutes`, a `PluginRoutes`).
 
-use crate::plugin::NotesPlugin;
-use crate::view::{AgentNotesBoard, SessionAgentNotes};
-use crate::wire::{PrivateNotesResponse, PublishedNotesResponse};
 use axum::extract::State;
 use axum::routing::get;
 use axum::Router;
 use caelumora_domain::channel::ChannelId;
 use caelumora_domain::session::SessionId;
+use caelumora_notes::view::{AgentNotesBoard, SessionAgentNotes};
+use caelumora_notes_domain::wire::{PrivateNotesResponse, PublishedNotesResponse};
 use caelumora_rest_api::actor::ActorPath;
 use caelumora_rest_server::auth::AuthenticatedUser;
 use caelumora_rest_server::error::{ApiError, Json, Path};
@@ -18,7 +20,11 @@ use caelumora_rest_server::routes::{channel_view, views};
 use caelumora_rest_server::state::AppState;
 use std::sync::Arc;
 
-impl PluginRoutes for NotesPlugin {
+/// The routes of the notes, which the program serves among those of its plugins.
+#[derive(Debug, Default)]
+pub struct NotesRoutes;
+
+impl PluginRoutes for NotesRoutes {
     fn routes(&self, app: Arc<AppState>) -> Router {
         Router::new()
             .route("/sessions/{id}/channels/{cid}/notes", get(get_notes))

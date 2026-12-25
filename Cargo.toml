@@ -30,7 +30,7 @@ members = [
     "caelumora-skills/*",
     "caelumora-memory",
     "caelumora-microkernel",
-    "caelumora-notes",
+    "caelumora-notes/*",
     "caelumora-compaction",
     "caelumora-artifacts",
     "caelumora-subagents",
@@ -159,7 +159,10 @@ caelumora-skills-domain = { path = "caelumora-skills/domain" }
 caelumora-skills-rest = { path = "caelumora-skills/rest" }
 caelumora-memory = { path = "caelumora-memory", default-features = false }
 caelumora-microkernel = { path = "caelumora-microkernel" }
-caelumora-notes = { path = "caelumora-notes", default-features = false }
+caelumora-notes = { path = "caelumora-notes/service" }
+caelumora-notes-agent = { path = "caelumora-notes/agent" }
+caelumora-notes-domain = { path = "caelumora-notes/domain" }
+caelumora-notes-rest = { path = "caelumora-notes/rest" }
 caelumora-compaction = { path = "caelumora-compaction" }
 caelumora-artifacts = { path = "caelumora-artifacts", default-features = false }
 caelumora-subagents = { path = "caelumora-subagents" }

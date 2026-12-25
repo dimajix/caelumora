@@ -34,9 +34,9 @@
 #   plugin of the agent side nor the agent side of a crate on both sides with `caelumora-kernel`,
 #   `caelumora-security` or `caelumora-store` among its normal dependencies, nor the domain with a
 #   crate of Caelumora but the factory, nor `caelumora-api` with one but the domain and the factory,
-#   nor `caelumora-microkernel` with one but the factory, nor `caelumora-factory` or
-#   `caelumora-commons` with any; a link to `caelumora-commons`, which every crate may link, is not
-#   counted.
+#   nor `caelumora-microkernel` with one but the factory, nor a subject's domain with one but the
+#   domain, the API, the REST API and the factory, nor `caelumora-factory` or `caelumora-commons`
+#   with any; a link to `caelumora-commons`, which every crate may link, is not counted.
 # - The crates on both sides not yet cut by their boundaries stay cut by their features: whenever
 #   Rust code, a Cargo manifest or `scripts/crates.sh` is part of a commit, the crates on both sides
 #   of `scripts/crates.sh` must build without features (what a client reads), with the feature

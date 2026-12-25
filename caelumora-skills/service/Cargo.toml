@@ -20,7 +20,12 @@ tracing.workspace = true
 anyhow.workspace = true
 serde_json.workspace = true
 
+[features]
+# What the tests of skills share (`testing`), on the world of the security suite.
+test-support = ["caelumora-kernel/test-support"]
+
 [dev-dependencies]
+caelumora-skills = { workspace = true, features = ["test-support"] }
 caelumora-security = { workspace = true, features = ["test-support"] }
 caelumora-agent-internal = { workspace = true, features = ["test-support"] }
 caelumora-kernel = { workspace = true, features = ["test-support"] }
