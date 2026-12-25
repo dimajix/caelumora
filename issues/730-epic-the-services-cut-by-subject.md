@@ -81,3 +81,8 @@ cycle is broken, so the cycles decide the order of the domain's cut.
   [728](728-the-subjects-on-both-sides-into-a-crate-per-boundary.md): the wire into crates of
   their own, the routes of the other services cut alike, then the domain, starting with the
   content; after 692, which it refers to.
+- 2026-12-25 — Found with issue
+  [731](731-the-procedures-across-services-into-a-crate-of-their-own.md), as the maintainer
+  decided: the world of the tests (`caelumora_kernel::testing::World`) is the kernel's, so a plugin
+  above the kernel joins it only by helpers of its own (`caelumora_procedures::testing`). It moves
+  into a crate of its own above every plugin of the platform, a step of this epic.
