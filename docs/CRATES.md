@@ -76,7 +76,8 @@ flowchart TD
 
     both -. "library" .-> agent_body
     both -. "library" .-> agent_internal
-    both -. "api" .-> api
+    artifacts & memory & notes -. "api" .-> api
+    skills -. "kernel" .-> api
     skills -. "library" .-> compaction
     artifacts -. "kernel" .-> content
     both --> domain
