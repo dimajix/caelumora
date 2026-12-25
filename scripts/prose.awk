@@ -142,6 +142,35 @@ function unbroken(s,    joined, part, spans, i, n) {
     return joined
 }
 
+# Starts reading a Rust file for the first paragraph of its module docs (`read_module_docs`).
+function begin_module_docs() {
+    P_docs = ""
+    P_docs_lines = P_docs_done = 0
+}
+
+# Reads `l`, line `n` of a Rust file, for the first paragraph of its module docs: the first run of
+# `//!` lines that hold text, the lines before it passed over. It sets `P_docs`, the paragraph's
+# text as far as read, its lines joined by a space; `P_docs_lines`, how many lines it has;
+# `P_docs_line[i]`, the number of its line `i`; `P_docs_end[i]`, the length of `P_docs` up to the
+# end of line `i`; and `P_docs_done` once the paragraph has ended. The lines are read in order from
+# the file's first, after `begin_module_docs`.
+function read_module_docs(l, n,    text) {
+    if (P_docs_done) return
+    if (l !~ /^\/\/!/) {
+        if (P_docs != "") P_docs_done = 1
+        return
+    }
+    text = l
+    sub(/^\/\/! ?/, "", text)
+    if (text == "") {
+        if (P_docs != "") P_docs_done = 1
+        return
+    }
+    P_docs = P_docs == "" ? text : P_docs " " text
+    P_docs_line[++P_docs_lines] = n
+    P_docs_end[P_docs_lines] = length(P_docs)
+}
+
 # The first sentence of `text`: up to the first full stop outside code spans that ends it or is
 # followed by a space, but for `e.g.` and `i.e.`; all of `text` if there is none.
 function first_sentence(text,    i, n, len) {

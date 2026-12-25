@@ -13,10 +13,10 @@
 # map is not what it would write.
 #
 # The first sentence is taken from the first paragraph of the `//!` lines, joined, as
-# `scripts/prose.awk` finds it (`first_sentence`). A file without module docs has an empty line. A
-# `|` is written `\|`, so that the table holds. A crate is named by its directory, the one that
-# holds its `src/` or `tests/`, as `caelumora-skills/service` for a crate of a subject cut by its
-# boundaries.
+# `scripts/prose.awk` finds them (`read_module_docs`, `first_sentence`). A file without module docs
+# has an empty line. A `|` is written `\|`, so that the table holds. A crate is named by its
+# directory, the one that holds its `src/` or `tests/`, as `caelumora-skills/service` for a crate of
+# a subject cut by its boundaries.
 set -eu
 
 check=
@@ -33,23 +33,11 @@ trap 'rm -rf "$parts"' EXIT
 
 git ls-files -- 'caelumora-*/*.rs' > "$parts/files"
 cat > "$parts/sentences.awk" <<'EOF'
-FNR == 1 { if (file != "") emit(); file = FILENAME; text = ""; state = "before" }
-state == "after" { next }
-/^\/\/!/ {
-    line = $0
-    sub(/^\/\/! ?/, "", line)
-    if (line == "") {
-        if (text != "") state = "after"
-        next
-    }
-    text = text == "" ? line : text " " line
-    state = "inside"
-    next
-}
-state == "inside" { state = "after" }
+FNR == 1 { if (file != "") emit(); file = FILENAME; begin_module_docs() }
+{ read_module_docs($0, FNR) }
 END { if (file != "") emit() }
 function emit(    sentence) {
-    sentence = first_sentence(text)
+    sentence = first_sentence(P_docs)
     gsub(/\|/, "\\|", sentence)
     print file "\t" sentence
 }
