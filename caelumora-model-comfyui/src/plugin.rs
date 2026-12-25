@@ -1,4 +1,4 @@
-//! How image models served by ComfyUI are joined to a program: as a plugin of the microkernel that
+//! How image models served by ComfyUI are joined to a program: as a plugin of the platform that
 //! brings backends of the image models of the plugin `caelumora-model` alone.
 
 use crate::model;

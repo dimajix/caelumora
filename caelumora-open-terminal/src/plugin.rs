@@ -1,4 +1,4 @@
-//! How the Open Terminal storages are joined to a program: as a plugin of the microkernel that
+//! How the Open Terminal storages are joined to a program: as a plugin of the platform that
 //! brings backends of the storages of workspaces alone.
 
 #[cfg(feature = "docker")]

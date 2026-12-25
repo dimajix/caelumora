@@ -51,7 +51,7 @@ The project is organized as a Rust workspace with the following crates:
 - **`caelumora-locks`**: What keeps procedures apart: the executor that carries one out while it
   holds the objects it locks, and the leases of sessions against the other processes.
 - **`caelumora-kernel`**: The execution engine: sessions, channels, event routing and the views.
-- **`caelumora-api`**: The kernel's API: what a library of the agent side is given and declares.
+- **`caelumora-api`**: The kernel's API: what a plugin of the agent side is given and declares.
 - **`caelumora-agent-body`**: What every agent is in a channel: its body, its state there and
   its prompt parts.
 - **`caelumora-agent-internal`**: An agent whose model runs here: its cognitive cycle and tools;

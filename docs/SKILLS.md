@@ -3,7 +3,7 @@
 A skill is a named, self-contained piece of procedural knowledge - "how we write a release note",
 "how this schema is migrated" - that exists apart from any personality and is loaded into a turn
 when a task calls for it. This document describes what a skill is and is not, where it lives, who
-may use and write one, and how it reaches the model. Skills are a plugin and a library, the crate
+may use and write one, and how it reaches the model. Skills are a plugin of each trust, the crate
 `caelumora-skills` (issues 323, 516, see [PLUGINS.md](PLUGINS.md)): the kernel knows nothing of
 them. How a person's call of an agent's operation is carried out is in
 [COMMANDS.md](COMMANDS.md#operations-of-an-agent); how far information may travel in
@@ -146,12 +146,12 @@ skill (`view::SkillView`, an `EntityView`) and what else the views offer of skil
 (`view::SkillViews`), which serve the reader and the writer too, the verb of using a skill
 (`access::USE`), and `SkillsPlugin` (`plugin`), which joins them to the program; `library` adds the
 `skills` component (`component`) and `SkillsAgentPlugin` (`agent_plugin`), which registers it with
-its texts; `server` adds the routes and how a `SkillError` is answered (`routes`). The plugin's side
-builds without the agents (`kernel` alone), the library's without the plugin (`library` alone) and
-links no kernel, which the pre-commit hook checks; the library without the plugin keeps the kernel
-from being built, as no plugin binds the reader it reaches skills by. Its tests run in the world of
-the security suite (`tests/skills.rs`). `caelumora-app` lists the plugin in its platform, its routes
-and the library, `caelumora-tui` the plugin and the library without the routes.
+its texts; `server` adds the routes and how a `SkillError` is answered (`routes`). The platform's
+side builds without the agents (`kernel` alone), the agent side's without the platform's (`library`
+alone) and links no kernel, which the pre-commit hook checks; the agent side's without the
+platform's keeps the kernel from being built, as no plugin binds the reader it reaches skills by.
+Its tests run in the world of the security suite (`tests/skills.rs`). `caelumora-app` lists both
+plugins and the routes, `caelumora-tui` both plugins without the routes.
 
 ## Not decided yet
 

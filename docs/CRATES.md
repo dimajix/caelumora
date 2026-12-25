@@ -2,9 +2,9 @@
 
 What each crate holds is in [ARCHITECTURE.md](ARCHITECTURE.md#crates); this document draws how they
 depend on each other, as `Cargo.toml` declares it - the normal dependencies, those a crate is built
-with. The dev-dependencies, which only its tests are built with, are left out: most libraries link
-`caelumora-kernel` there, with its feature `test-support`, to build the kernel's world they are
-tested in.
+with. The dev-dependencies, which only its tests are built with, are left out: most plugins of the
+agent side link `caelumora-kernel` there, with its feature `test-support`, to build the kernel's
+world they are tested in.
 
 ## The graph
 
@@ -16,14 +16,14 @@ it.
 <!-- gen-crate-graph.sh: graph -->
 ```mermaid
 flowchart TD
-    subgraph both["Plugin and library"]
+    subgraph both["Both sides"]
         skills["caelumora-skills"]
         artifacts["caelumora-artifacts"]
         memory["caelumora-memory"]
         notes["caelumora-notes"]
     end
 
-    subgraph plugins["Plugins"]
+    subgraph plugins["Plugins of the platform"]
         decision["caelumora-decision"]
         events["caelumora-events"]
         model["caelumora-model"]
@@ -37,7 +37,7 @@ flowchart TD
         store_postgres["caelumora-store-postgres"]
     end
 
-    subgraph libraries["Libraries"]
+    subgraph libraries["Plugins of the agent side"]
         agent_body["caelumora-agent-body"]
         agent_internal["caelumora-agent-internal"]
         agent_external["caelumora-agent-external"]
@@ -129,10 +129,10 @@ flowchart TD
 
 ## The programs
 
-The programs - the crates with a binary - are the composition roots: each links the plugins and the
-libraries it runs with, and the crates beneath them. Drawn into the graph, their arrows would reach
-every crate, so they are listed here instead, each with the crates it depends on directly, and with
-those it takes with other features than their default ones.
+The programs - the crates with a binary - are the composition roots: each links the plugins it runs
+with, by trust, and the crates beneath them. Drawn into the graph, their arrows would reach every
+crate, so they are listed here instead, each with the crates it depends on directly, and with those
+it takes with other features than their default ones.
 
 <!-- gen-crate-graph.sh: programs -->
 | Program | Depends on |
@@ -145,7 +145,7 @@ Until issue [522](../issues/522-two-crates-named-model.md), `caelumora-domain` w
 `caelumora-model`, `caelumora-model` `caelumora-models` and `caelumora-model-ollama`
 `caelumora-ollama`; the issues before it name them so. Until issue
 [525](../issues/525-image-models-are-a-tool-s-own.md), the backend of ComfyUI and the tool that
-generates images were one library, `caelumora-comfyui`. Until issue
+generates images were one crate, `caelumora-comfyui`. Until issue
 [531](../issues/531-workspace-tools-named-apart-from-the-tools.md), `caelumora-tool-workspace` was
 named `caelumora-workspace-tools` and `caelumora-tool-mcp` `caelumora-mcp`.
 
@@ -159,16 +159,16 @@ The graph is not only what has grown, but holds rules of the design:
     factory, `caelumora-rest-api` on the domain alone: the API is what the agent side is given of
     the kernel, the wire of the REST API is read without the server. The domain and the API
     re-export what of the factory they offer (`BackendConfig`, `type_map`, `Params`, `FactoryError`,
-    `RegisteredTwice`), and the kernel what a plugin names of it (`ComponentRegistry`), so that a
-    library and a plugin name it by them.
-*   A library links the API, the domain, the microkernel and other libraries, never the kernel,
-    `caelumora-security` or `caelumora-store` (issues 516, 517): it reaches the kernel through the
-    API alone, and nothing that decides is there for it to name. `scripts/check-library-deps.sh`
-    checks it, from the pre-commit hook, for the libraries and for the library side of the crates
-    that are a plugin and a library at once - without their features, and with `library` alone. The
-    agents' crates (`caelumora-agent-body`, `-internal`, `-external`) link the kernel only with
-    `test-support`, the feature their tests and those of other libraries build the kernel's world
-    with, and `caelumora-agent-internal` the workspaces too.
+    `RegisteredTwice`), and the kernel what a plugin names of it (`ComponentRegistry`), so that the
+    plugins name it by them.
+*   A crate of the agent side links the API, the domain, the microkernel and others of its side,
+    never the kernel, `caelumora-security` or `caelumora-store`, nor `caelumora-entity`, which links
+    them (issues 516, 517): it reaches the kernel through the API alone, and nothing that decides is
+    there for it to name. `scripts/check-library-deps.sh` checks it, from the pre-commit hook, for
+    those crates and for the agent side of the crates on both sides, without their features and with
+    `library` alone. The agents' crates (`caelumora-agent-body`, `-internal`, `-external`) link the
+    kernel only with `test-support`, the feature their tests and those of the other crates of the
+    agent side build the kernel's world with, and `caelumora-agent-internal` the workspaces too.
 *   `caelumora-microkernel` links `caelumora-factory` alone, and the factory and `caelumora-commons`
     link no crate of the workspace: the first wires services by type and hands what a service
     collects with who registered it (`Registrar`), the second makes a backend or a component of its
@@ -194,11 +194,11 @@ The graph is not only what has grown, but holds rules of the design:
     service of the microkernel, which links the plugin of that service until it is handed the
     interface by the wiring (`caelumora-security`, linked by every crate that asks the policies;
     `caelumora-events`, linked by the kernel, the users, the groups, the agents, the projects, the
-    workspaces, the kernel side of the crates on both levels and the REST server; `caelumora-store`,
-    linked by the kernel, `caelumora-entity`, the users, the groups, the agents, the projects, the
-    templates, the components, the workspaces, the REST server and the backends of the stores;
-    `caelumora-secrets`, linked by the kernel, the stores, the users, the content, the components,
-    the workspaces, the models, the REST server and the backends that read a secret;
+    workspaces, the platform's side of the crates on both sides and the REST server;
+    `caelumora-store`, linked by the kernel, `caelumora-entity`, the users, the groups, the agents,
+    the projects, the templates, the components, the workspaces, the REST server and the backends of
+    the stores; `caelumora-secrets`, linked by the kernel, the stores, the users, the content, the
+    components, the workspaces, the models, the REST server and the backends that read a secret;
     `caelumora-users`, linked by the kernel, the groups, the agents, the projects and the REST
     server; `caelumora-groups`, linked by the kernel, the agents, the projects, the workspaces, the
     artifacts, the skills and the REST server; `caelumora-agents`, linked by the kernel, the REST
@@ -210,8 +210,7 @@ The graph is not only what has grown, but holds rules of the design:
     bring ones of the models of `caelumora-model` (issues 520, 525, 551), or asks that service, as
     `caelumora-decision` asks it for a decision model's client, or builds a backend on the one of
     another plugin -, the kernel with `test-support`, whose world (`testing`) is wired with
-    `TemplatesPlugin`, and only the crates that are a plugin and a library at once, with `server`,
-    on `caelumora-rest-server`.
+    `TemplatesPlugin`, and only the crates on both sides, with `server`, on `caelumora-rest-server`.
 
 ## How a crate is named
 
@@ -220,14 +219,14 @@ A crate is named after its subject - `caelumora-skills`, `caelumora-compaction`,
 their subject (issue 531): a backend of a service by the service - `caelumora-model-ollama` and
 `caelumora-model-comfyui` and `caelumora-model-systemone` of the models, the last after the contract
 it reaches, not after a provider, `caelumora-store-json` and `caelumora-store-postgres` of the
-stores -, and a library that brings an agent tools on a subject that is another's by `tool` -
-`caelumora-tool-image` on the image models, `caelumora-tool-workspace` on the workspaces,
-`caelumora-tool-attachment` on the attachments of a channel, `caelumora-tool-mcp` on MCP servers,
-`caelumora-tool-openapi` on servers described by OpenAPI, `caelumora-tool-web` on the web. A plugin
-that brings a service of its own with its manager is named after its subject, though it brings tools
-as well, which are a part of it: `caelumora-skills`, `caelumora-artifacts`. The library of the
-operations that need no host is named after what it holds, `caelumora-functions`: its functions are
-no agent's tools alone (issue 645). The name of a crate's plugin or library, and the namespace of
+stores -, and a plugin of the agent side that brings an agent tools on a subject that is another's
+by `tool` - `caelumora-tool-image` on the image models, `caelumora-tool-workspace` on the
+workspaces, `caelumora-tool-attachment` on the attachments of a channel, `caelumora-tool-mcp` on MCP
+servers, `caelumora-tool-openapi` on servers described by OpenAPI, `caelumora-tool-web` on the web.
+A plugin that brings a service of its own with its manager is named after its subject, though it
+brings tools as well, which are a part of it: `caelumora-skills`, `caelumora-artifacts`. The plugin
+of the operations that need no host is named after what it holds, `caelumora-functions`: its
+functions are no agent's tools alone (issue 645). The name of a crate's plugin, and the namespace of
 its texts, is the crate's name without `caelumora-`, with `_` for `-` (`tool_image`); its type names
 the subject before the kind, then `Plugin`, or `AgentPlugin` for the plugin of the agent side of a
 crate on both sides (`ImageToolPlugin`, `OllamaModelPlugin`, `SkillsAgentPlugin`).
@@ -239,8 +238,8 @@ The graph and the table of the programs are written by `scripts/gen-crate-graph.
 are never edited by hand, the prose around them is. A change to a manifest, to the binary of a crate
 or to `scripts/crates.sh` runs the script, and the pre-commit hook refuses a commit whose document,
 as it is staged, does not match the manifests (`gen-crate-graph.sh --check`). Which box a crate is
-drawn in comes from `scripts/crates.sh`, which lists the libraries, the crates on both levels and
-the plugins; a new crate of one of these kinds is entered there.
+drawn in comes from `scripts/crates.sh`, which lists the plugins of the agent side, the crates on
+both sides and the plugins of the platform; a new crate of one of these kinds is entered there.
 
 ## Keeping the dependencies up to date
 

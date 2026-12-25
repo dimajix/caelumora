@@ -1,4 +1,4 @@
-//! How choosing by a decision model is joined to a program: as a plugin of the microkernel that
+//! How choosing by a decision model is joined to a program: as a plugin of the platform that
 //! brings the component kind `decision_policy` and its texts.
 
 use crate::policy;

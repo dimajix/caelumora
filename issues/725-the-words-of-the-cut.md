@@ -143,3 +143,22 @@ The words, as proposed (to be settled in the work, each with its glossary entry)
   `the_platforms_sections_are_named_before_the_agent_sides`). The comments say "plugin of the agent
   side" where they said "library". The key `libraries` of the configuration and the feature
   `library` keep their names, as decided.
+- 2026-12-25 — Step 3: the words of the cut in the documents. GLOSSARY.md has an entry for each word
+  of the table, `trust`, `role`, `interface` and `program` new: a `plugin` is a crate the program
+  lists in one trust, which registers its services there; a `library` a crate of no trust itself,
+  which registers nothing; the `agent side` the trust of what runs an agent. ARCHITECTURE.md says
+  each word once, in its sections on the microkernel and the plugins. Two words are settled as the
+  code has them, not as the table had them: a `role` is a service or a frontend (`Role`), not a
+  procedure or a component; a `trust` is the platform or the agent side (`Trust`), the microkernel
+  trusting itself and what is outside reaching only the wire, held by what the crates of each may
+  link, not by the compiler. The components' `wiring` is their `graph` (`Graph`, `ComponentGraph`),
+  its section in COMPONENTS.md renamed and "wired" said of them nowhere; PLUGINS.md's section on
+  libraries is "What a plugin of the agent side is", "What a plugin is" opens with the new
+  definition and puts the platform's part under a heading of its own, and the pattern "Kernel and
+  library" is "Enforced or trusted". "Plugin of the microkernel" meaning one of the platform says
+  "of the platform", in the documents and the Rust comments. No document says library in the old
+  sense; the script `check-library-deps.sh`, the key `libraries` and the feature `library` keep
+  their names, as decided, and the comments of the scripts say "plugin of the agent side". The pass
+  over PLUGINS.md for "plugin" meaning one of the platform waits for issue 728, which cuts the
+  crates on both sides. The boxes of the crate graph are titled by trust; the graph by trust and
+  role stays for part 2.

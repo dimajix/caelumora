@@ -1,5 +1,5 @@
 //! `KernelBuilder`: what makes the `Kernel` of a process, of its own services and managers and of
-//! what the plugins of the microkernel bring.
+//! what the plugins of either trust bring.
 //!
 //! The builder makes its own services and managers first, collecting what the plugins of the
 //! microkernel bring, then what goes with both: the lifecycle of channels with its dependents and
@@ -118,14 +118,14 @@ pub struct KernelBuilder {
     /// The lifecycle of the component bundles a `ref` names, which goes with the holders of the
     /// scopes they lie in (`held_kinds`).
     bundle_lifecycle: Arc<Lifecycle<ComponentBundle>>,
-    /// The dependents of channels the plugins of the microkernel provide, which the lifecycle of
+    /// The dependents of channels the plugins of the platform provide, which the lifecycle of
     /// channels, made with the kernel, purges after the kernel's own.
     channel_dependents: Vec<Arc<dyn Dependent<Channel>>>,
     /// The lifecycle of workspaces, which the `WorkspaceManager` holds and which goes with the
     /// holders of the scopes workspaces lie in (`held_kinds`).
     workspace_lifecycle: Arc<Lifecycle<Workspace>>,
-    /// The kinds of the plugins of the microkernel that lie in scopes (`dyn HeldKind`), gone
-    /// through with their holders after the kernel's.
+    /// The kinds of the plugins of the platform that lie in scopes (`dyn HeldKind`), gone through
+    /// with their holders after the kernel's.
     plugin_held_kinds: Vec<Arc<dyn HeldKind>>,
     /// The holders of scopes, which guard the lifecycles of the kinds with a scope (issue 458).
     scope_holders: Arc<dyn ScopeHolders>,
@@ -187,12 +187,11 @@ impl KernelBuilder {
     /// services and collects the factories of the backends it makes, the component kinds, the
     /// services they use, the texts, the kinds of agent, the extensions, the held kinds, the
     /// sections of the seed and the dependents of channels, as the service `kernel` does; if a
-    /// plugin of the microkernel brings a component kind or a kind of agent registered already, a
-    /// service offered already, texts that cannot be added, an extension bound already, a committer
-    /// of a kind committed already, a commit by a writer bound by none, or a section of the seed
-    /// another brings; if a store of the kernel's kinds cannot be opened, or what tells the
-    /// directories cannot be made; if a plugin of the platform brings a type of backend registered
-    /// already.
+    /// plugin brings a component kind or a kind of agent registered already, a service offered
+    /// already, texts that cannot be added, an extension bound already, a committer of a kind
+    /// committed already, a commit by a writer bound by none, or a section of the seed another
+    /// brings; if a store of the kernel's kinds cannot be opened, or what tells the directories
+    /// cannot be made; if a plugin of the platform brings a type of backend registered already.
     #[expect(clippy::too_many_lines, reason = "to be split, longer since rustfmt (issue 490)")]
     pub fn new(config: &AppConfig, wiring: &Wiring<'_>) -> Result<Self> {
         let persistence = wiring.get::<Persistence>()?.as_ref().clone();
@@ -449,7 +448,7 @@ impl KernelBuilder {
     /// 1. the personalities, session templates and component bundles;
     /// 2. the agents (`agents`);
     /// 3. the workspaces;
-    /// 4. the plugins' kinds: those the plugins of the microkernel provide, in their order.
+    /// 4. the plugins' kinds: those the plugins of either trust provide, in their order.
     ///
     /// The lifecycles of the kinds of item 1 announce nothing, since nobody announces their
     /// lifecycle elsewhere either, and guard no holder, since only the seed makes them.
@@ -833,7 +832,7 @@ mod tests {
     #[test]
     fn the_kernel_is_not_built_where_a_kind_or_a_single_is_registered_twice() {
         trait Twice: Send + Sync {}
-        /// What a plugin of the microkernel registers of component kinds.
+        /// What a plugin registers of component kinds.
         type Registers = fn(&mut ComponentRegistration<'_>) -> Result<(), RegisteredTwice>;
         /// Brings the kinds `Registers` registers, of the service of its name, reaching as far as
         /// its side.

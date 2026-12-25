@@ -113,13 +113,12 @@ rewritten; what happened goes under `## History`. Numbers are never reused.
     derivations that must agree everywhere. The caller composes what only its case needs: a fixed
     argument, a choice, a mapping in front. A second caller with the same need makes the owner's
     method more general, never a second one. Similar things are made, configured and fail alike.
-*   **Reachability is decided.** At a trust boundary (a runtime, the views, the API of a plugin, a
-    library or the frontends) the API is the list of grants: each method one grant, nothing handed
-    out that reaches past it. A layer that passes on a subset of another's methods draws that
-    boundary; it does not repeat code. Inside a boundary a broad, stable API is fine. What can be
-    derived from data already granted is derived by the domain, not granted again. Visible is only
-    what is used from outside, decided by the type
-    ([visibility](docs/CODING-GUIDELINES.md#visibility)).
+*   **Reachability is decided.** At a trust boundary (a runtime, the views, the API of a plugin or
+    the frontends) the API is the list of grants: each method one grant, nothing handed out that
+    reaches past it. A layer that passes on a subset of another's methods draws that boundary; it
+    does not repeat code. Inside a boundary a broad, stable API is fine. What can be derived from
+    data already granted is derived by the domain, not granted again. Visible is only what is used
+    from outside, decided by the type ([visibility](docs/CODING-GUIDELINES.md#visibility)).
 *   **One owner per concern.** Every crate, module and type is described in one sentence; for a
     module, the first sentence of its module docs. A change whose description needs "and also"
     puts something on the wrong object. Data, rules and checks of one subject live in

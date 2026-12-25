@@ -11,11 +11,12 @@
 # The programs, the crates with a binary, and `commons` of `scripts/crates.sh`, which every crate
 # may link, are left out of the graph, as their arrows would reach every crate. The table names what
 # each program depends on directly, said against the graph, and where it takes a crate with other
-# features than its default ones, or only with a feature of its own. The libraries, the crates that
-# stand on both levels and the plugins of `scripts/crates.sh` are drawn as boxes: an arrow from a
-# box stands for the arrows from each crate in it, drawn so where every one of them has it. An
-# optional dependency is dashed and named by the feature that brings it. The crates and the arrows
-# are written in the order of their names, the crates in a box in that of `scripts/crates.sh`.
+# features than its default ones, or only with a feature of its own. The plugins of the agent side,
+# the crates on both sides and the plugins of the platform of `scripts/crates.sh` are drawn as
+# boxes: an arrow from a box stands for the arrows from each crate in it, drawn so where every one
+# of them has it. An optional dependency is dashed and named by the feature that brings it. The
+# crates and the arrows are written in the order of their names, the crates in a box in that of
+# `scripts/crates.sh`.
 #
 # The document is read from `document`, by default docs/CRATES.md, which is written; the pre-commit
 # hook in .githooks passes a copy of the document as it is staged. With --check nothing is written:
@@ -36,9 +37,9 @@ metadata=$(cargo metadata --format-version 1 --no-deps)
 groups=$(jq -n --arg both "$both_levels" --arg plugins "$plugins" --arg libraries "$libraries" '
     def crates: [splits("[[:space:]]+") | select(. != "")];
     [
-        {id: "both", title: "Plugin and library", members: ($both | crates)},
-        {id: "plugins", title: "Plugins", members: ($plugins | crates)},
-        {id: "libraries", title: "Libraries", members: ($libraries | crates)}
+        {id: "both", title: "Both sides", members: ($both | crates)},
+        {id: "plugins", title: "Plugins of the platform", members: ($plugins | crates)},
+        {id: "libraries", title: "Plugins of the agent side", members: ($libraries | crates)}
     ]')
 
 # What both parts read of the metadata: the programs, and the crates of the graph with their names.

@@ -229,7 +229,7 @@ is in [ARCHITECTURE.md](ARCHITECTURE.md#crates). A file whose line is empty has 
 | File | Responsibility |
 |---|---|
 | `caelumora-decision/src/lib.rs` | Choosing by a decision model (issue 403): the component kind `decision_policy`, a `ResponderPolicy` that asks one of the decision models the platform offers which agents should respond to a message (`policy`), and the plugin that registers it (`plugin`). |
-| `caelumora-decision/src/plugin.rs` | How choosing by a decision model is joined to a program: as a plugin of the microkernel that brings the component kind `decision_policy` and its texts. |
+| `caelumora-decision/src/plugin.rs` | How choosing by a decision model is joined to a program: as a plugin of the platform that brings the component kind `decision_policy` and its texts. |
 | `caelumora-decision/src/policy.rs` | The `decision_policy` component (issue 403): a `ResponderPolicy` that asks a decision model which of the candidates should respond to what was said, by what it says and by how each candidate is introduced. |
 
 ## caelumora-domain
@@ -424,7 +424,7 @@ is in [ARCHITECTURE.md](ARCHITECTURE.md#crates). A file whose line is empty has 
 | `caelumora-kernel/src/kernel/acting.rs` | In whose name something acts or is built (`Acting`): what the kernel builds the context of each call from, never handed in by whoever acts. |
 | `caelumora-kernel/src/kernel/actor.rs` | `ParticipantRuntime`: what the actor of a participant runs with in its channel (issue 69), made by the kernel of the participant, and asking the kernel in its name. |
 | `caelumora-kernel/src/kernel/agent.rs` | `AgentRuntime`: the kernel's implementation of the interface it gives the actor of an agent (`caelumora_api::runtime::ActorRuntime`, issue 516). |
-| `caelumora-kernel/src/kernel/builder.rs` | `KernelBuilder`: what makes the `Kernel` of a process, of its own services and managers and of what the plugins of the microkernel bring. |
+| `caelumora-kernel/src/kernel/builder.rs` | `KernelBuilder`: what makes the `Kernel` of a process, of its own services and managers and of what the plugins of either trust bring. |
 | `caelumora-kernel/src/kernel/call_policy.rs` | `CallPolicy`: the policy of calls (issue 645, T9.4 of the architecture review) - what the kernel decides of a call an agent's work makes: whether the access policy lets it be called (`CallTool`), what the strongest rule of the system, the session and the channel decides of it (issue 13), whether a person who invoked it agreed to it by invoking it, and else whether a person is asked - by a rule, its invoker or its tool's own flag - and could be. |
 | `caelumora-kernel/src/kernel/channel.rs` | `ChannelRuntime`: what a channel is built with (issues 360, 361), and the one source of the runtimes of its participants. |
 | `caelumora-kernel/src/kernel/directories.rs` | How the kernel tells an agent's work where the stores keep its session and its channel on the host (issue 577): an extension of the kernel's, the reader `StoreDirectoriesReader`, found as it is bound from the `StoreDirectories` made beside the entity store, where its type has them. |
@@ -546,7 +546,7 @@ is in [ARCHITECTURE.md](ARCHITECTURE.md#crates). A file whose line is empty has 
 | `caelumora-kernel/src/session/view/template.rs` | A session template as a viewer reached it (`TemplateView`): one they may read. |
 | `caelumora-kernel/src/session/view/testing.rs` | What the views' tests share: viewers, sessions stored with their channels, channels like another, agents, and how what a channel shows is read in them. |
 | `caelumora-kernel/src/session/view/workspace.rs` | A workspace as a viewer reached it (`WorkspaceView`): directly, as its access list lets them, or by an agent in a channel in which the session's workspace may be used. |
-| `caelumora-kernel/src/testing/backend_plugin.rs` | A plugin of the microkernel of the kernel's tests, that brings the backends of one service. |
+| `caelumora-kernel/src/testing/backend_plugin.rs` | A plugin of the platform for the kernel's tests, which brings the backends of one service. |
 | `caelumora-kernel/src/testing/checks.rs` | What the policy of the security suite was asked while an action ran (issue 633): its checks, in order, each with the context it was asked in and the answer - the questions in order (`Checks::lines`), the permissions the action needs (`Checks::permissions`), and the order every action keeps, checked over all of them (`Checks::assert_in_order`). |
 | `caelumora-kernel/src/testing/mod.rs` | The world the security suite runs in (issue 198), for the suite and for the tests of a plugin (issue 323), behind the feature `test-support`: the kernel with the ownership policy, recording every question it is asked (`Recorder`), and three users - alice and bob on the staff, carol a stranger to everything of theirs. |
 | `caelumora-kernel/src/testing/scripted_agent.rs` | An agent whose answers are scripted: an actor of a kind of agent, registered in place of those of the agents' plugins (`ScriptedAgents`), with nothing of an agent's logic - no model, no tools, no turn - for the tests of what a channel, a session and the views do with an agent among their participants. |
@@ -617,7 +617,7 @@ is in [ARCHITECTURE.md](ARCHITECTURE.md#crates). A file whose line is empty has 
 | `caelumora-model-comfyui/src/client.rs` | A ComfyUI server reached over HTTP (issue 512): a graph queued, followed until it is done, its images fetched - or the prompt ended in ComfyUI once whoever waits for it gives up. |
 | `caelumora-model-comfyui/src/lib.rs` | Image models served by ComfyUI (issues 512, 525): the backend `comfyui` of the image models of `caelumora-model` (`model`) - one workflow the operator configured (`workflow`) on one ComfyUI server, reached by a client of it (`client`) - and the plugin that registers it (`plugin`). |
 | `caelumora-model-comfyui/src/model.rs` | The backend `comfyui` (issue 525): an image model the platform offers, one workflow (`workflow`) run on one ComfyUI server (`client`). |
-| `caelumora-model-comfyui/src/plugin.rs` | How image models served by ComfyUI are joined to a program: as a plugin of the microkernel that brings backends of the image models of the plugin `caelumora-model` alone. |
+| `caelumora-model-comfyui/src/plugin.rs` | How image models served by ComfyUI are joined to a program: as a plugin of the platform that brings backends of the image models of the plugin `caelumora-model` alone. |
 | `caelumora-model-comfyui/src/workflow.rs` | A workflow of ComfyUI the operator configured (issues 512, 525): what one image model of the backend `comfyui` runs, a graph in ComfyUI's API format with what it says of itself beside it, read from the path its model names and checked whole when the kernel is built. |
 
 ## caelumora-model-ollama
@@ -627,7 +627,7 @@ is in [ARCHITECTURE.md](ARCHITECTURE.md#crates). A file whose line is empty has 
 | `caelumora-model-ollama/src/client.rs` | The backend `ollama`: a language model the platform offers, served by Ollama (issues 130, 520), one entry of `plugins.model.language`, which an agent's model names (the kind `language_model` of `caelumora-model`) - or the one a program offers where none is configured (`plugin::with_local_model`, issue 329): a local Ollama and the model `DEFAULT_MODEL`. |
 | `caelumora-model-ollama/src/control_tokens.rs` | A model's control tokens, kept apart from text (issues 149, 625). |
 | `caelumora-model-ollama/src/lib.rs` | Language models served by Ollama (issues 329, 520): the backend `ollama` of the models of `caelumora-model` (`client`), with how a model's control tokens are kept apart from text (`control_tokens`, issues 149, 625), and the plugin that registers it (`plugin`). |
-| `caelumora-model-ollama/src/plugin.rs` | How models served by Ollama are joined to a program: as a plugin of the microkernel that brings backends of the models of the plugin `caelumora-model` alone. |
+| `caelumora-model-ollama/src/plugin.rs` | How models served by Ollama are joined to a program: as a plugin of the platform that brings backends of the models of the plugin `caelumora-model` alone. |
 
 ## caelumora-model-systemone
 
@@ -677,7 +677,7 @@ is in [ARCHITECTURE.md](ARCHITECTURE.md#crates). A file whose line is empty has 
 | `caelumora-open-terminal/src/client.rs` | The requests to one Open Terminal instance: its endpoint, its key and how its answers and failures are told. |
 | `caelumora-open-terminal/src/docker.rs` | The `open_terminal_docker` storage (issue 251, part A): a volume and an Open Terminal container per workspace, started by Caelumora over the Docker daemon its environment names (`DOCKER_HOST`, else the local socket). |
 | `caelumora-open-terminal/src/lib.rs` | Storages of workspaces backed by Open Terminal (issues 251, 327): `open_terminal_shared`, one instance started outside Caelumora, and `open_terminal_docker`, a container per workspace started over the Docker daemon - behind the feature `docker`. |
-| `caelumora-open-terminal/src/plugin.rs` | How the Open Terminal storages are joined to a program: as a plugin of the microkernel that brings backends of the storages of workspaces alone. |
+| `caelumora-open-terminal/src/plugin.rs` | How the Open Terminal storages are joined to a program: as a plugin of the platform that brings backends of the storages of workspaces alone. |
 | `caelumora-open-terminal/src/shared.rs` | The `open_terminal_shared` storage (issue 251, part A): one Open Terminal instance, started outside Caelumora, that has the storage at `mount`; a workspace is the directory `<mount>/<id>` there. |
 | `caelumora-open-terminal/src/stand_in.rs` | A stand-in for Open Terminal 0.14.0, for the tests: the routes the storages use, answered as the instance answers them - read from its sources - over a temporary directory that it has at `/workspaces`. |
 | `caelumora-open-terminal/src/terminal.rs` | Open Terminal (issue 251): an instance that has a storage's workspaces at a path of its own, reached over its REST API - the files through `/files/*`, the shell through `/execute`. |
@@ -809,7 +809,7 @@ is in [ARCHITECTURE.md](ARCHITECTURE.md#crates). A file whose line is empty has 
 | `caelumora-store-json/src/folded.rs` | What a chain of a state folds as it is written, as `JsonStates` keeps it (issues 379, 657): beside the chain, in its directory, the items in segments of the chain's positions (`items-<from>.json`), each with the message it is about, and `folded.json` - the chain's document and up to where it is folded. |
 | `caelumora-store-json/src/layout.rs` | Where documents and states lie as files (issue 554): a backend over files says so with a `DocumentLayout` and a `StateLayout`, and `FileDocuments` and `JsonStates` keep them there. |
 | `caelumora-store-json/src/lib.rs` | The JSON store (issue 446): a backend of the stores that keeps every document and every state in files below a directory (`JsonFileStore`), registered as the backend `json` by its plugin (`JsonStorePlugin`). |
-| `caelumora-store-json/src/plugin.rs` | How the JSON store is joined to a program: as a plugin of the microkernel that brings a backend of the stores alone. |
+| `caelumora-store-json/src/plugin.rs` | How the JSON store is joined to a program: as a plugin of the platform that brings a backend of the stores alone. |
 | `caelumora-store-json/src/states.rs` | The states as JSON files (issues 193, 657), where a `StateLayout` puts them (issue 554), each by its kind and its key: in the directory of its channel, below that of its kind, under the name of its holder - `channel` for the channel's own -, its document as `<holder>.json` and its parts beside it, each in a directory `<holder>.<part>` - a chain (`chains`) and what it folds (`folded`), or values kept by digest, a file `<digest>.json` each. |
 
 ## caelumora-store-postgres
@@ -823,7 +823,7 @@ is in [ARCHITECTURE.md](ARCHITECTURE.md#crates). A file whose line is empty has 
 | `caelumora-store-postgres/src/filter.rs` | A filter as a condition of SQL (issue 03): what of a query the database judges, so that a scan reads what meets it rather than every document of the kind. |
 | `caelumora-store-postgres/src/folded.rs` | What a chain of a state folds as it is written, as the Postgres store keeps it (issues 379, 657): the items in `state_folded_items`, each as it stands, by the chain's key and its position, found by the message it is about through an index, and the chain's document with up to where it is folded in `state_chains`, beside its head. |
 | `caelumora-store-postgres/src/lib.rs` | The stores in Postgres (issues 03, 04): a backend of the stores (`PersistenceBackend`) that keeps the documents of every kind in a table of its own, `entity_<kind>`, with their access entries (`access`, issue 332), and the states by their core in generic tables (`states`, issue 657), each chain a row per node (`chains`). |
-| `caelumora-store-postgres/src/plugin.rs` | How the Postgres store is joined to a program: as a plugin of the microkernel that brings a backend of the stores alone. |
+| `caelumora-store-postgres/src/plugin.rs` | How the Postgres store is joined to a program: as a plugin of the platform that brings a backend of the stores alone. |
 | `caelumora-store-postgres/src/states.rs` | The states, as the Postgres store keeps them (issues 04, 657): each by its kind and its key - its channel and its holder, '' for the channel's own - in generic tables: its document in `states`, as serde writes it, written whole by every put, with whether it has work under way; its chains (`chains`), what they fold (`folded`), and its values kept by digest in `state_kept_values`. |
 | `caelumora-store-postgres/src/tests.rs` | The Postgres store against a database: the one `test/docker-compose.yml` starts, named by the variable `CAELUMORA_TEST_POSTGRES_URL` - each test in a schema of its own, dropped when it is done. |
 
@@ -852,7 +852,7 @@ is in [ARCHITECTURE.md](ARCHITECTURE.md#crates). A file whose line is empty has 
 | `caelumora-subagents/src/giver.rs` | Sub-agents as their giver starts, asks and ends them (issues 558, 690), a person or an agent's model, in the giver's context, each operation of the kernel checking itself: the giver gives, whom it acts for owns what it starts. |
 | `caelumora-subagents/src/lib.rs` | Sub-agents (issue 558): an agent made for a brief, which works on it apart, in a thread of its own, and gives back only what came of it - started, asked and ended by whoever gives it, a person or an agent's model, as operations of the session (issue 690). |
 | `caelumora-subagents/src/names.rs` | The names of sub-agents (issue 558): an adjective and the handle of the personality - `curious-researcher`, `steady-reviewer` -, never one their channel has had, among its participants or its former ones, so that its history never shows two sub-agents under one name. |
-| `caelumora-subagents/src/plugin.rs` | How sub-agents are joined to a program: as a plugin of the microkernel that brings their texts and the session's component `subagents`. |
+| `caelumora-subagents/src/plugin.rs` | How sub-agents are joined to a program: as a plugin of the platform that brings their texts and the session's component `subagents`. |
 | `caelumora-subagents/tests/subagents.rs` | Sub-agents through the whole kernel (issues 558, 690): the plugin joined to the world of the security suite (`caelumora_kernel::testing`), its operations a session's - an agent's model starting a sub-agent through `session_operations`, given back what it answered, asking it again and ending it; a person doing the same by command. |
 
 ## caelumora-templates

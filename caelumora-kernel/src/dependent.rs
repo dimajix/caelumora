@@ -6,7 +6,7 @@
 //! - the state store, a dependent of channels;
 //! - the lifecycle of channels, a dependent of sessions.
 //!
-//! The lifecycle of channels purges the dependents of channels the plugins of the microkernel
+//! The lifecycle of channels purges the dependents of channels the plugins of the platform
 //! provide after the kernel's own.
 
 use async_trait::async_trait;

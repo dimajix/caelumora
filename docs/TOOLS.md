@@ -125,7 +125,7 @@ schema. The code builds the schema - the parameters in their order, which are re
 each value (`Parameters`, `Parameter::required`, `taking(ValueSchema::number())`) -, offered to the
 model as one object (`Parameters::schema`), and `caelumora_api::operation::described` gives the tool
 and each of its parameters the text of its path among the tools of its component kind, in the
-namespace of the agents or of the library that brings it (`<namespace>.tools.<kind>`):
+namespace of the agents or of the plugin that brings it (`<namespace>.tools.<kind>`):
 `notes.write_note` is the tool's, `notes.write_note.text` its parameter's, `.item` an entry's of a
 list, and the entries of a list of objects are described by their fields under the list's path. A
 parameter described already keeps its text, as the parameters every reclassifying tool shares
@@ -400,9 +400,9 @@ transport:
 { "id": "github-mcp", "kind": "mcp_server", "params": { "endpoint": { "url": "https://mcp.example.com/mcp", "auth": { "type": "bearer", "secret": "agents/GITHUB_MCP_TOKEN" } } } }
 ```
 
-The kind lives in the library `caelumora-tool-mcp` (issue 325), with `rmcp`, so that the kernel
-does not depend on it; `caelumora-app` and `caelumora-tui` list the library, and a personality names
-the kind as before. What such a component kind may use of the kernel is said in
+The kind lives in the plugin of the agent side `caelumora-tool-mcp` (issue 325), with `rmcp`, so
+that the kernel does not depend on it; `caelumora-app` and `caelumora-tui` list the plugin, and a
+personality names the kind as before. What such a component kind may use of the kernel is said in
 [PLUGINS.md](PLUGINS.md#what-a-component-kind-outside-the-kernel-may-use).
 
 *   **Several servers.** Each server is an instance of its own; its tools are named after the
@@ -452,8 +452,8 @@ the kind as before. What such a component kind may use of the kernel is said in
 
 ## OpenAPI servers
 
-An `openapi_server` component (issue 252, library `caelumora-tool-openapi`) offers the operations of
-a server described by an OpenAPI 3.x document as tools, chosen one by one:
+An `openapi_server` component (issue 252, of `caelumora-tool-openapi`) offers the operations of a
+server described by an OpenAPI 3.x document as tools, chosen one by one:
 
 ```yaml
 - id: kimai
@@ -510,10 +510,10 @@ server's (JSON without one), and its credential resolved for the URL of each req
 
 ## Images
 
-An `image_generation` component (issue 525, library `caelumora-tool-image`) generates images with
-the image models its agent is given: those of its components of the kind `image_model`, each one of
-the image models the platform offers (see [CONFIGURATION.md](CONFIGURATION.md#image-models)). The
-tool names no backend; where and how a model generates is its backend's - ComfyUI's
+An `image_generation` component (issue 525, of `caelumora-tool-image`) generates images with the
+image models its agent is given: those of its components of the kind `image_model`, each one of the
+image models the platform offers (see [CONFIGURATION.md](CONFIGURATION.md#image-models)). The tool
+names no backend; where and how a model generates is its backend's - ComfyUI's
 ([CONFIGURATION.md](CONFIGURATION.md#comfyui)).
 
 ```yaml
@@ -550,8 +550,8 @@ tool names no backend; where and how a model generates is its backend's - ComfyU
 
 ## Pages of the web
 
-A `web_fetch` component (issue 544, library `caelumora-tool-web`) fetches pages of the web by their
-URL, with the tool `fetch_page`:
+A `web_fetch` component (issue 544, of `caelumora-tool-web`) fetches pages of the web by their URL,
+with the tool `fetch_page`:
 
 ```yaml
 - id: web-fetch
@@ -616,8 +616,8 @@ URL, with the tool `fetch_page`:
 
 ## Searching the web
 
-A `web_search` component (issue 544, library `caelumora-tool-web`) searches the web with a
-provider, with the tool `search_web`:
+A `web_search` component (issue 544, of `caelumora-tool-web`) searches the web with a provider, with
+the tool `search_web`:
 
 ```yaml
 - id: web-search
@@ -701,12 +701,12 @@ followed for a while and handed back, and a person's act, followed to its end an
 channel -, which share how a command is run (`caelumora_api::workspace::shell::run`) and the shell
 of the channel (`WorkspaceController::shell_in`).
 
-The kind lives in the library `caelumora-tool-workspace` (issue 428): the workspaces are the
-kernel's, what an agent is given to work on them is built on the public API of
+The kind lives in the plugin of the agent side `caelumora-tool-workspace` (issue 428): the
+workspaces are the kernel's, what an agent is given to work on them is built on the public API of
 `caelumora_api::workspace`, the agents' tools and prompt parts and the compaction's
 `KnowledgeRestorer`, as the tools of any other subject are. Its tools and its prompt part, which
 names its `read_file`, are one kind (issue 532): the part tells nothing true without the tools.
-`caelumora-app` and `caelumora-tui` list the library.
+`caelumora-app` and `caelumora-tui` list the plugin.
 
 **Files.** The file tools work over the workspace's files, whatever its storage, without a shell:
 those that only read over the `WorkspaceFilesReader` the workspace's reader hands out, those that
@@ -797,17 +797,17 @@ name, through the REST server and the web UI.
 Each result is classified as the attachment, `copy_attachment`'s as the workspace; nothing is
 recorded as knowledge besides - the result in the transcript is what was read.
 
-The kind lives in the library `caelumora-tool-attachment` (issue 533): the attachments are the
-kernel's and their numbers the transcript's, which names no tool; what reaches them is built on the
-agents' tools and turn, as the tools of any other subject are.
+The kind lives in the plugin of the agent side `caelumora-tool-attachment` (issue 533): the
+attachments are the kernel's and their numbers the transcript's, which names no tool; what reaches
+them is built on the agents' tools and turn, as the tools of any other subject are.
 
 ### Artifacts
 
-`publish_artifact` (component `artifacts`, of the library of `caelumora-artifacts`, issue 328)
-publishes a file of the session's workspace as a version of an artifact: a fixed copy, kept in a
-storage of content beyond the workspace, downloaded at the message that published it. `publish_file`
-offers a link to a file as it is now; a model is told the difference in their descriptions - a link
-for a look now, an artifact for a result to be kept.
+`publish_artifact` (component `artifacts`, of the plugin of the agent side of `caelumora-artifacts`,
+issue 328) publishes a file of the session's workspace as a version of an artifact: a fixed copy,
+kept in a storage of content beyond the workspace, downloaded at the message that published it.
+`publish_file` offers a link to a file as it is now; a model is told the difference in their
+descriptions - a link for a look now, an artifact for a result to be kept.
 
 It is offered where a file can be published: where the turn may use a workspace in its channel and a
 storage of content is configured. The file is read from the workspace as the file tools read it and

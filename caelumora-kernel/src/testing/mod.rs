@@ -405,7 +405,7 @@ pub struct TestKernel {
     /// the platform and of the agent side bring; none. After them, a model that is not to be asked
     /// is registered where none of them declares one (`with_unasked_language_model`).
     pub components: Registering,
-    /// The plugins of the microkernel beside the kernel, such as one that brings backends, which
+    /// The plugins of the platform beside the kernel, such as one that brings backends, which
     /// claim their sections of `config` as they register; none.
     pub platform: Vec<Arc<dyn caelumora_microkernel::Plugin>>,
     /// Agents that answer "ok" (`ScriptedAgents`): the plugins of the agent side, listed after the
@@ -475,7 +475,7 @@ impl TestKernel {
     }
 }
 
-/// The plugin of the microkernel a `TestKernel` is built by: the service `locks`, and the service
+/// The plugin of the platform a `TestKernel` is built by: the service `locks`, and the service
 /// `kernel`, which puts the kernel it builds, or why it could not, into `built`. It holds the parts
 /// of the `TestKernel` but its policies, its secrets, its users, its groups, its storages of
 /// content, its stores and its platform, which are plugins of their own.
@@ -622,7 +622,7 @@ impl World {
         Self::configured(platform, agent_side, register, |_| {}).await
     }
 
-    /// The world `with` makes, with the plugins of the microkernel `platform`. They claim their
+    /// The world `with` makes, with the plugins of the platform `platform`. They claim their
     /// sections of its configuration. `configure` changes it before the kernel is built: to one
     /// without a storage of content, say.
     pub async fn configured(

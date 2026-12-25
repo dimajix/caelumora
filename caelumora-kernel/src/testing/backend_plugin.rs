@@ -1,4 +1,4 @@
-//! A plugin of the microkernel of the kernel's tests, that brings the backends of one service.
+//! A plugin of the platform for the kernel's tests, which brings the backends of one service.
 
 use caelumora_api::error::RegisteredTwice;
 use caelumora_factory::{BackendFactories, Backends};

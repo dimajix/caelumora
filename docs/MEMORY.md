@@ -48,8 +48,9 @@ The `notes` component lets an agent note what it wants to remember in a channel.
 `write_note`, `update_note` and `revoke_note` change the agent's own notes; its prompt part gives
 the model the notes of every agent in the channel. Notes belong to the agent that wrote them and are
 published in the channel. The notes, public and private, are a system service of their own, brought
-by `caelumora-notes` - a plugin that keeps and decides, and a library with the components `notes`
-and `private_notes` -, which a program lists as it lists the memory (issue 607).
+by `caelumora-notes`: a plugin of the platform that keeps and decides, and one of the agent side
+with the components `notes` and `private_notes`, which a program lists as it lists the memory (issue
+607).
 
 *   **Where they live.** The notes of an agent in a channel are one document of the plugin's kind
     (`notes`), kept under the agent and the channel (`AgentNotesId::of`) and owned by the agent's
@@ -137,11 +138,11 @@ public notes.
 
 ## Agent memory
 
-The `agent_memory` component lets an agent remember what it should know across its channels and,
-for agents of user or global scope, across sessions. It is an alternative to private notes, chosen
-per personality. The memory is a system service of its own, brought by `caelumora-memory` - a plugin
-that keeps and decides, and a library with the component -, which a program lists as it lists the
-skills.
+The `agent_memory` component lets an agent remember what it should know across its channels and, for
+agents of user or global scope, across sessions. It is an alternative to private notes, chosen per
+personality. The memory is a system service of its own, brought by `caelumora-memory`: a plugin of
+the platform that keeps and decides, and one of the agent side with the component, which a program
+lists as it lists the skills.
 
 *   **Where it lives.** The memory of an agent is one document of the plugin's kind (`memory`), kept
     under the agent's id and owned by its owner; it holds the ledger. Every change records where it
@@ -165,15 +166,15 @@ skills.
     may be read. The plugin decides it as it makes the reader, in the context of the work - the
     agent's, with its owner's rights - once per channel the entries come from; the agent side is
     handed only what it may recall (issue
-    [518](../issues/518-memory-is-reached-through-the-agents-state.md)): a library that left a
-    question out would recall what it may not. Under the ownership policy an entry is recalled where
-    its classification flows into the current channel's - within the session, and beyond it only
-    where the entry's session permits it. In another session an entry is recalled only where both
-    the privacy its session had when it was written and the privacy that session has now permit it,
-    so that what was said under a private policy stays private and a session made private again
-    takes back what it let go. The current privacy is looked up in the system's name, not along an
-    edge the agent could follow; of a session that is gone, the one kept decides, and one that
-    cannot be looked up recalls nothing.
+    [518](../issues/518-memory-is-reached-through-the-agents-state.md)): a plugin of the agent side
+    that left a question out would recall what it may not. Under the ownership policy an entry is
+    recalled where its classification flows into the current channel's - within the session, and
+    beyond it only where the entry's session permits it. In another session an entry is recalled
+    only where both the privacy its session had when it was written and the privacy that session has
+    now permit it, so that what was said under a private policy stays private and a session made
+    private again takes back what it let go. The current privacy is looked up in the system's name,
+    not along an edge the agent could follow; of a session that is gone, the one kept decides, and
+    one that cannot be looked up recalls nothing.
 *   **Changed where recalled.** Only entries recalled in a channel, or remembered in the turn, can
     be updated, forgotten or reclassified there (`reclassify_memory`, see
     [CONFIDENTIALITY.md](CONFIDENTIALITY.md#reclassification)). The component checks it so that its

@@ -1,4 +1,4 @@
-//! How sub-agents are joined to a program: as a plugin of the microkernel that brings their texts
+//! How sub-agents are joined to a program: as a plugin of the platform that brings their texts
 //! and the session's component `subagents`.
 //!
 //! The commands of the component start, ask and end sub-agents within the limits of the plugin's

@@ -254,10 +254,9 @@ fn plugin_routes() -> Vec<Arc<dyn PluginRoutes>> {
     vec![Arc::new(SkillsPlugin), Arc::new(ArtifactsPlugin), Arc::new(NotesPlugin)]
 }
 
-/// The plugins of the microkernel beside the services of the platform: those that bring backends of
-/// the kernel's services and of the models', component kinds and texts, and the services of the
-/// models, the artifacts, the skills, the notes and the memory. Those with a section claim it as
-/// they register.
+/// The plugins of the platform beside its services: those that bring backends of the kernel's
+/// services and of the models', component kinds and texts, and the services of the models, the
+/// artifacts, the skills, the notes and the memory. Those with a section claim it as they register.
 fn platform() -> Vec<Arc<dyn microkernel::Plugin>> {
     vec![
         Arc::new(DecisionPlugin),

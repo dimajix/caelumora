@@ -2,8 +2,8 @@
 
 An agent's behaviour is assembled from components: what tools it has, what its prompt contains, how
 its context is built and how its tool calls run. A session's user commands and a channel's moderator
-are components too. This document describes how components are declared, registered, wired and
-built, and lists the built-in ones. The tools and commands that components contribute are described
+are components too. This document describes how components are declared, registered and built as a
+graph, and lists the built-in ones. The tools and commands that components contribute are described
 in [TOOLS.md](TOOLS.md) and [COMMANDS.md](COMMANDS.md); how the agent uses its components during a
 turn is in [AGENT-TURN.md](AGENT-TURN.md).
 
@@ -21,19 +21,19 @@ turn is in [AGENT-TURN.md](AGENT-TURN.md).
     the facets it provides and those of others it needs, and the singles with their defaults. It is
     filled while the kernel is built and only read once it is, and the kernel provides it then
     (`Kernel::component_registry`). The `KernelBuilder` registers the kernel's own kinds
-    (`session::register_all`) and applies `component_defaults`; a plugin of the microkernel and a
-    library bring their kinds (`ComponentFactories`), which the kernel collects after its own in the
-    order the plugins are listed, a library's marked as its own, and a test its own after them
-    (`TestKernel::components`). The registry keeps who registered each kind and declared each
-    single, so that a library's are known as such (issue 516). A kind is registered under its name
-    once, and a single declared once: one registered or declared again - by a plugin, a library, the
-    kernel or a test alike - is refused at once and the first kept, as everything registered is (see
-    [PLUGINS.md](PLUGINS.md#what-a-plugin-is)). A test's kernel registers a model that is not to be
-    asked after its plugins and libraries, where none of them declares one. A test that builds
-    components without a kernel starts from `caelumora_kernel::testing::test_registry`, or the
-    agents' `caelumora_agent_internal::testing::test_registry`, with a model that is not to be asked
-    as the default, and builds them with `caelumora_components::testing::builder_of`, which a plugin
-    and a library name as `caelumora_kernel::component::testing::builder_of`.
+    (`session::register_all`) and applies `component_defaults`; the plugins of either trust bring
+    their kinds (`ComponentFactories`), which the kernel collects after its own in the order the
+    plugins are listed, and a test its own after them (`TestKernel::components`). The registry keeps
+    who registered each kind and declared each single (`Registrar`), so that those of the agent side
+    are known as such. A kind is registered under its name once, and a single declared once: one
+    registered or declared again, by a plugin, the kernel or a test alike, is refused at once and
+    the first kept, as everything registered is (see [PLUGINS.md](PLUGINS.md#what-a-plugin-is)). A
+    test's kernel registers a model that is not to be asked after its plugins, where none of them
+    declares one. A test that builds components without a kernel starts from
+    `caelumora_kernel::testing::test_registry`, or the agents'
+    `caelumora_agent_internal::testing::test_registry`, with a model that is not to be asked as the
+    default, and builds them with `caelumora_components::testing::builder_of`, which the plugins
+    name as `caelumora_kernel::component::testing::builder_of`.
 *   **`ComponentPlan`** is a configuration planned against the registry and checked before anything
     is built: each entry resolved to what it stands for, a `ref` to the components of the bundle it
     names (`Bundles`), with their ids, kinds, singles and params, and what its owner asks for. The
@@ -48,12 +48,13 @@ turn is in [AGENT-TURN.md](AGENT-TURN.md).
     session's commands - and hands out the facets that owner declared it asks for, and no other
     ([What a container accepts](#what-a-container-accepts)).
 
-What a library declares and is given of components - a kind (`ComponentKind`) and its factory, the
-context a component is built with (`ComponentContext`), the container its owner holds, a component
-as one of its facets (`ComponentImpl`) - is the kernel's API (`caelumora_api::component`, issue
-516), typed over the graph (`ComponentGraph`). It is the factory's (`caelumora_factory::component`),
-which the API re-exports, and so are the registry, the planning of a configuration and the graph.
-Only the builder knows the domain: the bundles in their store and the secrets.
+What a plugin of the agent side declares and is given of components (a kind, `ComponentKind`, and
+its factory, the context a component is built with, `ComponentContext`, the container its owner
+holds, a component as one of its facets, `ComponentImpl`) is the kernel's API
+(`caelumora_api::component`, issue 516), typed over the graph (`ComponentGraph`). It is the
+factory's (`caelumora_factory::component`), which the API re-exports, and so are the registry, the
+planning of a configuration and the graph. Only the builder knows the domain: the bundles in their
+store and the secrets.
 
 A descriptor of the reserved kind `ref` builds no component of its own: its `params` name a
 component bundle (`ComponentBundle`) - an entity like a personality, with an owner, an access list
@@ -118,7 +119,8 @@ personalities:
 
 A component offers one or more *facets*: traits it implements to take part in the agent loop. Each
 facet trait lives next to the code that uses it, not among the implementations - or in the API
-(`caelumora-api`), where a library or the kernel that does not link the code using it provides it.
+(`caelumora-api`), where a plugin of the agent side or the kernel that does not link the code using
+it provides it.
 
 | Facet | What it contributes | Where the trait lives |
 |---|---|---|
@@ -145,9 +147,10 @@ points. A processor returns what is to be processed - it may drop, change or add
 records nothing: what the actor was offered is in its channel's history, and what passes in its
 transcript.
 
-## Wiring
+## The graph
 
-Components are wired the way Spring Boot wires beans.
+The components a container is built of are a graph (`Graph`, a `ComponentGraph`): the graph hands
+them to each other by type, as Spring Boot wires beans.
 
 *   **A kind declares what it provides** (`ComponentKind::provides`). The components providing a
     facet are thus known before any of them is built, and the container checks that each factory
@@ -178,10 +181,10 @@ Components are wired the way Spring Boot wires beans.
 *   **What is asked for is kept as it comes.** Whoever holds a component keeps the `ComponentImpl`
     that `one` or `all` returned, not just its facet. It dereferences to the facet, and its id and
     fail policy are at hand when a call fails.
-*   **Nothing is wired by hand.** There are no `deps`: `needs` names facet types, as `provides`
-    does, never components, and the container finds who provides them. A `needs` that is forgotten
-    is refused the first time the factory asks, naming the facet and the kind, as a forgotten
-    `uses` is.
+*   **Nothing is handed over by hand.** There are no `deps`: `needs` names facet types, as
+    `provides` does, never components, and the container finds who provides them. A `needs` that is
+    forgotten is refused the first time the factory asks, naming the facet and the kind, as a
+    forgotten `uses` is.
 *   **Cycles are refused.** If a component still being built provides what is asked for, that is a
     real cycle, refused naming both components.
 *   **The order of the configuration counts.** The components no other one asks for are built in
@@ -265,8 +268,8 @@ its components are built, and keeps it with every turn.
     `turn_context` for an agent run here and `external_context` for an external one, registered with
     its kind, `AgentKind::defaults`); and finally the kind it was declared with. The configuration
     comes before the code's defaults, since the operator writes it. A single is declared once: a
-    default for every container is replaced by the configuration, never by a plugin or a library
-    declaring the single again.
+    default for every container is replaced by the configuration, never by a plugin declaring the
+    single again.
 *   A default may provide several singles - a model, its client and its profile (issue 57) - as
     long as no other default provides one of them too. It is built once for all of them: a
     container keeps its defaults by the component, not by the facet asked for.
@@ -346,16 +349,16 @@ between them they hold:
     event's it routes -, one context per piece of work. One component of a plugin is the exception:
     the agent's model (`language_model` of `caelumora-model`, issue 520) is given the `Acting` as a
     service and keeps it, a handle that builds the context of each of its calls when the call is
-    made - one no library can name, since it does not link the kernel. The kernel puts it among the
-    services of the `BuildContext` it makes (`Acting::build_context`);
+    made, one no plugin of the agent side can name, since it does not link the kernel. The kernel
+    puts it among the services of the `BuildContext` it makes (`Acting::build_context`);
 *   the services of the kernel its kind declares it uses - for a component of the kernel the
     policies, the `SecretManager`, the `AgentManager`; the prompt catalogue - by type, not as fields
     of the context, so that a new service needs no new field and no component is given one it does
-    not declare. They are the kernel's `Services`, its own and those a plugin of the microkernel
-    offers as `Services`, such as the models' manager, which every kind that is not a library's, the
-    views and a plugin's routes reach. A component of a library declares no policy and no manager of
-    the kernel: what it needs decided, or a secret, it asks of the kernel through the view of the
-    turn it is called in (`Turn`) and the `Situation` it is called with (issue 516, see
+    not declare. They are the kernel's `Services`, its own and those a plugin of the platform offers
+    as `Services`, such as the models' manager, which every kind that is not of the agent side, the
+    views and a plugin's routes reach. A component of the agent side declares no policy and no
+    manager of the kernel: what it needs decided, or a secret, it asks of the kernel through the
+    view of the turn it is called in (`Turn`) and the `Situation` it is called with (issue 516, see
     [PLUGINS.md](PLUGINS.md#what-a-component-kind-outside-the-kernel-may-use));
 *   nothing of the session: what a component reads of it - other channels, their notes and
     histories, what its agent may recall - it reads through the `Turn` it is called with (see
@@ -364,12 +367,11 @@ between them they hold:
     those that provide a facet its kind needs.
 
 Components are not given their actor's `ActorRuntime`: through it they could store the actor's state
-or act as the actor past the `Turn` they are called with. What a component may use
-is exactly what its context holds, and a service it needs is declared by its kind, which is where it
-shows who may use what. A service of the kernel that acts in someone's name takes the security
-context with each call; a component of a library asks the kernel through its `Turn` and its
-`Situation`, which name only the initiator of the work, and the kernel builds the context of
-the call (issue 516).
+or act as the actor past the `Turn` they are called with. What a component may use is exactly what
+its context holds, and a service it needs is declared by its kind, which is where it shows who may
+use what. A service of the kernel that acts in someone's name takes the security context with each
+call; a component of the agent side asks the kernel through its `Turn` and its `Situation`, which
+name only the initiator of the work, and the kernel builds the context of the call (issue 516).
 
 ## Writing a component
 
@@ -378,10 +380,10 @@ The built-in components live **one file per component kind**, named after the ki
 `moderator/` are the kernel's own, in `caelumora-kernel/src/session/` (`session::register_all`); the
 others are an agent's, in `caelumora-agent-body/src/` and the crate of each kind
 (`caelumora-agent-internal/src/`, `caelumora-agent-external/src/`), registered by the agents'
-libraries (issue 370): the prompt parts any agent may have by `AgentBodyPlugin`, each kind's own by
-the library of its kind. That module's `mod.rs` holds the facet trait and `register_all`; beside the
-components' files stand the modules of what goes with the facet, what consumes it among them, such
-as the `ToolExecutor` (`tool/executor.rs`):
+plugins: the prompt parts any agent may have by `AgentBodyPlugin`, each kind's own by the plugin of
+its kind. That module's `mod.rs` holds the facet trait and `register_all`; beside the components'
+files stand the modules of what goes with the facet, what consumes it among them, such as the
+`ToolExecutor` (`tool/executor.rs`):
 
 | Module | Components |
 |---|---|
@@ -389,7 +391,7 @@ as the `ToolExecutor` (`tool/executor.rs`):
 | `command/` | command providers (`help`, and the command groups `participant`, `agent` and `channel`) |
 | `prompt/` | prompt providers (`system_prompt`, `channel_participants`, ...) and the context providers (`turn_context`, `external_context`), with what their parts share (`Prompt`) |
 | `moderator/` | the moderator and its responder policies |
-| `external/` | the facet through which an external agent is reached, and no kind: each protocol is a library (`a2a_agent` in `caelumora-a2a`) |
+| `external/` | the facet through which an external agent is reached, and no kind: each protocol is a plugin of the agent side (`a2a_agent` in `caelumora-a2a`) |
 | `components/` | everything else, and every component that offers several facets |
 
 A component that offers several facets - `planning`, `channel_history` - stays in `components`,
@@ -401,10 +403,10 @@ kind instead - `command/participant/` -, the component in its `mod.rs` and a fil
 the commands of a group share nothing but their component. A new component gets a file of its own
 and a line in its module's `register_all`; `components` holds components only.
 
-A crate of its own that brings a kind - a library or a plugin - names the module after the kind's
+A crate of its own that brings a kind, a plugin of either trust, names the module after the kind's
 part in it, since the crate already names the subject: a component that contributes lies in the
-module `component`, beside `library.rs` or `plugin.rs`; a struct that is what a facet asks for lies
-in a module named after that role (`policy.rs` of `caelumora-decision`, `summary_compaction.rs`
+module `component`, beside `plugin.rs` or `agent_plugin.rs`; a struct that is what a facet asks for
+lies in a module named after that role (`policy.rs` of `caelumora-decision`, `summary_compaction.rs`
 beside the `component` of `caelumora-compaction`).
 
 A crate that brings several kinds that contribute gives each a child of `component`, named after
@@ -504,11 +506,11 @@ parameters; and in the API `caelumora_api::reader::ViewError`, which a tool pass
 and what describes an operation a model is offered - a tool or a function - by the texts of the
 catalogue (`caelumora_api::operation::described`, `tool_text`).
 
-## Plugins and libraries
+## Plugins
 
-A component kind can come from a plugin, a crate of its own that brings a subject the kernel does
-not know, or from a library of the agent side, which runs an agent or serves its facets (issue 516).
-How each registers its kinds, and what of the kernel such a kind may use, is in
+A component kind can come from a plugin of the platform, a crate of its own that brings a subject
+the kernel does not know, or from a plugin of the agent side, which runs an agent or serves its
+facets. How each registers its kinds, and what of the kernel such a kind may use, is in
 [PLUGINS.md](PLUGINS.md).
 
 ## Built-in components
@@ -550,26 +552,26 @@ text.
 
 | Kind | Facets | Params | What it does |
 |---|---|---|---|
-| `attachments` | `ToolProvider` | - | Of the library `caelumora-tool-attachment` (issue 533). The tools `view_attachment`, `read_attachment`, `copy_attachment` - always asked - and `attach`, with which an agent reaches the attachments it heard by their numbers ([TOOLS.md](TOOLS.md#attachments)); offered from the first turn on. |
-| `echo` | `FunctionProvider` | - | Of the library `caelumora-functions` (`FunctionsPlugin`, issue 645). The function `echo`, which gives back what it is given, for testing: an agent's tool, or a person's command where it is configured among the commands. |
+| `attachments` | `ToolProvider` | - | Of `caelumora-tool-attachment` (issue 533). The tools `view_attachment`, `read_attachment`, `copy_attachment` - always asked - and `attach`, with which an agent reaches the attachments it heard by their numbers ([TOOLS.md](TOOLS.md#attachments)); offered from the first turn on. |
+| `echo` | `FunctionProvider` | - | Of `caelumora-functions` (`FunctionsPlugin`, issue 645). The function `echo`, which gives back what it is given, for testing: an agent's tool, or a person's command where it is configured among the commands. |
 | `session_operations` | `ToolProvider` | `operations` (required: the names a model calls them by, `channel_create`, … - none unless named) | The session's operations its personality names, as tools of the agent's model, carried out by the kernel in the agent's context, reading from its place (issue 645); one for persons alone - `help`, `agent wakeup`, `agent cancel`, `participant nudge`, `workspace run`, `channel notes` - is offered to no model, and one that changes the session needs approval ([COMMANDS.md](COMMANDS.md#the-sessions-operations-for-agents)). |
 | `sleep` | `ToolProvider` | `seconds` (5), `requires_approval` (`false`) | The tool `sleep`, which waits - the model may ask for at most 60 s -, for testing what happens while a tool runs. |
-| `calculator` | `FunctionProvider` | - | Of the library `caelumora-functions` (`FunctionsPlugin`, issue 645). The function `calculate`, which evaluates an arithmetic expression: an agent's tool, or a person's command - `/calculate 2 + 2` - where it is configured among the commands. |
+| `calculator` | `FunctionProvider` | - | Of `caelumora-functions` (`FunctionsPlugin`, issue 645). The function `calculate`, which evaluates an arithmetic expression: an agent's tool, or a person's command - `/calculate 2 + 2` - where it is configured among the commands. |
 | `turn_end` | `ToolProvider` | - | The tools `stop`, `bye` and `silence`, with which the agent ends its turn: asleep after `stop` and `bye`, idle and without an answer after `silence` ([TOOLS.md](TOOLS.md#built-in-tools)). |
 | `ask_user` | `ToolProvider` | - | The tool `ask_user`, with which the agent asks users of its channel and waits for their answers. |
 | `planning` | `ToolProvider`, `PromptProvider` | `position` (`start`) | The tool `create_plan` and a prompt part telling the model when to plan. |
-| `mcp_server` | `ToolProvider` | `endpoint` (timeout 10 s, per call or discovery; the tools kept for 300 s), `requires_approval` (`true`; `false`, or `"unless_read_only"` for all but the tools the server marks read-only), `classification` (the channel's), `description` (the server's `instructions`), `destination` (`public`), `keep_whole_above_bytes` (none: nothing is kept) | Of the library `caelumora-tool-mcp`, registered where it is joined. The tools of a remote MCP server. `classification` is how their results are classified, `description` what they are for, as their tool set tells it, `destination` what the server is cleared for - its tools are not offered in a channel that may not flow there; what lies above `keep_whole_above_bytes` is kept whole beside a preview ([TOOLS.md](TOOLS.md#mcp-servers)). |
-| `openapi_server` | `ToolProvider` | `endpoint` (timeout 10 s, per call or reading the document; the document kept for 300 s), `spec_path` (`openapi.json`) or `spec_file`, `operations` (required: each by its `operationId`, with its own `requires_approval`, `true` or `false`), `requires_approval` (`true`; `false`, or `"unless_read_only"` for `GET` and `HEAD`), `classification` (the channel's), `description` (the document's `info.description`), `destination` (`public`), `keep_whole_above_bytes` (none: nothing is kept) | Of the library `caelumora-tool-openapi` (issue 252), registered where it is joined. The chosen operations of a server described by OpenAPI 3.x, as `mcp_server` offers the tools of an MCP server; a `spec_file` is read once, relative to the working directory ([TOOLS.md](TOOLS.md#openapi-servers)). |
-| `image_generation` | `ToolProvider` | `requires_approval` (`false`), `destination` (`public`), `description` (the catalogue's) | Of the library `caelumora-tool-image` (issue 525). The tool `generate_image`, which generates an image with one of the agent's image models - those of its `image_model` components, the first the default - and gives it the agent's model to see ([TOOLS.md](TOOLS.md#images)). Not built where the agent has no image model. |
-| `web_fetch` | `ToolProvider` | `requires_approval` (`false`), `description` (the catalogue's), `keep_whole_above_bytes` (none: no text is kept whole) | Of the library `caelumora-tool-web` (issue 544). The tool `fetch_page`, which fetches a page of the web by its URL and gives it as Markdown or text, a page at a time - through the proxy of the environment, never from an address inside the network - one written in the URL always, a name where it resolves it itself; through the proxy, a name reaches what the proxy's rules let it; offered in public channels alone. What lies above `keep_whole_above_bytes` is kept whole beside a preview, and of HTML its body as it came beside every result of a page asked for whole, where it can be kept ([TOOLS.md](TOOLS.md#pages-of-the-web)). |
-| `web_search` | `ToolProvider` | `provider` (required, `tavily`), `endpoint` (required, with its key in `auth`; timeout 15 s), `requires_approval` (`false`), `destination` (`public`), `description` (the catalogue's) | Of the library `caelumora-tool-web` (issue 544). The tool `search_web`, which searches the web with the provider and gives the title, the URL and a snippet of each page found ([TOOLS.md](TOOLS.md#searching-the-web)). Not built where the endpoint names no key. |
-| `notes` | `ToolProvider`, `PromptProvider` | `position` (`before_turn_input`) | Of the library of `caelumora-notes` (`NotesAgentPlugin`), registered where it is joined (issue 607). Public notes of the agents in a channel: `write_note`, `update_note`, `revoke_note`, `read_notes`, `reclassify_note` (asks for approval) and a prompt part ([MEMORY.md](MEMORY.md)). |
-| `private_notes` | `ToolProvider`, `PromptProvider` | `position` (`before_turn_input`) | Of the library of `caelumora-notes` (issue 607). The agent's private notes: `write_private_note`, `update_private_note`, `revoke_private_note`, `reclassify_private_note` (asks for approval), all `HIDDEN`, a prompt part, and the operation `/private-notes`, a person's, `HIDDEN` too, seen by whoever invokes it ([MEMORY.md](MEMORY.md)). |
-| `agent_memory` | `ToolProvider`, `PromptProvider` | `position` (`before_turn_input`) | Of the library of `caelumora-memory` (`MemoryAgentPlugin`), registered where it is joined (issue 518). What the agent remembers across channels and sessions: `remember`, `update_memory`, `forget`, `reclassify_memory` (asks for approval), all `HIDDEN`, a prompt part, and the operation `/memory`, a person's, `HIDDEN` too, seen by whoever invokes it ([MEMORY.md](MEMORY.md)). |
-| `skills` | `PromptProvider`, `ToolProvider`, `KnowledgeRestorer` | `position` (`start`), `requires_approval` (`true`, for writing) | Of the library of `caelumora-skills` (`SkillsAgentPlugin`), registered where it is joined. Skills: the catalogue of those the agent may load, `list_skills`, `load_skill`, `create_skill`, `update_skill`, a person invoking the first two as `/skills` and `/skill` ([SKILLS.md](SKILLS.md)). |
+| `mcp_server` | `ToolProvider` | `endpoint` (timeout 10 s, per call or discovery; the tools kept for 300 s), `requires_approval` (`true`; `false`, or `"unless_read_only"` for all but the tools the server marks read-only), `classification` (the channel's), `description` (the server's `instructions`), `destination` (`public`), `keep_whole_above_bytes` (none: nothing is kept) | Of `caelumora-tool-mcp`, registered where it is joined. The tools of a remote MCP server. `classification` is how their results are classified, `description` what they are for, as their tool set tells it, `destination` what the server is cleared for - its tools are not offered in a channel that may not flow there; what lies above `keep_whole_above_bytes` is kept whole beside a preview ([TOOLS.md](TOOLS.md#mcp-servers)). |
+| `openapi_server` | `ToolProvider` | `endpoint` (timeout 10 s, per call or reading the document; the document kept for 300 s), `spec_path` (`openapi.json`) or `spec_file`, `operations` (required: each by its `operationId`, with its own `requires_approval`, `true` or `false`), `requires_approval` (`true`; `false`, or `"unless_read_only"` for `GET` and `HEAD`), `classification` (the channel's), `description` (the document's `info.description`), `destination` (`public`), `keep_whole_above_bytes` (none: nothing is kept) | Of `caelumora-tool-openapi` (issue 252), registered where it is joined. The chosen operations of a server described by OpenAPI 3.x, as `mcp_server` offers the tools of an MCP server; a `spec_file` is read once, relative to the working directory ([TOOLS.md](TOOLS.md#openapi-servers)). |
+| `image_generation` | `ToolProvider` | `requires_approval` (`false`), `destination` (`public`), `description` (the catalogue's) | Of `caelumora-tool-image` (issue 525). The tool `generate_image`, which generates an image with one of the agent's image models - those of its `image_model` components, the first the default - and gives it the agent's model to see ([TOOLS.md](TOOLS.md#images)). Not built where the agent has no image model. |
+| `web_fetch` | `ToolProvider` | `requires_approval` (`false`), `description` (the catalogue's), `keep_whole_above_bytes` (none: no text is kept whole) | Of `caelumora-tool-web` (issue 544). The tool `fetch_page`, which fetches a page of the web by its URL and gives it as Markdown or text, a page at a time - through the proxy of the environment, never from an address inside the network - one written in the URL always, a name where it resolves it itself; through the proxy, a name reaches what the proxy's rules let it; offered in public channels alone. What lies above `keep_whole_above_bytes` is kept whole beside a preview, and of HTML its body as it came beside every result of a page asked for whole, where it can be kept ([TOOLS.md](TOOLS.md#pages-of-the-web)). |
+| `web_search` | `ToolProvider` | `provider` (required, `tavily`), `endpoint` (required, with its key in `auth`; timeout 15 s), `requires_approval` (`false`), `destination` (`public`), `description` (the catalogue's) | Of `caelumora-tool-web` (issue 544). The tool `search_web`, which searches the web with the provider and gives the title, the URL and a snippet of each page found ([TOOLS.md](TOOLS.md#searching-the-web)). Not built where the endpoint names no key. |
+| `notes` | `ToolProvider`, `PromptProvider` | `position` (`before_turn_input`) | Of the plugin of the agent side of `caelumora-notes` (`NotesAgentPlugin`), registered where it is joined (issue 607). Public notes of the agents in a channel: `write_note`, `update_note`, `revoke_note`, `read_notes`, `reclassify_note` (asks for approval) and a prompt part ([MEMORY.md](MEMORY.md)). |
+| `private_notes` | `ToolProvider`, `PromptProvider` | `position` (`before_turn_input`) | Of the plugin of the agent side of `caelumora-notes` (issue 607). The agent's private notes: `write_private_note`, `update_private_note`, `revoke_private_note`, `reclassify_private_note` (asks for approval), all `HIDDEN`, a prompt part, and the operation `/private-notes`, a person's, `HIDDEN` too, seen by whoever invokes it ([MEMORY.md](MEMORY.md)). |
+| `agent_memory` | `ToolProvider`, `PromptProvider` | `position` (`before_turn_input`) | Of the plugin of the agent side of `caelumora-memory` (`MemoryAgentPlugin`), registered where it is joined (issue 518). What the agent remembers across channels and sessions: `remember`, `update_memory`, `forget`, `reclassify_memory` (asks for approval), all `HIDDEN`, a prompt part, and the operation `/memory`, a person's, `HIDDEN` too, seen by whoever invokes it ([MEMORY.md](MEMORY.md)). |
+| `skills` | `PromptProvider`, `ToolProvider`, `KnowledgeRestorer` | `position` (`start`), `requires_approval` (`true`, for writing) | Of the plugin of the agent side of `caelumora-skills` (`SkillsAgentPlugin`), registered where it is joined. Skills: the catalogue of those the agent may load, `list_skills`, `load_skill`, `create_skill`, `update_skill`, a person invoking the first two as `/skills` and `/skill` ([SKILLS.md](SKILLS.md)). |
 | `channel_history` | `ToolProvider` | - | The tool `read_history` for other channels of the session ([MEMORY.md](MEMORY.md)). |
-| `workspace` | `ToolProvider`, `PromptProvider`, `KnowledgeRestorer` | `max_wait_secs` (60, at most 300), `max_output_bytes` (64 KiB, of a command's output or a file), `requires_approval` (`true`; `false`, or `"unless_read_only"` for all but `list_files`, `read_file` and `grep_files`; `command_output`, `kill_command` and `publish_file` never ask), `description` (built in), `position` (`start`), `instruction_files` (`["AGENTS.md", "CLAUDE.md"]`) | Of the library `caelumora-tool-workspace`, registered where it is joined. The session's workspace, where the agent's channel may use it: its files - `list_files`, `read_file`, `grep_files`, `write_file`, `replace_in_file`, `move_file`, `delete_file`, `publish_file` - and a shell in it - `run_command`, `command_output`, `kill_command` ([TOOLS.md](TOOLS.md#the-workspace)) -, each its model's alone. What it can do is what the workspace's storage gives; a turn is offered what its access list lets the agent call there. A prompt part tells the agent the workspace it may use in its channel, and which instruction files lie at its root, to be read first - or that there is none ([AGENT-TURN.md](AGENT-TURN.md#its-workspace)). After a compaction, it gives again the files the agent read or wrote whole in the part replaced, as they are now. |
-| `artifacts` | `ToolProvider` | `requires_approval` (`true`; `false` - `"unless_read_only"` asks too, since publishing changes what is kept), `description` (built in) | Of the library of `caelumora-artifacts` (`ArtifactsAgentPlugin`), registered where it is joined. `publish_artifact`: a file of the session's workspace published as a version of an artifact, kept beyond the workspace ([TOOLS.md](TOOLS.md#artifacts)). Offered where the turn may use a workspace in its channel and a storage of content is configured. |
+| `workspace` | `ToolProvider`, `PromptProvider`, `KnowledgeRestorer` | `max_wait_secs` (60, at most 300), `max_output_bytes` (64 KiB, of a command's output or a file), `requires_approval` (`true`; `false`, or `"unless_read_only"` for all but `list_files`, `read_file` and `grep_files`; `command_output`, `kill_command` and `publish_file` never ask), `description` (built in), `position` (`start`), `instruction_files` (`["AGENTS.md", "CLAUDE.md"]`) | Of `caelumora-tool-workspace`, registered where it is joined. The session's workspace, where the agent's channel may use it: its files - `list_files`, `read_file`, `grep_files`, `write_file`, `replace_in_file`, `move_file`, `delete_file`, `publish_file` - and a shell in it - `run_command`, `command_output`, `kill_command` ([TOOLS.md](TOOLS.md#the-workspace)) -, each its model's alone. What it can do is what the workspace's storage gives; a turn is offered what its access list lets the agent call there. A prompt part tells the agent the workspace it may use in its channel, and which instruction files lie at its root, to be read first - or that there is none ([AGENT-TURN.md](AGENT-TURN.md#its-workspace)). After a compaction, it gives again the files the agent read or wrote whole in the part replaced, as they are now. |
+| `artifacts` | `ToolProvider` | `requires_approval` (`true`; `false` - `"unless_read_only"` asks too, since publishing changes what is kept), `description` (built in) | Of the plugin of the agent side of `caelumora-artifacts` (`ArtifactsAgentPlugin`), registered where it is joined. `publish_artifact`: a file of the session's workspace published as a version of an artifact, kept beyond the workspace ([TOOLS.md](TOOLS.md#artifacts)). Offered where the turn may use a workspace in its channel and a storage of content is configured. |
 | `system_prompt` | `PromptProvider` | `prompt` (required), `title` (none; required at `given`), `position` (`start`), `classification` (public) | A fixed prompt part, under `[title]` if one is named. |
 | `channel_briefing` | `PromptProvider` | `position` (`start`) | Tells the agent the names and ids of its session and channel and what they are for, as their owners wrote it ([AGENT-TURN.md](AGENT-TURN.md#the-session-and-channel)). |
 | `program_log` | `PromptProvider` | `position` (`start`) | Of `ProgramPlugin` in `caelumora-agent-body`, which a program lists with the file it logs to - the terminal does: tells the agent that file, what it holds, and the ids of its session and channel to look for there ([AGENT-TURN.md](AGENT-TURN.md#the-programs-log)). |
@@ -582,7 +584,7 @@ text.
 | `tool_sets` | `PromptProvider` | `position` (`start`) | Tells the model which of its tool sets are unavailable and why, nothing while all are available ([TOOLS.md](TOOLS.md#tool-sets)). |
 | `turn_context` | `ContextProvider` | - | The default context provider of an agent run here: joins the prompt parts by position around the transcript, and gives those at `given` each on its own into it ([AGENT-TURN.md](AGENT-TURN.md#parts-and-their-position)). |
 | `external_context` | `ContextProvider` | - | The default context provider of an external agent: each prompt part on its own, for its actor to give the remote agent when it changed, and the withdrawal of a part it was given that holds nothing now ([CHANNELS.md](CHANNELS.md#external-agents)). |
-| `a2a_agent` | `ExternalAgent`, `ModelProfileProvider` | `endpoint` (the agent's base URL, or its card's own; timeout 30 s per request, a streamed one until its stream begins; the card kept for 300 s), `classification` (the channel's), `sender_format` (`prefix`), `sender_style` (`handle`), `message_times` (`true`), `prompt_texts` (the default) | Of the library `caelumora-a2a`, registered where it is joined. An external agent reached over A2A 1.x by JSON-RPC: streams where its agent card offers it, otherwise asks for the task until it ends or asks back. A card it cannot read, or one without JSON-RPC of A2A 1.x, fails when the agent is asked, not when it is built; an agent not reached where its card said has its card read again at the next request. A2A has no sender, so who said what is told in the content ([AGENT-TURN.md](AGENT-TURN.md#who-said-what)). |
+| `a2a_agent` | `ExternalAgent`, `ModelProfileProvider` | `endpoint` (the agent's base URL, or its card's own; timeout 30 s per request, a streamed one until its stream begins; the card kept for 300 s), `classification` (the channel's), `sender_format` (`prefix`), `sender_style` (`handle`), `message_times` (`true`), `prompt_texts` (the default) | Of `caelumora-a2a`, registered where it is joined. An external agent reached over A2A 1.x by JSON-RPC: streams where its agent card offers it, otherwise asks for the task until it ends or asks back. A card it cannot read, or one without JSON-RPC of A2A 1.x, fails when the agent is asked, not when it is built; an agent not reached where its card said has its card read again at the next request. A2A has no sender, so who said what is told in the content ([AGENT-TURN.md](AGENT-TURN.md#who-said-what)). |
 | `language_model` | `LanguageModelClient`, `ModelProfileProvider` | `name` (the one model of `plugins.model.language`; needed among several), `reasoning_history` (`current_turn`), `system_messages` (`only_at_start`), `sender_format` (`prefix`), `sender_style` (`handle`), `message_times` (`true`), `prompt_texts` (the default), `max_images` (4: how many images a model that sees is given along at most, the newest) | Of the plugin `caelumora-model`, registered where it is joined; the default model of an agent: a model the platform offers (`plugins.model.language`, [CONFIGURATION.md](CONFIGURATION.md#the-model)), asked through a client built for the agent alone, which makes every call in the agent's name as the kernel holds it then; how the agent's context is framed for it, and whether it sees images, as the model says (issue 520). |
 | `decision_model` | `DecisionModelClient` | `name` (the one model of `plugins.model.decision`; needed among several) | Of the plugin `caelumora-model`, registered where it is joined (issue 551): a decision model the platform offers ([CONFIGURATION.md](CONFIGURATION.md#decision-models)), asked through a client built for whoever it is a component of alone, which sends nothing that may not reach its server. |
 | `image_model` | `ImageModelClient` | `name` (the one model of `plugins.model.image`; needed among several) | Of the plugin `caelumora-model`, registered where it is joined (issue 525): an image model the platform offers ([CONFIGURATION.md](CONFIGURATION.md#image-models)), asked through a client built for the agent alone, which makes every call in the agent's name as the kernel holds it then. An agent may have several, which a tool that generates images offers. |
@@ -593,8 +595,8 @@ text.
 | `mentions_only_policy` | `ResponderPolicy` | - | Asks nobody: agents answer only when mentioned. |
 | `user_driven_policy` | `ResponderPolicy` | - | Asks every agent if a user wrote, nobody if an agent did. |
 | `decision_policy` | `ResponderPolicy` | `name` (the one model of `plugins.model.decision`; needed among several), `threshold` (`0.3`), `max_responders` (`1`) | Of the plugin `caelumora-decision`, registered where it is joined. Asks a decision model whom to ask ([CHANNELS.md](CHANNELS.md#choosing-by-what-was-said)). |
-| `compaction` | `ActivityProvider`, `ToolProvider` | `threshold` (0.8, how full the context may be, as a share of the model's context size), `keep` (0.25, how much of the context is kept as it stands, as a share of the model's context size, less than `threshold`) | Of the library `caelumora-compaction`, registered where it is joined. Compaction of the agent's context: on its own before a call once the context is that full, as measured, and by a person's call of its operation `compact`, `/compact`, which no model is offered. Cuts the transcript, has its `CompactionStrategy` replace the older part, and the agent's `KnowledgeRestorer`s give again what it knew there, within half of the room between `keep` and `threshold`; tells the channel what it did ([AGENT-TURN.md](AGENT-TURN.md#compaction)). An agent whose personality does not list it does not compact. |
-| `summary_compaction` | `CompactionStrategy` | - | Of the library `caelumora-compaction`, registered where it is joined. The default strategy: the agent's own model summarises the older part of its context, and answers after the summary which of what can be given again it still needs ([AGENT-TURN.md](AGENT-TURN.md#compaction)). For agents run here only: it takes the agent's `LanguageModelClient`. |
+| `compaction` | `ActivityProvider`, `ToolProvider` | `threshold` (0.8, how full the context may be, as a share of the model's context size), `keep` (0.25, how much of the context is kept as it stands, as a share of the model's context size, less than `threshold`) | Of `caelumora-compaction`, registered where it is joined. Compaction of the agent's context: on its own before a call once the context is that full, as measured, and by a person's call of its operation `compact`, `/compact`, which no model is offered. Cuts the transcript, has its `CompactionStrategy` replace the older part, and the agent's `KnowledgeRestorer`s give again what it knew there, within half of the room between `keep` and `threshold`; tells the channel what it did ([AGENT-TURN.md](AGENT-TURN.md#compaction)). An agent whose personality does not list it does not compact. |
+| `summary_compaction` | `CompactionStrategy` | - | Of `caelumora-compaction`, registered where it is joined. The default strategy: the agent's own model summarises the older part of its context, and answers after the summary which of what can be given again it still needs ([AGENT-TURN.md](AGENT-TURN.md#compaction)). For agents run here only: it takes the agent's `LanguageModelClient`. |
 | `help` | `CommandProvider` | - | The user command `/help` ([COMMANDS.md](COMMANDS.md#built-in-commands)). |
 | `participant` | `CommandProvider` | - | The command group `participant`: `/participant list`, `add`, `remove` and `nudge` ([COMMANDS.md](COMMANDS.md#built-in-commands)). |
 | `agent` | `CommandProvider` | - | The command group `agent`: `/agent list`, `create`, `delete`, `wakeup`, `cancel` and `usage`. Uses the `AgentManager`. |

@@ -30,13 +30,13 @@ reported.
     ([Services are held](#services-are-held-not-fetched)).
 *   A pure access question is `AccessQuestions::may` with a verb; an act checks its own permission
     by `Enforcement::require` before asking anything of others; a frontend never asks the
-    `AccessPolicy` (see [SECURITY.md](SECURITY.md)). A plugin asks about its kind by `may`, gives
-    it an `EntityView`, extends `Views` by a trait of its own, and adds nothing about its kind to
-    the kernel ([PLUGINS.md](PLUGINS.md)).
-*   A library of the agent side links `caelumora-api`, the domain, the microkernel and other
-    libraries, never the kernel, `caelumora-security` or `caelumora-store` (but as dev-dependency
-    for its tests). It asks through `ActorRuntime`, `WorkRuntime`, `Situation` and `Turn`, and
-    reads through the readers.
+    `AccessPolicy` (see [SECURITY.md](SECURITY.md)). A plugin with a kind asks about it by `may`,
+    gives it an `EntityView`, extends `Views` by a trait of its own, and adds nothing about its kind
+    to the kernel ([PLUGINS.md](PLUGINS.md)).
+*   A plugin of the agent side links `caelumora-api`, the domain, the microkernel and others of its
+    side, never the kernel, `caelumora-security` or `caelumora-store` (but as dev-dependency for its
+    tests). It asks through `ActorRuntime`, `WorkRuntime`, `Situation` and `Turn`, and reads through
+    the readers.
 *   A new act in someone's name, or a change of what an act asks, comes with its test in the
     security suite (`caelumora-kernel/tests/security_suite.rs`, an agent's in the
     `tests/security_suite.rs` of its kind's crate; a plugin's in its own tests in the suite's world,
@@ -65,7 +65,7 @@ by hand or with another tool.
 | Prose in comments and Markdown within 100 characters, no line of it starting with a dash | `scripts/check-wrapping.sh` |
 | Imports: one block after `mod` and `pub use`, none after code | `scripts/check-import-blocks.sh` |
 | A tuple binding on one line of at most 100 characters | `scripts/check-tuple-bindings.sh` |
-| What a library of the agent side may link | `scripts/check-library-deps.sh` |
+| What the agent side may link | `scripts/check-library-deps.sh` |
 | No issue number in a comment a change adds | `scripts/check-comment-issues.sh` |
 | No method or field a change adds with a reach of its own | `scripts/check-member-visibility.sh` |
 | The public API of what the agent side is given, as its snapshots say | `scripts/check-public-api.sh` |
@@ -167,8 +167,8 @@ imports as one block that rustfmt sorts; imports are not grouped by origin.
 
 *   **Compatibility inside the workspace:** a change of `caelumora-domain` keeps the kernel
     compatible; a change of the REST API keeps `caelumora-web-ui` compatible.
-*   **Components:** a new kind is registered in the `ComponentRegistry`, a plugin's or a library's
-    through a `ComponentRegistration` ([COMPONENTS.md](COMPONENTS.md)).
+*   **Components:** a new kind is registered in the `ComponentRegistry`, a plugin's through a
+    `ComponentRegistration` ([COMPONENTS.md](COMPONENTS.md)).
 *   **A new crate** takes `version`, `edition` and `license` from `[workspace.package]` and its
     lints from `[workspace.lints]` (`[lints] workspace = true`).
 *   **Dependencies** are declared once in `[workspace.dependencies]` with version,
@@ -313,8 +313,8 @@ A running object (`SessionLoop`, `ChannelLoop`, `ParticipantRuntime`) and the en
     undo holds what the undo touches, but an undo that is itself such an action holds the kernel
     (`session::procedure::record_creation`).
 *   A type or function that asks both policies takes and holds `Policies` (`may_reach`,
-    `channel_reading`). A kernel component takes each policy from its `ComponentContext`; a
-    library's component holds none.
+    `channel_reading`). A kernel component takes each policy from its `ComponentContext`; one of the
+    agent side holds none.
 *   No service is held or passed beside the object that holds it: the function becomes its method
     (a controller asks its kind's own verbs of its document, `StoredDocument::require`).
 *   Accessors lend (`&Arc<dyn …>`, `&dyn …`); a keeper clones with `Arc::clone`.

@@ -1,4 +1,4 @@
-//! How the JSON store is joined to a program: as a plugin of the microkernel that brings a backend
+//! How the JSON store is joined to a program: as a plugin of the platform that brings a backend
 //! of the stores alone.
 
 use crate::JsonStoreConfig;

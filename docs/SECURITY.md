@@ -675,48 +675,48 @@ actor is handed out of the kernel to nobody - the `Moderator` trait that is hand
 `ChannelLoop::user_actor` and acts through that actor's own methods, never the control methods.
 
 **What is linked into the program is trusted by its level** (see
-[ARCHITECTURE.md](ARCHITECTURE.md#principles)): a plugin that brings what is the kernel's as the
-kernel, a library of the agent side for its honesty alone. The guarantee has two levels (issue
-[656](../issues/656-a-library-is-promised-to-be-trusted-for-nothing.md)). What the kernel enforces
-where its resources are touched protects against a mistaken library and against its model; what a
-library states and does on its side is trusted, and the library is reviewed as kernel code is. So
-the kernel checks every call of the interface it gives the agent side in the name of the actor
-it made it for; a decision a library needs - whether a tool call is admitted, whether its tool set
-may be offered, whether it may recall what it read elsewhere - is a call of the kernel, decided by
-the kernel; and what touches the kernel's resources - a secret, the workspace, what is kept - is
-checked once more where it is touched, in the same name.
+[ARCHITECTURE.md](ARCHITECTURE.md#principles)): a plugin of the platform, which brings what is the
+kernel's, as the kernel, a plugin of the agent side for its honesty alone. The guarantee has two
+levels (issue [656](../issues/656-a-library-is-promised-to-be-trusted-for-nothing.md)). What the
+kernel enforces where its resources are touched protects against a mistaken plugin of the agent side
+and against its model; what such a plugin states and does on its side is trusted, and it is reviewed
+as kernel code is. So the kernel checks every call of the interface it gives the agent side in the
+name of the actor it made it for; a decision the agent side needs (whether a tool call is admitted,
+whether its tool set may be offered, whether it may recall what it read elsewhere) is a call of the
+kernel, decided by the kernel; and what touches the kernel's resources (a secret, the workspace,
+what is kept) is checked once more where it is touched, in the same name.
 
-Against a library the kernel ensures two things: that it reads nothing it may not reach through its
-channel and the views, and that nothing it says or keeps in its channel lies above the channel. What
-it names of its channel is checked to be its channel's: an attachment to copy is read as the channel
-holds it (`WorkRuntime::copy_attachment`); an attachment its model is given along is read only
-from the channel's key space (`ActorRuntime::load_attachments`), and so is what a tool's result
-gave and showed as the channel admits it (issue 549) - what lies there and the agent did not hear,
-it cannot name, since its key holds a random id.
+Against the agent side the kernel ensures two things: that it reads nothing it may not reach through
+its channel and the views, and that nothing it says or keeps in its channel lies above the channel.
+What it names of its channel is checked to be its channel's: an attachment to copy is read as the
+channel holds it (`WorkRuntime::copy_attachment`); an attachment its model is given along is read
+only from the channel's key space (`ActorRuntime::load_attachments`), and so is what a tool's result
+gave and showed as the channel admits it (issue 549). What lies there and the agent did not hear, it
+cannot name, since its key holds a random id.
 
-What a library states and does on its side is its word, which the kernel trusts and does not check:
-the labels of what it writes below those bounds - its messages, the content it keeps -, the
-classification of the place it stages for (`WorkRuntime::commit_staged`), the bounds it checks on
-its side - a tool's `requires_approval`, which it hands the kernel as the tool declares it, and
-`CallVisibility` -, that it asks the kernel whether a tool call is admitted and keeps to the answer
-(`WorkRuntime::admit_tool_call`, `rule_denying`) - a tool whose effect lies outside the system runs
-if the library runs it -, and an agent's transcript. Who invoked a call (`ToolCall::invoker`) is its
+What the agent side states and does is its word, which the kernel trusts and does not check: the
+labels of what it writes below those bounds (its messages, the content it keeps), the classification
+of the place it stages for (`WorkRuntime::commit_staged`), the bounds it checks on its side (a
+tool's `requires_approval`, which it hands the kernel as the tool declares it, and
+`CallVisibility`), that it asks the kernel whether a tool call is admitted and keeps to the answer
+(`WorkRuntime::admit_tool_call`, `rule_denying`; a tool whose effect lies outside the system runs if
+the agent side runs it), and an agent's transcript. Who invoked a call (`ToolCall::invoker`) is its
 word, for admitting the call, for the model's and the agent's own calls alone: a call it says a
 person invoked is admitted only as the one of the request the channel's door admitted of that
 person, which the work answers, of its operation and with the arguments the operation's parameters
-read of their line (`ChannelLoop::take_invocation`, issue 645), once - else it is forbidden; which
-request a work answers is the library's word, as the work is (`ActorRuntime::work`). That a message
-it says carries a person's call is given that person whole, live and from the history
+read of their line (`ChannelLoop::take_invocation`, issue 645), once, or else it is forbidden; which
+request a work answers is the agent side's word, as the work is (`ActorRuntime::work`). That a
+message it says carries a person's call is given that person whole, live and from the history
 (`Envelope::apart`, `Recorded::as_seen_by`), is its word as well, as the visibility it withholds the
-call by from everybody else is: a library that would hand a call to someone could as well publish it
+call by from everybody else is: a plugin that would hand a call to someone could as well publish it
 to all. That what it writes is classified at least as what it has seen is kept by the agents' crates
-(`Work::see`). The kernel would have to track every turn and read a library's configuration to check
-these, taking the agents' logic over. What the kernel answers when asked - the policy, the rules of
-the places - holds whatever a library's flags say, and the bounds above whatever it states. A
-library is designed as if it ran in a process of its own and reached the kernel through its API
-alone (see [ARCHITECTURE.md](ARCHITECTURE.md#principles)): what a library's own code could do in the
-program's process beside the API is not what the kernel defends against, but what the review of a
-library is for.
+(`Work::see`). The kernel would have to track every turn and read a plugin's configuration to check
+these, taking the agents' logic over. What the kernel answers when asked (the policy, the rules of
+the places) holds whatever the agent side's flags say, and the bounds above whatever it states. A
+plugin of the agent side is designed as if it ran in a process of its own and reached the kernel
+through its API alone (see [ARCHITECTURE.md](ARCHITECTURE.md#principles)): what its own code could
+do in the program's process beside the API is not what the kernel defends against, but what its
+review is for.
 
 ### What enters a channel
 
@@ -737,8 +737,8 @@ it to them alone otherwise (`EventRefused`, issue 567).
 ## The security suite
 
 `caelumora-kernel/tests/security_suite.rs` runs the whole kernel with the ownership policy, as a
-frontend does - and the `tests/security_suite.rs` of the agents' kinds their actions, in the same
-world with the agents' libraries -, with users of different permissions. Its policy records every
+frontend does, with users of different permissions, and the `tests/security_suite.rs` of the agents'
+kinds runs their actions in the same world with the agents' plugins. Its policy records every
 question it is asked, with the context it was asked in and the answer it gave
 (`caelumora_kernel::testing::Checks`): a decision as `yes` or `no`, a question that answers data -
 how far someone is cleared, what of a channel may be copied (`Reading`) - with how far, `whole` or
@@ -770,7 +770,7 @@ leaves it out of the action's questions and records it in a test of its own.
 The world the suite runs in - the kernel, the recording policy, the users alice, bob and carol, and
 the helpers that put what the system starts from into the store - is `caelumora_kernel::testing`,
 public behind the feature `test-support` (issue 323). It runs no agent; the actions of agents are
-tested in the same world with the libraries of their kind, in the suite of each kind: an agent whose
+tested in the same world with the plugins of their kind, in the suite of each kind: an agent whose
 model runs here with the models of a test (`caelumora-agent-internal/tests/security_suite.rs`, on
 `caelumora_agent_internal::testing::world`), an agent that runs elsewhere with a scripted remote
 agent (`caelumora-agent-external/tests/security_suite.rs`, on `with_remote_at_work`; issue 370). A
@@ -975,11 +975,11 @@ database's URL, which is the secret itself - is resolved with no URL. A refused 
 refused use, is not passed over to a fallback. A process of a workspace storage that hands on the
 program's environment (`environment: inherit`, for a program of one person, see
 [WORKSPACE.md](WORKSPACE.md#storages)) reads it without asking, what the backend `env` reads among
-it. A component of a library holds no `SecretManager`: it is handed the secrets that may be read in
-the name of the work it serves (`Secrets`, bound by the kernel, `WorkRuntime::secrets`, issue 516),
-and each read is checked in that name. What resolving asks of the vault a reference names is asked
-three times: where a configuration that names it is written, in the writer's name, before the verb;
-where it is built, in its owner's; and at every use, in the name of whoever acts
+it. A component of the agent side holds no `SecretManager`: it is handed the secrets that may be
+read in the name of the work it serves (`Secrets`, bound by the kernel, `WorkRuntime::secrets`,
+issue 516), and each read is checked in that name. What resolving asks of the vault a reference
+names is asked three times: where a configuration that names it is written, in the writer's name,
+before the verb; where it is built, in its owner's; and at every use, in the name of whoever acts
 (`SecretManager::require_usable`, issue [310](../issues/310-secrets-have-no-owner.md)) - the first
 two of each remote side a component's kind declares (`ComponentKind::extracts`), so that whoever
 writes a component that names a secret may use it themselves, and an agent whose owner may not is
