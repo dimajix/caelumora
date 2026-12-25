@@ -1667,7 +1667,7 @@ mod tests {
     /// it takes: the same call again answers none, and is forbidden.
     #[tokio::test]
     async fn a_call_invoked_by_who_answers_for_the_agent_is_admitted_unasked() {
-        let world = testing::world().await;
+        let (world, _) = testing::world().await;
         let plain = world.personality("plain", None, &[]).await;
         let helper = world.agent("helper", world.alice, &plain).await;
         let session = world.shared_session(&[helper], &[]).await;
@@ -1984,7 +1984,7 @@ mod tests {
     /// it gave; nothing is kept otherwise.
     #[tokio::test]
     async fn what_a_tool_gave_is_kept_as_the_results_where_it_may_be_given() {
-        let world = testing::world().await;
+        let (world, _) = testing::world().await;
         let personality = world.personality("plain", None, &[]).await;
         let helper = world.agent("helper", world.alice, &personality).await;
         let session = world.shared_session(&[helper], &[]).await;

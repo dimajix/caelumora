@@ -34,23 +34,21 @@ use crate::error::refusal;
 use crate::kernel::{
     kernel_service, locks, microkernel_of, Kernel, KernelBuilder, KernelPlugin, ParticipantRuntime,
 };
-use crate::procedure::project::Move;
-use crate::procedure::template::Create;
-use crate::procedure::workspace::{AttachWorkspace, DetachWorkspace};
 use crate::project::procedure;
+use crate::scoped;
 use crate::session::actor::user::{ChannelWatch, UserActor};
 use crate::session::channel::ChannelLoop;
 use crate::session::command::{CommandContext, CommandExecutor, SessionOperations};
 use crate::session::procedure::follower::SessionFollower;
-use crate::session::procedure::in_session::{ChannelAt, SessionAt};
 use crate::session::procedure::participant::{take_in, Entry, TakeIn};
+use crate::session::procedure::SessionAt;
 use crate::session::procedure::{
     channel, establish, record_creation, resume_interrupted, shut_down, Delete, Open, Purge,
     Restore, Stop,
 };
 use crate::session::testing::SharedStore;
 use crate::session::view::{ChannelView, SessionView, Viewer};
-use crate::session::{self, SessionError, SessionLoop, SessionSpec};
+use crate::session::{self, SessionError, SessionLoop};
 use crate::testing::checks::{Asking, Check};
 use anyhow::{Error, Result};
 use async_trait::async_trait;
@@ -104,6 +102,7 @@ use caelumora_domain::value::name::{Name, ScopedName};
 use caelumora_domain::value::text::{Description, Introduction};
 use caelumora_domain::workspace::WorkspaceId;
 use caelumora_entity::compensation::CompensationLog;
+use caelumora_entity::scoped::ScopeHolders;
 use caelumora_events::plugin::EventsPlugin;
 use caelumora_groups::plugin::GroupsPlugin;
 use caelumora_locks::testing::SharedLocks;
@@ -124,7 +123,7 @@ use caelumora_security::{
 use caelumora_store::memory::MemoryStore;
 use caelumora_store::plugin::StorePlugin;
 use caelumora_store::testing::record_users;
-use caelumora_store::{EntityStore, Persistence};
+use caelumora_store::{EntityStore, EntityStores, Persistence};
 use caelumora_templates::plugin::TemplatesPlugin;
 use caelumora_users::plugin::UsersPlugin;
 use caelumora_workspaces::plugin::WorkspacesPlugin;
@@ -476,9 +475,9 @@ impl TestKernel {
 }
 
 /// The plugin of the platform a `TestKernel` is built by: the service `locks`, and the service
-/// `kernel`, which puts the kernel it builds, or why it could not, into `built`. It holds the parts
-/// of the `TestKernel` but its policies, its secrets, its users, its groups, its storages of
-/// content, its stores and its platform, which are plugins of their own.
+/// `kernel`, which provides the kernel it builds and puts it, or why it could not, into `built`. It
+/// holds the parts of the `TestKernel` but its policies, its secrets, its users, its groups, its
+/// storages of content, its stores and its platform, which are plugins of their own.
 struct Parts {
     config: AppConfig,
     /// Taken as the service `kernel` is made.
@@ -508,6 +507,7 @@ impl caelumora_microkernel::Plugin for Parts {
             });
             if let Ok(kernel) = &kernel {
                 provisions = provisions.with(Arc::clone(kernel.component_registry()));
+                provisions = provisions.with(Arc::clone(kernel));
             }
             *built.lock().unwrap() = Some(kernel);
             Ok(provisions)
@@ -551,6 +551,12 @@ fn with_events(
 ) -> MicrokernelBuilder {
     let events: Arc<dyn caelumora_microkernel::Plugin> = Arc::new(EventsPlugin);
     microkernel.with_platform([events]).with_platform(platform)
+}
+
+/// The holders of the scopes of the kernel's kinds in `stores` (`scoped::scope_holders`), for a
+/// test that makes a manager of them on its own.
+pub fn scope_holders(stores: &EntityStores) -> Arc<dyn ScopeHolders> {
+    scoped::scope_holders(stores)
 }
 
 /// The role every user of the world holds.
@@ -1141,21 +1147,6 @@ impl Kernel {
         self.procedures().run(creating).await.map_err(SessionError::untyped)
     }
 
-    /// Creates a session from the template `template_id` as `spec` asks, on behalf of `context`
-    /// (`procedure::template::Create::from_template`).
-    ///
-    /// # Errors
-    /// As `procedure::template::Create`.
-    pub async fn create_session_from_template(
-        &self,
-        context: &SecurityContext,
-        template_id: SessionTemplateId,
-        spec: SessionSpec,
-    ) -> Result<Arc<SessionLoop>> {
-        let creating = Create::from_template(context, template_id, spec);
-        self.procedures().run(creating).await.map_err(SessionError::untyped)
-    }
-
     /// Opens session `id` for `context` (`session::procedure::Open`), and builds again the channels
     /// left out as it started (`session::procedure::channel::Start`), as the REST server does.
     ///
@@ -1209,46 +1200,6 @@ impl Kernel {
     /// As `session::procedure::purge`.
     pub async fn purge_session(&self, context: &SecurityContext, id: SessionId) -> Result<bool> {
         self.procedures().run(Purge::new(context, id)).await.map_err(SessionError::untyped)
-    }
-
-    /// Puts session `id` into `project` on behalf of `context`, or into its own with `None`
-    /// (`procedure::project::Move`).
-    ///
-    /// # Errors
-    /// As `Move`.
-    pub async fn move_session(
-        &self,
-        context: &SecurityContext,
-        id: SessionId,
-        project: Option<ProjectId>,
-    ) -> Result<()> {
-        self.procedures().run(Move::new(context, id, project)).await.map_err(SessionError::untyped)
-    }
-
-    /// Attaches `workspace` to session `id` on behalf of `context`, shared as `share` says
-    /// (`procedure::workspace::AttachWorkspace`).
-    ///
-    /// # Errors
-    /// As `AttachWorkspace`.
-    pub async fn attach_workspace(
-        &self,
-        context: &SecurityContext,
-        id: SessionId,
-        workspace: WorkspaceId,
-        share: Option<Grant>,
-    ) -> Result<()> {
-        let attaching = AttachWorkspace::new(context, id, workspace, share);
-        self.procedures().run(attaching).await.map_err(SessionError::untyped)
-    }
-
-    /// Takes the workspace attached to session `id` away on behalf of `context`
-    /// (`procedure::workspace::DetachWorkspace`).
-    ///
-    /// # Errors
-    /// As `DetachWorkspace`.
-    pub async fn detach_workspace(&self, context: &SecurityContext, id: SessionId) -> Result<()> {
-        let detaching = DetachWorkspace::new(context, id);
-        self.procedures().run(detaching).await.map_err(SessionError::untyped)
     }
 
     /// Takes `participant` into session `id` by their own act, as `TakeIn::joining` does.
@@ -1329,11 +1280,11 @@ impl Kernel {
 }
 
 /// Creates `session` with its `channels` on behalf of `context`, as a template would build them,
-/// and starts it - holding it, and rolling its creation back if it fails, as
-/// `procedure::template::Create` does: asked to create it (`CreateSession`) before anything else,
-/// its results going to a project of its own, made with it, whatever project it names (issue
-/// 467), and the participants the channels name joining them as their founders once it runs, as a
-/// template's do (issue 420).
+/// and starts it, holding it and rolling its creation back if it fails, as the procedure of a
+/// template does (`caelumora_procedures::template::Create`). It asks to create it (`CreateSession`)
+/// before anything else, its results go to a project of its own, made with it, whatever project it
+/// names, and the participants the channels name join them as their founders once it runs, as a
+/// template's do.
 struct Built {
     context: SecurityContext,
     session: Session,
@@ -1371,12 +1322,7 @@ impl Procedure for Built {
         let session_loop = establish(kernel, &context, session, channels).await?;
         let in_session = SessionAt::Running(Arc::clone(&session_loop));
         for (channel, participants) in founders {
-            let channel = session_loop
-                .channel(channel)
-                .ok_or(SessionError::ChannelNotFound { session: session_loop.id(), channel })?;
-            let line = ThreadId::line(channel.id());
-            let channel = ChannelAt::Running(channel);
-            let into = Some((&channel, HistoryAccess::None, line));
+            let into = Some((channel, HistoryAccess::None, ThreadId::line(channel)));
             for participant in participants {
                 let founder = participant.actor_id();
                 let founding = Entry::Founding;

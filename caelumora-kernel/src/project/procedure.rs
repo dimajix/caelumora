@@ -4,9 +4,10 @@
 //!
 //! Each locks the project exclusively, and then each session that lies in it - those that run and
 //! are stored for a deletion, those deleted for a restoring or a purge -, read once the project is
-//! locked: putting a session into a project locks the project shared (`procedure::project::Move`),
-//! so that none comes in meanwhile. Lifting a session's own locks the session whose own it is
-//! instead, wherever that session lies, since moving it locks no project it leaves.
+//! locked: putting a session into a project locks the project shared
+//! (`caelumora_procedures::project::Move`), so that none comes in meanwhile. Lifting a session's
+//! own locks the session whose own it is instead, wherever that session lies, since moving it locks
+//! no project it leaves.
 
 use crate::error::is_forbidden;
 use crate::kernel::{project_lifecycle, Kernel};
@@ -544,7 +545,7 @@ fn lock_sessions(
 mod tests {
     use super::{refused, Delete, Lift, Purge, Restore, Seen};
     use crate::lock::testing::{waits_for, Held};
-    use crate::session::testing::{create, failing_kernel, shared_kernel};
+    use crate::session::testing::{create, failing_kernel, lay_in, shared_kernel};
     use crate::testing::World;
     use caelumora_domain::actor::ActorId;
     use caelumora_domain::channel::Channel;
@@ -571,10 +572,11 @@ mod tests {
         let world = World::new().await;
         let executor = Arc::clone(world.kernel.procedures());
         let alice = World::as_user(world.alice);
-        let id = world.shared_session(&[], &[]).await.id();
+        let session = world.shared_session(&[], &[]).await;
+        let id = session.id();
         let spec = ProjectSpec::new("report", Scope::UserScope { user_id: world.alice });
         let project = world.kernel.project_manager().create(&alice, spec).await.unwrap().id;
-        world.kernel.move_session(&alice, id, Some(project)).await.unwrap();
+        lay_in(&world.kernel, &session, Some(project)).await;
 
         let held = Held::key(&executor, Key::Session(id), false).await;
         let deleting = Delete::new(&alice, project);
@@ -625,7 +627,7 @@ mod tests {
         let lifting = Lift::new(&alice, own, "results", mine.clone());
         waits_for(held, &executor, lifting).await.expect("lifted once the project is let go");
 
-        world.kernel.move_session(&alice, session.id(), None).await.unwrap();
+        lay_in(&world.kernel, &session, None).await;
         let anew = session.session().project;
         let held = Held::key(&executor, Key::Session(session.id()), false).await;
         let lifting = Lift::new(&alice, anew, "more results", mine);
@@ -688,8 +690,9 @@ mod tests {
         let controller = projects.controller(&alice, project.id).await.unwrap();
         controller.set_members(&alice, vec![world.bob]).await.unwrap();
         let session = create(&world.kernel, &alice, make_session("hers", world.alice)).await;
-        let id = session.unwrap().id();
-        world.kernel.move_session(&alice, id, Some(project.id)).await.unwrap();
+        let session = session.unwrap();
+        let id = session.id();
+        lay_in(&world.kernel, &session, Some(project.id)).await;
         let kernel = &world.kernel;
         let answer = |who: UserId| {
             let refusal = ProcedureError::RunsElsewhere(id);
@@ -721,7 +724,7 @@ mod tests {
             .create(&ctx, ProjectSpec::new("report", Scope::UserScope { user_id: owner }))
             .await
             .unwrap();
-        kernel.move_session(&ctx, session.id(), Some(project.id)).await.unwrap();
+        lay_in(&kernel, &session, Some(project.id)).await;
         let mut bundle = make_bundle("tools", &project.holds());
         stores.component_bundles.create(&system, &mut bundle).await.unwrap();
         executor.run(Delete::new(&ctx, project.id)).await.unwrap();
@@ -796,7 +799,7 @@ mod tests {
             .create(&ctx, ProjectSpec::new("report", Scope::UserScope { user_id: owner }))
             .await
             .unwrap();
-        kernel.move_session(&ctx, session.id(), Some(project.id)).await.unwrap();
+        lay_in(&kernel, &session, Some(project.id)).await;
         executor.run(Delete::new(&ctx, project.id)).await.unwrap();
 
         passing.store(0, Ordering::SeqCst);

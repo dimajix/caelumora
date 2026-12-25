@@ -27,8 +27,9 @@ sentence each, are in [MODULES.md](MODULES.md).
 | `caelumora-users` | The users: the sources of their identities (`UserBackend`), the verification of their credentials (`Credential`), their controllers (`UserController`) and the `UserManager`, which asks the backends in their order and keeps the records of the users; the service `users`, which makes the manager over the chain the configuration names (`UsersPlugin`), of files, the acceptance of anyone and the backends the plugins bring. See [SECURITY.md](SECURITY.md#users). |
 | `caelumora-groups` | The groups: the teams users make (`GroupManager`, `TeamController`) and the groups that sessions, channels and projects keep of their participants and members, as a dependent part of their lifecycles (`ParticipantGroups`); the service `groups`, which makes them over the one lifecycle of groups and tells the policies who belongs to a group (`GroupsPlugin`). See [SECURITY.md](SECURITY.md#groups). |
 | `caelumora-agents` | The platform's agents as entities, with their personalities: the `AgentManager`, which makes, deletes, restores and purges them, their controllers (`AgentController`) and the personalities running agents answer by (`LivePersonality`); the service `agents`, which makes their manager over the lifecycle of agents, collects the dependents of agents and binds the holders of scopes from the kernel (`AgentsPlugin`). The actor that runs an agent in a channel is the agent side's. |
+| `caelumora-procedures` | The procedures across services: a session made of a template, moved into a project, given a workspace or rid of it, carried out by `Procedures` (`ProceduresPlugin`). |
 | `caelumora-projects` | The projects, which hold the results of sessions, as entities: the `ProjectManager`, which makes shared ones, their controllers (`ProjectController`), which change them and lift a session's own into a shared one, and a session's own project as the session's dependent part (`OwnProject`); the service `projects`, which makes their manager over the lifecycle of projects with the groups of their members (`ProjectsPlugin`). Deleting, restoring and purging a project with its sessions are the kernel's procedures. See [PROJECTS.md](PROJECTS.md). |
-| `caelumora-templates` | The service `templates` of the session templates, which makes their lifecycle (`TemplatesPlugin`); the entity is the domain's, which builds a `Session` of it, and the kernel's views read it (`TemplateView`). Making a session of one is the kernel's procedure. |
+| `caelumora-templates` | The service `templates` of the session templates, which makes their lifecycle (`TemplatesPlugin`); the entity is the domain's, which builds a `Session` of it, and the kernel's views read it (`TemplateView`). Making a session of one is a procedure (`caelumora-procedures`). |
 | `caelumora-components` | The service `components`, which makes the `ComponentBuilder` and the lifecycle of the component bundles (`ComponentsPlugin`). The builder binds the registry of the kinds the kernel registers, resolves the `ref`s of a configuration in the store of the bundles and asks the `SecretManager` whether its credentials may be used; the factory plans and builds the graph. See [COMPONENTS.md](COMPONENTS.md). |
 | `caelumora-workspaces` | The workspaces, the places where files lie and processes run, as entities: the `WorkspaceManager`, which makes, deletes, restores and purges them each with its place, their controllers (`WorkspaceController`), and their storages (`WorkspaceStorage`) with the backends `local` and `directory`; the service `workspaces`, which makes their manager over their lifecycle and the storages the configuration names, and binds the holders of scopes from the kernel (`WorkspacesPlugin`). How sessions use them, and the reaper of their processes, are the kernel's. See [WORKSPACE.md](WORKSPACE.md). |
 | `caelumora-content` | Where binary content lies: the storages of content (`ContentStorage`), which keep bytes under keys and ask nothing, with the backend `local` (`LocalContentStorage`); the service `content`, which makes the storages the configuration names over the backends the plugins bring (`ContentPlugin`). See [STORAGE.md](STORAGE.md#content). |
@@ -60,10 +61,10 @@ reached.
 Beneath the subjects lie `lock`, which binds the executor of the procedures to the kernel, and
 `component`. Through `component` a plugin names the registry of the components' kinds, which is the
 factory's, and tests a kind it registers through a kernel. `kernel` fills the registry, with the
-moderators and commands of `session` first, and provides it once it is built. A procedure over
-several subjects, such as creating a session from a template, lies in `procedure`, which calls the
-subjects and is called by none. `kernel` builds it all and is what the rest is reached through
-(`Kernel`, `KernelPlugin`). A plugin's crate is cut the same way for its kind.
+moderators and commands of `session` first, and provides it once it is built. A procedure across
+services lies above the kernel, in `caelumora-procedures`, and takes the steps of `session`.
+`kernel` builds it all and is what the rest is reached through (`Kernel`, `KernelPlugin`). A
+plugin's crate is cut the same way for its kind.
 
 ## The microkernel
 
@@ -92,11 +93,12 @@ backends (`StorePlugin`), the users (`UsersPlugin`), the groups, which provide t
 (`ProjectsPlugin`), the session templates (`TemplatesPlugin`), the components, which bind their
 kinds (`ComponentsPlugin`), the workspaces, which bind the holders of scopes (`WorkspacesPlugin`),
 the content (`ContentPlugin`), the kernel, which loads its seed as it opens and provides what the
-services bind (`KernelPlugin`), and those of the plugins, which provide their factories to the
-service they serve (`BackendFactories`), or what the kernel or the agents collect (`decision`,
-`subagents`, `model`, which collects the models' backends, `artifacts`, `skills`, `notes`,
-`memory`), and those of the agent side. The kernel reaches the frontends alone. What leaves the
-kernel, and when, is epic [692](../issues/692-epic-a-service-architecture.md).
+services bind (`KernelPlugin`), the procedures across services (`ProceduresPlugin`), and those of
+the plugins, which provide their factories to the service they serve (`BackendFactories`), or what
+the kernel or the agents collect (`decision`, `subagents`, `model`, which collects the models'
+backends, `artifacts`, `skills`, `notes`, `memory`), and those of the agent side. The kernel and the
+procedures reach the frontends. What leaves the kernel, and when, is epic
+[692](../issues/692-epic-a-service-architecture.md).
 
 ## Plugins
 
@@ -266,11 +268,11 @@ projects, channels, threads, someone's part in a session) that has to hold some 
 other such changes. The conflict decides whether a change is one, not what it changes.
 
 *   Frontends, commands, a plugin's writer and the session follower make a procedure; the
-    `ProcedureExecutor` of `caelumora-locks` carries it out in a task of its own, in the context
-    its owner hands it (`Procedure::Context`), and refuses a procedure carried out within another.
-    The kernel's procedures are carried out in the kernel: its binding of the executor
+    `ProcedureExecutor` of `caelumora-locks` carries it out in a task of its own, in the context its
+    owner hands it (`Procedure::Context`), and refuses a procedure carried out within another. The
+    kernel's procedures are carried out in the kernel: its binding of the executor
     (`KernelExecutor`, `Kernel::procedures`) holds the kernel weakly, as the register does.
-    Procedures reach running sessions through `Kernel::session_register`.
+    `Procedures` carries out those across services by the same executor.
 *   It locks top-down, by keys that name the object's path: exclusively what it changes, shared
     what has to stay, and each key's parents shared with it. An object found locked defers it: it
     lets go of everything, waits and enumerates again, so no order of locks is needed. Who waits

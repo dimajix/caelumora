@@ -3,6 +3,6 @@
 //! What a project is, and its manager and controllers, are the service `projects`'
 //! (`caelumora_projects`). A session's own project goes with the session, by the lifecycle of
 //! projects; a session is put into a project or taken out into its own by
-//! `procedure::project::move_to`.
+//! `caelumora_procedures::project::Move`.
 
 pub mod procedure;

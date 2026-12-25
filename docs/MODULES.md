@@ -455,10 +455,6 @@ is in [ARCHITECTURE.md](ARCHITECTURE.md#crates). A file whose line is empty has 
 | `caelumora-kernel/src/lib.rs` |  |
 | `caelumora-kernel/src/lock/mod.rs` | `KernelExecutor`: the lock service's executor bound to the kernel, which the kernel's procedures are carried out in. |
 | `caelumora-kernel/src/lock/testing.rs` | What the tests of procedures share: a procedure that holds a key until it is let go, against which a test sees which keys another procedure locks, and how - or keeps one waiting, as a plugin's test keeps its procedure. |
-| `caelumora-kernel/src/procedure/mod.rs` | The procedures over several subjects: creating a session from a template, putting a session into a project, and attaching a workspace to one. |
-| `caelumora-kernel/src/procedure/project.rs` | Putting a session into a project, or taking it out into one of its own: the procedure over the sessions, whose document names the project, and the projects, which are shared with the session's participants. |
-| `caelumora-kernel/src/procedure/template.rs` | Creating a session from a template: the procedure over the sessions, the agents, the workspaces and the projects. |
-| `caelumora-kernel/src/procedure/workspace.rs` | Attaching a workspace to a session and taking it away: the procedures over the sessions, whose document names the workspace, and the workspaces, which are shared with the session's participants. |
 | `caelumora-kernel/src/project/mod.rs` | The procedures of projects, which hold a shared one with the sessions in it (`procedure`). |
 | `caelumora-kernel/src/project/procedure.rs` | The procedures of a project's lifecycle (issue 593): deleting, restoring and purging a shared one, with the sessions that lie in it and what lies in its scope, by the lifecycle the `ProjectManager` holds, and lifting a session's own into a shared one. |
 | `caelumora-kernel/src/scoped.rs` | The holders of the scopes of the kernel's kinds, named once (`scope_holders`). |
@@ -547,7 +543,7 @@ is in [ARCHITECTURE.md](ARCHITECTURE.md#crates). A file whose line is empty has 
 | `caelumora-kernel/src/session/procedure/participant.rs` | The procedures of a participant (issue 593): taking someone into a session - and into a channel of it -, or a participant of a channel into a further thread of it (issue 602), added or joining, letting them go, removed or leaving, from the session with every channel of it, from one channel or from one thread, and following an agent's deletion and restoring in the channels that list it. |
 | `caelumora-kernel/src/session/procedure/thread.rs` | The procedures of a thread (issue 593): opening a thread of a channel with its founders, and closing it once nobody takes part in it - with the agents it owns (issue 598). |
 | `caelumora-kernel/src/session/register.rs` | `SessionRegister`: the sessions that run in this process, which it starts, leases against the other processes that share the stores and stops, and where a session is found - running here, or stored (issues 554, 601, 639). |
-| `caelumora-kernel/src/session/spec.rs` | What a caller chooses of a new session and of a new channel: `SessionSpec`, taken by `procedure::template::Create::from_template`, and `ChannelSpec`, taken by `session::procedure::channel::Create`. |
+| `caelumora-kernel/src/session/spec.rs` | What a caller chooses of a new session and of a new channel: `SessionSpec` and `ChannelSpec`. |
 | `caelumora-kernel/src/session/testing.rs` | What tests of the kernel need to build it as a binary does, and the fixtures the tests of sessions, channels and the views share: one of each, for building a kernel, recording users, storing and starting a session, and the views an actor of a running session navigates (issue 315). |
 | `caelumora-kernel/src/session/transport/memory.rs` |  |
 | `caelumora-kernel/src/session/transport/mod.rs` | How envelopes are carried within one process (issue 223): through queues in memory, which the channel and its actors send and receive by. |
@@ -735,6 +731,17 @@ is in [ARCHITECTURE.md](ARCHITECTURE.md#crates). A file whose line is empty has 
 | `caelumora-open-terminal/src/stand_in.rs` | A stand-in for Open Terminal 0.14.0, for the tests: the routes the storages use, answered as the instance answers them - read from its sources - over a temporary directory that it has at `/workspaces`. |
 | `caelumora-open-terminal/src/terminal.rs` | Open Terminal (issue 251): an instance that has a storage's workspaces at a path of its own, reached over its REST API - the files through `/files/*`, the shell through `/execute`. |
 | `caelumora-open-terminal/src/wire.rs` | Open Terminal's requests and answers, as its version 0.14.0 has them (read from its sources; 0.13.0 answers alike). |
+
+## caelumora-procedures
+
+| File | Responsibility |
+|---|---|
+| `caelumora-procedures/src/lib.rs` | The procedures across services: creating a session from a template (`template`), putting a session into a project (`project`), and attaching a workspace to one (`workspace`). |
+| `caelumora-procedures/src/plugin.rs` | How the procedures across services are joined to a program: as the service `procedures` of the microkernel, which holds the services they act by and provides them to the frontends. |
+| `caelumora-procedures/src/project.rs` | Putting a session into a project, or taking it out into one of its own: the procedure over the sessions, whose document names the project, and the projects, which are shared with the session's participants. |
+| `caelumora-procedures/src/template.rs` | Creating a session from a template: the procedure over the sessions, the agents, the workspaces and the projects. |
+| `caelumora-procedures/src/testing.rs` | What the tests of the procedures across services share, and the tests of other crates carry them out by. |
+| `caelumora-procedures/src/workspace.rs` | Attaching a workspace to a session and taking it away: the procedures over the sessions, whose document names the workspace, and the workspaces, which are shared with the session's participants. |
 
 ## caelumora-projects
 

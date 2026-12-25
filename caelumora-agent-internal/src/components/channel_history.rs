@@ -223,6 +223,7 @@ mod tests {
     use caelumora_domain::tool::ToolCall;
     use caelumora_kernel::session::command::SHELL_KIND;
     use caelumora_kernel::testing::World;
+    use caelumora_procedures::testing::configured;
     use caelumora_workspaces::WorkspaceSpec;
     use serde_json::Value;
 
@@ -301,16 +302,15 @@ mod tests {
         let with_shell = |config: &mut AppConfig| {
             config.commands.component_nodes.push(ComponentDescriptor::new("shell", SHELL_KIND));
         };
-        let world =
-            World::configured(Vec::new(), vec![Arc::new(InternalAgents)], |_| Ok(()), with_shell)
-                .await;
+        let agent_side = vec![Arc::new(InternalAgents) as _];
+        let (world, procedures) = configured(Vec::new(), agent_side, |_| Ok(()), with_shell).await;
         let alice = World::as_user(world.alice);
         let personality = world.personality("plain", None, &[]).await;
         let helper = world.agent("helper", world.alice, &personality).await;
         let session = world.shared_session(&[helper], &[]).await;
         let docs = WorkspaceSpec::new("docs", Scope::UserScope { user_id: world.alice }, "shell");
         let docs = world.kernel.workspace_manager().create(&alice, docs).await.unwrap();
-        world.kernel.attach_workspace(&alice, session.id(), docs.id, None).await.unwrap();
+        procedures.attach_workspace(&alice, session.id(), docs.id, None).await.unwrap();
         let main = &session.channels()[0];
         let mut admitted = main.observe();
         let hers = main.user_actor(world.alice).unwrap();
@@ -350,7 +350,7 @@ mod tests {
     /// the history of the channel it read, by that channel and its session.
     #[tokio::test]
     async fn what_it_read_is_given_with_its_output_by_the_channel_read() {
-        let world = testing::world().await;
+        let (world, _) = testing::world().await;
         let personality = world.personality("plain", None, &[]).await;
         let helper = world.agent("helper", world.alice, &personality).await;
         let session = world.shared_session(&[helper], &[]).await;

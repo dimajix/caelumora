@@ -12,7 +12,7 @@ frontend built on it is described in [WEB-UI.md](WEB-UI.md), the policy behind t
 
 | File | Holds |
 |---|---|
-| `state.rs` | `AppState`: the `Auth` and the `Kernel` every handler reaches - its views and its `KernelExecutor` among them |
+| `state.rs` | `AppState`: the `Auth`, the `Kernel` every handler reaches - its views and its `KernelExecutor` among them - and the `Procedures` across services |
 | `auth.rs` | Login, logout, renewal, and the middleware `require_auth` and `require_stream_auth` |
 | `routes/` | The handlers, by resource, and `routes::api`, the router of all of them and of the plugins' routes |
 | `plugin.rs` | `PluginRoutes`, the routes a plugin serves of its own |

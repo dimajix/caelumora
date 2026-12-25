@@ -47,8 +47,8 @@ participants - but for who leaves, whom it lets go after the project is stored, 
     the name of whoever deletes or restores the session. A session is a
     user's, so that its project has an owner.
 *   **A shared one it lies in.** Whoever may change the session (`UpdateSession`) and reads a shared
-    project (`GetProject`) puts the session into it (`procedure::project::Move`), or takes it out
-    into its own again - the one in its scope, or a new one if that was lifted
+    project (`GetProject`) puts the session into it (`caelumora_procedures::project::Move`), or
+    takes it out into its own again - the one in its scope, or a new one if that was lifted
     (`OwnProject::make_anew`). The project it lies in is shared with the session's participants for
     reading, in the system's name, so that every participant publishes into it; the project it
     leaves is no longer. A new session can be made in a shared project (`SessionSpec::project`): it

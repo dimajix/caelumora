@@ -184,3 +184,7 @@ it stays with epic 632.
 - 2026-12-25 — The maintainer decided that the cut carries on in an epic of its own, not nested
   under this one: [730](730-epic-the-services-cut-by-subject.md) takes the wire into crates of
   their own, the routes of the other services and the cut of the domain, once this epic is done.
+- 2026-12-25 — Decided with issue
+  [731](731-the-procedures-across-services-into-a-crate-of-their-own.md): the kernel's binding of
+  the executor is named for what it is, `Kernel::executor` in place of `Kernel::procedures`, so
+  that it is not read as `Procedures`, which carries out the procedures across services; in step 6.

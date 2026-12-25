@@ -23,8 +23,8 @@ use caelumora_domain::channel::ChannelId;
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::session::SessionId;
 use caelumora_domain::workspace::{ProcessState, WorkspaceId};
-use caelumora_kernel::procedure::workspace::{AttachWorkspace, DetachWorkspace};
 use caelumora_kernel::session::view::WorkspaceView;
+use caelumora_procedures::workspace::{AttachWorkspace, DetachWorkspace};
 use caelumora_rest_api::access::AccessEntry;
 use caelumora_rest_api::channel::ChannelResponse;
 use caelumora_rest_api::deleted::{DeletedResponse, ListOptions};
@@ -257,7 +257,7 @@ pub(super) async fn attach_workspace(
 ) -> Result<Json<SessionSnapshot>, ApiError> {
     let context = user.security_context();
     let attaching = AttachWorkspace::new(&context, session_id, request.workspace_id, request.share);
-    state.kernel.procedures().run(attaching).await?;
+    state.procedures.run(attaching).await?;
     Ok(Json(session_response(&state, &user, session_id).await?))
 }
 
@@ -268,7 +268,7 @@ pub(super) async fn detach_workspace(
     user: AuthenticatedUser,
 ) -> Result<Json<SessionSnapshot>, ApiError> {
     let detaching = DetachWorkspace::new(&user.security_context(), session_id);
-    state.kernel.procedures().run(detaching).await?;
+    state.procedures.run(detaching).await?;
     Ok(Json(session_response(&state, &user, session_id).await?))
 }
 

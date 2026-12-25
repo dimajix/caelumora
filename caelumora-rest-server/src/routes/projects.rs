@@ -15,9 +15,9 @@ use axum::response::{IntoResponse, Response};
 use caelumora_domain::project::ProjectId;
 use caelumora_domain::session::SessionId;
 use caelumora_domain::user::UserId;
-use caelumora_kernel::procedure::project::Move;
 use caelumora_kernel::project::procedure::{Delete, Lift, Purge, Restore};
 use caelumora_kernel::session::view::ProjectView;
+use caelumora_procedures::project::Move;
 use caelumora_projects::{ProjectController, ProjectSpec};
 use caelumora_rest_api::access::AccessEntry;
 use caelumora_rest_api::deleted::{DeletedResponse, ListOptions};
@@ -243,7 +243,7 @@ async fn update_project(
     project: Option<ProjectId>,
 ) -> Result<Json<SessionSnapshot>, ApiError> {
     let moving = Move::new(&user.security_context(), session_id, project);
-    state.kernel.procedures().run(moving).await?;
+    state.procedures.run(moving).await?;
     Ok(Json(session_response(state, user, session_id).await?))
 }
 

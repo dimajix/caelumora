@@ -34,6 +34,7 @@ caelumora-projects.workspace = true
 caelumora-security = { workspace = true, features = ["test-support"] }
 caelumora-store = { workspace = true, features = ["test-support"] }
 caelumora-kernel = { workspace = true, features = ["test-support"] }
+caelumora-procedures = { workspace = true, features = ["test-support"] }
 caelumora-workspaces.workspace = true
 tokio = { workspace = true, features = ["full"] }
 tempfile.workspace = true

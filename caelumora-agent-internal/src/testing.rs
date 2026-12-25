@@ -57,6 +57,8 @@ use caelumora_kernel::testing::{
 };
 use caelumora_kernel::workspace::testing::WithWorkspace;
 use caelumora_microkernel::{Plugin, PluginBuilder, WiringError};
+use caelumora_procedures::testing::world_with;
+use caelumora_procedures::Procedures;
 use caelumora_workspaces::WorkspaceSpec;
 use futures::stream;
 use futures::stream::BoxStream;
@@ -71,9 +73,10 @@ use std::time::Duration;
 use tokio::sync::broadcast;
 use tokio::time::timeout;
 
-/// The world with the agents whose model runs here (`InternalAgents`) and nothing else.
-pub async fn world() -> World {
-    World::with(Vec::new(), vec![Arc::new(InternalAgents)], |_| Ok(())).await
+/// The world with the agents whose model runs here (`InternalAgents`) and nothing else, with the
+/// procedures across services.
+pub async fn world() -> (World, Arc<Procedures>) {
+    world_with(Vec::new(), vec![Arc::new(InternalAgents)], |_| Ok(())).await
 }
 
 /// A turn of `agent`, of `owner`, in the first channel of `session`,
@@ -158,14 +161,14 @@ pub fn tool_named(provider: &dyn ToolProvider, name: &str) -> Arc<dyn Tool> {
         .unwrap_or_else(|| panic!("no tool '{name}'"))
 }
 
-/// What is asked in `world` when the agent of `owner`, with a component of `kind`,
-/// asked by bob, makes the call its model makes - the kind "once",
-/// registered with the world (`register_scripted`, `calling`) - in the
-/// session's workspace, where the files `present` lie already - until
-/// `done` says the call arrived, given where the storages keep their
-/// files (`files`) and where the workspace's lie.
+/// What is asked in `world`, whose procedures across services are `procedures`, when the agent of
+/// `owner`, with a component of `kind` and asked by bob, makes the call its model makes in the
+/// session's workspace, where the files `present` lie already. Its model is of the kind "once",
+/// registered with the world (`register_scripted`, `calling`). It is asked until `done` says the
+/// call arrived, given where the storages keep their files (`files`) and where the workspace's lie.
 pub async fn asked_for_a_call(
     world: &World,
+    procedures: &Arc<Procedures>,
     kind: &str,
     present: &[&str],
     done: impl Fn(&Path, &Path) -> bool,
@@ -202,7 +205,7 @@ pub async fn asked_for_a_call(
         .await
         .unwrap();
     let session = world.shared_session(&[helper], &[]).await;
-    world.kernel.attach_workspace(&alice, session.id(), docs.id, Some(Grant::Write)).await.unwrap();
+    procedures.attach_workspace(&alice, session.id(), docs.id, Some(Grant::Write)).await.unwrap();
     let main = Arc::clone(&session.channels()[0]);
 
     let place = world.files.path().join("shell").join(docs.id.to_string());

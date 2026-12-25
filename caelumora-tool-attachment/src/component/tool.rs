@@ -447,6 +447,7 @@ mod tests {
     use caelumora_kernel::session::view::Viewer;
     use caelumora_kernel::session::SessionLoop;
     use caelumora_kernel::testing::{participant_runtime_in, permissions, World};
+    use caelumora_procedures::Procedures;
     use caelumora_workspaces::WorkspaceSpec;
     use futures::stream;
     use std::fs;
@@ -460,7 +461,10 @@ mod tests {
     }
 
     /// A session of alice's with her agent "helper" and her workspace "docs" in it.
-    async fn session_with_helper(world: &World) -> (Arc<SessionLoop>, AgentId, Workspace) {
+    async fn session_with_helper(
+        world: &World,
+        procedures: &Arc<Procedures>,
+    ) -> (Arc<SessionLoop>, AgentId, Workspace) {
         let personality = world.personality("plain", None, &[]).await;
         let helper = world.agent("helper", world.alice, &personality).await;
         let alice = World::as_user(world.alice);
@@ -474,8 +478,7 @@ mod tests {
             .await
             .unwrap();
         let session = world.shared_session(&[helper], &[]).await;
-        world
-            .kernel
+        procedures
             .attach_workspace(&alice, session.id(), docs.id, Some(Grant::Write))
             .await
             .unwrap();
@@ -532,8 +535,8 @@ mod tests {
 
     #[tokio::test]
     async fn a_line_longer_than_a_page_is_read_in_parts_of_it() {
-        let world = testing::world().await;
-        let (session, helper, _) = session_with_helper(&world).await;
+        let (world, procedures) = testing::world().await;
+        let (session, helper, _) = session_with_helper(&world, &procedures).await;
         let tool = tool();
         let mut agent_channel = AgentChannel::default();
         let said = said_with_attachments(&world, &session, &LONG_LINE).await;
@@ -566,8 +569,8 @@ mod tests {
     /// refused, also where only its end shows it and its label says text.
     #[tokio::test]
     async fn an_attachment_is_read_as_text_if_its_bytes_are_utf8() {
-        let world = testing::world().await;
-        let (session, helper, _) = session_with_helper(&world).await;
+        let (world, procedures) = testing::world().await;
+        let (session, helper, _) = session_with_helper(&world, &procedures).await;
         let main = &session.channels()[0];
         let runtime = agent_runtime(participant_runtime_in(main, ActorId::Agent(helper)));
         let classification = main.classification();
@@ -610,8 +613,8 @@ mod tests {
     /// before the channel has recorded the message of the result.
     #[tokio::test]
     async fn what_a_tool_kept_is_read_and_copied_before_its_channel_recorded_it() {
-        let world = testing::world().await;
-        let (session, helper, _) = session_with_helper(&world).await;
+        let (world, procedures) = testing::world().await;
+        let (session, helper, _) = session_with_helper(&world, &procedures).await;
         let main = &session.channels()[0];
         let runtime = agent_runtime(participant_runtime_in(main, ActorId::Agent(helper)));
         let classification = main.classification();
@@ -644,8 +647,8 @@ mod tests {
     #[tokio::test]
     #[expect(clippy::too_many_lines, reason = "to be split, longer since rustfmt (issue 490)")]
     async fn an_attachment_heard_is_reached_by_its_number_as_its_message_stands() {
-        let world = testing::world().await;
-        let (session, helper, docs) = session_with_helper(&world).await;
+        let (world, procedures) = testing::world().await;
+        let (session, helper, docs) = session_with_helper(&world, &procedures).await;
         let tool = tool();
         let mut agent_channel = AgentChannel::default();
         let before: Vec<String> = tool
@@ -833,8 +836,8 @@ mod tests {
     /// writing there asks, and attaching one to its answer nothing more.
     #[tokio::test]
     async fn an_agent_reaches_what_it_heard_attached_as_its_owner_reads_the_channel() {
-        let world = testing::world().await;
-        let (session, helper, _) = session_with_helper(&world).await;
+        let (world, procedures) = testing::world().await;
+        let (session, helper, _) = session_with_helper(&world, &procedures).await;
         let said = said_with_attachments(&world, &session, b"line one\nline two\n").await;
         let mut agent_channel = AgentChannel::default();
         agent_channel.record_heard(

@@ -57,6 +57,7 @@ use caelumora_model_systemone::plugin::SystemOneModelPlugin;
 use caelumora_notes::plugin::NotesPlugin;
 use caelumora_notes_agent::plugin::NotesAgentPlugin;
 use caelumora_open_terminal::plugin::OpenTerminalPlugin;
+use caelumora_procedures::{Procedures, ProceduresPlugin};
 use caelumora_projects::plugin::ProjectsPlugin;
 use caelumora_secrets::plugin::SecretsPlugin;
 use caelumora_security::plugin::PoliciesPlugin;
@@ -246,14 +247,14 @@ fn agent_side(log: LogTarget) -> Vec<Arc<dyn microkernel::Plugin>> {
     agent_side
 }
 
-/// The kernel of the program, as `config` describes it, with its plugins of the platform and of the
-/// agent side, the agents told where `log` lies (`agent_side`): built, its stores opened and its
-/// seed loaded.
+/// The kernel of the program and its procedures across services, as `config` describes it, with
+/// its plugins of the platform and of the agent side, the agents told where `log` lies
+/// (`agent_side`): built, its stores opened and its seed loaded.
 ///
 /// # Errors
 /// As `MicrokernelBuilder::build`, such as for a section a plugin cannot read or `config` has and
 /// none claims, and `WiredMicrokernel::open`.
-async fn kernel_of(config: &AppConfig, log: LogTarget) -> Result<Arc<Kernel>> {
+async fn kernel_of(config: &AppConfig, log: LogTarget) -> Result<(Arc<Kernel>, Arc<Procedures>)> {
     let policies = PoliciesPlugin::new(config);
     let secrets = SecretsPlugin::new(config.secrets.clone());
     let users = UsersPlugin::new(config.users.clone());
@@ -275,12 +276,15 @@ async fn kernel_of(config: &AppConfig, log: LogTarget) -> Result<Arc<Kernel>> {
         Arc::new(content),
         Arc::new(stores),
         Arc::new(plugin),
+        Arc::new(ProceduresPlugin),
     ];
     let microkernel = microkernel_of(config).with_platform([events]).with_platform(platform());
     let microkernel = microkernel.with_platform(kernel).with_agent_side(agent_side(log));
     let wired = microkernel.build()?;
-    let terminal = FrontendDecl::new("terminal", |wiring| wiring.get::<Kernel>());
-    Ok(wired.open().await?.frontend(terminal.uses::<Kernel>())?)
+    let terminal = FrontendDecl::new("terminal", |wiring| {
+        Ok((wiring.get::<Kernel>()?, wiring.get::<Procedures>()?))
+    });
+    Ok(wired.open().await?.frontend(terminal.uses::<Kernel>().uses::<Procedures>())?)
 }
 
 /// The sessions the terminal reaches in `kernel`, built from `config`, for the user named `user`,
@@ -294,6 +298,7 @@ async fn kernel_of(config: &AppConfig, log: LogTarget) -> Result<Arc<Kernel>> {
 /// project or workspace cannot be had.
 async fn sessions_for(
     kernel: &Arc<Kernel>,
+    procedures: &Arc<Procedures>,
     config: &AppConfig,
     here: &Path,
     user: &str,
@@ -317,7 +322,8 @@ async fn sessions_for(
         false => None,
     };
     let views = kernel.views(Viewer::new(security));
-    let sessions = Sessions::new(Arc::clone(kernel), owner, views, place, template);
+    let procedures = Arc::clone(procedures);
+    let sessions = Sessions::new(Arc::clone(kernel), procedures, owner, views, place, template);
     Ok((controller, sessions))
 }
 
@@ -345,11 +351,11 @@ async fn main() -> Result<()> {
     // Into a file by default: log lines on the terminal would break the prompt.
     let log = init(&config.logging, LogTarget::File(home.log()), "info")?;
 
-    let kernel = kernel_of(&config, log).await?;
+    let (kernel, procedures) = kernel_of(&config, log).await?;
     let user =
         args.user.clone().or_else(|| env::var("USER").ok()).unwrap_or_else(|| "user".to_string());
     let (controller, sessions) =
-        sessions_for(&kernel, &config, &here, &user, args.template.clone()).await?;
+        sessions_for(&kernel, &procedures, &config, &here, &user, args.template.clone()).await?;
     let views = sessions.views().clone();
 
     // Whether the agents of the running sessions exist, and the delegations let go in them,

@@ -123,7 +123,7 @@ its entry in the change that makes it. The words for what an agent remembers are
 | dependent | What an owner keeps for an entity, which follows its deletion and restoring. | `Dependent` | [ARCHITECTURE.md](ARCHITECTURE.md#managers-and-controllers) |
 | dependent part | What goes and comes back with an entity whole, such as the group of its participants. | `DependentPart` | [ARCHITECTURE.md](ARCHITECTURE.md#managers-and-controllers) |
 | holder | A session, a channel or a project: what lies in the scopes it holds goes with it, in the caller's name. | `Holding`, `HeldKind`, `Within` | [ARCHITECTURE.md](ARCHITECTURE.md#managers-and-controllers) |
-| procedure | A guarded structural change of the objects a key names, which holds them against other such changes. | `Procedure`, `ProcedureExecutor`, `KernelExecutor` | [PATTERNS.md](PATTERNS.md#procedure) |
+| procedure | A guarded structural change of the objects a key names, which holds them against other such changes. | `Procedure`, `ProcedureExecutor`, `KernelExecutor`, `Procedures` | [PATTERNS.md](PATTERNS.md#procedure) |
 | key | What names an object a procedure locks, by its path. | `Key`, `Locked` | [ARCHITECTURE.md](ARCHITECTURE.md#managers-and-controllers) |
 | building block | A step of a procedure on one object, which enforces what it does. | | [PATTERNS.md](PATTERNS.md#building-block) |
 | compensation | How a procedure undoes a step when a later one fails. | `CompensationLog`, `Compensated` | [ARCHITECTURE.md](ARCHITECTURE.md#managers-and-controllers) |

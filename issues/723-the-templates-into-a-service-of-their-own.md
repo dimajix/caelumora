@@ -74,3 +74,6 @@ service, and a second service that needs them reaches them through the kernel.
   - the session templates are the service `templates` of `caelumora-templates`
     (`TemplatesPlugin`), which provides their lifecycle, and the kernel is handed it by the wiring;
   - the documents name the crate.
+- **2026-12-25** — Making a session of a template lies in `caelumora-procedures` (issue
+  [731](731-the-procedures-across-services-into-a-crate-of-their-own.md)); it reads the template by
+  the stores as before (`EntityStores::session_templates`), until the sessions' client API.

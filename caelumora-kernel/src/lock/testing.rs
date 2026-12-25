@@ -14,8 +14,10 @@ use caelumora_domain::lock::Key;
 use caelumora_entity::compensation::CompensationLog;
 use caelumora_locks::{Conflict, Locks, Procedure};
 use std::sync::Arc;
+use std::time::Duration;
 use tokio::sync::{oneshot, Semaphore};
 use tokio::task::JoinHandle;
+use tokio::time;
 
 /// `key` held - exclusively or shared - by a procedure of its own, until it is let go.
 pub struct Held {
@@ -45,18 +47,20 @@ impl Held {
     }
 }
 
-/// Carries `procedure` out through `executor`, holds that it waits - still under way after a
-/// while -, lets `held` go and answers what it ended with once it went on.
+/// Carries `procedure` out through `executor` as `waits` holds it.
 #[cfg(test)]
 pub(crate) async fn waits_for<P: Procedure<Context = Kernel>>(
     held: Held,
     executor: &Arc<KernelExecutor>,
     procedure: P,
 ) -> Result<P::Output, P::Error> {
-    use std::time::Duration;
-    use tokio::time;
     let executor = Arc::clone(executor);
-    let running = tokio::spawn(async move { executor.run(procedure).await });
+    waits(held, tokio::spawn(async move { executor.run(procedure).await })).await
+}
+
+/// Holds that `running`, a procedure carried out in a task, waits: it is still under way after a
+/// while. Then lets `held` go and answers what it ended with once it went on.
+pub async fn waits<T>(held: Held, running: JoinHandle<T>) -> T {
     time::sleep(Duration::from_millis(50)).await;
     assert!(!running.is_finished(), "it waits for what is held");
     held.release().await;

@@ -16,9 +16,9 @@
 # crate of the workspace is in exactly one list (`gen-crate-graph.sh`).
 microkernel='caelumora-microkernel'
 platform_services='caelumora-agents caelumora-components caelumora-content caelumora-events
-caelumora-groups caelumora-kernel caelumora-locks caelumora-model caelumora-projects
-caelumora-secrets caelumora-security caelumora-store caelumora-templates caelumora-users
-caelumora-workspaces caelumora-skills caelumora-artifacts caelumora-notes caelumora-memory'
+caelumora-groups caelumora-kernel caelumora-locks caelumora-model caelumora-procedures
+caelumora-projects caelumora-secrets caelumora-security caelumora-store caelumora-templates
+caelumora-users caelumora-workspaces caelumora-skills caelumora-artifacts caelumora-notes caelumora-memory'
 platform_backends='caelumora-model-ollama caelumora-model-comfyui caelumora-model-systemone
 caelumora-open-terminal caelumora-store-json caelumora-store-home caelumora-store-postgres'
 platform_components='caelumora-decision caelumora-subagents'

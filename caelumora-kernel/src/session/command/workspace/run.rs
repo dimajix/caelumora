@@ -113,6 +113,7 @@ async fn ran(
 mod tests {
     use super::*;
     use crate::session::command::SHELL_KIND;
+    use crate::session::testing::hold_workspace;
     use crate::testing::World;
     use crate::workspace::testing::session_with_workspace;
     use caelumora_domain::actor::{ActorEvent, ActorId, Envelope};
@@ -269,7 +270,7 @@ mod tests {
         // A workspace of the storage "main", which runs no commands.
         let docs = WorkspaceSpec::new("docs", Scope::UserScope { user_id: world.alice }, "main");
         let docs = world.kernel.workspace_manager().create(&alice, docs).await.unwrap();
-        world.kernel.attach_workspace(&alice, session.id(), docs.id, None).await.unwrap();
+        hold_workspace(&session, docs.id).await;
         let shell = actor.execute_command(None, "workspace run ls").await.expect("answered");
         assert_eq!(shell.output, None, "by its call alone");
         let shell = failed(2).await;

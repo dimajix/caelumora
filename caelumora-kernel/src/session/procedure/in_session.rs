@@ -74,12 +74,11 @@ pub trait InSession: Send + Sync + 'static {
     ) -> Result<Self::Output, SessionError>;
 }
 
-/// The session a procedure within it acts in, as it was found once locked (`InSession`):
+/// The session a procedure within it acts in, as it was found once locked (`InSession`, `found`):
 /// running here, or stored. Reachable outside the kernel, where `InSession` is not
-/// (`session::procedure::SessionAt`): a plugin's procedure takes the steps of the kernel's in a
-/// session that runs (`thread::open`, the sub-agents' starting), and nothing outside the kernel
-/// finds the controller of one that does not - only `InSession::carry_out` is handed it, which
-/// nothing outside the kernel can implement.
+/// (`session::procedure::SessionAt`): a procedure of another crate of the platform takes the
+/// kernel's steps in it (`thread::open`, `participant::take_in`), and changes it by the building
+/// blocks of its controller, which require the session's lock.
 pub enum SessionAt {
     /// It runs here: its loop.
     Running(Arc<SessionLoop>),
@@ -89,7 +88,7 @@ pub enum SessionAt {
 
 impl SessionAt {
     /// The controller of its document in this instance, running or not.
-    pub(crate) fn controller(&self) -> &Arc<SessionController> {
+    pub fn controller(&self) -> &Arc<SessionController> {
         match self {
             SessionAt::Running(running) => running.controller(),
             SessionAt::Stopped(controller) => controller,
@@ -431,7 +430,7 @@ impl ChannelAt {
 /// # Errors
 /// `SessionError::NotFound` if there is no such session, or `context` may not read it; whatever
 /// reading it reports otherwise.
-pub(crate) async fn found(
+pub async fn found(
     kernel: &Kernel,
     context: &SecurityContext,
     id: SessionId,
@@ -442,4 +441,45 @@ pub(crate) async fn found(
             SessionAt::Stopped(kernel.session_manager().session_controller(stored).await)
         }
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::SessionAt;
+    use crate::session::SessionError;
+    use crate::testing::World;
+    use caelumora_domain::lock::Key;
+    use caelumora_domain::scope::Scope;
+    use caelumora_domain::session::SessionId;
+    use caelumora_locks::testing::TestLocks;
+    use caelumora_locks::Uncovered;
+    use caelumora_workspaces::WorkspaceSpec;
+    use std::sync::Arc;
+
+    /// A session holds a workspace by the proof of its lock alone: one of another session is
+    /// refused, and the session neither stores nor holds it.
+    #[tokio::test]
+    async fn a_workspace_is_attached_by_the_proof_of_the_sessions_lock_alone() {
+        let world = World::new().await;
+        let alice = World::as_user(world.alice);
+        let hers = Scope::UserScope { user_id: world.alice };
+        let spec = WorkspaceSpec::new("docs", hers, "main");
+        let docs = world.kernel.workspace_manager().create(&alice, spec).await.unwrap().id;
+        let session = world.session_of(&[world.bob], &[], &[]).await;
+        let other = Key::Session(SessionId::new());
+        let held = TestLocks::default();
+        let locks = held.holding(other);
+        let reached = SessionAt::Running(Arc::clone(&session));
+
+        let locked = locks.locked(other).expect("held");
+        let refused = reached.set_workspace(&locked, &alice, Some(docs)).await;
+        let uncovered = match &refused {
+            Err(SessionError::Failed(cause)) => cause.downcast_ref::<Uncovered>().is_some(),
+            _ => false,
+        };
+        assert!(uncovered, "refused, uncovered: {:?}", refused.err());
+        assert_eq!(session.session().workspace, None, "not stored");
+        assert!(session.workspace().is_err(), "nor held");
+        world.kernel.stop_session(&alice, session.id()).await.unwrap();
+    }
 }

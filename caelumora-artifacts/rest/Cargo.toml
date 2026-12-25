@@ -18,6 +18,7 @@ tracing.workspace = true
 caelumora-artifacts = { workspace = true, features = ["test-support"] }
 caelumora-api.workspace = true
 caelumora-kernel = { workspace = true, features = ["test-support"] }
+caelumora-procedures = { workspace = true, features = ["test-support"] }
 caelumora-workspaces.workspace = true
 serde_json.workspace = true
 tokio = { workspace = true, features = ["full"] }

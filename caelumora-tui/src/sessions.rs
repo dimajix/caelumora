@@ -21,11 +21,12 @@ use caelumora_domain::value::language::Language;
 use caelumora_domain::workspace::{WorkspaceChoice, WorkspaceId};
 use caelumora_kernel::kernel::Kernel;
 use caelumora_kernel::lock::KernelExecutor;
-use caelumora_kernel::procedure::template::Create;
 use caelumora_kernel::session::procedure::{Delete, Open, Stop};
 use caelumora_kernel::session::view::ProjectView;
 use caelumora_kernel::session::view::{ChannelView, EntityView, SessionView, TemplateView, Views};
 use caelumora_kernel::session::{SessionError, SessionLoop, SessionSpec};
+use caelumora_procedures::template::Create;
+use caelumora_procedures::Procedures;
 use chrono::{DateTime, Local, Utc};
 use std::cmp::Reverse;
 use std::error::Error;
@@ -57,12 +58,13 @@ pub(crate) enum Opening {
 /// them in the directory's project, where the program works in one. What fails is a
 /// `SessionsError`.
 pub(crate) struct Sessions {
-    /// The kernel, whose stores of templates and of profiles a session is started by: held, not
-    /// the stores, since the terminal links no crate of stores (`docs/CRATES.md`), and the views
-    /// read neither.
+    /// The kernel, whose store of profiles a session is started by: held, not the stores, since
+    /// the terminal links no crate of stores (`docs/CRATES.md`), and the views read none.
     kernel: Arc<Kernel>,
     /// What carries out the procedures of their lifecycles: the kernel's.
-    procedures: Arc<KernelExecutor>,
+    executor: Arc<KernelExecutor>,
+    /// The procedures across services, by which a session is started from a template.
+    procedures: Arc<Procedures>,
     /// The user the program acts for.
     owner: UserId,
     /// The views as the user reads them, in whose name - theirs, with their roles - the sessions
@@ -75,18 +77,20 @@ pub(crate) struct Sessions {
 }
 
 impl Sessions {
-    /// The sessions of `owner`, read through `views` - in their name -, run in `kernel`, in
-    /// `place`, the project and workspace of the directory the program was started in, if it works
-    /// there, started from the template named `template` where none is named.
+    /// The sessions of `owner`, read through `views` - in their name -, run in `kernel` and started
+    /// by `procedures`, in `place`, the project and workspace of the directory the program was
+    /// started in, if it works there, started from the template named `template` where none is
+    /// named.
     pub(crate) fn new(
         kernel: Arc<Kernel>,
+        procedures: Arc<Procedures>,
         owner: UserId,
         views: Views,
         place: Option<(ProjectId, WorkspaceId)>,
         template: String,
     ) -> Self {
-        let procedures = Arc::clone(kernel.procedures());
-        Self { kernel, procedures, owner, views, place, template }
+        let executor = Arc::clone(kernel.procedures());
+        Self { kernel, executor, procedures, owner, views, place, template }
     }
 
     /// The views the sessions are read through, in their owner's name.
@@ -145,7 +149,7 @@ impl Sessions {
             return Ok((self.start(template).await?, told));
         };
         let opening = Open::new(self.views.context(), id);
-        match self.procedures.run(opening).await {
+        match self.executor.run(opening).await {
             Ok(opened) => Ok((opened, None)),
             Err(SessionError::RunsElsewhere(_)) => Err(SessionsError::OpenElsewhere(id)),
             Err(e) => Err(SessionsError::failed(format!("The session {id} cannot be resumed"), e)),
@@ -158,7 +162,7 @@ impl Sessions {
     /// As `session::procedure::Stop`.
     pub(crate) async fn stop(&self, id: SessionId) -> SessionsResult<()> {
         let stopping = Stop::new(self.views.context(), id);
-        let stopped = self.procedures.run(stopping).await;
+        let stopped = self.executor.run(stopping).await;
         stopped
             .map_err(|e| SessionsError::failed(format!("The session {id} cannot be stopped"), e))?;
         Ok(())
@@ -181,7 +185,7 @@ impl Sessions {
             return Err(SessionsError::TalkedIn(id));
         }
         let deleting = Delete::new(self.views.context(), id);
-        let deleted = self.procedures.run(deleting).await;
+        let deleted = self.executor.run(deleting).await;
         deleted
             .map_err(|e| SessionsError::failed(format!("The session {id} cannot be deleted"), e))?;
         Ok(id)
@@ -418,6 +422,8 @@ pub(crate) mod testing {
     use caelumora_kernel::testing::{Script, ScriptedAgents, TestKernel};
     use caelumora_microkernel as microkernel;
     use caelumora_notes::plugin::NotesPlugin;
+    use caelumora_procedures::testing::built;
+    use caelumora_procedures::Procedures;
     use caelumora_security::SecurityContext;
     use caelumora_store::testing::record_users;
     use serde_json::json;
@@ -490,26 +496,26 @@ pub(crate) mod testing {
             SharedStore::configure(&mut config);
             platform.push(Arc::new(shared.clone()));
         }
-        let kernel = TestKernel {
+        let (kernel, procedures) = built(TestKernel {
             config,
             platform,
             agent_side: vec![Arc::new(ScriptedAgents(agents))],
             ..Default::default()
-        }
-        .build();
+        });
         let user = make_user("owner");
         record_users(kernel.entity_stores(), &[&user]).await;
         let owner = SecurityContext::new(ActorId::User(user.id));
         let place = place_of(&kernel, &owner, user.id, directory.path()).await.unwrap();
-        let sessions = sessions_of(&kernel, &owner, Some(place)).await;
+        let sessions = sessions_of(&kernel, &procedures, &owner, Some(place)).await;
         InDirectory { sessions, kernel, owner, directory }
     }
 
-    /// The sessions of the user `owner` acts for, run in `kernel`, in `place`; the
-    /// templates `default` - one channel `main` of the user's - and `empty` - no channel - stored,
-    /// `default` the program's.
+    /// The sessions of the user `owner` acts for, run in `kernel` and started by `procedures`, in
+    /// `place`; the templates `default` - one channel `main` of the user's - and `empty` - no
+    /// channel - stored, `default` the program's.
     pub(crate) async fn sessions_of(
         kernel: &Arc<Kernel>,
+        procedures: &Arc<Procedures>,
         owner: &SecurityContext,
         place: Option<(ProjectId, WorkspaceId)>,
     ) -> Sessions {
@@ -525,7 +531,7 @@ pub(crate) mod testing {
         let ActorId::User(user) = owner.caller_id else { panic!("sessions are a user's") };
         let views = kernel.views(Viewer::new(owner.clone()));
         let template = "default".to_string();
-        Sessions::new(Arc::clone(kernel), user, views, place, template)
+        Sessions::new(Arc::clone(kernel), Arc::clone(procedures), user, views, place, template)
     }
 }
 
@@ -534,7 +540,9 @@ mod tests {
     use super::*;
     use caelumora_domain::message::testing::make_message;
     use caelumora_domain::message::MessageId;
-    use caelumora_kernel::session::testing::{running_session_of_a_user, test_kernel, SharedStore};
+    use caelumora_kernel::session::testing::{running_session_of_a_user, SharedStore};
+    use caelumora_kernel::testing::TestKernel;
+    use caelumora_procedures::testing::built;
     use chrono::TimeDelta;
 
     /// The session spoken in last comes first; one nobody spoke in counts by when it was made, and
@@ -564,9 +572,9 @@ mod tests {
     /// resumed and listed only by the directory the program works in.
     #[tokio::test]
     async fn a_session_is_started_from_the_template_named_and_others_by_the_directory() {
-        let kernel = test_kernel();
+        let (kernel, procedures) = built(TestKernel::default());
         let (_, owner, _) = running_session_of_a_user(&kernel).await;
-        let sessions = testing::sessions_of(&kernel, &owner, None).await;
+        let sessions = testing::sessions_of(&kernel, &procedures, &owner, None).await;
 
         let start =
             |template: Option<&str>| Opening::Start { template: template.map(str::to_string) };

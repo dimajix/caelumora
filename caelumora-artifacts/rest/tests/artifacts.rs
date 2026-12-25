@@ -18,6 +18,8 @@ use caelumora_domain::scope::Scope;
 use caelumora_domain::security::Grant;
 use caelumora_kernel::testing::World;
 use caelumora_kernel::workspace::testing::files_in;
+use caelumora_procedures::testing::configured;
+use caelumora_procedures::Procedures;
 use caelumora_rest_server::auth::{Auth, TokenService};
 use caelumora_rest_server::plugin::PluginRoutes;
 use caelumora_rest_server::routes::api;
@@ -27,8 +29,9 @@ use serde_json::{json, Value};
 use std::sync::Arc;
 use tower::ServiceExt;
 
-/// The API of `world` with the plugin's routes, whose kernel names the user backends.
-fn api_of(world: &World) -> Router {
+/// The API of `world`, whose procedures across services are `procedures`, with the plugin's
+/// routes, whose kernel names the user backends.
+fn api_of(world: &World, procedures: &Arc<Procedures>) -> Router {
     let auth = Arc::new(Auth {
         tokens: TokenService::new(b"0123456789abcdef0123456789abcdef", &AuthConfig::default())
             .unwrap(),
@@ -37,6 +40,7 @@ fn api_of(world: &World) -> Router {
     let state = Arc::new(AppState {
         auth,
         kernel: Arc::clone(&world.kernel),
+        procedures: Arc::clone(procedures),
         compartments: Default::default(),
         shutdown: Default::default(),
     });
@@ -81,8 +85,9 @@ async fn the_routes_serve_artifacts_as_the_web_ui_knows_them() {
         let params = json!({ "default_roles": ["staff"] });
         config.users.backends = vec![BackendConfig::new("accept_any", params)];
     };
-    let world = World::configured(platform(), Vec::new(), |_| Ok(()), anybody_on_the_staff).await;
-    let api = api_of(&world);
+    let (world, procedures) =
+        configured(platform(), Vec::new(), |_| Ok(()), anybody_on_the_staff).await;
+    let api = api_of(&world, &procedures);
     let anonymous =
         api.clone().oneshot(Request::get("/artifacts").body(Body::empty()).unwrap()).await.unwrap();
     assert_eq!(anonymous.status(), StatusCode::UNAUTHORIZED);
@@ -98,7 +103,7 @@ async fn the_routes_serve_artifacts_as_the_web_ui_knows_them() {
         .await
         .unwrap();
     let session = world.shared_session(&[], &[]).await;
-    world.kernel.attach_workspace(&alice, session.id(), docs.id, Some(Grant::Write)).await.unwrap();
+    procedures.attach_workspace(&alice, session.id(), docs.id, Some(Grant::Write)).await.unwrap();
     let (session_id, main) = (session.id(), session.channels()[0].id());
     let (_, files) = files_in(&session, main, &alice).await.unwrap();
     let at = WorkspacePath::parse("report.csv").unwrap();

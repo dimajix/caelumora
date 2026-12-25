@@ -1,0 +1,39 @@
+[package]
+name = "caelumora-procedures"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+caelumora-kernel.workspace = true
+caelumora-domain.workspace = true
+caelumora-api.workspace = true
+caelumora-store.workspace = true
+caelumora-security.workspace = true
+caelumora-entity.workspace = true
+caelumora-locks.workspace = true
+caelumora-microkernel.workspace = true
+caelumora-agents.workspace = true
+caelumora-projects.workspace = true
+caelumora-workspaces.workspace = true
+anyhow.workspace = true
+async-trait.workspace = true
+tracing.workspace = true
+tokio = { workspace = true, optional = true }
+
+[features]
+# What the tests of other crates carry the procedures out by (`testing`): a test kernel and a world
+# with them, and the kernel's test support.
+test-support = ["caelumora-kernel/test-support", "dep:tokio"]
+
+[dev-dependencies]
+caelumora-kernel = { workspace = true, features = ["test-support"] }
+caelumora-domain = { workspace = true, features = ["test-support"] }
+caelumora-locks = { workspace = true, features = ["test-support"] }
+caelumora-events = { workspace = true, features = ["test-support"] }
+serde_json.workspace = true
+tempfile.workspace = true
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
+
+[lints]
+workspace = true

@@ -17,6 +17,7 @@ use caelumora_agent_internal::testing::{
     register_scripted, tool_named, ONCE_MODEL_KIND,
 };
 use caelumora_agent_internal::tool::{Invocation, ToolError, ToolProvider};
+use caelumora_api::error::RegisteredTwice;
 use caelumora_artifacts::testing::{platform, store};
 use caelumora_artifacts_agent::component::{
     ARTIFACTS_KIND, ARTIFACT_PUBLISH_PRESENTATION, PUBLISH_ARTIFACT,
@@ -24,37 +25,47 @@ use caelumora_artifacts_agent::component::{
 use caelumora_artifacts_agent::plugin::ArtifactsAgentPlugin;
 use caelumora_artifacts_domain::artifact::ArtifactId;
 use caelumora_domain::agent::AgentId;
+use caelumora_domain::config::AppConfig;
 use caelumora_domain::digest;
 use caelumora_domain::scope::Scope;
 use caelumora_domain::security::Grant;
 use caelumora_domain::workspace::Workspace;
 use caelumora_kernel::component::testing::{built, descriptor};
+use caelumora_kernel::component::ComponentRegistry;
 use caelumora_kernel::session::SessionLoop;
 use caelumora_kernel::testing::{lines, TestKernel, World};
+use caelumora_procedures::testing as procedures_testing;
+use caelumora_procedures::Procedures;
 use caelumora_workspaces::WorkspaceSpec;
 use serde_json::{json, Value};
 use std::fs;
 use std::path::Path;
 use std::sync::Arc;
 
-/// The world with both plugins of the artifacts, and with agents.
-async fn world() -> World {
-    World::configured(
-        platform(),
-        vec![Arc::new(InternalAgents), Arc::new(ArtifactsAgentPlugin)],
-        |_| Ok(()),
-        |_| {},
-    )
-    .await
+/// The world with both plugins of the artifacts, and with agents, with the procedures across
+/// services.
+async fn world() -> (World, Arc<Procedures>) {
+    configured(|_| Ok(()), |_| {}).await
+}
+
+/// The world `world` makes, with the component kinds `register` adds, its configuration changed
+/// by `configure` (`World::configured`).
+async fn configured(
+    register: impl FnOnce(&mut ComponentRegistry) -> Result<(), RegisteredTwice> + Send + 'static,
+    configure: impl FnOnce(&mut AppConfig),
+) -> (World, Arc<Procedures>) {
+    let agent_side = vec![Arc::new(InternalAgents) as _, Arc::new(ArtifactsAgentPlugin) as _];
+    procedures_testing::configured(platform(), agent_side, register, configure).await
 }
 
 // --- The component --------------------------------------------------------
 
 /// A session of alice's and bob's with alice's agent `helper` and alice's
-/// workspace `docs` attached for writing, and the tool of a component
+/// workspace `docs` attached for writing by `procedures`, and the tool of a component
 /// configured with `params`.
 async fn with_the_tool(
     world: &World,
+    procedures: &Arc<Procedures>,
     params: Value,
 ) -> (Arc<SessionLoop>, AgentId, Workspace, Arc<dyn ToolProvider>) {
     let alice = World::as_user(world.alice);
@@ -70,7 +81,7 @@ async fn with_the_tool(
         .await
         .unwrap();
     let session = world.shared_session(&[helper], &[]).await;
-    world.kernel.attach_workspace(&alice, session.id(), docs.id, Some(Grant::Write)).await.unwrap();
+    procedures.attach_workspace(&alice, session.id(), docs.id, Some(Grant::Write)).await.unwrap();
     let tool =
         built::<dyn ToolProvider>(&world.kernel, descriptor("artifacts", ARTIFACTS_KIND, params))
             .await
@@ -80,8 +91,8 @@ async fn with_the_tool(
 
 #[tokio::test]
 async fn a_file_is_published_as_versions_of_an_artifact_kept_apart_from_the_workspace() {
-    let world = world().await;
-    let (session, helper, docs, tool) = with_the_tool(&world, json!({})).await;
+    let (world, procedures) = world().await;
+    let (session, helper, docs, tool) = with_the_tool(&world, &procedures, json!({})).await;
     let mut agent_channel = AgentChannel::default();
     let turn = agent_testing::turn(&session, helper, world.alice, &mut agent_channel);
     let dir = world.files.path().join(docs.id.to_string());
@@ -193,8 +204,8 @@ async fn a_file_is_published_as_versions_of_an_artifact_kept_apart_from_the_work
 /// saying why.
 #[tokio::test]
 async fn the_tool_is_offered_where_the_channel_uses_a_workspace() {
-    let world = world().await;
-    let (session, helper, _, tool) = with_the_tool(&world, json!({})).await;
+    let (world, procedures) = world().await;
+    let (session, helper, _, tool) = with_the_tool(&world, &procedures, json!({})).await;
     let mut agent_channel = AgentChannel::default();
     let turn = agent_testing::turn(&session, helper, world.alice, &mut agent_channel);
     assert_eq!(
@@ -221,16 +232,9 @@ async fn the_tool_is_offered_where_the_channel_uses_a_workspace() {
 /// publisher the plugin binds to the work (issue 516), not of the session.
 #[tokio::test]
 async fn the_tool_is_not_offered_without_a_storage_of_content() {
-    let world = World::configured(
-        platform(),
-        vec![Arc::new(InternalAgents), Arc::new(ArtifactsAgentPlugin)],
-        |_| Ok(()),
-        |config| {
-            config.content = Default::default();
-        },
-    )
-    .await;
-    let (session, helper, _, tool) = with_the_tool(&world, json!({})).await;
+    let (world, procedures) =
+        configured(|_| Ok(()), |config| config.content = Default::default()).await;
+    let (session, helper, _, tool) = with_the_tool(&world, &procedures, json!({})).await;
     let mut agent_channel = AgentChannel::default();
     let turn = agent_testing::turn(&session, helper, world.alice, &mut agent_channel);
     assert_eq!(
@@ -243,7 +247,7 @@ async fn the_tool_is_not_offered_without_a_storage_of_content() {
 
 #[tokio::test]
 async fn a_publication_is_approved_as_a_change_and_presented_as_one() {
-    let world = world().await;
+    let (world, _) = world().await;
     let tool = |params: Value| {
         built::<dyn ToolProvider>(&world.kernel, descriptor("artifacts", ARTIFACTS_KIND, params))
     };
@@ -277,18 +281,16 @@ async fn a_publication_is_approved_as_a_change_and_presented_as_one() {
 #[tokio::test]
 async fn an_agents_artifact_is_published_for_its_owner() {
     let call = calling(PUBLISH_ARTIFACT, json!({ "path": "notes/a.md" }));
-    let world = World::configured(
-        platform(),
-        vec![Arc::new(InternalAgents), Arc::new(ArtifactsAgentPlugin)],
-        |registry| register_scripted(registry, ONCE_MODEL_KIND, vec![call]),
-        |_| {},
-    )
-    .await;
+    let registering =
+        |registry: &mut ComponentRegistry| register_scripted(registry, ONCE_MODEL_KIND, vec![call]);
+    let (world, procedures) = configured(registering, |_| {}).await;
     let kept = |files: &Path, _: &Path| {
         fs::read_dir(files.join("content").join("artifacts"))
             .is_ok_and(|mut entries| entries.next().is_some())
     };
-    let asked = asked_for_a_call(&world, ARTIFACTS_KIND, &["notes/a.md"], kept, world.alice).await;
+    let asked =
+        asked_for_a_call(&world, &procedures, ARTIFACTS_KIND, &["notes/a.md"], kept, world.alice)
+            .await;
     asked_as_a_call_on_the_workspace(&asked);
     assert!(
         asked

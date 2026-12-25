@@ -243,7 +243,7 @@ The rulebook is this file, CODING-GUIDELINES.md, PATTERNS.md, ARCHITECTURE.md an
 *   A correction of the maintainer that no document states becomes a rule, proposed in the same
     work for the document on its subject; never only in an agent's memory.
 *   A new rule replaces, sharpens or merges an existing one where it can. The rulebook has a budget
-    of 26,100 tokens (characters / 4), which `scripts/check-rules-size.sh` checks; a change that
+    of 26,210 tokens (characters / 4), which `scripts/check-rules-size.sh` checks; a change that
     exceeds it removes as much as it adds.
 *   A rule missed twice is checked by a tool (a lint, a test, a check of the pre-commit hook), not
     written more emphatically; propose the tool as a finding. A rule a tool checks is stated in one

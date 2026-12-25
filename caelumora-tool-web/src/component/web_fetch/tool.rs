@@ -246,7 +246,7 @@ mod tests {
     /// What `tool` gives for each call of `fetch_page` with one of `calls`, each fetched, in a
     /// turn of an agent in a running session, which can keep what a tool gives.
     async fn fetched_keeping(tool: &FetchPageTool, calls: &[Value]) -> Vec<ToolOutput> {
-        fetched_in(agents_world().await, tool, calls).await
+        fetched_in(agents_world().await.0, tool, calls).await
     }
 
     /// What `tool` gives for each call of `fetch_page` with one of `calls`, each fetched, in a

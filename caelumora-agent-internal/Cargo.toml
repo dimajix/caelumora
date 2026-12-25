@@ -10,6 +10,7 @@ caelumora-api.workspace = true
 caelumora-microkernel.workspace = true
 caelumora-agent-body.workspace = true
 caelumora-kernel = { workspace = true, optional = true }
+caelumora-procedures = { workspace = true, optional = true }
 caelumora-workspaces = { workspace = true, optional = true }
 anyhow.workspace = true
 thiserror.workspace = true
@@ -29,6 +30,8 @@ tracing.workspace = true
 test-support = [
     "dep:caelumora-kernel",
     "caelumora-kernel/test-support",
+    "dep:caelumora-procedures",
+    "caelumora-procedures/test-support",
     "dep:caelumora-workspaces",
     "caelumora-domain/test-support",
     "caelumora-agent-body/test-support",
@@ -42,6 +45,7 @@ tokio = { workspace = true, features = ["full"] }
 tokio-util = { workspace = true }
 caelumora-domain = { workspace = true, features = ["test-support"] }
 caelumora-kernel = { workspace = true, features = ["test-support"] }
+caelumora-procedures = { workspace = true, features = ["test-support"] }
 caelumora-agent-body = { workspace = true, features = ["test-support"] }
 caelumora-agent-internal = { workspace = true, features = ["test-support"] }
 caelumora-functions.workspace = true

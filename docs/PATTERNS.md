@@ -38,7 +38,8 @@ Each layer uses what its row names, through what that offers.
 | **Agent side** | the kernel's API: `ActorRuntime`, `WorkRuntime`, `ComponentContext`, `Situation`, `Turn`, readers and writers | the kernel, `caelumora-security`, `caelumora-store` |
 
 Who makes a procedure (a frontend, a command, a plugin's writer, the session follower) has the
-`KernelExecutor` carry it out. Details: [ARCHITECTURE.md](ARCHITECTURE.md).
+`KernelExecutor` carry it out, or `Procedures` one across services. Details:
+[ARCHITECTURE.md](ARCHITECTURE.md).
 
 ## Documents and state
 
@@ -169,6 +170,8 @@ several, kept in step by the global events.
 A guarded structural change: it holds the objects a `Key` names against other such changes, locks
 top-down, checks what no single object does, carries the change out by the objects' building
 blocks, and records each step's undo (`CompensationLog`); within a session it is an `InSession`.
+A step several procedures take is a function of its subject's procedure module, `pub` where a
+procedure of another crate takes it (`thread::open`).
 **Not:** a procedure that starts a session to change it (but `session::procedure::Open`); a
 procedure within another; an attribute change only its own revision conflicts with (but a
 session's).

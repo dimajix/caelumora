@@ -12,11 +12,11 @@ use caelumora_domain::approval::ApprovalRule;
 use caelumora_domain::session::SessionId;
 use caelumora_domain::snapshot::Detail;
 use caelumora_domain::value::name::NameMatch;
-use caelumora_kernel::procedure::template::Create;
 use caelumora_kernel::session::procedure::participant::{LetGo, TakeIn};
 use caelumora_kernel::session::procedure::{Delete, Purge, Restore, Update};
 use caelumora_kernel::session::view::SessionView;
 use caelumora_kernel::session::SessionSpec;
+use caelumora_procedures::template::Create;
 use caelumora_rest_api::actor::ActorPath;
 use caelumora_rest_api::deleted::{DeletedResponse, ListOptions};
 use caelumora_rest_api::session::{
@@ -41,7 +41,7 @@ pub(super) async fn create_session(
     };
     let context = user.security_context();
     let creating = Create::from_template(&context, payload.template_id, spec);
-    let session_loop = state.kernel.procedures().run(creating).await?;
+    let session_loop = state.procedures.run(creating).await?;
 
     Ok(Json(listed(&state, &user, session_loop.id()).await?))
 }

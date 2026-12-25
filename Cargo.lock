@@ -479,6 +479,7 @@ dependencies = [
  "caelumora-functions",
  "caelumora-kernel",
  "caelumora-microkernel",
+ "caelumora-procedures",
  "caelumora-projects",
  "caelumora-security",
  "caelumora-store",
@@ -573,6 +574,7 @@ dependencies = [
  "caelumora-notes-agent",
  "caelumora-notes-rest",
  "caelumora-open-terminal",
+ "caelumora-procedures",
  "caelumora-projects",
  "caelumora-rest-server",
  "caelumora-secrets",
@@ -622,6 +624,7 @@ dependencies = [
  "caelumora-groups",
  "caelumora-kernel",
  "caelumora-microkernel",
+ "caelumora-procedures",
  "caelumora-projects",
  "caelumora-security",
  "caelumora-store",
@@ -648,6 +651,7 @@ dependencies = [
  "caelumora-domain",
  "caelumora-kernel",
  "caelumora-microkernel",
+ "caelumora-procedures",
  "caelumora-workspaces",
  "serde",
  "serde_json",
@@ -682,6 +686,7 @@ dependencies = [
  "caelumora-artifacts-domain",
  "caelumora-domain",
  "caelumora-kernel",
+ "caelumora-procedures",
  "caelumora-rest-api",
  "caelumora-rest-server",
  "caelumora-workspaces",
@@ -911,6 +916,7 @@ dependencies = [
  "caelumora-kernel",
  "caelumora-locks",
  "caelumora-microkernel",
+ "caelumora-procedures",
  "caelumora-projects",
  "caelumora-secrets",
  "caelumora-security",
@@ -1217,6 +1223,30 @@ dependencies = [
 ]
 
 [[package]]
+name = "caelumora-procedures"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "caelumora-agents",
+ "caelumora-api",
+ "caelumora-domain",
+ "caelumora-entity",
+ "caelumora-events",
+ "caelumora-kernel",
+ "caelumora-locks",
+ "caelumora-microkernel",
+ "caelumora-projects",
+ "caelumora-security",
+ "caelumora-store",
+ "caelumora-workspaces",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "caelumora-projects"
 version = "0.1.0"
 dependencies = [
@@ -1261,6 +1291,7 @@ dependencies = [
  "caelumora-events",
  "caelumora-groups",
  "caelumora-kernel",
+ "caelumora-procedures",
  "caelumora-projects",
  "caelumora-rest-api",
  "caelumora-secrets",
@@ -1532,6 +1563,7 @@ dependencies = [
  "caelumora-domain",
  "caelumora-kernel",
  "caelumora-microkernel",
+ "caelumora-procedures",
  "caelumora-workspaces",
  "futures",
  "serde",
@@ -1642,6 +1674,7 @@ dependencies = [
  "caelumora-domain",
  "caelumora-kernel",
  "caelumora-microkernel",
+ "caelumora-procedures",
  "caelumora-security",
  "caelumora-store",
  "caelumora-workspaces",
@@ -1690,6 +1723,7 @@ dependencies = [
  "caelumora-notes",
  "caelumora-notes-agent",
  "caelumora-open-terminal",
+ "caelumora-procedures",
  "caelumora-projects",
  "caelumora-secrets",
  "caelumora-security",

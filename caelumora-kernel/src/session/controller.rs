@@ -395,9 +395,12 @@ pub(super) fn check_restricting(rules: &[ApprovalRule]) -> StoreResult<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::testing::World;
     use caelumora_domain::actor::ActorId;
     use caelumora_domain::event::EventPublisher;
     use caelumora_domain::group::Group;
+    use caelumora_domain::lock::Key;
+    use caelumora_domain::project::ProjectId;
     use caelumora_domain::session::testing::bare_session;
     use caelumora_domain::user::UserId;
     use caelumora_domain::value::ValueError;
@@ -405,6 +408,8 @@ mod tests {
     use caelumora_entity::testing::Announced;
     use caelumora_groups::testing::FailingGroups;
     use caelumora_groups::GroupManager;
+    use caelumora_locks::testing::TestLocks;
+    use caelumora_locks::Uncovered;
     use caelumora_security::Policies;
     use caelumora_store::EntityStore;
     use caelumora_store::{EntityStores, Persistence};
@@ -649,5 +654,27 @@ mod tests {
         assert!(refused.is_err(), "the group not written, nor is the rollback");
         let stored = stores.sessions.get(&system, session.id).await.unwrap();
         assert!(stored.takes_part(carol) && group.has_member(carol), "carol stays, in both");
+    }
+
+    /// A session is put into a project by the proof of its lock alone: one of another session is
+    /// refused, and the session stays where it lies.
+    #[tokio::test]
+    async fn a_session_is_put_into_a_project_by_the_proof_of_its_lock_alone() {
+        let world = World::new().await;
+        let alice = World::as_user(world.alice);
+        let session = world.shared_session(&[], &[]).await;
+        let lying_in = session.session().project;
+        let other = Key::Session(SessionId::new());
+        let held = TestLocks::default();
+        let locks = held.holding(other);
+
+        let locked = locks.locked(other).expect("held");
+        let refused = session.controller().set_project(&locked, &alice, ProjectId::new()).await;
+        let uncovered = match &refused {
+            Err(SessionError::Failed(cause)) => cause.downcast_ref::<Uncovered>().is_some(),
+            _ => false,
+        };
+        assert!(uncovered, "refused, uncovered: {refused:?}");
+        assert_eq!(session.session().project, lying_in, "lies where it lay");
     }
 }

@@ -110,15 +110,14 @@ use tokio::time;
 /// of the user; its owner gets no say over that agent.
 #[tokio::test]
 async fn a_shared_personality_makes_an_agent_of_whoever_uses_it() {
-    let world = agent_testing::world().await;
+    let (world, procedures) = agent_testing::world().await;
     let shared = world.personality("shared", Some(world.bob), &[world.alice]).await;
     let global = world.personality("global", None, &[]).await;
     for personality in [&shared, &global] {
         let template = world
             .template(Some(world.alice), &[], personality.name.name.as_str(), personality)
             .await;
-        let session = world
-            .kernel
+        let session = procedures
             .create_session_from_template(
                 &World::as_user(world.alice),
                 template,
@@ -169,7 +168,7 @@ async fn a_shared_personality_makes_an_agent_of_whoever_uses_it() {
 /// withdrawn - is not run: its session opens without it.
 #[tokio::test]
 async fn an_agent_whose_personality_was_withdrawn_is_left_out_of_its_channel() {
-    let world = agent_testing::world().await;
+    let (world, _) = agent_testing::world().await;
     let shared = world.personality("shared", Some(world.bob), &[world.alice]).await;
     let helper = world.agent("helper", world.alice, &shared).await;
     let session = world.shared_session(&[helper], &[]).await;
@@ -214,7 +213,7 @@ async fn an_agent_whose_personality_was_withdrawn_is_left_out_of_its_channel() {
 /// opens without it.
 #[tokio::test]
 async fn an_agent_whose_personality_is_gone_is_left_out_of_its_channel() {
-    let world = agent_testing::world().await;
+    let (world, _) = agent_testing::world().await;
     let bobs = world.personality("bobs", Some(world.bob), &[world.alice]).await;
     let helper = world.agent("helper", world.alice, &bobs).await;
     let session = world.shared_session(&[helper], &[]).await;
@@ -765,7 +764,7 @@ impl Tool for Keeping {
 /// the personality.
 #[tokio::test]
 async fn an_agents_introduction_reaches_whoever_sees_it_but_not_its_personality() {
-    let world = agent_testing::world().await;
+    let (world, _) = agent_testing::world().await;
     let hers = world.personality("hers", Some(world.alice), &[]).await;
     let helper = world.agent("helper", world.alice, &hers).await;
     let session = world.shared_session(&[helper], &[]).await;
@@ -811,7 +810,7 @@ async fn an_agents_introduction_reaches_whoever_sees_it_but_not_its_personality(
 /// with a withdrawn personality (P3).
 #[tokio::test]
 async fn the_components_a_personality_includes_are_read_in_its_agents_name() {
-    let world = agent_testing::world().await;
+    let (world, _) = agent_testing::world().await;
     let mut tools = ComponentBundle {
         components: make_components(&[("sleep", "sleep")]),
         security_attributes: attributes(Some(world.bob), &[world.alice]),
@@ -888,22 +887,20 @@ async fn the_components_a_personality_includes_are_read_in_its_agents_name() {
 /// shared with, everybody for the system's - and by nobody else.
 #[tokio::test]
 async fn a_template_is_used_only_by_who_may_read_it() {
-    let world = agent_testing::world().await;
+    let (world, procedures) = agent_testing::world().await;
     let global = world.personality("global", None, &[]).await;
     let bobs = world.template(Some(world.bob), &[], "private", &global).await;
     let shared = world.template(Some(world.bob), &[world.alice], "shared", &global).await;
     let systems = world.template(None, &[], "public", &global).await;
     let alice = World::as_user(world.alice);
 
-    let refused = world
-        .kernel
+    let refused = procedures
         .create_session_from_template(&alice, bobs, SessionSpec::default())
         .await
         .expect_err("not hers");
     assert!(not_found(&refused), "{refused:#}");
     for usable in [shared, systems] {
-        let session = world
-            .kernel
+        let session = procedures
             .create_session_from_template(&alice, usable, SessionSpec::default())
             .await
             .expect("hers to use");
@@ -924,7 +921,7 @@ async fn a_template_is_used_only_by_who_may_read_it() {
 /// nothing of it, and an invitation is used up as it is taken.
 #[tokio::test]
 async fn joining_needs_an_entry_that_lets_one_join() {
-    let world = agent_testing::world().await;
+    let (world, procedures) = agent_testing::world().await;
     let shared = world.personality("shared", None, &[]).await;
     let template_id = world.template(Some(world.alice), &[], "helper", &shared).await;
     let mut template = world
@@ -946,8 +943,7 @@ async fn joining_needs_an_entry_that_lets_one_join() {
         .await
         .unwrap();
     let alice = World::as_user(world.alice);
-    let session = world
-        .kernel
+    let session = procedures
         .create_session_from_template(&alice, template_id, SessionSpec::default())
         .await
         .unwrap();
@@ -1002,7 +998,7 @@ async fn joining_needs_an_entry_that_lets_one_join() {
 /// 243).
 #[tokio::test]
 async fn cancelling_one_actor_is_for_whoever_may_cancel_the_channel() {
-    let world = agent_testing::world().await;
+    let (world, _) = agent_testing::world().await;
     let global = world.personality("global", None, &[]).await;
     let helper = world.agent("helper", world.alice, &global).await;
     let session = world.shared_session(&[helper], &[]).await;
@@ -1046,7 +1042,7 @@ async fn cancelling_one_actor_is_for_whoever_may_cancel_the_channel() {
 /// is looked at.
 #[tokio::test]
 async fn interrupting_one_tool_call_is_for_whoever_may_cancel_the_channel() {
-    let world = agent_testing::world().await;
+    let (world, _) = agent_testing::world().await;
     let global = world.personality("global", None, &[]).await;
     let helper = world.agent("helper", world.alice, &global).await;
     let session = world.shared_session(&[helper], &[]).await;
@@ -1256,7 +1252,7 @@ async fn nudging_an_agent_is_for_whoever_takes_part_and_it_responds_on_their_wor
 /// the channel with it.
 #[tokio::test]
 async fn what_an_agent_saw_is_its_owners_alone() {
-    let world = agent_testing::world().await;
+    let (world, _) = agent_testing::world().await;
     let global = world.personality("global", None, &[]).await;
     let helper = world.agent("helper", world.alice, &global).await;
     let session = world.shared_session(&[helper], &[]).await;
@@ -1293,7 +1289,7 @@ async fn what_an_agent_saw_is_its_owners_alone() {
 /// whoever is no participant.
 #[tokio::test]
 async fn which_tools_an_agent_has_is_read_by_the_participants_of_its_channel() {
-    let world = agent_testing::world().await;
+    let (world, _) = agent_testing::world().await;
     let global = world.personality("global", None, &[]).await;
     let helper = world.agent("helper", world.alice, &global).await;
     let session = world.shared_session(&[helper], &[]).await;
@@ -1336,7 +1332,7 @@ async fn which_tools_an_agent_has_is_read_by_the_participants_of_its_channel() {
 /// owner alone. Not by bob, who takes part in the channel and sees its tools.
 #[tokio::test]
 async fn which_components_an_agent_was_built_from_is_read_by_its_owner_alone() {
-    let world = agent_testing::world().await;
+    let (world, _) = agent_testing::world().await;
     let mut tools = ComponentBundle {
         components: make_components(&[("sleep", "sleep")]),
         security_attributes: attributes(Some(world.bob), &[world.alice]),
@@ -2938,7 +2934,7 @@ async fn what_a_tool_kept_is_found_by_its_agent_alone_until_its_channel_recorded
     use caelumora_domain::message::MessageId;
     use caelumora_domain::tool::ToolContent;
     use caelumora_kernel::testing::participant_runtime_in;
-    let world = agent_testing::world().await;
+    let (world, _) = agent_testing::world().await;
     let personality = world.personality("plain", None, &[]).await;
     let helper = world.agent("helper", world.alice, &personality).await;
     let other = world.agent("other", world.alice, &personality).await;
@@ -3036,7 +3032,7 @@ async fn an_attachment_is_copied_as_its_channel_holds_it_and_nothing_else() {
     use caelumora_agent_body::testing::agent_runtime;
     use caelumora_api::error::AttachmentError;
     use caelumora_kernel::testing::participant_runtime_in;
-    let world = agent_testing::world().await;
+    let (world, _) = agent_testing::world().await;
     let personality = world.personality("plain", None, &[]).await;
     let helper = world.agent("helper", world.alice, &personality).await;
     let session = world.shared_session(&[helper], &[]).await;
@@ -3091,7 +3087,7 @@ async fn an_agent_is_given_along_only_what_lies_in_its_channel() {
     use caelumora_kernel::testing::participant_runtime_in;
     use std::slice;
     const PNG: &[u8] = b"\x89PNG\r\n\x1a\nthe rest";
-    let world = agent_testing::world().await;
+    let (world, _) = agent_testing::world().await;
     let personality = world.personality("plain", None, &[]).await;
     let helper = world.agent("helper", world.alice, &personality).await;
     let other = world.agent("other", world.alice, &personality).await;
@@ -3475,14 +3471,14 @@ async fn a_turn_that_waits_until_its_initiator_asks_hears_nothing_of_another_who
 /// and nothing more - neither changing the channel nor reading it.
 #[tokio::test]
 async fn making_a_session_needs_the_template_the_personalities_and_creating_what_is_made() {
-    let world = agent_testing::world().await;
+    let (world, procedures) = agent_testing::world().await;
     let shared = world.personality("shared", Some(world.bob), &[world.alice]).await;
     let bobs = world.personality("bobs", Some(world.bob), &[]).await;
     let template = world.template(None, &[], "helper", &shared).await;
     let (alice, carol) = (World::as_user(world.alice), World::as_user(world.carol));
 
     let (made, asked) = world
-        .asked(world.kernel.create_session_from_template(&alice, template, SessionSpec::default()))
+        .asked(procedures.create_session_from_template(&alice, template, SessionSpec::default()))
         .await;
     let session = made.expect("alice makes it");
     assert_eq!(asked.lines(), lines(&[
@@ -3519,7 +3515,7 @@ async fn making_a_session_needs_the_template_the_personalities_and_creating_what
     // Again: the agent is found, not made - its personality is found by
     // its name, and read otherwise only in the agent's name, to run.
     let (again, asked) = world
-        .asked(world.kernel.create_session_from_template(&alice, template, SessionSpec::default()))
+        .asked(procedures.create_session_from_template(&alice, template, SessionSpec::default()))
         .await;
     let asked = asked.lines();
     assert!(again.is_ok());
@@ -3532,7 +3528,7 @@ async fn making_a_session_needs_the_template_the_personalities_and_creating_what
 
     let private = world.template(Some(world.bob), &[], "private", &shared).await;
     let (refused, asked) = world
-        .asked(world.kernel.create_session_from_template(&carol, private, SessionSpec::default()))
+        .asked(procedures.create_session_from_template(&carol, private, SessionSpec::default()))
         .await;
     assert!(not_found(&refused.unwrap_err()));
     assert_eq!(
@@ -3554,7 +3550,7 @@ async fn making_a_session_needs_the_template_the_personalities_and_creating_what
     };
     let before = sessions().await;
     let (refused, asked) = world
-        .asked(world.kernel.create_session_from_template(&alice, unusable, SessionSpec::default()))
+        .asked(procedures.create_session_from_template(&alice, unusable, SessionSpec::default()))
         .await;
     assert!(not_found(&refused.unwrap_err()));
     assert_eq!(asked.lines(), lines(&[
@@ -3572,7 +3568,7 @@ async fn making_a_session_needs_the_template_the_personalities_and_creating_what
 /// project its maker does not read, or in another session's own, it is not made.
 #[tokio::test]
 async fn a_session_is_made_in_a_project_as_it_is_put_into_one() {
-    let world = agent_testing::world().await;
+    let (world, procedures) = agent_testing::world().await;
     let plain = world.personality("plain", Some(world.alice), &[]).await;
     let template = world.template(Some(world.alice), &[], "helper", &plain).await;
     let (alice, carol) = (World::as_user(world.alice), World::as_user(world.carol));
@@ -3591,7 +3587,7 @@ async fn a_session_is_made_in_a_project_as_it_is_put_into_one() {
     let lying_in = |project| SessionSpec { project: Some(project), ..SessionSpec::default() };
 
     let (made, asked) = world
-        .asked(world.kernel.create_session_from_template(&alice, template, lying_in(project.id)))
+        .asked(procedures.create_session_from_template(&alice, template, lying_in(project.id)))
         .await;
     let asked = asked.lines();
     let session = made.expect("hers to make it there");
@@ -3615,14 +3611,12 @@ async fn a_session_is_made_in_a_project_as_it_is_put_into_one() {
     };
     let other = world.shared_session(&[], &[]).await;
     let before = sessions().await;
-    let refused = world
-        .kernel
+    let refused = procedures
         .create_session_from_template(&alice, template, lying_in(carols.id))
         .await
         .expect_err("alice does not read carol's");
     assert!(not_found(&refused), "{refused}");
-    let refused = world
-        .kernel
+    let refused = procedures
         .create_session_from_template(&alice, template, lying_in(other.session().project))
         .await
         .expect_err("another session's own");
@@ -3641,7 +3635,7 @@ async fn a_session_is_made_in_a_project_as_it_is_put_into_one() {
 /// may read (`GetPersonality`).
 #[tokio::test]
 async fn an_agent_is_seen_by_who_may_read_it_with_the_channels_they_may_read() {
-    let world = agent_testing::world().await;
+    let (world, _) = agent_testing::world().await;
     let personality = world.personality("shared", Some(world.bob), &[world.alice]).await;
     world.personality("bobs", Some(world.bob), &[]).await;
     let helper = world.agent("helper", world.alice, &personality).await;
@@ -3711,7 +3705,7 @@ async fn an_agent_is_seen_by_who_may_read_it_with_the_channels_they_may_read() {
 /// owner's alone.
 #[tokio::test]
 async fn adding_an_agent_needs_owning_the_channel_and_the_agent_its_personality() {
-    let world = agent_testing::world().await;
+    let (world, _) = agent_testing::world().await;
     let shared = world.personality("shared", Some(world.bob), &[world.alice]).await;
     let helper = world.agent("helper", world.alice, &shared).await;
     let other = world.agent("other", world.alice, &shared).await;
@@ -3761,7 +3755,7 @@ async fn adding_an_agent_needs_owning_the_channel_and_the_agent_its_personality(
 /// alone; nothing is asked of the agent.
 #[tokio::test]
 async fn removing_an_agent_needs_owning_the_channel() {
-    let world = agent_testing::world().await;
+    let (world, _) = agent_testing::world().await;
     let global = world.personality("global", None, &[]).await;
     let helper = world.agent("helper", world.alice, &global).await;
     let session = world.shared_session(&[helper], &[]).await;
@@ -3823,16 +3817,14 @@ async fn template_with_workspace(
 /// goes with it: deleted, restored and purged with it, its files too.
 #[tokio::test]
 async fn a_workspace_of_a_session_s_scope_is_made_with_it_and_goes_with_it() {
-    let world = agent_testing::world().await;
+    let (world, procedures) = agent_testing::world().await;
     let alice = World::as_user(world.alice);
     let template = template_with_workspace(&world, ScopeTemplate::SessionScope, "main").await;
-    let first = world
-        .kernel
+    let first = procedures
         .create_session_from_template(&alice, template, SessionSpec::default())
         .await
         .expect("a session with its workspace");
-    let second = world
-        .kernel
+    let second = procedures
         .create_session_from_template(&alice, template, SessionSpec::default())
         .await
         .unwrap();
@@ -3854,7 +3846,7 @@ async fn a_workspace_of_a_session_s_scope_is_made_with_it_and_goes_with_it() {
         workspace(&world, mine).await.files(&alice).await.is_ok(),
         "used directly, wherever who may use it acts (issue 23)"
     );
-    let refused = world.kernel.attach_workspace(&alice, second.id(), mine, None).await.unwrap_err();
+    let refused = procedures.attach_workspace(&alice, second.id(), mine, None).await.unwrap_err();
     assert!(
         matches!(
             refused.downcast_ref::<SessionError>(),
@@ -3886,30 +3878,26 @@ async fn a_workspace_of_a_session_s_scope_is_made_with_it_and_goes_with_it() {
 /// nor replaced.
 #[tokio::test]
 async fn a_workspace_of_the_user_s_scope_is_found_by_every_session_of_theirs() {
-    let world = agent_testing::world().await;
+    let (world, procedures) = agent_testing::world().await;
     let alice = World::as_user(world.alice);
     let template = template_with_workspace(&world, ScopeTemplate::UserScope, "main").await;
-    let first = world
-        .kernel
+    let first = procedures
         .create_session_from_template(&alice, template, SessionSpec::default())
         .await
         .unwrap();
-    let second = world
-        .kernel
+    let second = procedures
         .create_session_from_template(&alice, template, SessionSpec::default())
         .await
         .unwrap();
     assert_eq!(first.session().workspace, second.session().workspace, "the same one");
-    let bobs = world
-        .kernel
+    let bobs = procedures
         .create_session_from_template(&World::as_user(world.bob), template, SessionSpec::default())
         .await
         .unwrap();
     assert_ne!(bobs.session().workspace, first.session().workspace, "bob's own");
 
     let elsewhere = template_with_workspace(&world, ScopeTemplate::UserScope, "other").await;
-    let refused = world
-        .kernel
+    let refused = procedures
         .create_session_from_template(&alice, elsewhere, SessionSpec::default())
         .await
         .unwrap_err();
@@ -3936,7 +3924,7 @@ async fn a_workspace_of_the_user_s_scope_is_found_by_every_session_of_theirs() {
 #[tokio::test]
 #[expect(clippy::too_many_lines, reason = "to be split, longer since rustfmt (issue 490)")]
 async fn a_workspace_chosen_as_a_session_is_made_takes_the_place_of_its_template_s() {
-    let world = agent_testing::world().await;
+    let (world, procedures) = agent_testing::world().await;
     let workspaces = world.kernel.workspace_manager();
     let (alice, bob) = (World::as_user(world.alice), World::as_user(world.bob));
     let internal = Classification::general(Confidentiality::Internal);
@@ -3955,15 +3943,14 @@ async fn a_workspace_chosen_as_a_session_is_made_takes_the_place_of_its_template
     let views = || world.kernel.views(Viewer::new(alice.clone()));
     let choosing = |workspace| SessionSpec { workspace: Some(workspace), ..SessionSpec::default() };
 
-    let without = world
-        .kernel
+    let without = procedures
         .create_session_from_template(&alice, template, choosing(WorkspaceChoice::None))
         .await
         .expect("without one");
     assert_eq!(without.session().workspace, None);
 
     let (attached, asked) = world
-        .asked(world.kernel.create_session_from_template(
+        .asked(procedures.create_session_from_template(
             &alice,
             template,
             choosing(WorkspaceChoice::Existing { id: hers.id, share: None }),
@@ -3990,7 +3977,7 @@ async fn a_workspace_chosen_as_a_session_is_made_takes_the_place_of_its_template
     );
 
     let (refused, asked) = world
-        .asked(world.kernel.create_session_from_template(
+        .asked(procedures.create_session_from_template(
             &alice,
             template,
             choosing(WorkspaceChoice::Existing { id: his.id, share: None }),
@@ -4007,8 +3994,7 @@ async fn a_workspace_chosen_as_a_session_is_made_takes_the_place_of_its_template
         "refused before anything is made"
     );
 
-    let made = world
-        .kernel
+    let made = procedures
         .create_session_from_template(
             &alice,
             template,
@@ -4034,8 +4020,7 @@ async fn a_workspace_chosen_as_a_session_is_made_takes_the_place_of_its_template
         ("Report", &Scope::SessionScope { session_id: made.id() }, "main")
     );
     assert_eq!(own.owner(), Some(world.alice));
-    let refused = world
-        .kernel
+    let refused = procedures
         .create_session_from_template(
             &alice,
             template,
@@ -4053,8 +4038,7 @@ async fn a_workspace_chosen_as_a_session_is_made_takes_the_place_of_its_template
 
     let sessions = views().sessions().await.unwrap().len();
     let confidential = Classification::general(Confidentiality::Confidential);
-    let refused = world
-        .kernel
+    let refused = procedures
         .create_session_from_template(
             &alice,
             template,

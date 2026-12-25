@@ -3,6 +3,7 @@
 use crate::auth::Auth;
 use caelumora_domain::confidentiality::Compartments;
 use caelumora_kernel::kernel::Kernel;
+use caelumora_procedures::Procedures;
 use std::sync::Arc;
 use tokio_util::sync::CancellationToken;
 
@@ -11,6 +12,9 @@ use tokio_util::sync::CancellationToken;
 pub struct AppState {
     pub auth: Arc<Auth>,
     pub kernel: Arc<Kernel>,
+    /// The procedures across services: creating a session from a template, moving it, attaching
+    /// a workspace to it.
+    pub procedures: Arc<Procedures>,
     /// The configured compartments (issue 133), which a client offers for
     /// classifying a channel.
     pub compartments: Arc<Compartments>,

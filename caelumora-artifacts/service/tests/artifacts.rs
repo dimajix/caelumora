@@ -44,6 +44,8 @@ use caelumora_kernel::session::view::Viewer;
 use caelumora_kernel::session::{ChannelSpec, SessionError, SessionLoop};
 use caelumora_kernel::testing::{permissions, quiet, TestKernel, World};
 use caelumora_kernel::workspace::testing::files_in;
+use caelumora_procedures::testing::configured;
+use caelumora_procedures::Procedures;
 use caelumora_projects::ProjectSpec;
 use caelumora_security::{Policies, SecurityContext};
 use caelumora_store::testing::ContendedStore;
@@ -59,9 +61,10 @@ use std::time::Duration;
 use tempfile::TempDir;
 use tokio::time;
 
-/// The world with artifacts, without the plugin of their agent side.
-async fn world() -> World {
-    World::configured(platform(), Vec::new(), |_| Ok(()), |_| {}).await
+/// The world with artifacts, without the plugin of their agent side, with the procedures across
+/// services.
+async fn world() -> (World, Arc<Procedures>) {
+    configured(platform(), Vec::new(), |_| Ok(()), |_| {}).await
 }
 
 /// Gives artifact `id` the access list `acl` on behalf of `ctx`, through its controller, handed on
@@ -170,7 +173,7 @@ async fn a_storage_of_content_takes_nothing_above_its_destination() {
 /// `plugins.artifacts.keep_in`.
 #[tokio::test]
 async fn new_artifacts_go_to_the_storage_the_section_names_or_the_one_there_is() {
-    let world = world().await;
+    let (world, _) = world().await;
     assert!(manager(&world).is_configured(), "kept, the one there is");
 
     fn built(names: &[&str], section: Value) -> Result<Arc<Kernel>, String> {
@@ -220,7 +223,7 @@ async fn new_artifacts_go_to_the_storage_the_section_names_or_the_one_there_is()
 /// stays found through it, not among theirs.
 #[tokio::test]
 async fn an_artifact_shared_with_a_team_is_among_its_members_artifacts() {
-    let world = world().await;
+    let (world, procedures) = world().await;
     let alice = World::as_user(world.alice);
     let bob = World::as_user(world.bob);
     let carol = World::as_user(world.carol);
@@ -235,7 +238,7 @@ async fn an_artifact_shared_with_a_team_is_among_its_members_artifacts() {
         .await
         .unwrap();
     let session = world.shared_session(&[], &[]).await;
-    world.kernel.attach_workspace(&alice, session.id(), docs.id, Some(Grant::Write)).await.unwrap();
+    procedures.attach_workspace(&alice, session.id(), docs.id, Some(Grant::Write)).await.unwrap();
     let (session_id, main) = (session.id(), session.channels()[0].id());
     let (_, files) = files_in(&session, main, &alice).await.expect("hers to use");
     let at = WorkspacePath::parse("report.md").unwrap();
@@ -340,7 +343,7 @@ async fn read_version(world: &World, ctx: &SecurityContext, id: ArtifactId, numb
 #[expect(clippy::too_many_lines, reason = "to be split, longer since rustfmt (issue 490)")]
 async fn an_artifact_is_published_in_a_channel_for_its_publisher_and_read_by_who_reads_the_channel()
 {
-    let world = world().await;
+    let (world, procedures) = world().await;
     let (alice, bob) = (World::as_user(world.alice), World::as_user(world.bob));
     let docs = world
         .kernel
@@ -352,7 +355,7 @@ async fn an_artifact_is_published_in_a_channel_for_its_publisher_and_read_by_who
         .await
         .unwrap();
     let session = world.shared_session(&[], &[]).await;
-    world.kernel.attach_workspace(&alice, session.id(), docs.id, Some(Grant::Write)).await.unwrap();
+    procedures.attach_workspace(&alice, session.id(), docs.id, Some(Grant::Write)).await.unwrap();
     let (session_id, main) = (session.id(), session.channels()[0].id());
     let in_main = |ctx: &SecurityContext| {
         let views = world.kernel.views(Viewer::new(ctx.clone()));
@@ -494,11 +497,14 @@ async fn an_artifact_is_published_in_a_channel_for_its_publisher_and_read_by_who
     }
 }
 
-/// A session of alice's with her workspace attached for writing and a file
+/// A session of alice's with her workspace attached for writing by `procedures` and a file
 /// in it, and an artifact published from it in its channel "main" by each
 /// of alice and bob - each his publisher's (issue 271), in the session's
 /// scope.
-async fn session_with_artifacts(world: &World) -> (Arc<SessionLoop>, Artifact, Artifact) {
+async fn session_with_artifacts(
+    world: &World,
+    procedures: &Arc<Procedures>,
+) -> (Arc<SessionLoop>, Artifact, Artifact) {
     let (alice, bob) = (World::as_user(world.alice), World::as_user(world.bob));
     let docs = world
         .kernel
@@ -510,7 +516,7 @@ async fn session_with_artifacts(world: &World) -> (Arc<SessionLoop>, Artifact, A
         .await
         .unwrap();
     let session = world.shared_session(&[], &[]).await;
-    world.kernel.attach_workspace(&alice, session.id(), docs.id, Some(Grant::Write)).await.unwrap();
+    procedures.attach_workspace(&alice, session.id(), docs.id, Some(Grant::Write)).await.unwrap();
     let (session_id, main) = (session.id(), session.channels()[0].id());
     let (_, files) = files_in(&session, main, &alice).await.unwrap();
     let at = WorkspacePath::parse("out/report.csv").unwrap();
@@ -528,9 +534,9 @@ async fn session_with_artifacts(world: &World) -> (Arc<SessionLoop>, Artifact, A
 /// telling her what is left - until he deletes his.
 #[tokio::test]
 async fn an_artifact_goes_with_its_session_only_as_far_as_whoever_deletes_it_may() {
-    let world = world().await;
+    let (world, procedures) = world().await;
     let (alice, bob) = (World::as_user(world.alice), World::as_user(world.bob));
-    let (session, hers, his) = session_with_artifacts(&world).await;
+    let (session, hers, his) = session_with_artifacts(&world, &procedures).await;
     let session_id = session.id();
     // Read by her by name, not only by the groups of the session's participants, which go with
     // its mark before what lies in its scope is gone through (issue 639).
@@ -603,9 +609,9 @@ async fn an_artifact_goes_with_its_session_only_as_far_as_whoever_deletes_it_may
 /// restore.
 #[tokio::test]
 async fn an_artifact_comes_back_with_its_session_as_far_as_whoever_restores_it_may() {
-    let world = world().await;
+    let (world, procedures) = world().await;
     let (alice, bob) = (World::as_user(world.alice), World::as_user(world.bob));
-    let (session, hers, his) = session_with_artifacts(&world).await;
+    let (session, hers, his) = session_with_artifacts(&world, &procedures).await;
     let session_id = session.id();
     assert!(world
         .kernel
@@ -635,7 +641,7 @@ async fn an_artifact_comes_back_with_its_session_as_far_as_whoever_restores_it_m
 /// and restored with the session, are announced as a team is.
 #[tokio::test]
 async fn what_goes_and_comes_back_with_a_session_is_announced_to_whoever_reads_it() {
-    let world = world().await;
+    let (world, procedures) = world().await;
     let alice = World::as_user(world.alice);
     let docs = world
         .kernel
@@ -647,7 +653,7 @@ async fn what_goes_and_comes_back_with_a_session_is_announced_to_whoever_reads_i
         .await
         .unwrap();
     let session = world.shared_session(&[], &[]).await;
-    world.kernel.attach_workspace(&alice, session.id(), docs.id, Some(Grant::Write)).await.unwrap();
+    procedures.attach_workspace(&alice, session.id(), docs.id, Some(Grant::Write)).await.unwrap();
     let (session_id, main) = (session.id(), session.channels()[0].id());
     let (_, files) = files_in(&session, main, &alice).await.unwrap();
     let at = WorkspacePath::parse("out/report.csv").unwrap();
@@ -698,7 +704,7 @@ async fn what_goes_and_comes_back_with_a_session_is_announced_to_whoever_reads_i
 #[tokio::test]
 #[expect(clippy::too_many_lines, reason = "to be split, longer since rustfmt (issue 490)")]
 async fn drafts_of_an_artifact_stay_with_the_channel_they_were_published_in() {
-    let world = world().await;
+    let (world, procedures) = world().await;
     let (alice, bob) = (World::as_user(world.alice), World::as_user(world.bob));
     let docs = world
         .kernel
@@ -710,7 +716,7 @@ async fn drafts_of_an_artifact_stay_with_the_channel_they_were_published_in() {
         .await
         .unwrap();
     let session = world.shared_session(&[], &[]).await;
-    world.kernel.attach_workspace(&alice, session.id(), docs.id, Some(Grant::Write)).await.unwrap();
+    procedures.attach_workspace(&alice, session.id(), docs.id, Some(Grant::Write)).await.unwrap();
     let drafts = session
         .create_channel(&alice, ChannelSpec { components: quiet(), ..ChannelSpec::new("drafts") })
         .await
@@ -846,7 +852,7 @@ async fn drafts_of_an_artifact_stay_with_the_channel_they_were_published_in() {
 /// read it still.
 #[tokio::test]
 async fn an_artifact_of_a_lifted_project_drops_its_channel_once_the_session_is_purged() {
-    let world = world().await;
+    let (world, procedures) = world().await;
     let alice = World::as_user(world.alice);
     let docs = world
         .kernel
@@ -858,7 +864,7 @@ async fn an_artifact_of_a_lifted_project_drops_its_channel_once_the_session_is_p
         .await
         .unwrap();
     let session = world.shared_session(&[], &[]).await;
-    world.kernel.attach_workspace(&alice, session.id(), docs.id, Some(Grant::Write)).await.unwrap();
+    procedures.attach_workspace(&alice, session.id(), docs.id, Some(Grant::Write)).await.unwrap();
     let session_id = session.id();
     let main = session.channels()[0].id();
     let (_, files) = files_in(&session, main, &alice).await.expect("hers to use");
@@ -903,7 +909,7 @@ async fn an_artifact_of_a_lifted_project_drops_its_channel_once_the_session_is_p
 /// took part in the channel reads the version published there.
 #[tokio::test]
 async fn an_artifact_of_a_shared_project_outlives_the_session_it_was_published_in() {
-    let world = world().await;
+    let (world, procedures) = world().await;
     let (alice, carol) = (World::as_user(world.alice), World::as_user(world.carol));
     let project = world
         .kernel
@@ -930,8 +936,8 @@ async fn an_artifact_of_a_shared_project_outlives_the_session_it_was_published_i
         .await
         .unwrap();
     let session = world.shared_session(&[], &[]).await;
-    world.kernel.attach_workspace(&alice, session.id(), docs.id, Some(Grant::Write)).await.unwrap();
-    world.kernel.move_session(&alice, session.id(), Some(project.id)).await.unwrap();
+    procedures.attach_workspace(&alice, session.id(), docs.id, Some(Grant::Write)).await.unwrap();
+    procedures.move_session(&alice, session.id(), Some(project.id)).await.unwrap();
     let (session_id, main) = (session.id(), session.channels()[0].id());
     let (_, files) = files_in(&session, main, &alice).await.unwrap();
     let at = WorkspacePath::parse("report.md").unwrap();
@@ -978,7 +984,7 @@ async fn an_artifact_of_a_shared_project_outlives_the_session_it_was_published_i
 /// and under a name in a project's scope alone, which the caller vouches for.
 #[tokio::test]
 async fn publishing_into_a_project_needs_reading_it() {
-    let world = world().await;
+    let (world, _) = world().await;
     let alice = World::as_user(world.alice);
     let carols = world
         .kernel
@@ -1032,7 +1038,7 @@ async fn publishing_into_a_project_needs_reading_it() {
 /// that.
 #[tokio::test]
 async fn an_artifact_is_written_by_its_controller_for_whom_reaches_it() {
-    let world = world().await;
+    let (world, _) = world().await;
     let (alice, carol) = (World::as_user(world.alice), World::as_user(world.carol));
     let hers = world
         .kernel
@@ -1095,7 +1101,7 @@ async fn an_artifact_is_written_by_its_controller_for_whom_reaches_it() {
 /// its own and its versions'.
 #[tokio::test]
 async fn a_change_drops_a_gone_group_from_the_versions_too() {
-    let world = world().await;
+    let (world, _) = world().await;
     let alice = World::as_user(world.alice);
     let hers = world
         .kernel

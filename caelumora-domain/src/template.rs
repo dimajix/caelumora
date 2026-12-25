@@ -1,7 +1,7 @@
 //! Session templates: what a session is made of - its participants and channels - before there is
 //! one. The domain builds a session from a template and the participants it names; finding or
-//! creating those participants in the store is the kernel's
-//! (`procedure::template::Create`), so nothing here touches a store.
+//! creating those participants in the store is a procedure's
+//! (`caelumora_procedures::template::Create`), so nothing here touches a store.
 
 use crate::actor::ActorId;
 use crate::approval::{ApprovalRule, ApprovalStrategy, Approver};
@@ -417,8 +417,8 @@ pub enum ParticipantTemplate {
     Agent { name: Name, scope: ScopeTemplate, personality: ScopedName },
 }
 
-/// What a participant of a template is for one session: the kernel finds or makes what it names
-/// (`procedure::template::Create`).
+/// What a participant of a template is for one session: a procedure finds or makes what it names
+/// (`caelumora_procedures::template::Create`).
 #[derive(Debug, Clone)]
 pub enum ParticipantRequest {
     /// This user, who must exist.
