@@ -70,6 +70,17 @@ impl SessionLoop {
         self.session().channels.iter().filter_map(|c| self.listed_channel(*c)).collect()
     }
 
+    /// Whether every channel the session lists runs.
+    ///
+    /// # Errors
+    /// `SessionError::ChannelUnavailable` for the first that does not.
+    pub fn require_channels_running(&self) -> Result<()> {
+        for (channel, run) in self.listed_channels() {
+            self.running(channel.id, run)?;
+        }
+        Ok(())
+    }
+
     /// The channel `channel_id` with its loop if it runs, or why it does not
     /// (issue 463); `None` if the session lists no such channel.
     pub(crate) fn listed_channel(&self, channel_id: ChannelId) -> Option<Listed> {
@@ -141,7 +152,7 @@ impl SessionLoop {
 
     /// The loop of the channel `channel_id` if `run` says it runs: for whoever reaches a channel of
     /// the session - who reads it (`channel_for`), who joins it (`session::procedure::in_session`),
-    /// who makes it and checks that every channel runs (`session::procedure`).
+    /// who requires every channel to run (`require_channels_running`).
     ///
     /// # Errors
     /// `SessionError::ChannelUnavailable` if it does not (issue 463).

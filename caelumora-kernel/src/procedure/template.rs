@@ -164,9 +164,7 @@ async fn make_from_template(
     let (mut session, channels) = built.map_err(Error::from)?;
     session.workspace = existing;
     let session_loop = establish(kernel, context, session, channels).await?;
-    for (channel, run) in session_loop.listed_channels() {
-        session_loop.running(channel.id, run)?;
-    }
+    session_loop.require_channels_running()?;
     let wanted = wanted_workspace(&template, &spec, &session_loop);
     let resolved = match &wanted {
         Some(wanted) => Some(resolve_workspace(workspaces, context, wanted, id, owner).await?),
