@@ -14,11 +14,13 @@ use crate::prompt::{
     PromptProvider,
 };
 use crate::situation::Situation;
-use anyhow::Result;
 use async_trait::async_trait;
-use caelumora_api::component::{ComponentFacets, ComponentKind};
-use caelumora_api::library::{Library, LibraryBuilder};
-use caelumora_domain::prompt_catalogue::{context, PromptTexts};
+use caelumora_api::component::{
+    ComponentFacets, ComponentFactories, ComponentKind, LibraryComponents,
+};
+use caelumora_api::error::RegisteredTwice;
+use caelumora_domain::prompt_catalogue::{context, NamespaceTexts, PromptTexts};
+use caelumora_microkernel::{Plugin, PluginBuilder, Reach, ServiceDecl, WiringError};
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -46,15 +48,27 @@ impl ProgramLibrary {
     }
 }
 
-impl Library for ProgramLibrary {
+impl Plugin for ProgramLibrary {
     fn name(&self) -> &'static str {
         NAMESPACE
     }
 
-    fn register(&self, library: &mut dyn LibraryBuilder) -> Result<()> {
-        library.add_prompts(NAMESPACE, PROMPTS)?;
+    /// Registers the service `program`, which brings the kind `program_log` and its texts.
+    fn register(&self, builder: &mut PluginBuilder<'_>) -> Result<(), WiringError> {
+        let kinds: Arc<dyn ComponentFactories> = Arc::new(Self { log: self.log.clone() });
+        let texts = Arc::new(NamespaceTexts::new(NAMESPACE, PROMPTS));
+        builder.service(
+            ServiceDecl::given(self.name())
+                .offers(kinds, Reach::AGENT_SIDE)
+                .offers(texts, Reach::AGENT_SIDE),
+        )
+    }
+}
+
+impl ComponentFactories for ProgramLibrary {
+    fn register(&self, kinds: &mut LibraryComponents<'_>) -> Result<(), RegisteredTwice> {
         let log = self.log.clone();
-        library.components().register_async(
+        kinds.register_async(
             writing_for_the_model(
                 ComponentKind::new(PROGRAM_LOG_KIND)
                     .params::<PositionParams>()
@@ -72,8 +86,7 @@ impl Library for ProgramLibrary {
                     Ok(facets)
                 }
             },
-        )?;
-        Ok(())
+        )
     }
 }
 

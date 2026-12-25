@@ -17,6 +17,7 @@ use caelumora_agent_internal::testing::{
 };
 use caelumora_agent_internal::tool::{Invocation, ToolError, ToolOutput, ToolProvider, ToolResult};
 use caelumora_agent_internal::turn::TurnUnderWay;
+use caelumora_api::error::RegisteredTwice;
 use caelumora_api::reader::ViewError;
 use caelumora_compaction::component::COMPACTION_KIND;
 use caelumora_compaction::library::CompactionLibrary;
@@ -49,12 +50,13 @@ use caelumora_domain::user::UserId;
 use caelumora_domain::value::name::ScopedName;
 use caelumora_domain::value::text::Description;
 use caelumora_kernel::component::testing::{built, descriptor};
-use caelumora_kernel::plugin::Plugin;
+use caelumora_kernel::component::ComponentRegistry;
 use caelumora_kernel::session::actor::user::ChannelWatch;
 use caelumora_kernel::session::channel::ChannelLoop;
 use caelumora_kernel::session::view::{EntityView, Viewer};
 use caelumora_kernel::session::SessionLoop;
 use caelumora_kernel::testing::{approval_put, asked_for, call_answered, TestKernel, World, STAFF};
+use caelumora_microkernel::Plugin;
 use caelumora_security::SecurityContext;
 use caelumora_skills::component::{
     CREATE_SKILL_TOOL_NAME, LIST_SKILLS_TOOL_NAME, LOAD_SKILL_TOOL_NAME, SKILLS_KIND,
@@ -73,14 +75,22 @@ use std::fs;
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
+/// The plugins of the platform of a world with skills: theirs.
+fn platform() -> Vec<Arc<dyn caelumora_microkernel::Plugin>> {
+    vec![Arc::new(SkillsPlugin)]
+}
+
+/// The world with skills, beside `libraries` and the component kinds `register` adds.
+async fn world_of(
+    libraries: Vec<Arc<dyn Plugin>>,
+    register: impl FnOnce(&mut ComponentRegistry) -> Result<(), RegisteredTwice> + Send + 'static,
+) -> World {
+    World::configured(platform(), libraries, register, |_| {}).await
+}
+
 /// The world with skills.
 async fn world() -> World {
-    World::with(
-        vec![Arc::new(SkillsPlugin)],
-        vec![Arc::new(InternalAgents), Arc::new(SkillsLibrary)],
-        |_| Ok(()),
-    )
-    .await
+    world_of(vec![Arc::new(InternalAgents), Arc::new(SkillsLibrary)], |_| Ok(())).await
 }
 
 /// The one writer of skills of `world`.
@@ -575,8 +585,7 @@ async fn a_compaction_gives_again_the_skills_given_in_the_part_it_replaces_that_
         measured(50, "They met."),
         measured(60, "skill release-notes"),
     ];
-    let world = World::with(
-        vec![Arc::new(SkillsPlugin)],
+    let world = world_of(
         vec![Arc::new(InternalAgents), Arc::new(SkillsLibrary), Arc::new(CompactionLibrary)],
         |registry| register_scripted(registry, "scripted", script),
     )
@@ -841,13 +850,9 @@ async fn the_skills_of_a_seed_are_the_systems_and_seeded_once() {
 /// channel; and how bob's stream shows him what comes of his commands.
 async fn with_a_skilled_agent() -> (World, Arc<SessionLoop>, Arc<ChannelLoop>, AgentId, ChannelWatch)
 {
-    let world = World::with(
-        vec![Arc::new(SkillsPlugin)],
-        vec![Arc::new(InternalAgents), Arc::new(SkillsLibrary)],
-        |registry| {
-            register_scripted(registry, "silent", vec![Message::new(Classification::PUBLIC)])
-        },
-    )
+    let world = world_of(vec![Arc::new(InternalAgents), Arc::new(SkillsLibrary)], |registry| {
+        register_scripted(registry, "silent", vec![Message::new(Classification::PUBLIC)])
+    })
     .await;
     let mut skilled = Personality {
         components: make_components(&[("model", "silent"), ("skills", SKILLS_KIND)]),
@@ -1015,11 +1020,9 @@ async fn with_a_writing_agent(
         classification: Classification::general(Confidentiality::Internal),
         ..make_message(MessageId::new())
     };
-    let world = World::with(
-        vec![Arc::new(SkillsPlugin)],
-        vec![Arc::new(InternalAgents), Arc::new(SkillsLibrary)],
-        |registry| register_scripted(registry, "writing", vec![call]),
-    )
+    let world = world_of(vec![Arc::new(InternalAgents), Arc::new(SkillsLibrary)], |registry| {
+        register_scripted(registry, "writing", vec![call])
+    })
     .await;
     let mut writing = Personality {
         components: ComponentConfig {
@@ -1194,12 +1197,8 @@ async fn making_a_skill_is_asked_before_its_session_is_read() {
 #[tokio::test]
 async fn a_skill_is_changed_once_more_when_it_was_written_meanwhile() {
     let (store, refusals) = ContendedStore::stores(Skill::KIND);
-    let kernel = TestKernel {
-        store: store.clone(),
-        plugins: vec![Arc::new(SkillsPlugin)],
-        ..Default::default()
-    }
-    .build();
+    let kernel =
+        TestKernel { store: store.clone(), platform: platform(), ..Default::default() }.build();
     let manager = kernel.services().get::<SkillManager>().expect("a service of the plugin");
     let system = SecurityContext::system();
     let mut heard = kernel.event_bus().subscribe_all();
@@ -1372,14 +1371,17 @@ async fn a_skill_is_reclassified_only_by_whom_reaches_it_and_is_cleared_for_the_
 /// alone keeps the kernel from being built, as no plugin binds the reader of skills.
 #[test]
 fn the_library_needs_the_plugin() {
-    let built = |plugins: Vec<Arc<dyn Plugin>>| {
-        TestKernel { plugins, libraries: vec![Arc::new(SkillsLibrary)], ..Default::default() }
-            .try_build()
-    };
-    let alone = built(Vec::new()).expect_err("no plugin binds the reader");
+    let alone = TestKernel { libraries: vec![Arc::new(SkillsLibrary)], ..Default::default() }
+        .try_build()
+        .expect_err("no plugin binds the reader");
     let message = format!("{alone:#}");
     assert!(message.contains("SkillReader, which no plugin binds"), "{message}");
-    built(vec![Arc::new(SkillsPlugin)]).expect("both");
+    let both = TestKernel {
+        platform: platform(),
+        libraries: vec![Arc::new(SkillsLibrary)],
+        ..Default::default()
+    };
+    both.try_build().expect("both");
 }
 
 /// Issue 640: a skill is reached as every stored kind is - its owner finds it, lists it and lists

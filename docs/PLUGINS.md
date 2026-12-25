@@ -14,34 +14,28 @@ the kernel when something fails. How components are declared and built is in
 A plugin (issue 323) is a crate linked into the program that brings a subject the kernel does not
 know - a kind of entity with what keeps it, its components, its views and its routes, or a service
 of its own (`caelumora-model`, issue 520) - or a backend of a service of the kernel (issue 324) or
-of another plugin (`caelumora-model-ollama`); one that brings backends alone is a plugin of the
-microkernel, listed in `platform()` (see below). A kind of its own it builds on the machinery
-beneath the kernel, as the kernel builds its own (`caelumora-entity`): its `Lifecycle`, the
-`StoredDocument` its controllers write. A plugin of the kernel implements
-`caelumora_kernel::plugin::Plugin` - a name for messages, `wired` and `register` - and the program
-lists it: `caelumora-app` in `rest_plugins()` if it serves routes, otherwise in `plugins()`, and
-builds the kernel with both; `caelumora-tui` in its own `plugins()`. A program gives the stores'
-section to the `StorePlugin` and the configuration, its plugins and its libraries to the
-`KernelPlugin`, both plugins of the microkernel
-([ARCHITECTURE.md](ARCHITECTURE.md#the-microkernel)); the `KernelPlugin` builds the kernel in two
-steps and registers the libraries after (see [What a library is](#what-a-library-is)):
-
-1.  Each plugin adds what it needs of the wiring to the service `kernel` (`wired`), before anything
-    is made: a plugin whose service is served by backends has the kernel collect their factories, as
-    `caelumora-model` has it collect those of the models (`BackendFactories`).
-2.  The policies (`PoliciesPlugin`), the locks, the secrets (`SecretsPlugin`), the stores
-    (`StorePlugin`), the users (`UsersPlugin`), the groups (`GroupsPlugin`), the agents
-    (`AgentsPlugin`), the projects (`ProjectsPlugin`), the session templates (`TemplatesPlugin`),
-    the components (`ComponentsPlugin`), the workspaces (`WorkspacesPlugin`) and the content
-    (`ContentPlugin`) are made, then the kernel's services, managers and component kinds
-    (`KernelBuilder::new`), with the backends the configuration names; then each plugin registers
-    the rest of what it brings (`register`). Once the libraries registered too, `build` makes the
-    kernel, and with it what goes with what the plugins registered: the lifecycle of channels with
-    the dependents the plugins add to it (`Dependent`), and the `ScopedEntities` over the lifecycles
-    of the kinds that lie in scopes. The kernel provides the dependents the plugins add to agents to
-    the service `agents`, which binds them for its lifecycle of agents, the registry of the kinds of
-    components to the service `components`, which binds it for its builder, and the holders of its
-    scopes to the services `agents` and `workspaces`, which bind them for their lifecycles.
+of another plugin (`caelumora-model-ollama`); every plugin is a plugin of the microkernel. A kind of
+its own it builds on the machinery beneath the kernel, as the kernel builds its own
+(`caelumora-entity`): its `Lifecycle`, the `StoredDocument` its controllers write. The program lists
+its plugins in `platform()`; `caelumora-app` lists the routes of the plugins that serve some in
+`plugin_routes()`. A program gives the stores' section to the `StorePlugin` and the configuration
+to the `KernelPlugin`, both plugins of the microkernel of the platform
+([ARCHITECTURE.md](ARCHITECTURE.md#the-microkernel)), and lists its libraries after them, as plugins
+of the microkernel of the agent side (see [What a library is](#what-a-library-is)). The policies
+(`PoliciesPlugin`), the locks, the secrets (`SecretsPlugin`), the stores (`StorePlugin`), the users
+(`UsersPlugin`), the groups (`GroupsPlugin`), the agents (`AgentsPlugin`), the projects
+(`ProjectsPlugin`), the session templates (`TemplatesPlugin`), the components (`ComponentsPlugin`),
+the workspaces (`WorkspacesPlugin`), the content (`ContentPlugin`), the decision (`DecisionPlugin`),
+the sub-agents (`SubAgentsPlugin`), the models (`ModelPlugin`), the artifacts (`ArtifactsPlugin`),
+the skills (`SkillsPlugin`), the notes (`NotesPlugin`) and the memory (`MemoryPlugin`) are made,
+then the libraries' services, and then the kernel's services, managers and component kinds with what
+the plugins and the libraries bring (`KernelBuilder::new`), with the backends the configuration
+names; `build` makes the kernel, and with it what goes with what the plugins brought: the lifecycle
+of channels with the dependents of channels the plugins provide (`dyn Dependent<Channel>`), and the
+`ScopedEntities` over the lifecycles of the kinds that lie in scopes. The kernel provides the
+registry of the kinds of components to the service `components`, which binds it for its builder, and
+the holders of its scopes to the services `agents`, `workspaces`, `artifacts` and `skills`, which
+bind them for their lifecycles.
 
 What the kernel, a plugin or a library registers - a backend of a service, a component kind or a
 single, a service, an extension and what commits a kind of staged change, a section of the
@@ -55,20 +49,21 @@ A plugin brings what is the kernel's - a backend, a kind of entity with its mana
 routes, a component of a channel such as the `ResponderPolicy` of `caelumora-decision` - and is
 trusted as the kernel: it is given what the kernel has, the stores, the policies, the secrets, the
 controllers, the system's context. What runs an agent or brings components for an agent's facets is
-no plugin but a library of the agent side, trusted for its honesty alone (see [What a library
-is](#what-a-library-is) and [ARCHITECTURE.md](ARCHITECTURE.md#principles)). `caelumora-skills`,
-`caelumora-artifacts`, `caelumora-memory` and `caelumora-notes` stand on both levels, cut by Cargo
-features (issue [516](../issues/516-the-runtime-trusts-the-agents-linked-into-it.md)): what an
-agent's work does with their kind is the crate's part of the API (`api`: the faces, and the errors
-of their own), their manager and, where they have them, views and routes are the kernel's - a plugin
-(`kernel`, and `server` for the routes: `SkillsPlugin`, `ArtifactsPlugin`, `MemoryPlugin`,
-`NotesPlugin`), which binds the faces -, and their components a library's (`library`:
-`SkillsLibrary`, `ArtifactsLibrary`, `MemoryLibrary`, `NotesLibrary`). `caelumora-subagents` is a
-plugin whole: its operations are commands of the session, which an agent's model reaches through
-`session_operations` (issue 690). Each side builds without the other - the plugin without the agents
-(`kernel` alone), the library without the plugin (`library` alone), the entity and the wire types
-without either -, which the pre-commit hook checks. A program lists both; the library alone keeps
-the kernel from being built, as no plugin binds what its component reaches.
+no plugin but a library of the agent side, trusted for its honesty alone (see
+[What a library is](#what-a-library-is) and [ARCHITECTURE.md](ARCHITECTURE.md#principles)).
+`caelumora-skills`, `caelumora-artifacts`, `caelumora-memory` and `caelumora-notes` stand on both
+levels, cut by Cargo features (issue
+[516](../issues/516-the-runtime-trusts-the-agents-linked-into-it.md)): what an agent's work does
+with their kind is the crate's part of the API (`api`: the faces, and the errors of their own),
+their manager and, where they have them, views and routes are the kernel's - a plugin (`kernel`, and
+`server` for the routes: `SkillsPlugin`, `ArtifactsPlugin`, `MemoryPlugin`, `NotesPlugin`), which
+binds the faces -, and their components a library's (`library`: `SkillsLibrary`, `ArtifactsLibrary`,
+`MemoryLibrary`, `NotesLibrary`). `caelumora-subagents` is a plugin whole: its operations are
+commands of the session, which an agent's model reaches through `session_operations` (issue 690).
+Each side builds without the other - the plugin without the agents (`kernel` alone), the library
+without the plugin (`library` alone), the entity and the wire types without either -, which the
+pre-commit hook checks. A program lists both; the library alone keeps the kernel from being built,
+as no plugin binds what its component reaches.
 
 A test builds the kernel with `testing::TestKernel`, naming the plugins, those of the microkernel
 (`platform`) and the libraries it needs (issue 375). A test of the agents' logic names the agents'
@@ -79,55 +74,30 @@ not what an agent does. A backend's factory is registered in the backends of the
 (`Backends<dyn WorkspaceStorage>`, say) with the struct of its parameters, which implements
 `Params` - `NoParams` for a type that takes none -, is given them read and checked, one it does not
 take refused before it is called, and asks the services it is given - the policies, the
-`SecretManager`, the store of the users - with `service_of`. While it registers, a plugin
+`SecretManager`, the store of the users - with `service_of`. A plugin's service
 
-*   asks for the store of its kind (`entity_store::<T>()`), checked by the kernel's policies. The
-    configured backend keeps any kind in one storage - whoever asks for the kind again is given a
-    store over the same storage - and a kind whose name another kind has is refused;
-*   reaches the kernel's services it needs for its manager - the event bus, the policies, the
-    secrets, the controllers - and offers its manager as a service (`provide`), which its views read
-    through (`Views::service`) and its routes take when they are built - a service of a type
-    offered already, by whomever, is refused, not replaced; what an agent's work does
-    with its kind it binds to the views of that work (`extend_readers`, `extend_writers`, below),
-    and pairs a writer with the kind of change a turn stages for it (`commits`, below);
-*   registers its component kinds (`components()`), as `register_all` does for the kernel's;
-*   adds the texts it gives models to the prompt catalogue (`prompts()`, issue 57), under a
-    namespace of its own, from a file it compiles in - `decision` from its `src/prompts.yaml`, as a
-    library adds its own (`LibraryBuilder::add_prompts`): the agents' `agent_body` from
-    `caelumora-agent-body/src/prompts.yaml` and `agent_internal` from
-    `caelumora-agent-internal/src/prompts.yaml`; `skills`, `compaction`, `tool_workspace`,
-    `artifacts`, `memory`, `notes`, `subagents`, `tool_image`, `tool_attachment`, `tool_web` and
-    `functions` from a `src/prompts.yaml` of their own, `program` from
-    `caelumora-agent-body/src/program_prompts.yaml` -; its component kinds that write for a model
-    use the catalogue as a service (see [AGENT-TURN.md](AGENT-TURN.md#the-prompt-catalogue)). A tool
+*   opens the store of its kind of the stores it uses (`Persistence::entity_store`), checked by the
+    kernel's policies. The configured backend keeps any kind in one storage - whoever asks for the
+    kind again is given a store over the same storage - and a kind whose name another kind has is
+    refused;
+*   uses the services of the platform it needs for its manager - the event bus, the policies, the
+    secrets, the groups - and offers its manager as `Services`, which its views read through
+    (`Views::service`) and its routes take when they are built - a service of a type offered
+    already, by whomever, is refused, not replaced; what an agent's work does with its kind it binds
+    to the views of that work (`WorkExtensions`, below);
+*   offers its component kinds (`ComponentFactories`), registered through a `LibraryComponents`;
+*   offers its texts for the prompt catalogue (`NamespaceTexts`), under a namespace of their own,
+    from a file compiled in, as `subagents` those of its `src/prompts.yaml`, and so does a library
+    (issue 57). The agents' `agent_body` come from `caelumora-agent-body/src/prompts.yaml` and
+    `agent_internal` from `caelumora-agent-internal/src/prompts.yaml`; `skills`, `compaction`,
+    `tool_workspace`, `artifacts`, `memory`, `notes`, `tool_image`, `tool_attachment`, `tool_web`
+    and `functions` from a `src/prompts.yaml` of their own, and `program` from
+    `caelumora-agent-body/src/program_prompts.yaml`. Its component kinds that write for a model use
+    the catalogue as a service (see [AGENT-TURN.md](AGENT-TURN.md#the-prompt-catalogue)). A tool
     that names another plugin's tool writes its name as text: it does not know it as a value;
-*   is handed the storages of content (`content_storages`, issue 282) for what it keeps beyond
-    documents - the versions of artifacts -, under a key space of its own;
-*   makes the backends its own service is served by, which other plugins may bring, from its section
-    (`make_named`, issue 520) - the models of `caelumora-model`, served by the backend `ollama` of
-    `caelumora-model-ollama`, the backend `comfyui` of `caelumora-model-comfyui` (issue 525) and the
-    backend `systemone` of `caelumora-model-systemone` (issue 551);
-*   has the `Lifecycle` of its kind made by the builder (`lifecycle`), which announces what it
-    makes, deletes and restores, and purges the dependents it is given with an entity, such as an
-    artifact's content by the storage it lies in, as it is purged or discarded; for a kind
-    that lies in scopes (`scoped_lifecycle`), the lifecycle goes with what holds the scope a
-    document lies in, and puts it there only while the holder is there: asked before it writes
-    (`require_creatable`) and once it has written (`create`, `restore`), so that nothing is left in
-    the scope of a holder deleted meanwhile (issue 458);
-*   makes the documents of its kind with the groups their access lists name, as the kernel's
-    groups tell of them (`named_groups`, a `NamedGroups`): whether a group may be named, and
-    whether one is gone, which the writing of a document asks, not the store of the groups;
-*   adds a dependent to agents or channels (`dependent`, a `Dependent` of the kind, which
-    `KeepsBehind`), as the agent's memory is: purged by the `Lifecycle` of the kind when the entity
-    is purged or discarded, after the kernel's own dependents of it, an agent's whether it is
-    purged alone or with its scope, a channel's as its session is purged; it may follow the
-    entity's deletion and restoring as well (`follow_removal`);
-*   claims its section of the configuration (`config::<C>(name)`), read as `C`, under `plugins`, and
-    of the seed files (`seed_section`, a `SeedSection`), at their top level - the seed holds what
-    the plugins keep, and no library claims a section of it, so that it has nothing to keep apart;
-    one that no plugin claims is an error, so that a misspelt section is found. A plugin logs the
-    fields a document of its section writes and does not read (`seed::unread_in`), as the seed
-    logs those of its own sections, so that a misspelt field is found too.
+*   is made with its section of the configuration, under `plugins`, which its plugin claims as it
+    registers (`PluginBuilder::section`); one that no plugin claims is an error, so that a misspelt
+    section is found.
 
 What it asks the `AccessPolicy` about its kind is `AccessQuestions::may`, with the verbs every kind
 has or with one it brings (`CustomVerb`, the skills' `access::USE`): a plugin adds no question of
@@ -155,29 +125,65 @@ plugin lists may be empty (issue 655). What lies in a project is listed the same
 extension trait on `ProjectView` (issue 467). What an agent's work does with its kind - loads a
 skill, publishes an artifact - the plugin offers as its extensions, a reader and a writer (see
 [What a system service offers an agent's work](#what-a-system-service-offers-an-agents-work)). Its
-routes come from `caelumora_rest_server::plugin::RestPlugin`, a `Plugin` that builds a `Router` with
-the `AppState`; the API serves them behind the same login as the kernel's (`routes::api`). A plugin
-that brings a component of a channel alone, such as `caelumora-decision` (issue 403), registers its
-kind in `register`. One that brings backends alone, such as `caelumora-open-terminal` (issue 327) or
-`caelumora-store-json` (issue 446), is no plugin of the kernel but one of the microkernel
-(`caelumora_microkernel::Plugin`), which a program lists in `platform()`: it registers one service
+routes come from a `caelumora_rest_server::plugin::PluginRoutes`, which builds a `Router` with the
+`AppState` and takes the plugin's manager of the kernel's services; the API serves them behind the
+same login as the kernel's (`routes::api`). A plugin that brings backends alone, such as
+`caelumora-open-terminal` (issue 327) or `caelumora-store-json` (issue 446), registers one service
 that offers the factories of its backends (`ServiceDecl::given`) to each service they serve
 (`BackendFactories`), and the service, the collector of that extension point, collects them as it is
-made, after its own. A plugin may depend on another plugin to bring a backend of that plugin's
-service, as `caelumora-model-ollama` depends on `caelumora-model` (issue 520) and
-`caelumora-open-terminal` on `caelumora-workspaces`, whose processes its storages are built on, or
-to build a backend on one of that plugin's, as `caelumora-store-home` builds its stores on those of
-`caelumora-store-json`. Where the faces of a plugin's service lie is decided by whether the service
-belongs to the platform, not by which crate brings it: the models the platform offers (language,
-image and decision models) give their faces in the kernel's API (`caelumora_api::model`, `image`,
-`decision`), though a plugin brings them; an optional feature, which a program may leave out and
-still be whole (skills, artifacts, memory, notes), gives them in its own crate's API (feature
-`api`), as `caelumora-skills` does; sub-agents give none, being operations of the session. A backend
-of the stores runs the store suite in its own tests (`caelumora_store::suite`, feature
-`test-support`). A plugin's tests use the world of the security suite, `caelumora_kernel::testing`,
-as a dev-dependency with the feature `test-support`: the kernel with the recording ownership policy
-and three users. That world runs no agent unless a library brings them
-(`World::with(plugins, libraries, …)`).
+made, after its own. So does a plugin that brings component kinds and texts alone, such as
+`caelumora-decision` with the kind of a channel `decision_policy` (issue 403) and
+`caelumora-subagents` with the session's component `subagents`: its service offers its kinds
+(`ComponentFactories`) and its texts (`NamespaceTexts`), which the kernel collects as it is made,
+after its own. A plugin whose service is served by backends other plugins bring collects their
+factories itself and makes them from its section, as `caelumora-model` (issue 520) makes the models,
+served by the backend `ollama` of `caelumora-model-ollama`, `comfyui` of `caelumora-model-comfyui`
+(issue 525) and `systemone` of `caelumora-model-systemone` (issue 551), and offers its manager as
+`Services`, which the kernel collects into its own: every kind that is not a library's, the views
+and the routes reach them, and one offered twice is refused. A plugin of the microkernel with a kind
+of its own, as `caelumora-artifacts` (issue 727), opens its store of `Persistence` and makes its
+`Lifecycle` itself, guarded by the holders of scopes it binds (`dyn ScopeHolders`) where its kind
+lies in scopes, and provides it as a kind they hold (`dyn HeldKind`), which the kernel collects.
+Such a lifecycle goes with what holds the scope a document lies in, and puts it there only while the
+holder is there: asked before it writes (`require_creatable`) and once it has written (`create`,
+`restore`), so that nothing is left in the scope of a holder deleted meanwhile (issue 458). Its
+documents name groups in their access lists, which it asks of the `GroupManager` it uses (a
+`NamedGroups`): whether a group may be named, and whether one is gone, not the store of the groups.
+It binds its faces to the work by what it provides as `WorkExtensions`, which the kernel collects
+beside its own extensions. What it keeps for each agent or channel it provides as a dependent of the
+kind (`dyn Dependent<Agent>`, `dyn Dependent<Channel>`), as `caelumora-notes` and `caelumora-memory`
+do: the service `agents` collects those of agents, the kernel those of channels, and each lifecycle
+purges them with an entity after its own dependents, in the order of their plugins, an agent's
+whether it is purged alone or with its scope, a channel's as its session is purged; a dependent may
+follow the entity's deletion and restoring as well (`follow_removal`). A dependent of agents is made
+before the agents are, and so uses nothing made of them. A plugin that keeps documents the seed
+files hold provides their section (`dyn SeedSection`), named by `SeedSection::name` at the files'
+top level, which the kernel collects, as `caelumora-skills` does: the seed holds what the plugins
+keep, and no library brings a section of it, so that it has nothing to keep apart. A section two
+plugins bring is refused as the kernel is built, and one in the files that no plugin brings as they
+are seeded, so that a misspelt section is found. A plugin logs the fields a document of its section
+writes and does not read (`seed::unread_in`), as the seed logs those of its own sections, so that a
+misspelt field is found too. A plugin of the microkernel with a section under `plugins` claims the
+one of its name as it registers (`PluginBuilder::section`, as `SubAgentsPlugin` and `ModelPlugin`
+do) and moves it into the factory of its service. A plugin claims only as it registers, so that
+every claim is made before the microkernel refuses a section nobody claimed, once every plugin
+registered. A service of the platform is handed its part of `AppConfig` instead, as
+`WorkspacesPlugin::new` is, until its section moves into its crate (issue
+[696](../issues/696-the-subjects-into-crates-of-their-own.md)). A plugin may depend on another
+plugin to bring a backend of that plugin's service, as `caelumora-model-ollama` depends on
+`caelumora-model` (issue 520) and `caelumora-open-terminal` on `caelumora-workspaces`, whose
+processes its storages are built on, or to build a backend on one of that plugin's, as
+`caelumora-store-home` builds its stores on those of `caelumora-store-json`. Where the faces of a
+plugin's service lie is decided by whether the service belongs to the platform, not by which crate
+brings it: the models the platform offers (language, image and decision models) give their faces in
+the kernel's API (`caelumora_api::model`, `image`, `decision`), though a plugin brings them; an
+optional feature, which a program may leave out and still be whole (skills, artifacts, memory,
+notes), gives them in its own crate's API (feature `api`), as `caelumora-skills` does; sub-agents
+give none, being operations of the session. A backend of the stores runs the store suite in its own
+tests (`caelumora_store::suite`, feature `test-support`). A plugin's tests use the world of the
+security suite, `caelumora_kernel::testing`, as a dev-dependency with the feature `test-support`:
+the kernel with the recording ownership policy and three users. That world runs no agent unless a
+library brings them (`World::with(platform, libraries, …)`).
 
 ## What a library is
 
@@ -199,38 +205,42 @@ it checks on its side, an agent's transcript - is its word, and it is reviewed a
 process of its own and reached the kernel through the API alone; what the API offers a library has
 to pass the test "would this work across a process boundary?" (see
 [ARCHITECTURE.md](ARCHITECTURE.md#principles)). A library links the kernel's API (`caelumora-api`),
-the domain and other libraries, never the kernel, `caelumora-security` or `caelumora-store`: they
-are dev-dependencies of its tests alone, which build the kernel's world - for the agents' crates
-their `testing` too, under `test-support` -, which `scripts/check-library-deps.sh` checks, run by
-the pre-commit hook. It implements `caelumora_api::library::Library` - a name for messages and
-`register` -, and the programs list it in `libraries()`, the agents' libraries first, and register
-each with `KernelBuilder::library` once their plugins registered. A library may be built with what
-only the program knows: `ProgramLibrary` of `caelumora-agent-body` with the file the program logs
-to, which a program lists only where it logs to a file (see
-[AGENT-TURN.md](AGENT-TURN.md#the-programs-log)). A library registers with a `LibraryBuilder`, a
-trait of the API the kernel implements, which offers what a library registers and nothing of the
-kernel - no store, no policy, no secret, no controller:
+the domain, the microkernel and other libraries, never the kernel, `caelumora-security` or
+`caelumora-store`: they are dev-dependencies of its tests alone, which build the kernel's world -
+for the agents' crates their `testing` too, under `test-support` -, which
+`scripts/check-library-deps.sh` checks, run by the pre-commit hook. It is a plugin of the
+microkernel of the agent side (`Plugin`, `Trust::AgentSide`): the programs list it in `libraries()`,
+the agents' libraries first, after the plugins of the platform
+(`MicrokernelBuilder::with_agent_side`). A library may be built with what only the program knows:
+`ProgramLibrary` of `caelumora-agent-body` with the file the program logs to, which a program lists
+only where it logs to a file (see [AGENT-TURN.md](AGENT-TURN.md#the-programs-log)). A service of the
+agent side reaches no interface of the platform's services, and what it provides reaches the agent
+side alone (`Reach::AGENT_SIDE`), but for the collector of an extension point that admits the agent
+side: the service `kernel`, for what follows. Nothing of the kernel is handed to it: no store, no
+policy, no secret, no controller. A library registers its services under names of its own: one named
+after it (`agent_internal`), or `<name>_library` in a crate that is also a plugin of the platform of
+that name (`skills_library`). A service provides one value of each interface, so that a library with
+two kinds of agent registers a service for each (`ScriptedAgents` of the kernel's `testing`). What
+they provide:
 
-*   its component kinds (`components()`, a `LibraryComponents`), marked as a library's;
-*   its kinds of agent (`register_agent_kind`): for a kind of personality, what builds its agents'
-    actors - an `AgentFactory`, from the agent's `ActorRuntime` and its components, which the kernel
-    built (`agent_factory`) -, which facets their components are asked for and on which defaults
-    they are built, and in how many threads of a channel they take part (`Threads`). Kinds of agent
-    are the agent side's: a plugin registers none. Each kind's library registers its kind
-    (`InternalAgentLibrary`, `ExternalAgentLibrary`); a program without them runs no agent. A kind
-    registered again is refused, not replaced;
-*   its texts (`add_prompts`), under a namespace of its own, as a plugin adds its - and nothing else
-    of the catalogue: its variants are the configuration's;
-*   its section of the configuration (`config::<C>(name)`, over `section`), under `libraries`;
-*   a service of its own to its own kinds (`provide`, over `provide_erased`), which decides nothing
-    of the kernel's.
+*   its component kinds (`dyn ComponentFactories`), registered as a library's;
+*   its kinds of agent (`AgentKind`): for a kind of personality, what builds its agents' actors - an
+    `AgentFactory`, from the agent's `ActorRuntime` and its components, which the kernel built
+    (`agent_factory`) -, which facets their components are asked for and on which defaults they are
+    built, and in how many threads of a channel they take part (`Threads`). Kinds of agent are the
+    agent side's: the kernel collects them of the libraries alone. Each kind's library brings its
+    kind (`InternalAgentLibrary`, `ExternalAgentLibrary`); a program without them runs no agent. A
+    kind brought again is refused, not replaced;
+*   its texts (`NamespaceTexts`), under a namespace of its own, as a plugin of the platform brings
+    its - and nothing else of the catalogue: its variants are the configuration's;
+*   a service of its own to its own kinds (`Services`), which decides nothing of the kernel's. No
+    library offers one today (issue 525); a library whose kinds share a service of their own need
+    not become a plugin of the platform for it.
 
-No library uses the last two today (issue 525). They are kept as a library's counterpart of a
-plugin's section and service, so that a library whose kinds share a setting or a service of their
-own need not become a plugin for it.
-
-The typed calls (`config`, `provide`) lie on `dyn LibraryBuilder`, the trait's erased ones beside
-them (`section`, `provide_erased`), as `WorkRuntime::reader` lies over `reader_of`.
+A library's section of the configuration lies under `libraries`, by its name, among the sections
+of the agent side the program gives the microkernel, which a library claims as it registers
+(`PluginBuilder::section`). No library claims one today, so a section written there is refused as
+the microkernel is built.
 
 The kernel is not built where a kind of a library provides a facet the kernel builds in its own
 name, a moderator of a channel or a command of a session, or uses a service that is neither a
@@ -267,8 +277,7 @@ one pattern:
 *   **Bound by the plugin, per work.** The plugin - the kernel for its own, the workspace, the
     session's operations an agent invokes (`SessionOperationsReader`, `SessionOperationsWriter`,
     issue 645) and where the stores keep the work's session and channel (`StoreDirectoriesReader`) -
-    binds each face to
-    every piece of work (`KernelBuilder::extend_readers`, `extend_writers`), once: a type bound
+    binds each face to every piece of work (`WorkExtensions::reader`, `writer`), once: a type bound
     already is refused, so that none replaces what another binds. A binding is given the work's
     session as the work reads it (`SessionView`), reached by the kernel asking `GetSession`, makes
     the face from its views - as the plugin's own views are built - so that it acts in the work's
@@ -276,18 +285,18 @@ one pattern:
     artifacts' writer where no storage of content is configured, the workspace's reader where the
     work may use none, the directories of the stores where their backend tells none. A face reaches
     no running object: the work's `SessionView` gives none out, as a view offers nothing that acts
-    ([SECURITY.md](SECURITY.md)). No method of a face takes a context
-    or an identity, and what it hands out is data, not an object of the kernel - but for a handle,
-    named as one, that carries a right beyond the call: the workspace's files and shell.
+    ([SECURITY.md](SECURITY.md)). No method of a face takes a context or an identity, and what it
+    hands out is data, not an object of the kernel - but for a handle, named as one, that carries a
+    right beyond the call: the workspace's files and shell.
 *   **Asked for where it is used, never kept.** A face acts in the context of the call that asked
     for it - the rights as they are at each call -, so a component asks for it again each time.
 *   **Staged, then committed.** What a turn changes of a service that keeps what a turn changes
     until it completes - the agent's notes, its memory - the turn stages by the kind of the change
     (a `StagedChange`, with the output of a tool's call or a command, `TurnChanges::stage`, issue
     667), kept with its working state; when the turn completes, the kernel hands it, kind by kind,
-    to the writer the plugin paired with that kind (`KernelBuilder::commits`, a writer that is
-    `Committing`), made for the work as any writer is, which checks every change and applies all
-    or none. A kind no writer commits is lost and logged; a turn given up commits nothing.
+    to the writer the plugin paired with that kind (`WorkExtensions::commits`, a writer that is
+    `Committing`), made for the work as any writer is, which checks every change and applies all or
+    none. A kind no writer commits is lost and logged; a turn given up commits nothing.
 *   **Declared.** A component kind declares the faces it reads and writes by
     (`ComponentKind::reads`, `writes`); a kernel in which a declared face is bound by no plugin is
     not built. The declaration guards the build alone: a face is handed to whichever component asks
@@ -409,8 +418,8 @@ manager, what its views do beside reaching and listing its kind - which answer i
 `ViewError`, as every kind's (issue 640) - and its routes answer in it - the routes' handlers by a
 `From<…> for ApiError` of the plugin's (see [REST-SERVER.md](REST-SERVER.md#errors)) -, and it
 reaches the library through the faces, whose component translates it as above; it reaches the kernel
-no further. `Plugin::register` and `SeedSection::seed` answer `anyhow`: they run at startup, and
-what fails there ends the program and goes to the log.
+no further. `SeedSection::seed` answers `anyhow`: it runs at startup, and what fails there ends the
+program and goes to the log.
 
 What is not done instead, and why: a type of the kernel carried as `#[source]` that marks a message
 as safe to show, after the pattern of `Refused` - but a refusal is what caused the error carrying

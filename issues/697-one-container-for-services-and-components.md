@@ -36,6 +36,8 @@ Two engines that do the same are two ways of doing one thing.
 
 - An owner's container is built by the microkernel's engine, singles and fail policies included,
   and the `ComponentRegistry`'s graph is gone.
+- The service `components` collects the component kinds and provides their registry, which nothing
+  binds; the kernel brings its own kinds as a plugin brings its kinds.
 
 ## History
 
@@ -44,3 +46,13 @@ Two engines that do the same are two ways of doing one thing.
   into the service `components`, and decided that the microkernel's wiring is put on the factory's
   engine; the problem and the considerations say so. *Done when* still names the microkernel's
   engine, which the maintainer decides on as the step begins.
+- **2026-12-25** — Issue [725](725-the-words-of-the-cut.md) brings forward the microkernel's link to
+  the factory, with the `Registrar` the microkernel derives from a provider's trust: this step
+  finds both.
+- **2026-12-25** — Takes from [727](727-the-kernels-plugins-into-plugins-of-the-microkernel.md) the
+  collection of the component kinds by the service `components`, decided with the maintainer: the
+  kernel collects them and `components` binds the registry until then. Moving it needs the kernel's
+  own kinds made outside it, which become fewer as the subjects of
+  [696](696-the-subjects-into-crates-of-their-own.md) leave with their kinds; the configuration's
+  `component_defaults`; and a test's kinds and fallback model registered after the plugins'.
+  *Done when* says so.

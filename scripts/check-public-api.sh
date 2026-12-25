@@ -2,15 +2,16 @@
 # Keeps the public API of the crates at the trust boundary in snapshots (CODING-GUIDELINES.md,
 # "Visibility"): what the agent side is given is a list of grants, and a change of it shows in a
 # commit as a change of the snapshot. `caelumora-api` is that crate, with `caelumora-factory`, whose
-# items it re-exports; the snapshot of each is its `public-api.txt`, written by `cargo public-api`,
-# which reads rustdoc's JSON and so needs a nightly toolchain beside the stable one. Without arguments the API of the working tree is
-# compared with the snapshot as it is staged, and a difference is printed and fails; with `--update`
-# the snapshot is written.
+# items it re-exports, and `caelumora-microkernel`, which every plugin of the agent side registers
+# with. The snapshot of each is its `public-api.txt`, written by `cargo public-api`, which reads
+# rustdoc's JSON and so needs a nightly toolchain beside the stable one. Without arguments the API
+# of the working tree is compared with the snapshot as it is staged, and a difference is printed
+# and fails; with `--update` the snapshot is written.
 #
 #   check-public-api.sh [--update]
 set -eu
 
-crates='caelumora-api caelumora-factory'
+crates='caelumora-api caelumora-factory caelumora-microkernel'
 cd "$(git rev-parse --show-toplevel)"
 if ! cargo public-api --version > /dev/null 2>&1 || ! rustup run nightly rustc --version \
     > /dev/null 2>&1; then

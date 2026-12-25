@@ -22,6 +22,8 @@ mod unasked_language_model;
 #[cfg(test)]
 pub(crate) use backend_plugin::BackendPlugin;
 pub use checks::{lines, permissions, Checks};
+#[cfg(test)]
+pub(crate) use scripted_agent::agent_kind;
 pub use scripted_agent::{Script, ScriptedAgent, ScriptedAgents};
 #[cfg(test)]
 pub(crate) use stand_in::StandIn;
@@ -30,9 +32,8 @@ pub use unasked_language_model::with_unasked_language_model;
 use crate::component::ComponentRegistry;
 use crate::error::refusal;
 use crate::kernel::{
-    kernel_service, locks, provided, Kernel, KernelBuilder, KernelPlugin, ParticipantRuntime,
+    kernel_service, locks, microkernel_of, Kernel, KernelBuilder, KernelPlugin, ParticipantRuntime,
 };
-use crate::plugin::Plugin;
 use crate::procedure::project::Move;
 use crate::procedure::template::Create;
 use crate::procedure::workspace::{AttachWorkspace, DetachWorkspace};
@@ -58,7 +59,6 @@ use caelumora_agents::plugin::AgentsPlugin;
 use caelumora_agents::AgentError;
 use caelumora_api::content::ByteStream;
 use caelumora_api::error::RegisteredTwice;
-use caelumora_api::library::Library;
 use caelumora_api::session_operations::InvokedIn;
 use caelumora_api::workspace::files::{WorkspaceFilesReader, WorkspacePath};
 use caelumora_api::workspace::WorkspaceError;
@@ -105,7 +105,6 @@ use caelumora_domain::value::text::{Description, Introduction};
 use caelumora_domain::workspace::WorkspaceId;
 use caelumora_entity::compensation::CompensationLog;
 use caelumora_events::plugin::EventsPlugin;
-use caelumora_factory::Origin;
 use caelumora_groups::plugin::GroupsPlugin;
 use caelumora_locks::testing::SharedLocks;
 use caelumora_locks::{Conflict, Locks, Procedure};
@@ -385,7 +384,7 @@ pub type Registering =
     Box<dyn FnOnce(&mut ComponentRegistry) -> Result<(), RegisteredTwice> + Send>;
 
 /// A kernel of a test, built from its parts by the `KernelBuilder`: each part has a default, and a
-/// test names only those it differs in, as `TestKernel { plugins: vec![Arc::new(Notes)],
+/// test names only those it differs in, as `TestKernel { libraries: Vec::new(),
 /// ..Default::default() }`. It is built as a program builds it, as the service `kernel` of a
 /// microkernel, and nothing of it is opened. Its secrets are always the vaults `test`, granted to
 /// everyone, `withheld`, the system's alone, and `bound`, whose secrets go to
@@ -402,17 +401,16 @@ pub struct TestKernel {
     pub memberships: Binding<dyn Memberships>,
     /// The default configuration.
     pub config: AppConfig,
-    /// Registers the component kinds of the test beside the built-in ones, before the plugins
-    /// register theirs; none. After the plugins and the libraries, a model that is not to be asked
+    /// Registers the component kinds of the test after the built-in ones and those the plugins of
+    /// the microkernel and the libraries bring; none. After them, a model that is not to be asked
     /// is registered where none of them declares one (`with_unasked_language_model`).
     pub components: Registering,
-    /// None.
-    pub plugins: Vec<Arc<dyn Plugin>>,
-    /// The plugins of the microkernel beside the kernel, such as one that brings backends; none.
+    /// The plugins of the microkernel beside the kernel, such as one that brings backends, which
+    /// claim their sections of `config` as they register; none.
     pub platform: Vec<Arc<dyn caelumora_microkernel::Plugin>>,
-    /// Agents that answer "ok" (`ScriptedAgents`), registered after the plugins, as a program
-    /// registers its libraries (issue 516).
-    pub libraries: Vec<Arc<dyn Library>>,
+    /// Agents that answer "ok" (`ScriptedAgents`): the plugins of the agent side, listed after the
+    /// platform, as a program lists its libraries.
+    pub libraries: Vec<Arc<dyn caelumora_microkernel::Plugin>>,
 }
 
 impl Default for TestKernel {
@@ -422,7 +420,6 @@ impl Default for TestKernel {
             memberships: Binding::default(),
             config: AppConfig::default(),
             components: Box::new(|_| Ok(())),
-            plugins: Vec::new(),
             platform: Vec::new(),
             libraries: vec![Arc::new(ScriptedAgents(Script::Answers("ok".to_string())))],
         }
@@ -438,10 +435,10 @@ impl TestKernel {
     /// The kernel, or why it could not be built - for a test of that.
     ///
     /// # Errors
-    /// As `MicrokernelBuilder::build`, `KernelBuilder::new`, `plugin`, `library` and `build`.
+    /// As `MicrokernelBuilder::build`, `KernelBuilder::new` and `build`.
     pub fn try_build(self) -> Result<Arc<Kernel>> {
-        let Self { store, memberships, config, components, plugins, mut platform, libraries } =
-            self;
+        let Self { store, memberships, config, components, mut platform, libraries } = self;
+        let microkernel = microkernel_of(&config);
         let built = Arc::new(Mutex::new(None));
         let policies = store.policies().clone();
         let secrets = SecretManager::of_test_vaults(Arc::clone(policies.access_policy()));
@@ -459,11 +456,9 @@ impl TestKernel {
         platform.push(Arc::new(Parts {
             config,
             components: Arc::new(Mutex::new(Some(components))),
-            plugins,
-            libraries,
             built: Arc::clone(&built),
         }));
-        let wired = microkernel_with(platform).build();
+        let wired = with_events(microkernel, platform).with_agent_side(libraries).build();
         let built = built.lock().unwrap().take();
         match built {
             Some(Ok(kernel)) => {
@@ -488,8 +483,6 @@ struct Parts {
     config: AppConfig,
     /// Taken as the service `kernel` is made.
     components: Arc<Mutex<Option<Registering>>>,
-    plugins: Vec<Arc<dyn Plugin>>,
-    libraries: Vec<Arc<dyn Library>>,
     built: Arc<Mutex<Option<Result<Arc<Kernel>>>>>,
 }
 
@@ -501,25 +494,16 @@ impl caelumora_microkernel::Plugin for Parts {
     fn register(&self, builder: &mut PluginBuilder<'_>) -> Result<(), WiringError> {
         builder.service(locks(&self.config))?;
         let config = self.config.clone();
-        let (plugins, libraries) = (self.plugins.clone(), self.libraries.clone());
         let built = Arc::clone(&self.built);
         let components = Arc::clone(&self.components);
-        builder.service(kernel_service(&self.plugins, move |wiring| {
+        builder.service(kernel_service(move |wiring| {
             let components = components.lock().unwrap().take();
             let components = components.expect("the service kernel is made once");
             let mut provisions = Provided::new();
             let kernel = KernelBuilder::new(&config, wiring).and_then(|mut builder| {
-                builder.registering_as(Origin::Test, |builder| components(builder.components()))?;
-                for plugin in &plugins {
-                    builder.plugin(plugin.as_ref())?;
-                }
-                for library in &libraries {
-                    builder.library(library.as_ref())?;
-                }
-                builder.registering_as(Origin::Test, |builder| {
-                    with_unasked_language_model(builder.components())
-                })?;
-                provisions = provided(&builder);
+                builder.register_test_kinds(components)?;
+                builder.register_test_kinds(with_unasked_language_model)?;
+                provisions = Provided::new().with(Arc::clone(builder.scope_holders()));
                 builder.build()
             });
             if let Ok(kernel) = &kernel {
@@ -531,16 +515,18 @@ impl caelumora_microkernel::Plugin for Parts {
     }
 }
 
-/// The kernel `config` describes, with `plugins` and without libraries, beside the plugins of the
-/// microkernel `platform`, made and opened as a program does it: by the microkernel.
+/// The kernel `config` describes, without libraries, beside the plugins of the microkernel
+/// `platform`, which claim their sections of `config`, made and opened as a program does it: by
+/// the microkernel.
 ///
 /// # Errors
-/// As `MicrokernelBuilder::build` and `WiredMicrokernel::open`.
+/// As `MicrokernelBuilder::build`, such as for a section of `config` none claims, and
+/// `WiredMicrokernel::open`.
 pub async fn kernel_of(
     config: AppConfig,
-    plugins: Vec<Arc<dyn Plugin>>,
     mut platform: Vec<Arc<dyn caelumora_microkernel::Plugin>>,
 ) -> Result<Arc<Kernel>> {
+    let microkernel = microkernel_of(&config);
     platform.push(Arc::new(PoliciesPlugin::new(&config)));
     platform.push(Arc::new(SecretsPlugin::new(config.secrets.clone())));
     platform.push(Arc::new(UsersPlugin::new(config.users.clone())));
@@ -552,16 +538,19 @@ pub async fn kernel_of(
     platform.push(Arc::new(WorkspacesPlugin::new(config.workspaces.clone())));
     platform.push(Arc::new(ContentPlugin::new(config.content.clone())));
     platform.push(Arc::new(StorePlugin::new(config.persistence.clone())));
-    platform.push(Arc::new(KernelPlugin::new(config, plugins, Vec::new())));
-    let wired = microkernel_with(platform).build()?;
+    platform.push(Arc::new(KernelPlugin::new(config)));
+    let wired = with_events(microkernel, platform).build()?;
     let test = FrontendDecl::new("test", |wiring| wiring.get::<Kernel>());
     Ok(wired.open().await?.frontend(test.uses::<Kernel>())?)
 }
 
-/// The microkernel of a test, with the event bus and the plugins of `platform`.
-fn microkernel_with(platform: Vec<Arc<dyn caelumora_microkernel::Plugin>>) -> MicrokernelBuilder {
+/// `microkernel` of a test, with the event bus and the plugins of `platform`.
+fn with_events(
+    microkernel: MicrokernelBuilder,
+    platform: Vec<Arc<dyn caelumora_microkernel::Plugin>>,
+) -> MicrokernelBuilder {
     let events: Arc<dyn caelumora_microkernel::Plugin> = Arc::new(EventsPlugin);
-    MicrokernelBuilder::new().with_platform([events]).with_platform(platform)
+    microkernel.with_platform([events]).with_platform(platform)
 }
 
 /// The role every user of the world holds.
@@ -620,22 +609,24 @@ impl World {
         below(&self.files.path().join("content").join("attachments"))
     }
 
-    /// The world with `plugins` (issue 323) and `libraries` (issue 516), and the component kinds
-    /// `register` adds besides the built-in ones. It runs no agent unless a library brings them: in
-    /// the agents' tests, the kinds' own (`InternalAgentLibrary`, `ExternalAgentLibrary`) do.
+    /// The world with the plugins of the microkernel `platform`, the libraries `libraries` and the
+    /// component kinds `register` adds besides the built-in ones. Their sections are left out, the
+    /// world's configuration having none. It runs no agent unless a library brings them: in the
+    /// agents' tests, the kinds' own (`InternalAgentLibrary`, `ExternalAgentLibrary`) do.
     pub async fn with(
-        plugins: Vec<Arc<dyn Plugin>>,
-        libraries: Vec<Arc<dyn Library>>,
+        platform: Vec<Arc<dyn caelumora_microkernel::Plugin>>,
+        libraries: Vec<Arc<dyn caelumora_microkernel::Plugin>>,
         register: impl FnOnce(&mut ComponentRegistry) -> Result<(), RegisteredTwice> + Send + 'static,
     ) -> Self {
-        Self::configured(plugins, libraries, register, |_| {}).await
+        Self::configured(platform, libraries, register, |_| {}).await
     }
 
-    /// The world `with` makes, its configuration changed by `configure` before the kernel is
-    /// built - one without a storage of content, say.
+    /// The world `with` makes, with the plugins of the microkernel `platform`. They claim their
+    /// sections of its configuration. `configure` changes it before the kernel is built: to one
+    /// without a storage of content, say.
     pub async fn configured(
-        plugins: Vec<Arc<dyn Plugin>>,
-        libraries: Vec<Arc<dyn Library>>,
+        mut platform: Vec<Arc<dyn caelumora_microkernel::Plugin>>,
+        libraries: Vec<Arc<dyn caelumora_microkernel::Plugin>>,
         register: impl FnOnce(&mut ComponentRegistry) -> Result<(), RegisteredTwice> + Send + 'static,
         configure: impl FnOnce(&mut AppConfig),
     ) -> Self {
@@ -682,13 +673,13 @@ impl World {
         let mut config = AppConfig { workspaces, content, ..Default::default() };
         SharedStore::configure(&mut config);
         configure(&mut config);
+        platform.push(Arc::new(shared.clone()));
         let kernel = TestKernel {
             store: store.clone(),
             memberships,
             config,
             components: Box::new(register),
-            plugins,
-            platform: vec![Arc::new(shared.clone())],
+            platform,
             libraries,
         }
         .build();

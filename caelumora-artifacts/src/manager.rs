@@ -36,10 +36,11 @@ use caelumora_domain::value::text::Description;
 use caelumora_entity::dependent::Dependent;
 use caelumora_entity::document::NamedGroups;
 use caelumora_entity::lifecycle::Lifecycle;
-use caelumora_kernel::backend::NamedBackends;
-use caelumora_kernel::kernel::KernelBuilder;
+use caelumora_entity::scoped::ScopeHolders;
+use caelumora_events::bus::EventBus;
+use caelumora_factory::NamedBackends;
 use caelumora_security::confidentiality::ConfidentialityQuestions;
-use caelumora_security::{ActionType, Enforcement, Policies, SecurityContext};
+use caelumora_security::{AccessPolicy, ActionType, Enforcement, Policies, SecurityContext};
 use caelumora_store::EntityStore;
 use chrono::Utc;
 use serde::Deserialize;
@@ -92,7 +93,7 @@ pub struct ArtifactManager {
     /// it -, deleted, restored and purged by it, announced as each is (issue 593). It is guarded
     /// by the holders of the scopes artifacts lie in (issue 458) - a new artifact kept only while
     /// its project is there (issue 467) -, and the artifacts go with them
-    /// (`KernelBuilder::scoped_lifecycle`).
+    /// (`lifecycle_of_artifacts`).
     artifacts: Arc<Lifecycle<Artifact>>,
     /// The projects, reached in the caller's name before anything is published into one.
     projects: Arc<dyn EntityStore<Project>>,
@@ -117,23 +118,21 @@ impl fmt::Debug for ArtifactManager {
 }
 
 impl ArtifactManager {
-    /// The manager of the artifacts of `artifacts`, with the services of `kernel` - the holders of
-    /// the projects they are published into, the groups named in their lists, the storages of
-    /// content their versions lie in, by their names -, new ones in the storage `config` says. The
-    /// store and the section are the plugin's to open and to claim (`Plugin::register`), which
-    /// answers for what fails there; the services are the kernel's.
+    /// The manager of the artifacts `artifacts` keeps, published into the projects of `projects`,
+    /// their lists naming `groups`, asking `policies`, their versions in the storages of content
+    /// `storages`, new ones in the storage `config` says.
     ///
     /// # Errors
-    /// `ComponentError::InvalidConfig` where `config` names no storage of the kernel's, or none
+    /// `ComponentError::InvalidConfig` where `config` names no storage of `storages`, or none
     /// among several.
     pub fn new(
-        kernel: &mut KernelBuilder,
-        artifacts: Arc<dyn EntityStore<Artifact>>,
+        artifacts: Arc<Lifecycle<Artifact>>,
+        projects: Arc<dyn EntityStore<Project>>,
+        groups: Arc<dyn NamedGroups>,
+        policies: Policies,
+        storages: Arc<NamedBackends<dyn ContentStorage>>,
         config: &ArtifactsConfig,
     ) -> ComponentResult<Self> {
-        let storages = Arc::clone(kernel.content_storages());
-        let content: Arc<dyn Dependent<Artifact>> =
-            Arc::<NamedBackends<dyn ContentStorage>>::clone(&storages);
         let keep_in = storages
             .chosen(config.keep_in.as_deref())
             .map_err(|why| {
@@ -141,10 +140,10 @@ impl ArtifactManager {
             })?
             .map(|(name, storage)| (name.to_string(), Arc::clone(storage)));
         Ok(Self {
-            artifacts: kernel.scoped_lifecycle(&artifacts, vec![content]),
-            projects: Arc::clone(&kernel.entity_stores().projects),
-            groups: kernel.named_groups(),
-            policies: kernel.policies().clone(),
+            artifacts,
+            projects,
+            groups,
+            policies,
             storages,
             keep_in,
             max_bytes: config.max_bytes,
@@ -440,6 +439,24 @@ impl ArtifactManager {
         }
         Ok(purged)
     }
+}
+
+/// The lifecycle of the artifacts in `store`, announced on `events` and asking `policy`.
+///
+/// It purges an artifact with its content, every version of it, in `storages`; it puts an artifact
+/// into a scope only while `holders` hold it, so that a new one is kept only while its project is
+/// there.
+pub(crate) fn lifecycle_of_artifacts(
+    store: &Arc<dyn EntityStore<Artifact>>,
+    events: &Arc<EventBus>,
+    policy: Arc<dyn AccessPolicy>,
+    storages: &Arc<NamedBackends<dyn ContentStorage>>,
+    holders: &Arc<dyn ScopeHolders>,
+) -> Lifecycle<Artifact> {
+    let content: Arc<dyn Dependent<Artifact>> =
+        Arc::<NamedBackends<dyn ContentStorage>>::clone(storages);
+    let announcing = Arc::<EventBus>::clone(events);
+    Lifecycle::new(store, announcing, policy).with_dependents(vec![content]).guarded(holders)
 }
 
 /// The content of an artifact goes with it - every version of it -: removed by the storage it lies

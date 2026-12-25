@@ -224,7 +224,8 @@ pub fn shared_kernel() -> (Arc<Kernel>, Arc<SharedLocks>) {
     let shared = SharedStore::default();
     let mut config = AppConfig::default();
     SharedStore::configure(&mut config);
-    let platform: Vec<Arc<dyn caelumora_microkernel::Plugin>> = vec![Arc::new(shared.clone())];
+    let beside = shared.clone();
+    let platform = vec![Arc::new(beside) as _];
     let kernel = TestKernel { config, platform, ..Default::default() }.build();
     (kernel, Arc::clone(&shared.locks))
 }

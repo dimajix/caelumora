@@ -6,8 +6,8 @@
 mod common;
 
 use caelumora_microkernel::{
-    FrontendDecl, MicrokernelBuilder, Plugin, Provided, Reach, Role, ServiceDecl, Trust,
-    WiringError,
+    FrontendDecl, MicrokernelBuilder, Plugin, Provided, Reach, Role, Sections, ServiceDecl, Trust,
+    WiredMicrokernel, WiringError,
 };
 use common::{built, refused, Brings, FRONTENDS};
 use std::sync::Arc;
@@ -39,10 +39,10 @@ fn candle(name: &'static str, brightness: u32, reach: Reach) -> ServiceDecl {
 fn hall(reach: Reach) -> ServiceDecl {
     ServiceDecl::new("hall", |wiring| {
         let lights = wiring.collected::<dyn Light>()?;
-        let lights = lights.iter().map(|(plugin, light)| (*plugin, light.brightness()));
+        let lights = lights.iter().map(|light| (light.plugin, light.value.brightness()));
         Ok(Provided::new().with(Arc::new(Hall(lights.collect()))))
     })
-    .collects::<dyn Light>()
+    .collects::<dyn Light>(&[Trust::Platform])
     .provides::<Hall>(reach)
 }
 
@@ -96,7 +96,8 @@ async fn plugins_listed_later_are_collected_after() {
     let garden = Brings("garden", || vec![candle("torch", 2, Reach::SERVICES)]);
     let first: Vec<Arc<dyn Plugin>> = vec![Arc::new(house)];
     let later: Vec<Arc<dyn Plugin>> = vec![Arc::new(garden)];
-    let builder = MicrokernelBuilder::new().with_platform(first).with_platform(later);
+    let builder =
+        MicrokernelBuilder::new(Sections::default()).with_platform(first).with_platform(later);
     let microkernel = builder.build().expect("wired").open().await.expect("opened");
     let hall = microkernel.frontend(visitor()).expect("the hall reaches the frontends");
     assert_eq!(hall.0, [("house", 5), ("garden", 2)], "the garden after the house");
@@ -114,7 +115,7 @@ fn an_extension_point_is_handed_to_its_collector_alone() {
         vec![hall(Reach::SERVICES), candle("wax", 3, Reach::SERVICES)]
     }));
     let second = Brings("garden", || {
-        vec![ServiceDecl::new("porch", |_| panic!("made")).collects::<dyn Light>()]
+        vec![ServiceDecl::new("porch", |_| panic!("made")).collects::<dyn Light>(&[Trust::Platform])]
     });
     let error = refused(vec![Arc::clone(&house), Arc::new(second)]);
     assert!(
@@ -176,7 +177,7 @@ fn a_collection_is_not_got_and_a_use_not_collected() {
             wiring.get::<dyn Light>()?;
             Ok(Provided::new())
         });
-        vec![greedy.collects::<dyn Light>(), candle("wax", 3, Reach::SERVICES)]
+        vec![greedy.collects::<dyn Light>(&[Trust::Platform]), candle("wax", 3, Reach::SERVICES)]
     });
     let error = refused(vec![Arc::new(got)]);
     assert!(
@@ -199,22 +200,12 @@ fn a_collection_is_not_got_and_a_use_not_collected() {
     );
 }
 
-#[test]
-fn a_provider_its_reach_keeps_from_the_collector_is_refused() {
-    let house = Brings("house", || vec![hall(Reach::SERVICES), candle("wax", 3, FRONTENDS)]);
-    let error = refused(vec![Arc::new(house)]);
-    assert!(
-        matches!(&error, WiringError::Unreachable { client, interface, .. }
-        if client == "the service hall" && interface.contains("Light")),
-        "{error}"
-    );
-}
-
 /// The factories would panic: the cycle is found in what is declared.
 #[test]
 fn a_provider_that_uses_its_collector_is_a_cycle() {
     let house = Brings("house", || {
-        let hall = ServiceDecl::new("hall", |_| panic!("made")).collects::<dyn Light>();
+        let hall =
+            ServiceDecl::new("hall", |_| panic!("made")).collects::<dyn Light>(&[Trust::Platform]);
         let lantern = ServiceDecl::new("lantern", |_| panic!("made")).uses::<Hall>();
         vec![hall.provides::<Hall>(Reach::SERVICES), lantern.provides::<dyn Light>(Reach::SERVICES)]
     });
@@ -222,6 +213,119 @@ fn a_provider_that_uses_its_collector_is_a_cycle() {
     assert!(
         matches!(&error, WiringError::Cycle { first, second }
         if first == "the service lantern" && second == "the service hall"),
+        "{error}"
+    );
+}
+
+/// Who brought the lights of a hall: each light's plugin, with its trust.
+struct Sides(Vec<(&'static str, Trust)>);
+
+/// The service `hall`, which collects the lights of the services trusted as one of `from`, and
+/// provides who brought them to the frontends.
+fn hall_of_both(from: &'static [Trust]) -> ServiceDecl {
+    ServiceDecl::new("hall", |wiring| {
+        let lights = wiring.collected::<dyn Light>()?;
+        let sides = lights.iter().map(|light| (light.plugin, light.trust));
+        Ok(Provided::new().with(Arc::new(Sides(sides.collect()))))
+    })
+    .collects::<dyn Light>(from)
+    .provides::<Sides>(FRONTENDS)
+}
+
+/// A program of `platform` and the plugins of the agent side `agent_side`, built.
+fn built_of(
+    platform: Vec<Arc<dyn Plugin>>,
+    agent_side: Vec<Arc<dyn Plugin>>,
+) -> Result<WiredMicrokernel, WiringError> {
+    MicrokernelBuilder::new(Sections::default())
+        .with_platform(platform)
+        .with_agent_side(agent_side)
+        .build()
+}
+
+/// A collector that admits the agent side is handed what it provides, each with its trust.
+#[tokio::test]
+async fn an_extension_point_is_collected_of_the_trusts_its_collector_admits() {
+    let both = &[Trust::Platform, Trust::AgentSide];
+    let house: Vec<Arc<dyn Plugin>> = vec![Arc::new(Brings("house", || {
+        vec![hall_of_both(both), candle("wax", 3, Reach::SERVICES)]
+    }))];
+    let agents: Vec<Arc<dyn Plugin>> =
+        vec![Arc::new(Brings("agents", || vec![candle("torch", 5, Reach::AGENT_SIDE)]))];
+    let microkernel = built_of(house, agents).expect("wired").open().await.expect("opened");
+    let looking = FrontendDecl::new("visitor", |wiring| wiring.get::<Sides>()).uses::<Sides>();
+    let sides = microkernel.frontend(looking).expect("the sides reach the frontends");
+    let expected = [("house", Trust::Platform), ("agents", Trust::AgentSide)];
+    assert_eq!(sides.0, expected, "each light with its trust, the platform's first");
+}
+
+/// A service of the agent side provides an extension point only where its collector admits it,
+/// whatever its own reach.
+#[test]
+fn a_provider_its_collector_does_not_admit_is_refused() {
+    let house: Vec<Arc<dyn Plugin>> =
+        vec![Arc::new(Brings("house", || vec![hall_of_both(&[Trust::Platform])]))];
+    let agents: Vec<Arc<dyn Plugin>> =
+        vec![Arc::new(Brings("agents", || vec![candle("torch", 5, Reach::AGENT_SIDE)]))];
+    let error = built_of(house, agents).map(drop).expect_err("the hall admits the platform alone");
+    assert_eq!(
+        error.to_string(),
+        "the service hall does not admit the service torch, trusted as AgentSide, to provide \
+         dyn extension::Light",
+        "{error:?}"
+    );
+}
+
+/// A service of the agent side reaches no interface the platform's services alone are reached by.
+#[test]
+fn a_service_of_the_agent_side_reaches_no_service_of_the_platform() {
+    let house: Vec<Arc<dyn Plugin>> = vec![Arc::new(Brings("house", || {
+        vec![ServiceDecl::given("fuel").offers(Arc::new(Fuel), Reach::SERVICES)]
+    }))];
+    let agents: Vec<Arc<dyn Plugin>> = vec![Arc::new(Brings("agents", || {
+        vec![ServiceDecl::new("torch", |_| panic!("made")).uses::<Fuel>()]
+    }))];
+    let error = built_of(house, agents).map(drop).expect_err("the fuel is the platform's");
+    assert!(
+        matches!(&error, WiringError::Unreachable { client, trust: Trust::AgentSide, .. }
+        if client == "the service torch"),
+        "{error}"
+    );
+}
+
+/// What a service of the agent side provides reaches no client of the platform: a reach beyond its
+/// side is refused as it registers, and what reaches its side is handed to no service or frontend
+/// of the platform, by use or binding.
+#[tokio::test]
+async fn what_the_agent_side_provides_reaches_the_agent_side_alone() {
+    let fuel = |reach| move || vec![ServiceDecl::given("fuel").offers(Arc::new(Fuel), reach)];
+    let error = built_of(Vec::new(), vec![Arc::new(Brings("agents", fuel(Reach::SERVICES)))]);
+    let error = error.map(drop).expect_err("the fuel reaches beyond the agent side");
+    assert_eq!(
+        error.to_string(),
+        "the service fuel, trusted as AgentSide, provides extension::Fuel beyond its side",
+        "{error:?}"
+    );
+    let using = || ServiceDecl::new("lamp", |_| panic!("made")).uses::<Fuel>();
+    let binding = || ServiceDecl::new("lamp", |_| panic!("made")).binds::<Fuel>();
+    for (how, lamp) in [("a use", using as fn() -> ServiceDecl), ("a binding", binding)] {
+        let house: Vec<Arc<dyn Plugin>> = vec![Arc::new(Brings("house", move || vec![lamp()]))];
+        let agents: Vec<Arc<dyn Plugin>> =
+            vec![Arc::new(Brings("agents", fuel(Reach::AGENT_SIDE)))];
+        let error = built_of(house, agents).map(drop).expect_err("the fuel is the agent side's");
+        assert!(
+            matches!(&error, WiringError::Unreachable { client, trust: Trust::Platform, .. }
+            if client == "the service lamp"),
+            "{how}: {error}"
+        );
+    }
+    let agents: Vec<Arc<dyn Plugin>> = vec![Arc::new(Brings("agents", fuel(Reach::AGENT_SIDE)))];
+    let microkernel = built_of(Vec::new(), agents).expect("wired").open().await.expect("opened");
+    let looking = FrontendDecl::<()>::new("visitor", |_| panic!("built")).uses::<Fuel>();
+    let error = microkernel.frontend(looking).unwrap_err();
+    assert!(
+        matches!(&error, WiringError::Unreachable { client, role: Role::Frontend, .. }
+        if client == "the frontend visitor"),
         "{error}"
     );
 }

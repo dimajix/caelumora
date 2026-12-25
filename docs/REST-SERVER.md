@@ -15,7 +15,7 @@ frontend built on it is described in [WEB-UI.md](WEB-UI.md), the policy behind t
 | `state.rs` | `AppState`: the `Auth` and the `Kernel` every handler reaches - its views and its `KernelExecutor` among them |
 | `auth.rs` | Login, logout, renewal, and the middleware `require_auth` and `require_stream_auth` |
 | `routes/` | The handlers, by resource, and `routes::api`, the router of all of them and of the plugins' routes |
-| `plugin.rs` | `RestPlugin`, a plugin that serves routes of its own |
+| `plugin.rs` | `PluginRoutes`, the routes a plugin serves of its own |
 | `error.rs` | `ApiError` and the problem details it answers with; the `Json`, `Path` and `Query` extractors |
 | `sse.rs` | What both event streams have in common |
 
@@ -30,11 +30,12 @@ is: a `Message`, a `ProcessState`.
 ### The program
 
 `caelumora-app` is the composition root: its `main.rs` reads the configuration, lists the plugins
-(`plugins()`), builds the kernel with them (`KernelBuilder`), makes the `AppState`, and serves:
+(`platform()`) and their routes (`plugin_routes()`), builds the kernel with them (`KernelPlugin`),
+makes the `AppState`, and serves:
 
-*   the API under `/api` - `routes::api` nested there, with the routes of the plugins, every path of
-    this document below it, and a path no route takes answered as a problem (`404 not_found`) like
-    every other error;
+*   the API under `/api` - `routes::api` nested there, with the routes of the plugins
+    (`plugin_routes()`), every path of this document below it, and a path no route takes answered as
+    a problem (`404 not_found`) like every other error;
 *   the web UI everywhere else, with the feature `web-ui` (on by default): the files `npm run build`
     made in `caelumora-web-ui/dist`, embedded in a release build and read from there in a debug
     build. A path that names no file is answered with `index.html`, which is never cached; the files
@@ -50,14 +51,14 @@ everything it serves.
 
 ### The routes of a plugin
 
-A plugin that serves routes of its own (issue 323) implements `RestPlugin`, a `Plugin` with
-`routes(state)`: a `Router` built with the `AppState`, from which the plugin takes what its handlers
-need - its manager among the kernel's services - into a state of their own, so that a handler does
-not reach it through the kernel at every request. `routes::api` merges the routes of every plugin
-the program lists behind the same login as the kernel's (`require_auth`). A handler builds on the
-public modules of this crate - `auth`, `error`, `state`, `sse` -, answers its errors as the kernel's
-do (a plugin implements `From<…> for ApiError` for its own error types, see [Errors](#errors)), and
-its paths are the plugin's to choose, as long as no kernel route has them.
+A plugin that serves routes of its own (issue 323) implements `PluginRoutes`, a trait of its own
+with `routes(state)`: a `Router` built with the `AppState`, from which the plugin takes what its
+handlers need - its manager among the kernel's services - into a state of their own, so that a
+handler does not reach it through the kernel at every request. `routes::api` merges the routes of
+every plugin the program lists behind the same login as the kernel's (`require_auth`). A handler
+builds on the public modules of this crate - `auth`, `error`, `state`, `sse` -, answers its errors
+as the kernel's do (a plugin implements `From<…> for ApiError` for its own error types, see
+[Errors](#errors)), and its paths are the plugin's to choose, as long as no kernel route has them.
 
 ## How a handler works
 

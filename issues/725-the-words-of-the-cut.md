@@ -74,6 +74,14 @@ The words, as proposed (to be settled in the work, each with its glossary entry)
   `Origin` becomes `Registrar`, its variants in the new words; the kernel's `Plugin` and `Library`
   traits and `LibraryBuilder` are renamed where the plugins become plugins of the microkernel.
 - The renames in the code are steps of their own; the words and the graph come first.
+- **Who registered, derived once.** The `Registrar` stays in the factory, its variants `Kernel`,
+  `Platform(name)`, `AgentSide(name)` and `Test`. With its step the microkernel links the factory
+  for the first time, as issue [724](724-the-components-into-a-service-of-their-own.md) decided,
+  and derives the `Registrar` of what it hands a collector from the trust of its provider:
+  `Wiring::collected` hands `(Registrar, Arc<I>)`. The microkernel's `Contribution`, the kernel's
+  `with_origins` and `brought`, and the four lines at each of the seven collectors of backends
+  (`Backends::collect`) go with it, and so does their fixed `Origin::Plugin`, true only while such
+  a collector takes from the platform alone. The factory does not link the microkernel.
 
 ## Done when
 
@@ -86,3 +94,11 @@ The words, as proposed (to be settled in the work, each with its glossary entry)
 
 - 2026-12-24 — Opened as point 8 of epic 692, with the decisions of *Considerations*: trust in
   place of circle, and library as a crate of no particular role or trust.
+- 2026-12-24 — With step 1 of [727](727-the-kernels-plugins-into-plugins-of-the-microkernel.md),
+  `LibraryComponents` is handed to the plugins of the platform too, for the kinds they bring
+  (`ComponentFactories`): it is renamed with the words, beside the kernel's `Plugin` and `Library`
+  traits and `LibraryBuilder` of *Collisions*.
+- 2026-12-25 — Decided with the maintainer, from a finding of
+  [727](727-the-kernels-plugins-into-plugins-of-the-microkernel.md): the derivation of the
+  `Registrar` by the microkernel, which links the factory and not the other way round
+  (*Considerations*, "Who registered, derived once").

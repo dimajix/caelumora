@@ -2,13 +2,13 @@
 # Finds a library that links what decides, against the rule of docs/ARCHITECTURE.md, "The kernel
 # decides, the agent side asks" (issues 516, 517): a library - whole, or the library side of a crate
 # that stands on both levels, built with its feature `library` alone - links `caelumora-api`, the
-# domain and other libraries, never `caelumora-kernel`, `caelumora-security` or `caelumora-store`;
-# the domain links no crate of Caelumora but the factory, `caelumora-api` none but the domain and
-# the factory, and `caelumora-microkernel`, `caelumora-factory` and `caelumora-commons`, which know
-# no subject, none at all. No rule counts a link to `caelumora-commons`, which every crate may link.
-# Only normal dependencies count (`cargo tree -e normal`): a library's tests may build the kernel's
-# world. Every crate found is named on stderr, with what it links, and the script fails if there is
-# one, or if `cargo tree` fails.
+# domain, the microkernel and other libraries, never `caelumora-kernel`, `caelumora-security` or
+# `caelumora-store`; the domain links no crate of Caelumora but the factory, `caelumora-api` none
+# but the domain and the factory, and `caelumora-microkernel`, `caelumora-factory` and
+# `caelumora-commons`, which know no subject, none at all. No rule counts a link to
+# `caelumora-commons`, which every crate may link. Only normal dependencies count (`cargo tree -e
+# normal`): a library's tests may build the kernel's world. Every crate found is named on stderr,
+# with what it links, and the script fails if there is one, or if `cargo tree` fails.
 #
 #   check-library-deps.sh
 set -eu

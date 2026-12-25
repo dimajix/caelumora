@@ -28,9 +28,9 @@ use std::sync::{Arc, RwLock};
 use tracing::info;
 use uuid::Uuid;
 
-/// A backend in memory (issue 446): the documents of every kind, a storage per kind
-/// (`MemoryDocuments`) opened when it is first asked for, and the states by their core (issue 657),
-/// all of them under one lock, so that a put is written whole or not at all.
+/// A backend in memory: the documents of every kind, a storage per kind (`MemoryDocuments`) opened
+/// when it is first asked for, each under a lock of its own, and the states by their core under
+/// one, so that a put is written whole or not at all.
 #[derive(Debug, Default)]
 pub struct MemoryStore {
     /// The storage of every kind asked for, by its name.

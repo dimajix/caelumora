@@ -214,13 +214,9 @@ pub(super) fn configuring(section: Value) -> AppConfig {
 /// `judging`, as `config` configures it.
 ///
 /// # Errors
-/// What keeps the kernel from being built.
+/// What keeps the kernel from being built, such as a section `plugins.model` that does not hold the
+/// models by their kind.
 pub(super) fn kernel_of(config: AppConfig) -> Result<Arc<Kernel>> {
-    TestKernel {
-        config,
-        plugins: vec![Arc::new(ModelPlugin)],
-        platform: vec![Arc::new(TestModels)],
-        ..Default::default()
-    }
-    .try_build()
+    let platform = vec![Arc::new(ModelPlugin) as _, Arc::new(TestModels) as _];
+    TestKernel { config, platform, ..Default::default() }.try_build()
 }

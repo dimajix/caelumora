@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 
-# The program of one person is called `caelumora` (issue 554); the crate keeps its name.
+# The program of one person is called `caelumora`; the crate keeps its name.
 [[bin]]
 name = "caelumora"
 path = "src/main.rs"

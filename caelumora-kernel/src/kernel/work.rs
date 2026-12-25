@@ -87,11 +87,11 @@ impl AgentWork {
     }
 
     /// The extension of the type `key` names, bound as `face`, that a plugin or the kernel binds to
-    /// the work (`KernelBuilder::extend_readers`, `extend_writers`): the service, acting as
-    /// `session` reads. Its session is reached as `session` reaches it - asking `GetSession` - and
-    /// not handed out. `None` if none is bound as that face, if it is not offered there, if the
-    /// agent may not read its session or reading it failed - either logged, since the work goes
-    /// on without the service -, or while the channel is not attached to it.
+    /// the work (`WorkExtensions::reader`, `writer`): the service, acting as `session` reads. Its
+    /// session is reached as `session` reaches it - asking `GetSession` - and not handed out.
+    /// `None` if none is bound as that face, if it is not offered there, if the agent may not read
+    /// its session or reading it failed - either logged, since the work goes on without the
+    /// service -, or while the channel is not attached to it.
     async fn extension_of(&self, face: Face, key: TypeKey) -> Option<ErasedArc> {
         let session = match self.session_view().await {
             Ok(session) => session?,

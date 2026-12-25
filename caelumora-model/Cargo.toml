@@ -7,9 +7,11 @@ license.workspace = true
 [dependencies]
 caelumora-domain.workspace = true
 caelumora-api.workspace = true
+caelumora-factory.workspace = true
 caelumora-kernel.workspace = true
+caelumora-microkernel.workspace = true
+caelumora-secrets.workspace = true
 caelumora-security.workspace = true
-anyhow.workspace = true
 async-trait.workspace = true
 futures.workspace = true
 serde.workspace = true
@@ -17,9 +19,9 @@ serde_json.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
-caelumora-factory.workspace = true
-caelumora-microkernel.workspace = true
+anyhow.workspace = true
 bytes.workspace = true
+caelumora-commons.workspace = true
 caelumora-kernel = { workspace = true, features = ["test-support"] }
 tempfile.workspace = true
 tokio = { workspace = true, features = ["full"] }

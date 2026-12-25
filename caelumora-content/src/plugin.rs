@@ -4,9 +4,9 @@
 use crate::{local, ContentStorage};
 use caelumora_domain::config::ContentConfig;
 use caelumora_factory::type_map::TypeMap;
-use caelumora_factory::{BackendFactories, Backends, NamedBackends, RegisteredTwice};
+use caelumora_factory::{BackendFactories, Backends, NamedBackends, Origin, RegisteredTwice};
 use caelumora_microkernel::{
-    Plugin, PluginBuilder, Provided, Reach, ServiceDecl, Wiring, WiringError,
+    Plugin, PluginBuilder, Provided, Reach, ServiceDecl, Trust, Wiring, WiringError,
 };
 use caelumora_secrets::SecretManager;
 use caelumora_security::Policies;
@@ -49,7 +49,7 @@ impl Plugin for ContentPlugin {
             })
             .uses::<Policies>()
             .uses::<SecretManager>()
-            .collects::<dyn BackendFactories<dyn ContentStorage>>()
+            .collects::<dyn BackendFactories<dyn ContentStorage>>(&[Trust::Platform])
             .provides::<NamedBackends<dyn ContentStorage>>(Reach::SERVICES),
         )
     }
@@ -66,6 +66,8 @@ fn configured(
     config: &ContentConfig,
 ) -> Result<NamedBackends<dyn ContentStorage>, WiringError> {
     let plugins = wiring.collected::<dyn BackendFactories<dyn ContentStorage>>()?;
+    let plugins = plugins.into_iter().map(|each| (Origin::Plugin(each.plugin), each.value));
+    let plugins: Vec<_> = plugins.collect();
     let mut backends = Backends::new();
     register_backends("the content", &mut backends)
         .and_then(|()| backends.collect(&plugins))
@@ -94,7 +96,7 @@ mod tests {
     use caelumora_commons::error::describe_chain;
     use caelumora_domain::config::BackendConfig;
     use caelumora_factory::{FactoryError, Params};
-    use caelumora_microkernel::MicrokernelBuilder;
+    use caelumora_microkernel::{MicrokernelBuilder, Sections};
     use caelumora_security::confidentiality::ConfidentialityPolicy;
     use caelumora_security::AccessPolicy;
     use serde::Deserialize;
@@ -199,7 +201,7 @@ mod tests {
             vec![Arc::new(Platform { used: Arc::clone(&used) })];
         plugins.extend(brought.iter().map(|name| Arc::new(Brings(name)) as Arc<dyn Plugin>));
         plugins.push(Arc::new(content));
-        let wired = MicrokernelBuilder::new().with_platform(plugins).build();
+        let wired = MicrokernelBuilder::new(Sections::default()).with_platform(plugins).build();
         let wired = wired.map_err(|e| describe_chain(&e))?;
         wired.open().await.map_err(|e| describe_chain(&e))?;
         let storages = used.lock().unwrap().take();

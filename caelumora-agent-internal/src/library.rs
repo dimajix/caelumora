@@ -4,12 +4,13 @@
 use crate::actor::agent::AgentActor;
 use crate::prompt::{request_reason, tool_sets, turn_context};
 use crate::{components, tool, NAMESPACE, PROMPTS};
-use anyhow::Result;
-use caelumora_api::actor::{agent_factory, Actor, Threads};
-use caelumora_api::component::LibraryComponents;
+use caelumora_api::actor::{agent_factory, Actor, AgentKind, Threads};
+use caelumora_api::component::{ComponentFactories, LibraryComponents};
 use caelumora_api::error::RegisteredTwice;
-use caelumora_api::library::{Library, LibraryBuilder};
 use caelumora_domain::agent::PersonalityKind;
+use caelumora_domain::prompt_catalogue::NamespaceTexts;
+use caelumora_microkernel::{Plugin, PluginBuilder, Reach, ServiceDecl, WiringError};
+use std::sync::Arc;
 
 /// Registers with `registry` the kinds of components of an agent whose model runs here: its context
 /// (`turn_context`) and the prompt parts only it is given, its tools (`tool`) and what offers
@@ -30,23 +31,36 @@ pub fn register_components(registry: &mut LibraryComponents<'_>) -> Result<(), R
 #[derive(Debug, Default)]
 pub struct InternalAgentLibrary;
 
-impl Library for InternalAgentLibrary {
+impl Plugin for InternalAgentLibrary {
     fn name(&self) -> &'static str {
         "agent_internal"
     }
 
-    fn register(&self, library: &mut dyn LibraryBuilder) -> Result<()> {
-        register_components(&mut library.components())?;
-        library.add_prompts(NAMESPACE, PROMPTS)?;
-        library.register_agent_kind(
-            PersonalityKind::Internal,
-            AgentActor::COMPONENT_FACETS,
-            AgentActor::component_defaults(),
-            Threads::Several,
-            agent_factory(|runtime, components| async move {
+    /// Registers the service `agent_internal`, which brings the kind of agent, the kinds of its
+    /// components and its texts.
+    fn register(&self, builder: &mut PluginBuilder<'_>) -> Result<(), WiringError> {
+        let kind = AgentKind {
+            kind: PersonalityKind::Internal,
+            facets: AgentActor::COMPONENT_FACETS,
+            defaults: AgentActor::component_defaults(),
+            threads: Threads::Several,
+            factory: agent_factory(|runtime, components| async move {
                 Ok(Box::new(AgentActor::new(runtime, components).await?) as Box<dyn Actor>)
             }),
+        };
+        let texts = Arc::new(NamespaceTexts::new(NAMESPACE, PROMPTS));
+        builder.service(
+            ServiceDecl::given(self.name())
+                .offers::<dyn ComponentFactories>(Arc::new(InternalAgentLibrary), Reach::AGENT_SIDE)
+                .offers::<NamespaceTexts>(texts, Reach::AGENT_SIDE)
+                .offers(Arc::new(kind), Reach::AGENT_SIDE),
         )
+    }
+}
+
+impl ComponentFactories for InternalAgentLibrary {
+    fn register(&self, kinds: &mut LibraryComponents<'_>) -> Result<(), RegisteredTwice> {
+        register_components(kinds)
     }
 }
 

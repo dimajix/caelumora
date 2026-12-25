@@ -5,10 +5,9 @@
 //! unknown parameter is refused, so that a misspelt one does not silently fall back to its default.
 
 use crate::manager::ModelManager;
-use caelumora_api::component::{ComponentFacets, ComponentKind, Params};
+use caelumora_api::component::{ComponentFacets, ComponentKind, LibraryComponents, Params};
 use caelumora_api::decision::DecisionModelClient;
 use caelumora_api::error::RegisteredTwice;
-use caelumora_kernel::component::ComponentRegistry;
 use caelumora_kernel::kernel::Acting;
 use serde::Deserialize;
 
@@ -25,12 +24,12 @@ struct DecisionModelParams {
 
 impl Params for DecisionModelParams {}
 
-/// Registers the kind `decision_model` with `registry`, which provides a `DecisionModelClient`.
+/// Registers the kind `decision_model` with `kinds`, which provides a `DecisionModelClient`.
 ///
 /// # Errors
 /// `RegisteredTwice` if what it registers is registered already.
-pub(crate) fn register_all(registry: &mut ComponentRegistry) -> Result<(), RegisteredTwice> {
-    registry.register(
+pub(crate) fn register_all(kinds: &mut LibraryComponents<'_>) -> Result<(), RegisteredTwice> {
+    kinds.register(
         ComponentKind::new(DECISION_MODEL_KIND)
             .params::<DecisionModelParams>()
             .provides::<dyn DecisionModelClient>()

@@ -76,13 +76,17 @@ flowchart TD
 
     both -. "library" .-> agent_body
     both -. "library" .-> agent_internal
-    both -. "api" .-> api
+    artifacts & memory & notes -. "api" .-> api
+    skills -. "kernel" .-> api
     skills -. "library" .-> compaction
     artifacts -. "kernel" .-> content
     both --> domain
     both -. "kernel" .-> entity
     both -. "kernel" .-> events
+    artifacts -. "kernel" .-> factory
+    artifacts & skills -. "kernel" .-> groups
     both -. "kernel" .-> kernel
+    both -. "kernel" .-> microkernel
     artifacts & rest_server & skills --> rest_api
     notes -. "server" .-> rest_api
     artifacts & notes & skills -. "server" .-> rest_server
@@ -90,6 +94,7 @@ flowchart TD
     both -. "kernel" .-> store
     plugins --> domain
     decision & model & rest_server & subagents --> kernel
+    plugins --> microkernel
     decision & model_comfyui & model_ollama & model_systemone --> model
     store_home --> store_json
     agent_external & agent_internal & compaction & tool_attachment & tool_image & tool_mcp & tool_openapi & tool_web & tool_workspace --> agent_body
@@ -99,17 +104,18 @@ flowchart TD
     tool_workspace --> compaction
     libraries --> domain
     agent_body & agent_external & agent_internal -. "test-support" .-> kernel
+    libraries --> microkernel
     agent_internal -. "test-support" .-> workspaces
     agents & api & components & content & entity & groups & kernel & locks & logging & projects & rest_api & rest_server & secrets & security & store & templates & users & workspaces --> domain
     agents & components & groups & kernel & locks & projects & subagents & templates & users & workspaces --> entity
     agents & groups & kernel & projects & rest_server & users & workspaces --> events
     agents & kernel & projects & rest_server & workspaces --> groups
-    agents & components & content & entity & events & groups & kernel & model_comfyui & model_ollama & model_systemone & open_terminal & projects & secrets & security & store & store_home & store_json & store_postgres & templates & users & workspaces --> microkernel
+    agents & components & content & entity & groups & kernel & projects & secrets & security & store & templates & users & workspaces --> microkernel
     agents & components & content & decision & entity & events & groups & kernel & model & model_systemone & open_terminal & projects & rest_server & secrets & store & store_json & store_postgres & subagents & templates & users & workspaces --> security
     agents & components & entity & groups & kernel & projects & rest_server & store_home & store_json & store_postgres & templates & users & workspaces --> store
     agents & groups & kernel & projects & rest_server --> users
-    api & components & content & domain & kernel & model_comfyui & model_ollama & model_systemone & open_terminal & secrets & store & store_home & store_json & store_postgres & users & workspaces --> factory
-    components & content & kernel & model_systemone & open_terminal & rest_server & store & store_postgres & users & workspaces --> secrets
+    api & components & content & domain & kernel & model & model_comfyui & model_ollama & model_systemone & open_terminal & secrets & store & store_home & store_json & store_postgres & users & workspaces --> factory
+    components & content & kernel & model & model_systemone & open_terminal & rest_server & store & store_postgres & users & workspaces --> secrets
     content & decision & kernel & model & model_comfyui & model_ollama & model_systemone & open_terminal & rest_server & store_home & store_json & store_postgres & subagents & workspaces --> api
     kernel & rest_server & subagents --> agents
     kernel --> components
@@ -153,17 +159,16 @@ The graph is not only what has grown, but holds rules of the design:
     factory, `caelumora-rest-api` on the domain alone: the API is what the agent side is given of
     the kernel, the wire of the REST API is read without the server. The domain and the API
     re-export what of the factory they offer (`BackendConfig`, `type_map`, `Params`, `FactoryError`,
-    `RegisteredTwice`), and the kernel what its plugins name of it (`NamedBackends`,
-    `BackendFactories`, `ComponentRegistry`) and of the microkernel (`ServiceDecl`), so that a
-    library and a plugin of the kernel name it by them.
-*   A library links the API, the domain and other libraries, never the kernel, `caelumora-security`
-    or `caelumora-store` (issues 516, 517): it reaches the kernel through the API alone, and nothing
-    that decides is there for it to name. `scripts/check-library-deps.sh` checks it, from the
-    pre-commit hook, for the libraries and for the library side of the crates that are a plugin and
-    a library at once - without their features, and with `library` alone. The agents' crates
-    (`caelumora-agent-body`, `-internal`, `-external`) link the kernel only with `test-support`, the
-    feature their tests and those of other libraries build the kernel's world with, and
-    `caelumora-agent-internal` the workspaces too.
+    `RegisteredTwice`), and the kernel what a plugin names of it (`ComponentRegistry`), so that a
+    library and a plugin name it by them.
+*   A library links the API, the domain, the microkernel and other libraries, never the kernel,
+    `caelumora-security` or `caelumora-store` (issues 516, 517): it reaches the kernel through the
+    API alone, and nothing that decides is there for it to name. `scripts/check-library-deps.sh`
+    checks it, from the pre-commit hook, for the libraries and for the library side of the crates
+    that are a plugin and a library at once - without their features, and with `library` alone. The
+    agents' crates (`caelumora-agent-body`, `-internal`, `-external`) link the kernel only with
+    `test-support`, the feature their tests and those of other libraries build the kernel's world
+    with, and `caelumora-agent-internal` the workspaces too.
 *   `caelumora-microkernel`, `caelumora-factory` and `caelumora-commons` link no crate of the
     workspace: the first wires services by type, the second makes a backend or a component of its
     configuration, the third holds small generic functions, and none knows a subject.
@@ -171,18 +176,19 @@ The graph is not only what has grown, but holds rules of the design:
 *   Every crate may link `caelumora-commons`: no rule of this list counts a link to it, and
     `scripts/check-library-deps.sh` leaves it out. A function goes into it only once two crates use
     it, each module holding one concept.
-*   A plugin of the kernel links the kernel, which it extends (see [PLUGINS.md](PLUGINS.md)). A
-    plugin of the microkernel alone, as `caelumora-events`, `caelumora-security` (`PoliciesPlugin`),
-    `caelumora-secrets` (`SecretsPlugin`), `caelumora-store` (`StorePlugin`), `caelumora-users`
-    (`UsersPlugin`), `caelumora-groups` (`GroupsPlugin`), `caelumora-agents` (`AgentsPlugin`),
-    `caelumora-projects` (`ProjectsPlugin`), `caelumora-templates` (`TemplatesPlugin`),
-    `caelumora-components` (`ComponentsPlugin`), `caelumora-workspaces` (`WorkspacesPlugin`),
-    `caelumora-content` (`ContentPlugin`) or one that brings backends alone, links what its services
-    use and the microkernel, not the kernel to register with it: one that brings backends links the
-    factory, whose `BackendFactories` it provides, and the crate of the service it serves, as
-    `caelumora-open-terminal` links `caelumora-workspaces`. A crate of a service that the kernel's
-    plugin registers, as `caelumora-locks`, links what the service uses and neither: it lies beneath
-    the kernel.
+*   A plugin that brings to an extension point the kernel collects links the kernel, which names it
+    (`WorkExtensions`, `SeedSection`; see [PLUGINS.md](PLUGINS.md)). A plugin of a service of the
+    platform, as `caelumora-events`, `caelumora-security` (`PoliciesPlugin`), `caelumora-secrets`
+    (`SecretsPlugin`), `caelumora-store` (`StorePlugin`), `caelumora-users` (`UsersPlugin`),
+    `caelumora-groups` (`GroupsPlugin`), `caelumora-agents` (`AgentsPlugin`), `caelumora-projects`
+    (`ProjectsPlugin`), `caelumora-templates` (`TemplatesPlugin`), `caelumora-components`
+    (`ComponentsPlugin`), `caelumora-workspaces` (`WorkspacesPlugin`), `caelumora-content`
+    (`ContentPlugin`) or one that brings backends alone, links what its services use and the
+    microkernel, not the kernel: one that brings backends links the factory, whose
+    `BackendFactories` it provides, and the crate of the service it serves, as
+    `caelumora-open-terminal` links `caelumora-workspaces`. A crate of a service that the
+    `KernelPlugin` registers, as `caelumora-locks`, links what the service uses and neither: it lies
+    beneath the kernel.
 *   Nothing but the programs depends on a plugin - but a crate whose code names the interface of a
     service of the microkernel, which links the plugin of that service until it is handed the
     interface by the wiring (`caelumora-security`, linked by every crate that asks the policies;
@@ -191,16 +197,16 @@ The graph is not only what has grown, but holds rules of the design:
     linked by the kernel, `caelumora-entity`, the users, the groups, the agents, the projects, the
     templates, the components, the workspaces, the REST server and the backends of the stores;
     `caelumora-secrets`, linked by the kernel, the stores, the users, the content, the components,
-    the workspaces, the REST server and the backends that read a secret; `caelumora-users`, linked
-    by the kernel, the groups, the agents, the projects and the REST server; `caelumora-groups`,
-    linked by the kernel, the agents, the projects, the workspaces and the REST server;
-    `caelumora-agents`, linked by the kernel, the REST server and the sub-agents;
-    `caelumora-projects`, linked by the kernel and the REST server; `caelumora-components`, linked
-    by the kernel; `caelumora-workspaces`, linked by the kernel, the REST server and the backends of
-    workspaces; `caelumora-content`, linked by the kernel, the artifacts and the backends of
-    content), a plugin that brings a backend of another plugin's service, as
-    `caelumora-model-ollama`, `caelumora-model-comfyui` and `caelumora-model-systemone` bring ones
-    of the models of `caelumora-model` (issues 520, 525, 551), or asks that service, as
+    the workspaces, the models, the REST server and the backends that read a secret;
+    `caelumora-users`, linked by the kernel, the groups, the agents, the projects and the REST
+    server; `caelumora-groups`, linked by the kernel, the agents, the projects, the workspaces, the
+    artifacts, the skills and the REST server; `caelumora-agents`, linked by the kernel, the REST
+    server and the sub-agents; `caelumora-projects`, linked by the kernel and the REST server;
+    `caelumora-components`, linked by the kernel; `caelumora-workspaces`, linked by the kernel, the
+    REST server and the backends of workspaces; `caelumora-content`, linked by the kernel, the
+    artifacts and the backends of content), a plugin that brings a backend of another plugin's
+    service, as `caelumora-model-ollama`, `caelumora-model-comfyui` and `caelumora-model-systemone`
+    bring ones of the models of `caelumora-model` (issues 520, 525, 551), or asks that service, as
     `caelumora-decision` asks it for a decision model's client, or builds a backend on the one of
     another plugin -, the kernel with `test-support`, whose world (`testing`) is wired with
     `TemplatesPlugin`, and only the crates that are a plugin and a library at once, with `server`,

@@ -245,11 +245,11 @@ configured under `content`, each a `ContentStorage` (issue 282): bytes under key
 removed without asking anything - a backend made by the factory registered for its `type`, `local`
 the service's own (see [CONFIGURATION.md](CONFIGURATION.md#backends)). The service `content` of
 `caelumora-content` (`ContentPlugin`) makes them, once for the process, and provides them by name
-(`NamedBackends`) to the kernel, which hands them to the attachments and to the plugins. What lies
-under a key is kept whole or not at all. Each owner of content keeps it in a key space of its own,
-the first segment of its keys, and is the only code that writes there; who may read what a key names
-is that owner's to decide, by what the key belongs to. What one owner keeps of one thing lies under
-one prefix, removed with it at once.
+(`NamedBackends`) to the kernel, which hands them to the attachments, and to the service
+`artifacts`, which uses them itself. What lies under a key is kept whole or not at all. Each owner
+of content keeps it in a key space of its own, the first segment of its keys, and is the only code
+that writes there; who may read what a key names is that owner's to decide, by what the key belongs
+to. What one owner keeps of one thing lies under one prefix, removed with it at once.
 
 The `ArtifactManager` keeps a version under `artifacts/<project>/<artifact>/<content>` - a
 `ContentId` of the publication's own, which the version names (`ArtifactVersion::content`), so that
@@ -508,8 +508,8 @@ state](#deleting-state)).
 
 Demo data is not part of any binary. The files the configuration's `seed` names hold component
 bundles, personalities and session templates as the stores keep them, with fixed ids, and the
-sections of the plugins - `skills` among them -, each seeded by the plugin that claims it
-(`SeedSection`); a section no plugin claims is an error before anything is stored. At startup both
+sections of the plugins - `skills` among them -, each seeded by the plugin that brings it
+(`SeedSection`); a section no plugin brings is an error before anything is stored. At startup both
 binaries put into the stores whatever they do not have yet, by id, as the system
 (`Kernel::seed`): restarting changes nothing, and a document changed in the store stays as
 it is. So does one that was deleted, whose id stays taken: every seeder creates through

@@ -456,10 +456,9 @@ mod tests {
     use crate::session::testing::*;
     use crate::session::view::Viewer;
     use crate::session::{ChannelSpec, SessionError};
-    use crate::testing::{attributes, Script, ScriptedAgent, ScriptedAgents, World};
+    use crate::testing::{agent_kind, attributes, Script, ScriptedAgent, ScriptedAgents, World};
     use anyhow::Error;
     use caelumora_api::actor::{agent_factory, Actor, Threads};
-    use caelumora_api::library::{Library, LibraryBuilder};
     use caelumora_domain::actor::{ActorEvent, ActorId, Envelope};
     use caelumora_domain::agent::{Personality, PersonalityKind};
     use caelumora_domain::chain::Position;
@@ -480,6 +479,7 @@ mod tests {
     use caelumora_domain::value::name::Name;
     use caelumora_locks::testing::TestLocks;
     use caelumora_locks::Uncovered;
+    use caelumora_microkernel::{Plugin, PluginBuilder, WiringError};
     use caelumora_security::{ActionType, AllowAllPolicy, SecurityContext};
     use caelumora_store::testing::record_users;
     use std::collections::{BTreeSet, HashSet};
@@ -1403,12 +1403,12 @@ mod tests {
     #[derive(Debug, Default)]
     struct Breakable(Arc<AtomicBool>);
 
-    impl Library for Breakable {
+    impl Plugin for Breakable {
         fn name(&self) -> &'static str {
             "breakable"
         }
 
-        fn register(&self, library: &mut dyn LibraryBuilder) -> anyhow::Result<()> {
+        fn register(&self, builder: &mut PluginBuilder<'_>) -> Result<(), WiringError> {
             let broken = Arc::clone(&self.0);
             let factory = agent_factory(move |runtime, _| {
                 let broken = broken.load(Ordering::SeqCst);
@@ -1418,13 +1418,8 @@ mod tests {
                     Ok(Box::new(ScriptedAgent::new(runtime, answers)) as Box<dyn Actor>)
                 }
             });
-            library.register_agent_kind(
-                PersonalityKind::Internal,
-                &[],
-                Default::default(),
-                Threads::Several,
-                factory,
-            )
+            let kind = PersonalityKind::Internal;
+            builder.service(agent_kind(self.name(), kind, Threads::Several, factory))
         }
     }
 

@@ -295,8 +295,8 @@ impl<T: Stored> dyn EntityStore<T> + '_ {
 }
 
 /// The stores of the entities (issue 323), one per kind of the kernel, which the kernel is given
-/// and hands to the managers that keep each kind. A plugin's kinds are not among them: it asks the
-/// builder for their stores itself (`KernelBuilder::entity_store`).
+/// and hands to the managers that keep each kind. A plugin's kinds are not among them: it opens
+/// their stores itself (`Persistence::entity_store`).
 #[derive(Debug, Clone)]
 pub struct EntityStores {
     pub workspaces: Arc<dyn EntityStore<Workspace>>,

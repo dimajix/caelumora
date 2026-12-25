@@ -2,11 +2,11 @@
 //! kept as templates apart from the code that fills them in, so that a text can be tuned without a
 //! change of code.
 //!
-//! Every crate and plugin brings the texts it writes, a file of its own compiled in
-//! (`include_str!`) and added under its namespace when it registers its components:
-//! `agents.channel_mentions` is the text `channel_mentions` of the agents. The catalogue is a
-//! service of the kernel (`KernelBuilder::prompts`); whoever writes for a model gets it when it is
-//! made and keeps it.
+//! Every crate brings the texts it writes, a file of its own compiled in (`include_str!`), under
+//! its namespace: the kernel adds its own, and a plugin of the microkernel or a library provides
+//! its as `NamespaceTexts`, which the kernel collects: `agents.channel_mentions` is the text
+//! `channel_mentions` of the agents. The catalogue is a service of the kernel; whoever writes for a
+//! model gets it when it is made and keeps it.
 //!
 //! A text is a whole part - the roster with its participants, the notes with
 //! their sections -, a template of `minijinja` (Jinja2) that may branch and
@@ -28,6 +28,7 @@ use crate::config::parse_yaml;
 use crate::intern::intern;
 use crate::value::identifier::Identifier;
 use caelumora_factory::component::ComponentError;
+use caelumora_factory::Origin;
 use minijinja::syntax::SyntaxConfig;
 use minijinja::value::Serde;
 use minijinja::{AutoEscape, Environment, UndefinedBehavior};
@@ -45,8 +46,7 @@ use std::sync::Arc;
 /// a context as it is resolved, the explanation of how messages are marked.
 pub const KERNEL: &str = "kernel";
 
-/// The kernel's texts, added to the catalogue under `KERNEL` when the kernel is built
-/// (`KernelBuilder::new`).
+/// The kernel's texts, added to the catalogue under `KERNEL` when the kernel is built.
 pub const KERNEL_PROMPTS: &str = include_str!("prompts.yaml");
 
 /// The variant that overrides the defaults for every model (issue 57), as
@@ -119,6 +119,21 @@ impl PromptTexts {
     }
 }
 
+/// The texts of one namespace a plugin brings, from the file it compiles in: what it provides to
+/// the service that collects them, which adds them to its catalogue (`PromptCatalogue::collect`).
+#[derive(Debug)]
+pub struct NamespaceTexts {
+    namespace: &'static str,
+    yaml: &'static str,
+}
+
+impl NamespaceTexts {
+    /// The texts of `namespace`, in `yaml` of the form `PromptCatalogue::add` reads.
+    pub fn new(namespace: &'static str, yaml: &'static str) -> Self {
+        Self { namespace, yaml }
+    }
+}
+
 /// The texts given to models, by key: those of every namespace added, and
 /// the variants that override some of them.
 #[derive(Debug)]
@@ -179,6 +194,24 @@ impl PromptCatalogue {
             self.templates
                 .add_template_owned(key.clone(), template)
                 .map_err(|cause| PromptError::Invalid { key, cause })?;
+        }
+        Ok(())
+    }
+
+    /// Adds the texts each of `collected` brings, each with who brought it, in their order.
+    ///
+    /// # Errors
+    /// `PromptError::Brought`, naming who brought the first that cannot be added, for what `add`
+    /// fails with.
+    pub fn collect(
+        &mut self,
+        collected: &[(Origin, Arc<NamespaceTexts>)],
+    ) -> Result<(), PromptError> {
+        for (origin, texts) in collected {
+            self.add(texts.namespace, texts.yaml).map_err(|cause| PromptError::Brought {
+                origin: *origin,
+                cause: Box::new(cause),
+            })?;
         }
         Ok(())
     }
@@ -382,6 +415,12 @@ pub enum PromptError {
     Unreadable { namespace: String, cause: String },
     #[error("the texts of '{0}' are added twice")]
     NamespaceTaken(String),
+    #[error("the texts {origin} brings cannot be added")]
+    Brought {
+        origin: Origin,
+        #[source]
+        cause: Box<PromptError>,
+    },
     #[error("the text '{key}' cannot be rendered")]
     Invalid {
         key: String,
@@ -431,6 +470,31 @@ pub(crate) mod testing {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// What plugins and libraries bring is added in their order, each under its namespace, and a
+    /// namespace one brings again is refused.
+    #[test]
+    fn the_texts_plugins_bring_are_collected() {
+        let mut catalogue = PromptCatalogue::new();
+        let brought = [
+            (Origin::Plugin("first"), Arc::new(NamespaceTexts::new("agents", "said: x\n"))),
+            (Origin::Library("second"), Arc::new(NamespaceTexts::new("skills", "said: y\n"))),
+        ];
+        catalogue.collect(&brought).expect("each under a namespace of its own");
+        assert_eq!(catalogue.render("agents.said", ()).unwrap(), "x", "the first's");
+        assert_eq!(catalogue.render("skills.said", ()).unwrap(), "y", "the second's");
+        let again = catalogue.collect(&brought[1..]).expect_err("brought again");
+        assert_eq!(
+            again.to_string(),
+            "the texts the library second brings cannot be added",
+            "who brought them named"
+        );
+        let PromptError::Brought { cause, .. } = again else { unreachable!("brought") };
+        assert!(
+            matches!(*cause, PromptError::NamespaceTaken(ref namespace) if namespace == "skills"),
+            "{cause:?}"
+        );
+    }
 
     fn catalogue(yaml: &str) -> PromptCatalogue {
         let mut catalogue = PromptCatalogue::new();

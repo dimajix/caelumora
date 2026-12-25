@@ -27,7 +27,6 @@ use caelumora_agent_external::library::ExternalAgentLibrary;
 use caelumora_agent_internal::library::InternalAgentLibrary;
 use caelumora_agents::plugin::AgentsPlugin;
 use caelumora_api::component::Params;
-use caelumora_api::library::Library;
 use caelumora_artifacts::library::ArtifactsLibrary;
 use caelumora_artifacts::plugin::ArtifactsPlugin;
 use caelumora_compaction::library::CompactionLibrary;
@@ -43,15 +42,14 @@ use caelumora_events::bus::EventBus;
 use caelumora_events::plugin::EventsPlugin;
 use caelumora_functions::library::FunctionsLibrary;
 use caelumora_groups::plugin::GroupsPlugin;
-use caelumora_kernel::kernel::{Kernel, KernelPlugin};
-use caelumora_kernel::plugin::Plugin;
+use caelumora_kernel::kernel::{microkernel_of, Kernel, KernelPlugin};
 use caelumora_kernel::session::procedure::follower::SessionFollower;
 use caelumora_kernel::session::view::{Viewer, Views};
 use caelumora_kernel::session::{procedure, SessionLoop};
 use caelumora_logging::{init, LogTarget};
 use caelumora_memory::library::MemoryLibrary;
 use caelumora_memory::plugin::MemoryPlugin;
-use caelumora_microkernel::{self as microkernel, FrontendDecl, MicrokernelBuilder};
+use caelumora_microkernel::{self as microkernel, FrontendDecl};
 use caelumora_model::plugin::ModelPlugin;
 use caelumora_model_comfyui::plugin::ComfyUiModelPlugin;
 use caelumora_model_ollama::plugin::{with_local_model, OllamaModelPlugin};
@@ -199,23 +197,19 @@ impl Args {
     }
 }
 
-/// The plugins the terminal builds its kernel with (issue 323).
-fn plugins() -> Vec<Arc<dyn Plugin>> {
-    vec![
-        Arc::new(SkillsPlugin),
-        Arc::new(ArtifactsPlugin),
-        Arc::new(MemoryPlugin),
-        Arc::new(NotesPlugin),
-        Arc::new(SubAgentsPlugin),
-        Arc::new(ModelPlugin),
-        Arc::new(DecisionPlugin),
-    ]
-}
-
-/// The plugins of the microkernel that bring backends alone, of the kernel's services and the
-/// models'.
+/// The plugins of the microkernel beside the services of the platform: those that bring backends of
+/// the kernel's services and of the models', component kinds and texts, and the services of the
+/// models, the artifacts, the skills, the notes and the memory. Those with a section claim it as
+/// they register.
 fn platform() -> Vec<Arc<dyn microkernel::Plugin>> {
     vec![
+        Arc::new(DecisionPlugin),
+        Arc::new(SubAgentsPlugin),
+        Arc::new(ModelPlugin),
+        Arc::new(ArtifactsPlugin),
+        Arc::new(SkillsPlugin),
+        Arc::new(NotesPlugin),
+        Arc::new(MemoryPlugin),
         Arc::new(OpenTerminalPlugin),
         Arc::new(OllamaModelPlugin),
         Arc::new(ComfyUiModelPlugin),
@@ -228,8 +222,8 @@ fn platform() -> Vec<Arc<dyn microkernel::Plugin>> {
 
 /// The libraries the terminal builds its kernel with, of the agent side: first the essential ones,
 /// the agents', the last telling the agents where `log` lies, if it is a file.
-fn libraries(log: LogTarget) -> Vec<Arc<dyn Library>> {
-    let mut libraries: Vec<Arc<dyn Library>> = vec![
+fn libraries(log: LogTarget) -> Vec<Arc<dyn microkernel::Plugin>> {
+    let mut libraries: Vec<Arc<dyn microkernel::Plugin>> = vec![
         Arc::new(AgentBodyLibrary),
         Arc::new(InternalAgentLibrary),
         Arc::new(ExternalAgentLibrary),
@@ -257,7 +251,8 @@ fn libraries(log: LogTarget) -> Vec<Arc<dyn Library>> {
 /// told where `log` lies (`libraries`): built, its stores opened and its seed loaded.
 ///
 /// # Errors
-/// As `MicrokernelBuilder::build` and `WiredMicrokernel::open`.
+/// As `MicrokernelBuilder::build`, such as for a section a plugin cannot read or `config` has and
+/// none claims, and `WiredMicrokernel::open`.
 async fn kernel_of(config: &AppConfig, log: LogTarget) -> Result<Arc<Kernel>> {
     let policies = PoliciesPlugin::new(config);
     let secrets = SecretsPlugin::new(config.secrets.clone());
@@ -265,7 +260,7 @@ async fn kernel_of(config: &AppConfig, log: LogTarget) -> Result<Arc<Kernel>> {
     let workspaces = WorkspacesPlugin::new(config.workspaces.clone());
     let content = ContentPlugin::new(config.content.clone());
     let stores = StorePlugin::new(config.persistence.clone());
-    let plugin = KernelPlugin::new(config.clone(), plugins(), libraries(log));
+    let plugin = KernelPlugin::new(config.clone());
     let events: Arc<dyn microkernel::Plugin> = Arc::new(EventsPlugin);
     let kernel: Vec<Arc<dyn microkernel::Plugin>> = vec![
         Arc::new(policies),
@@ -281,8 +276,9 @@ async fn kernel_of(config: &AppConfig, log: LogTarget) -> Result<Arc<Kernel>> {
         Arc::new(stores),
         Arc::new(plugin),
     ];
-    let microkernel = MicrokernelBuilder::new().with_platform([events]).with_platform(platform());
-    let wired = microkernel.with_platform(kernel).build()?;
+    let microkernel = microkernel_of(config).with_platform([events]).with_platform(platform());
+    let microkernel = microkernel.with_platform(kernel).with_agent_side(libraries(log));
+    let wired = microkernel.build()?;
     let terminal = FrontendDecl::new("terminal", |wiring| wiring.get::<Kernel>());
     Ok(wired.open().await?.frontend(terminal.uses::<Kernel>())?)
 }
@@ -585,6 +581,21 @@ mod tests {
     use caelumora_domain::user::UserId;
     use caelumora_security::SecurityContext;
     use clap::CommandFactory;
+
+    /// A section of the configuration that none of the terminal's plugins and libraries claims
+    /// keeps it from starting, naming it, before any service is made.
+    #[tokio::test]
+    async fn a_section_none_of_the_terminal_claims_is_refused() {
+        for key in ["plugins", "libraries"] {
+            let config = AppConfig::from_yaml(&format!("{key}:\n  modelz: {{}}\n")).unwrap();
+            let refused = kernel_of(&config, LogTarget::Stderr).await.map(drop).unwrap_err();
+            assert_eq!(
+                refused.to_string(),
+                format!("the configuration has a section '{key}.modelz' that nobody claims"),
+                "{refused:#}"
+            );
+        }
+    }
 
     /// The options of the program fit together: no name taken twice, and one thing asked at most.
     #[test]

@@ -9,6 +9,13 @@ pub enum WiringError {
     /// The reach of the interface does not admit the client.
     #[error("{client}, a {role:?} trusted as {trust:?}, may not reach {interface}")]
     Unreachable { client: String, interface: &'static str, trust: Trust, role: Role },
+    /// The collector of an extension point does not admit providers of the provider's trust.
+    #[error("{collector} does not admit {provider}, trusted as {trust:?}, to provide {interface}")]
+    NotAdmitted { provider: String, trust: Trust, interface: &'static str, collector: String },
+    /// A service provides an interface to clients of another trust than its own, which the agent
+    /// side may not.
+    #[error("{service}, trusted as {trust:?}, provides {interface} beyond its side")]
+    ReachesBeyond { service: String, trust: Trust, interface: &'static str },
     /// The client asked for an interface it did not declare it uses.
     #[error("{client} did not declare that it uses {interface}")]
     Undeclared { client: String, interface: &'static str },
@@ -34,6 +41,12 @@ pub enum WiringError {
     /// The factory did not make an interface the service declared.
     #[error("{service} declared {interface} and does not provide it")]
     NotProvided { service: String, interface: &'static str },
+    /// A section of the configuration none claimed once every plugin registered.
+    #[error("the configuration has a section '{section}' that nobody claims")]
+    SectionUnclaimed { section: String },
+    /// A section of the configuration is not what its claimant reads it as.
+    #[error("cannot read the section '{section}' of the configuration")]
+    SectionUnreadable { section: String, source: serde_json::Error },
     /// The client failed for a reason of its own, as it registered or as it was made.
     #[error("{client} failed")]
     Failed { client: String, source: Box<dyn Error + Send + Sync> },

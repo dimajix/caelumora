@@ -144,8 +144,7 @@ is in [ARCHITECTURE.md](ARCHITECTURE.md#crates). A file whose line is empty has 
 | `caelumora-api/src/error.rs` | The errors the kernel's calls answer a library in, beside those of their own module, and how the API's errors are judged: what a person is told of them. |
 | `caelumora-api/src/function.rs` | Operations that need no host (issue 645): neither an agent's turn nor the kernel (`Function`), what a call of one fails with (`FunctionError`), and the facet of a component that gives them (`FunctionProvider`, `FixedFunctions`). |
 | `caelumora-api/src/image.rs` | What an agent is given of an image model (issue 525): the facet `ImageModelClient`, through which it asks one of the image models the platform offers, with what it asks (`ImageRequest`) and what it is given (`Image`). |
-| `caelumora-api/src/lib.rs` | The kernel's API (issue 516): what a library is given and declares - the interface of the agent side -, and nothing that decides. |
-| `caelumora-api/src/library.rs` | Libraries (issue 516): the crates of the agent side - what runs an agent or brings components for its facets -, joined to the kernel when it is built, but trusted for its honesty alone (issue 656): the kernel enforces what concerns its resources, and what a library states is its word. |
+| `caelumora-api/src/lib.rs` | The kernel's API: the interface of the agent side, what a library is given and brings, and nothing that decides. |
 | `caelumora-api/src/logging.rs` | The spans an envelope is handled in and an agent works in, opened by the channel and the agents. |
 | `caelumora-api/src/model.rs` | What an agent is given of the models the platform offers (issues 130, 520, 525): the facet of its language model, `LanguageModelClient`, through which it asks it, the profile by which its context is written for that model (`ModelProfileProvider`), and the errors of a call of any model (`ModelError`) - an image model's facet is `image`'s. |
 | `caelumora-api/src/operation.rs` | What an operation is, whoever invokes it and wherever it runs (issues 583, 645): what it says of itself (`Operation`), how it is described by the texts of the prompt catalogue (`described`, `tool_text`), and how its arguments are read (`arguments`). |
@@ -175,10 +174,10 @@ is in [ARCHITECTURE.md](ARCHITECTURE.md#crates). A file whose line is empty has 
 | `caelumora-artifacts/src/component/tool.rs` | The tool of `artifacts` (issues 271, 584): `publish_artifact`, which publishes a file of the session's workspace as a version of an artifact: a fixed copy, kept beyond the workspace, downloaded at the message that published it. |
 | `caelumora-artifacts/src/controller.rs` | `ArtifactController`: the one writer of an artifact's attributes (issue 677) - what it says it is, who may read and change it, and the versions published of it -, writing it as stored, since nothing holds an artifact live (`StoredDocument`). |
 | `caelumora-artifacts/src/extension.rs` | The part of the kernel's API that is artifacts' (issue 516): what an agent's work does with them, and what that fails with. |
-| `caelumora-artifacts/src/lib.rs` | Artifacts (issues 271, 328): results an agent published, kept as fixed versions beyond the workspace they were copied from, as a plugin of their own and a library (issue 516). |
+| `caelumora-artifacts/src/lib.rs` | Artifacts: results an agent published, kept as fixed versions beyond the workspace they were copied from, a service of the platform and a plugin of the agent side. |
 | `caelumora-artifacts/src/library.rs` | Artifacts as a library (issue 516): the `artifacts` component, which publishes through the `ArtifactPublisher` the plugin binds, and its texts. |
 | `caelumora-artifacts/src/manager.rs` | The one owner of "an artifact and its content" (issue 271): it publishes versions - their content kept first, then the document, made with its first or added to by its controller (`ArtifactController`, issue 677), then announced -, deletes, restores and purges them - also with the project that holds their scope (`scoped`), by their `Lifecycle` -, hands their controllers out, and is the only code that keeps content in the key space `artifacts` of the storages of content (issue 282): a version under `artifacts/<project>/<artifact>/<content>` - a key of its publication's own, which the version names (issue 492) -, an artifact's versions under `artifacts/<project>/<artifact>`. |
-| `caelumora-artifacts/src/plugin.rs` | How artifacts are joined to the kernel (issue 328): the store of their kind, the `ArtifactManager` with the storages of content (issue 282) and the section `artifacts` of the configuration, as a service - what the views and the routes reach it by - and as a member of a scope, the `ArtifactPublisher` bound to the views of an agent's work where a storage of content is configured - what the component publishes through (issue 516). |
+| `caelumora-artifacts/src/plugin.rs` | How artifacts are joined to a program: as the service `artifacts` of the microkernel, which makes their `ArtifactManager` as its section of the configuration says (`ArtifactsPlugin`). |
 | `caelumora-artifacts/src/routes.rs` | Artifacts (issue 271) in the API: their owner describes, shares, deletes and restores theirs; whoever the artifact's list lets read it reads the versions whose own list lets them as well (issues 23, 316), by the artifact, never through a channel - a channel lists what was published in it, a project what lies in it (issue 467). |
 | `caelumora-artifacts/src/view.rs` | Artifacts as a viewer reaches them (issues 271, 23, 316): their own and those shared with them by name, among their artifacts; those published in a channel they read, through the channel; those that lie in a project they read, through the project (issue 467) - the node of an artifact (`ArtifactView`, an `EntityView` of the kernel's views, issue 640), and the plugin's extensions of the kernel's views (`ArtifactViews`), of the channel's view (`ArtifactChannelViews`, issue 328) and of the project's (`ArtifactProjectViews`); they serve the `ArtifactPublisher` an agent's work publishes through (`extension`, issue 516). |
 | `caelumora-artifacts/src/wire.rs` | The wire of artifacts (issue 271): as their owner or a reader of a channel sees them, and how they are kept. |
@@ -230,7 +229,7 @@ is in [ARCHITECTURE.md](ARCHITECTURE.md#crates). A file whose line is empty has 
 | File | Responsibility |
 |---|---|
 | `caelumora-decision/src/lib.rs` | Choosing by a decision model (issue 403): the component kind `decision_policy`, a `ResponderPolicy` that asks one of the decision models the platform offers which agents should respond to a message (`policy`), and the plugin that registers it (`plugin`). |
-| `caelumora-decision/src/plugin.rs` | How choosing by a decision model is joined to the kernel (issue 403): by the component kind `decision_policy`. |
+| `caelumora-decision/src/plugin.rs` | How choosing by a decision model is joined to a program: as a plugin of the microkernel that brings the component kind `decision_policy` and its texts. |
 | `caelumora-decision/src/policy.rs` | The `decision_policy` component (issue 403): a `ResponderPolicy` that asks a decision model which of the candidates should respond to what was said, by what it says and by how each candidate is introduced. |
 
 ## caelumora-domain
@@ -421,12 +420,12 @@ is in [ARCHITECTURE.md](ARCHITECTURE.md#crates). A file whose line is empty has 
 | `caelumora-kernel/src/backend.rs` | The backends of the kernel's services, collected by the service each serves from the plugins that bring them, which reach that service alone as an extension point (`BackendFactories`). |
 | `caelumora-kernel/src/component/mod.rs` | What a plugin names of components through the kernel (`ComponentRegistry`): the registry it registers its kinds with, and the kinds of a `ref` and of a default. |
 | `caelumora-kernel/src/component/testing.rs` | What tests share to build components (`built`): for the tests of a kind that a library or a plugin registers, a component of it built through a kernel. |
-| `caelumora-kernel/src/dependent.rs` | The dependents of the kernel's kinds, the kernel's own and those of the plugins. |
+| `caelumora-kernel/src/dependent.rs` | The dependents of the kernel's kinds, the kernel's own. |
 | `caelumora-kernel/src/error.rs` | Turning errors into messages that may be shown to users (issue 02). |
 | `caelumora-kernel/src/kernel/acting.rs` | In whose name something acts or is built (`Acting`): what the kernel builds the context of each call from, never handed in by whoever acts. |
 | `caelumora-kernel/src/kernel/actor.rs` | `ParticipantRuntime`: what the actor of a participant runs with in its channel (issue 69), made by the kernel of the participant, and asking the kernel in its name. |
 | `caelumora-kernel/src/kernel/agent.rs` | `AgentRuntime`: the kernel's implementation of the interface it gives the actor of an agent (`caelumora_api::runtime::ActorRuntime`, issue 516). |
-| `caelumora-kernel/src/kernel/builder.rs` | `KernelBuilder`: what makes the `Kernel` of a process, of its own services and managers and of what each plugin registers. |
+| `caelumora-kernel/src/kernel/builder.rs` | `KernelBuilder`: what makes the `Kernel` of a process, of its own services and managers and of what the plugins of the microkernel bring. |
 | `caelumora-kernel/src/kernel/call_policy.rs` | `CallPolicy`: the policy of calls (issue 645, T9.4 of the architecture review) - what the kernel decides of a call an agent's work makes: whether the access policy lets it be called (`CallTool`), what the strongest rule of the system, the session and the channel decides of it (issue 13), whether a person who invoked it agreed to it by invoking it, and else whether a person is asked - by a rule, its invoker or its tool's own flag - and could be. |
 | `caelumora-kernel/src/kernel/channel.rs` | `ChannelRuntime`: what a channel is built with (issues 360, 361), and the one source of the runtimes of its participants. |
 | `caelumora-kernel/src/kernel/directories.rs` | How the kernel tells an agent's work where the stores keep its session and its channel on the host (issue 577): an extension of the kernel's, the reader `StoreDirectoriesReader`, found as it is bound from the `StoreDirectories` made beside the entity store, where its type has them. |
@@ -435,10 +434,8 @@ is in [ARCHITECTURE.md](ARCHITECTURE.md#crates). A file whose line is empty has 
 | `caelumora-kernel/src/kernel/plugin.rs` | How the kernel is joined to a program: as services of the microkernel. |
 | `caelumora-kernel/src/kernel/work.rs` | `AgentWork`: the kernel's implementation of a piece of work of an agent as the agent side is given it (`caelumora_api::runtime::WorkRuntime`, issue 644). |
 | `caelumora-kernel/src/lib.rs` |  |
-| `caelumora-kernel/src/library.rs` | How the kernel serves a library's registration (`caelumora_api::library`, issue 516): the part of the `KernelBuilder` a library may use. |
 | `caelumora-kernel/src/lock/mod.rs` | `KernelExecutor`: the lock service's executor bound to the kernel, which the kernel's procedures are carried out in. |
 | `caelumora-kernel/src/lock/testing.rs` | What the tests of procedures share: a procedure that holds a key until it is let go, against which a test sees which keys another procedure locks, and how - or keeps one waiting, as a plugin's test keeps its procedure. |
-| `caelumora-kernel/src/plugin.rs` | Plugins: subjects joined to the kernel as crates linked into the program, not loaded at run time. |
 | `caelumora-kernel/src/procedure/mod.rs` | The procedures over several subjects: creating a session from a template, putting a session into a project, and attaching a workspace to one. |
 | `caelumora-kernel/src/procedure/project.rs` | Putting a session into a project, or taking it out into one of its own: the procedure over the sessions, whose document names the project, and the projects, which are shared with the session's participants. |
 | `caelumora-kernel/src/procedure/template.rs` | Creating a session from a template: the procedure over the sessions, the agents, the workspaces and the projects. |
@@ -587,11 +584,11 @@ is in [ARCHITECTURE.md](ARCHITECTURE.md#crates). A file whose line is empty has 
 | `caelumora-memory/src/component/turn.rs` | An agent's memory as a turn sees and changes it (issues 62, 518). |
 | `caelumora-memory/src/controller.rs` | `MemoryController`: the one writer of an agent's memory in this instance. |
 | `caelumora-memory/src/extension.rs` | An agent's memory as its work reaches it (issue 518): what of it the work may recall where it reads from (`MemoryReader`), and what a turn changes of it (`MemoryWriter`), each bound by the plugin to every piece of work, which decides what may be recalled and checks every change as it commits it. |
-| `caelumora-memory/src/lib.rs` | An agent's memory (issues 62, 518): what an agent remembers across its channels and sessions - a system service of its own, as a plugin and a library. |
+| `caelumora-memory/src/lib.rs` | An agent's memory: what an agent remembers across its channels and sessions, a service of the platform and a plugin of the agent side. |
 | `caelumora-memory/src/library.rs` | An agent's memory as a library (issue 518): the `agent_memory` component, which reaches the memory through the `MemoryReader` and the `MemoryWriter` the plugin binds, and its texts. |
 | `caelumora-memory/src/manager.rs` | `MemoryManager`: the one keeper of agents' memory. |
 | `caelumora-memory/src/memory.rs` | What an agent remembers across its channels and sessions (issues 62, 518): its entries, the changes a turn stages of them, and the document that keeps them, one per agent. |
-| `caelumora-memory/src/plugin.rs` | How an agent's memory is joined to the kernel. |
+| `caelumora-memory/src/plugin.rs` | How an agent's memory is joined to a program: as the service `memory` of the microkernel, which makes the `MemoryManager` (`MemoryPlugin`). |
 | `caelumora-memory/src/view.rs` | How an agent's work reaches its memory (issue 518): its reader and its writer (`crate::extension`), made by the plugin from the session of every piece of work as the work reads it, which decide what of the memory may be recalled where the work reads from and check every change a turn staged as they commit it, in the work's context. |
 | `caelumora-memory/tests/memory.rs` | An agent's memory through the whole kernel (issue 518): the plugin and the library joined to the world of the security suite - the ownership policy, recording what it is asked, and alice, bob and carol (`caelumora_kernel::testing`). |
 
@@ -603,13 +600,15 @@ is in [ARCHITECTURE.md](ARCHITECTURE.md#crates). A file whose line is empty has 
 | `caelumora-microkernel/src/lib.rs` | The microkernel: makes the services of a program of each other, by type and by reach, and opens them. |
 | `caelumora-microkernel/src/microkernel.rs` | The start of a program: its plugins listed, their services made, then opened, and its frontends built. |
 | `caelumora-microkernel/src/opening.rs` | What a service opens once every service is made. |
-| `caelumora-microkernel/src/plugin.rs` | What a plugin registers: its services, each as it is declared. |
+| `caelumora-microkernel/src/plugin.rs` | What a plugin registers: its services, each as it is declared, and the claim of its section of the configuration. |
 | `caelumora-microkernel/src/reach.rs` | Whom an interface may be handed to: how far code is trusted, the roles of each trust, and the reach over both. |
+| `caelumora-microkernel/src/section.rs` | The sections of a program's configuration (`Sections`): those of each trust, each claimed by the plugin of its name as it registers, and read as it claims it (`Claims`). |
 | `caelumora-microkernel/src/wiring.rs` | How the interfaces of the services reach those that use them: who provides which, in which order the services are made, and what each is handed as it is made. |
 | `caelumora-microkernel/tests/binding.rs` | How an interface is bound: handed to each service that binds it once its provider is made, which may be made of that service. |
 | `caelumora-microkernel/tests/common/mod.rs` | What the tests of the microkernel share: a plugin that registers the services a test gives it, and programs of such plugins. |
 | `caelumora-microkernel/tests/extension.rs` | How an extension point is collected: from every service that provides it, by the one that collects it, and by nobody else. |
 | `caelumora-microkernel/tests/opening.rs` | What the services open: after all are made, in their order, until one fails. |
+| `caelumora-microkernel/tests/sections.rs` | The sections of the configuration: claimed by the plugins as they register, among those of their trust, and refused where none claimed one once all registered. |
 | `caelumora-microkernel/tests/wiring.rs` | How services are made of each other: in which order, and what is refused. |
 
 ## caelumora-model-comfyui
@@ -648,7 +647,7 @@ is in [ARCHITECTURE.md](ARCHITECTURE.md#crates). A file whose line is empty has 
 | `caelumora-model/src/language_model.rs` | The kind `language_model` (issue 520): an agent's language model, one of those the platform offers, as the agent is given it - its client, which is built for this agent alone, and the profile by which its context is framed for that model. |
 | `caelumora-model/src/lib.rs` | The models the platform offers (issues 520, 525, 551), as a plugin: a service whose backends other plugins bring - of language models (`LanguageModelBackend`), of image models (`ImageModelBackend`) and of decision models (`DecisionModelBackend`) -, configured by kind and name in the section `plugins.model`. |
 | `caelumora-model/src/manager.rs` | The models the platform offers, by their kind and their names, and the clients it builds of them (`ModelManager`, issues 520, 525, 551). |
-| `caelumora-model/src/plugin.rs` | How the models are joined to the kernel (issues 520, 525, 551): the section `plugins.model`, the service that builds the clients of them, the kind `language_model` with the language model's facets, the kind `image_model` with an image model's and the kind `decision_model` with a decision model's. |
+| `caelumora-model/src/plugin.rs` | How the models are joined to a program: as the service `model` of the microkernel, which builds the clients of the models its section names and brings the kinds of components that offer them. |
 | `caelumora-model/src/testing.rs` | The models of the tests of this crate: the backend `answering`, a language model that answers what it is configured to, the backend `drawing`, an image model that draws what it is asked, the backend `judging`, a decision model that answers every question alike, and the kernel that offers the models a section configures. |
 
 ## caelumora-notes
@@ -662,11 +661,11 @@ is in [ARCHITECTURE.md](ARCHITECTURE.md#crates). A file whose line is empty has 
 | `caelumora-notes/src/component/turn.rs` | An agent's notes in a channel (issue 17) and its private notes there (issue 51), as a turn sees and changes them (issue 607). |
 | `caelumora-notes/src/controller.rs` | `NotesController`: the one writer of the notes of an agent in a channel in this instance. |
 | `caelumora-notes/src/extension.rs` | An agent's notes as its work reaches them (issue 607): what the work reads of them - its agent's own in its channel, those published where it may read, its agent's private notes of the session's other channels (`NotesReader`) -, and what a turn changes of them (`NotesWriter`), each bound by the plugin to every piece of work, which decides what may be read and checks every change as it commits it. |
-| `caelumora-notes/src/lib.rs` | An agent's notes in a channel (issues 17, 51, 607): what it publishes there and what it keeps there for itself - a system service of its own, as a plugin and a library. |
+| `caelumora-notes/src/lib.rs` | An agent's notes in a channel: what it publishes there and what it keeps there for itself, a service of the platform and a plugin of the agent side. |
 | `caelumora-notes/src/library.rs` | An agent's notes as a library (issue 607): the components `notes` and `private_notes`, which reach the notes through the `NotesReader` and the `NotesWriter` the plugin binds, and their texts. |
 | `caelumora-notes/src/manager.rs` | `NotesManager`: the one keeper of agents' notes. |
 | `caelumora-notes/src/note.rs` | What an agent notes in a channel (issues 17, 51, 607): its notes, published there, and its private notes, read by it alone - each a ledger (`caelumora_domain::ledger`, issue 92) of the agent in the channel, kept in one document of the plugin's kind per agent and channel. |
-| `caelumora-notes/src/plugin.rs` | How agents' notes are joined to the kernel. |
+| `caelumora-notes/src/plugin.rs` | How agents' notes are joined to a program: as the service `notes` of the microkernel, which makes their `NotesManager` (`NotesPlugin`). |
 | `caelumora-notes/src/routes.rs` | Agents' notes in the API (issues 17, 233, 607): the board of a channel, which a client reads as it opens the channel and again on the channel's `NOTES_CHANGED`, and an agent's private notes, for whoever may read what it saw. |
 | `caelumora-notes/src/view.rs` | How agents' notes are reached (issue 607): by an agent's work, through its reader and its writer (`crate::extension`), made by the plugin from the session of every piece of work as the work reads it; and by whoever reads a channel or an agent, through the extensions of the kernel's views - the channel's board (`AgentNotesBoard`), an agent's private notes (`SessionAgentNotes`). |
 | `caelumora-notes/src/wire.rs` | The wire of notes (issues 17, 233, 607): the notes of a channel's board, and an agent's private notes, as a client reads them. |
@@ -725,7 +724,7 @@ is in [ARCHITECTURE.md](ARCHITECTURE.md#crates). A file whose line is empty has 
 |---|---|
 | `caelumora-rest-server/src/auth.rs` | Authentication for the REST server (issue 10). |
 | `caelumora-rest-server/src/error.rs` | Error responses of the REST API (issue 02). |
-| `caelumora-rest-server/src/lib.rs` | The REST server, as a crate the program links (issue 323): what a handler needs - the logged-in user (`auth`), the errors it answers with and the extractors that answer like them (`error`), the state handlers share (`state`), the event streams (`sse`) - and the routes of the API (`routes::api`): the kernel's and those of the plugins (`plugin::RestPlugin`), which the program nests where it serves the API. |
+| `caelumora-rest-server/src/lib.rs` | The REST server, as a crate the program links (issue 323): what a handler needs - the logged-in user (`auth`), the errors it answers with and the extractors that answer like them (`error`), the state handlers share (`state`), the event streams (`sse`) - and the routes of the API (`routes::api`): the kernel's and those of the plugins (`plugin::PluginRoutes`), which the program nests where it serves the API. |
 | `caelumora-rest-server/src/plugin.rs` | A plugin's routes (issue 323). |
 | `caelumora-rest-server/src/routes/agents.rs` | The agents a user may read, on their own (issues 164, 227): listing and reading them, with the channels they take part in; making one of a personality, renaming, deleting, restoring and purging it. |
 | `caelumora-rest-server/src/routes/attachments.rs` | The attachments of messages (issue 282): a file uploaded for a message the user is about to say, and an attachment of a message downloaded. |
@@ -781,10 +780,10 @@ is in [ARCHITECTURE.md](ARCHITECTURE.md#crates). A file whose line is empty has 
 | `caelumora-skills/src/component/tool.rs` | The tools of `skills` (issues 22, 281, 301, 584): those that list and load the skills the agent may load, and write and change those of its owner's, each a type of its own. |
 | `caelumora-skills/src/controller.rs` | `SkillController`: the one writer of a skill's attributes (issue 677) - its name, what it is for, what it tells the model and how it is classified -, writing it as stored, since nothing holds a skill live (`StoredDocument`). |
 | `caelumora-skills/src/extension.rs` | The part of the kernel's API that is skills' (issue 516): what an agent's work does with them, and what that fails with. |
-| `caelumora-skills/src/lib.rs` | Skills (issues 22, 323): instructions written down for agents to follow - the first subject moved out of the kernel, as a plugin of their own and a library (issue 516). |
+| `caelumora-skills/src/lib.rs` | Skills: instructions written down for agents to follow, a service of the platform and a plugin of the agent side. |
 | `caelumora-skills/src/library.rs` | Skills as a library (issue 516): the `skills` component, which reaches skills through the `SkillReader` and the `SkillWriter` the plugin binds, and its texts. |
 | `caelumora-skills/src/manager.rs` | The one maker of skills (issue 22): it makes, deletes, restores and purges them - stored first, then announced -, and hands out their controllers, which change them (`SkillController`, issue 677). |
-| `caelumora-skills/src/plugin.rs` | How skills are joined to the kernel (issue 323): the store of their kind, the `SkillManager` as a service - what the views and the routes reach it by - and as a member of a scope, the `SkillReader` and the `SkillWriter` bound to the views of an agent's work - what the component reaches skills by (issue 516) -, and the section `skills` of the seed files. |
+| `caelumora-skills/src/plugin.rs` | How skills are joined to a program: as the service `skills` of the microkernel, which makes their `SkillManager` (`SkillsPlugin`). |
 | `caelumora-skills/src/routes.rs` | Skills (issue 22) in the API: whoever may read them lists and reads them, their owner makes, changes, deletes and restores them. |
 | `caelumora-skills/src/skill.rs` | A skill (issue 22): a named, self-contained piece of procedural knowledge - "how we write a release note" - that exists apart from any personality and is loaded into a turn when it is needed. |
 | `caelumora-skills/src/view.rs` | Skills as a viewer reaches them (issue 22): among the skills they may read - the node of a skill (`SkillView`, an `EntityView` of the kernel's views, issue 640) and what else the plugin's views offer (`SkillViews`, issue 323). |
@@ -854,7 +853,7 @@ is in [ARCHITECTURE.md](ARCHITECTURE.md#crates). A file whose line is empty has 
 | `caelumora-subagents/src/giver.rs` | Sub-agents as their giver starts, asks and ends them (issues 558, 690), a person or an agent's model, in the giver's context, each operation of the kernel checking itself: the giver gives, whom it acts for owns what it starts. |
 | `caelumora-subagents/src/lib.rs` | Sub-agents (issue 558): an agent made for a brief, which works on it apart, in a thread of its own, and gives back only what came of it - started, asked and ended by whoever gives it, a person or an agent's model, as operations of the session (issue 690). |
 | `caelumora-subagents/src/names.rs` | The names of sub-agents (issue 558): an adjective and the handle of the personality - `curious-researcher`, `steady-reviewer` -, never one their channel has had, among its participants or its former ones, so that its history never shows two sub-agents under one name. |
-| `caelumora-subagents/src/plugin.rs` | How sub-agents are joined to the kernel (issues 558, 690): their texts, and the session's component `subagents`, whose commands start, ask and end them within the limits of the plugin's section of the configuration (`SubAgentsConfig`, issue 597). |
+| `caelumora-subagents/src/plugin.rs` | How sub-agents are joined to a program: as a plugin of the microkernel that brings their texts and the session's component `subagents`. |
 | `caelumora-subagents/tests/subagents.rs` | Sub-agents through the whole kernel (issues 558, 690): the plugin joined to the world of the security suite (`caelumora_kernel::testing`), its operations a session's - an agent's model starting a sub-agent through `session_operations`, given back what it answered, asking it again and ending it; a person doing the same by command. |
 
 ## caelumora-templates

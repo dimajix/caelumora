@@ -10,6 +10,7 @@
 
 use crate::error::{FactoryError, FactoryResult, RegisteredTwice, StorageGone};
 use crate::params::Params;
+use crate::registration::Origin;
 use crate::type_map::{TypeKey, TypeMap};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -107,16 +108,16 @@ impl<T: ?Sized + 'static> Backends<T> {
         }
     }
 
-    /// Registers what each of `collected` brings, each as the plugin it names, in their order.
+    /// Registers what each of `collected` brings, each as whom it names, in their order.
     ///
     /// # Errors
     /// `RegisteredTwice` if one brings a type registered already: the first is kept.
     pub fn collect(
         &mut self,
-        collected: &[(&str, Arc<dyn BackendFactories<T>>)],
+        collected: &[(Origin, Arc<dyn BackendFactories<T>>)],
     ) -> Result<(), RegisteredTwice> {
-        for (plugin, factories) in collected {
-            factories.register(&format!("the plugin {plugin}"), self)?;
+        for (origin, factories) in collected {
+            factories.register(&origin.to_string(), self)?;
         }
         Ok(())
     }
@@ -422,7 +423,9 @@ mod tests {
             let collected: Vec<_> = plugins
                 .iter()
                 .map(|&(plugin, greeting)| {
-                    (plugin, Arc::new(Greets(greeting)) as Arc<dyn BackendFactories<dyn Greeter>>)
+                    let factories: Arc<dyn BackendFactories<dyn Greeter>> =
+                        Arc::new(Greets(greeting));
+                    (Origin::Plugin(plugin), factories)
                 })
                 .collect();
             let mut backends = Backends::new();

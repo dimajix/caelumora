@@ -22,7 +22,10 @@ use caelumora_domain::value::name::ScopedName;
 use caelumora_domain::value::text::Description;
 use caelumora_entity::document::NamedGroups;
 use caelumora_entity::lifecycle::Lifecycle;
+use caelumora_entity::scoped::ScopeHolders;
+use caelumora_events::bus::EventBus;
 use caelumora_security::confidentiality::ConfidentialityPolicy;
+use caelumora_security::AccessPolicy;
 use caelumora_security::SecurityContext;
 use caelumora_store::EntityStore;
 use std::fmt;
@@ -30,9 +33,9 @@ use std::sync::Arc;
 use tracing::info;
 
 pub struct SkillManager {
-    /// The lifecycle of skills: each made, deleted and restored by it, announced as each is (issue
-    /// 593), put into a scope only while its holder is there (issue 458), and going with the
-    /// holders of their scopes (`KernelBuilder::scoped_lifecycle`).
+    /// The lifecycle of skills: each made, deleted and restored by it, announced as each is, put
+    /// into a scope only while its holder is there, and going with the holders of their scopes
+    /// (`lifecycle_of_skills`).
     skills: Arc<Lifecycle<Skill>>,
     /// The groups the skills' lists name: the controllers prune their lists of those gone.
     groups: Arc<dyn NamedGroups>,
@@ -163,4 +166,18 @@ impl SkillManager {
         }
         Ok(purged)
     }
+}
+
+/// The lifecycle of the skills in `store`, announced on `events` and asking `policy`.
+///
+/// Nothing goes with a skill when it is purged; it puts a skill into a scope only while `holders`
+/// hold it, so that one of a session is kept only while its session is there.
+pub(crate) fn lifecycle_of_skills(
+    store: &Arc<dyn EntityStore<Skill>>,
+    events: &Arc<EventBus>,
+    policy: Arc<dyn AccessPolicy>,
+    holders: &Arc<dyn ScopeHolders>,
+) -> Lifecycle<Skill> {
+    let announcing = Arc::<EventBus>::clone(events);
+    Lifecycle::new(store, announcing, policy).guarded(holders)
 }

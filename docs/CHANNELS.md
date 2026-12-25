@@ -50,12 +50,12 @@ the deletion went through the scope - is taken back, purged or marked deleted ag
 carried. A channel's session is asked as well, since a channel is not marked with its session.
 
 Each kind that may lie in a scope goes with its holder by its `Lifecycle` (issues 323, 639), and
-`ScopedEntities` goes through them in order, the kernel's kinds first, then the plugins' as they
-were registered (`KernelBuilder::scoped_lifecycle`); what is done with them is the same for every
-kind. What has a manager of its own - agents, workspaces, skills, artifacts - goes by the lifecycle
-its manager holds, which announces each deletion and restoring as the manager announces its own
-(issues 319, 316, 593), and the dependents of an entity, such as an agent's states in its channels
-and its memory, a workspace's place or an artifact's content, are purged before the entity is.
+`ScopedEntities` goes through them in order, the kernel's kinds first, then the plugins' in the
+order their plugins are listed (`dyn HeldKind`); what is done with them is the same for every kind.
+What has a manager of its own - agents, workspaces, skills, artifacts - goes by the lifecycle its
+manager holds, which announces each deletion and restoring as the manager announces its own (issues
+319, 316, 593), and the dependents of an entity, such as an agent's states in its channels and its
+memory, a workspace's place or an artifact's content, are purged before the entity is.
 Personalities, session templates and component bundles, which have none, go by a lifecycle that
 announces nothing.
 
@@ -1557,9 +1557,9 @@ An **actor** is anything that sends and receives events in a channel.
 *   **Which actor runs an agent** is its personality's `kind`: `internal` - the default - an
     `AgentActor`; `external` an `ExternalAgentActor`, for an agent that runs elsewhere and is
     reached through the personality's one `ExternalAgent` component. What builds the actor of each
-    kind, which facets its components are asked for and on which defaults, is registered with the
-    kernel (`AgentKinds`, `LibraryBuilder::register_agent_kind`, issue 370) - each by the library of
-    its kind (`InternalAgentLibrary`, `ExternalAgentLibrary`), beside what every agent is given
+    kind, which facets its components are asked for and on which defaults, is brought to the kernel
+    (`AgentKind`, collected into `AgentKinds`, issue 370) - each by the library of its kind
+    (`InternalAgentLibrary`, `ExternalAgentLibrary`), beside what every agent is given
     (`AgentBodyLibrary`); essential ones. The channel builds an agent's actor through the
     `AgentBuilder`, which the kernel makes of them as it is built, once its `ComponentBuilder` and
     services exist, and names no actor of an agent itself, reading the personality as the agent may

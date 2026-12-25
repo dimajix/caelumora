@@ -7,7 +7,7 @@ license.workspace = true
 [dependencies]
 caelumora-domain.workspace = true
 caelumora-api.workspace = true
-anyhow.workspace = true
+caelumora-microkernel.workspace = true
 async-trait.workspace = true
 nanoexpr.workspace = true
 serde.workspace = true

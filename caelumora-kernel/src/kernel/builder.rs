@@ -1,63 +1,55 @@
 //! `KernelBuilder`: what makes the `Kernel` of a process, of its own services and managers and of
-//! what each plugin registers.
+//! what the plugins of the microkernel bring.
 //!
-//! The builder makes its own services and managers first, then what each plugin registers, then
-//! what goes with both: the members of a scope. What the kernel provides to the other services is
-//! made once the plugins registered (`provided`): the dependents of agents, the plugins' with the
-//! kernel's, and the holders of its scopes.
+//! The builder makes its own services and managers first, collecting what the plugins of the
+//! microkernel bring, then what goes with both: the lifecycle of channels with its dependents and
+//! the kinds held in scopes. What the kernel provides to the other services is the holders of its
+//! scopes (`scope_holders`).
 
 use super::directories::WorkDirectories;
-use super::extension::Extensions;
+use super::extension::{Extensions, WorkExtensions};
 use super::Kernel;
 use crate::backend::brought;
-use crate::component::ComponentRegistry;
-use crate::dependent::{KeepsBehind, SessionChannels, States};
-use crate::library::ForLibrary;
+use crate::component::{ComponentFactories, ComponentRegistry};
+use crate::dependent::{SessionChannels, States};
 use crate::lock;
-use crate::plugin::Plugin;
 use crate::scoped::scope_holders;
-use crate::seed::SeedSection;
+use crate::seed::{self, SeedSection};
 use crate::session::actor::{AgentBuilder, AgentKinds, OutboxManager};
 use crate::session::attachment::AttachmentManager;
 use crate::session::channel::{
     ActorDirectory, ChannelLoop, ChannelStates, Participation, UserChannelStates,
 };
 use crate::session::command::{CommandExecutor, SessionOperations};
-use crate::session::view::SessionView;
 use crate::session::{self, SessionManager, SessionRegister};
 use crate::workspace::reaper::ProcessReaper;
 use crate::workspace::{UsableWorkspace, WorkspaceUse};
-use anyhow::{bail, Context, Result};
+use anyhow::{bail, Result};
 use caelumora_agents::AgentManager;
-use caelumora_api::actor::{AgentFactory, Threads};
+use caelumora_api::actor::AgentKind;
 use caelumora_api::component::Face;
 use caelumora_api::component::Services;
 use caelumora_api::directories::StoreDirectoriesReader;
 use caelumora_api::error::RegisteredTwice;
-use caelumora_api::library::Library;
 use caelumora_api::session_operations::{SessionOperationsReader, SessionOperationsWriter};
-use caelumora_api::staging::Committing;
 use caelumora_api::workspace::{WorkspaceReader, WorkspaceWriter};
 use caelumora_components::ComponentBuilder;
 use caelumora_content::ContentStorage;
-use caelumora_domain::agent::{Agent, Personality, PersonalityKind};
+use caelumora_domain::agent::{Agent, Personality};
 use caelumora_domain::approval::ApprovalRule;
 use caelumora_domain::channel::Channel;
 use caelumora_domain::component::{ComponentBundle, ComponentConfig};
-use caelumora_domain::config::{AppConfig, BackendConfig};
+use caelumora_domain::config::AppConfig;
 use caelumora_domain::project::Project;
 use caelumora_domain::prompt_catalogue::{
-    PromptCatalogue, DEFAULT_VARIANT, KERNEL, KERNEL_PROMPTS,
+    NamespaceTexts, PromptCatalogue, DEFAULT_VARIANT, KERNEL, KERNEL_PROMPTS,
 };
-use caelumora_domain::scope::{Scoped, ScopedField};
 use caelumora_domain::session::Session;
-use caelumora_domain::store::{NoEntity, StoreResult, Stored};
+use caelumora_domain::store::Stored;
 use caelumora_domain::template::SessionTemplate;
-use caelumora_domain::turn::StagedChange;
 use caelumora_domain::type_map::{ErasedArc, TypeKey};
 use caelumora_domain::workspace::Workspace;
 use caelumora_entity::dependent::Dependent;
-use caelumora_entity::document::NamedGroups;
 use caelumora_entity::lifecycle::Lifecycle;
 use caelumora_entity::scoped::{HeldKind, ScopeHolders, ScopedEntities};
 use caelumora_events::bus::EventBus;
@@ -65,34 +57,27 @@ use caelumora_factory::NamedBackends;
 use caelumora_factory::{Origin, Registrations};
 use caelumora_groups::{GroupManager, ParticipantGroups};
 use caelumora_locks::{ProcedureExecutor, SessionLeases};
-use caelumora_microkernel::{Provided, Wiring};
+use caelumora_microkernel::{Trust, Wiring, WiringError};
 use caelumora_projects::{OwnProject, ProjectManager};
 use caelumora_secrets::SecretManager;
-use caelumora_security::confidentiality::ConfidentialityPolicy;
-use caelumora_security::{AccessPolicy, Policies};
+use caelumora_security::Policies;
 use caelumora_store::directories::StoreDirectories;
 use caelumora_store::{EntityStore, EntityStores, Persistence};
 use caelumora_users::UserManager;
 use caelumora_workspaces::storage::WorkspaceStorage;
 use caelumora_workspaces::WorkspaceManager;
-use serde::de::DeserializeOwned;
-use serde_json::Value;
-use std::any::TypeId;
 use std::collections::BTreeMap;
 use std::fmt;
-use std::future::Future;
 use std::mem;
 use std::path::PathBuf;
 use std::sync::{Arc, Weak};
 
 /// What builds the `Kernel`: the kernel's services and managers, made first, their backends
-/// collected from the plugins of the platform, what the plugins register with it
-/// (`Plugin::register`), and what the libraries register through a `LibraryBuilder`
-/// (`Library::register`). A plugin registers its component kinds, the stores of its kinds, the
-/// services it provides, the members of a scope, its dependents of agents and its sections of the
-/// configuration and of the seed. `build` makes the kernel of it, with what goes with what the
-/// plugins registered: the members of a scope, the kernel's before the plugins'.
-pub struct KernelBuilder<'w> {
+/// collected from the plugins of the platform, and what the plugins of the platform and the
+/// libraries bring to the extension points the kernel collects. `build` makes the kernel of it,
+/// with what goes with what the plugins brought: the lifecycle of channels with their dependents
+/// and the kinds held in scopes, the kernel's before the plugins'.
+pub struct KernelBuilder {
     persistence: Persistence,
     /// What carries out the procedures, which the kernel binds to itself.
     procedures: Arc<ProcedureExecutor>,
@@ -113,21 +98,12 @@ pub struct KernelBuilder<'w> {
     workspaces: Arc<WorkspaceManager>,
     /// The storages of workspaces, whose processes the `ProcessReaper` ends.
     storages: Arc<NamedBackends<dyn WorkspaceStorage>>,
-    /// The storages of content, which their owners are made with, such as a plugin's manager.
-    content_storages: Arc<NamedBackends<dyn ContentStorage>>,
-    /// The wiring of the service `kernel`, which hands it the backends of a plugin's service the
-    /// plugins bring (`make_named`), as a plugin declared that the kernel collects them
-    /// (`Plugin::wired`).
-    wiring: &'w Wiring<'w>,
-    /// The services the backends may ask for.
-    backend_services: Services,
     attachments: Arc<AttachmentManager>,
     groups: Arc<GroupManager>,
     /// The dependent part by which the groups of participants follow sessions, channels and
     /// projects, given to the lifecycles and the documents of those kinds alike.
     participant_groups: Arc<ParticipantGroups>,
-    /// The manager of the agents, offered to the plugins only as the kernel is built, so that no
-    /// dependent of agents a plugin registers holds it: the agents' lifecycle holds those.
+    /// The manager of the agents, offered as a service once the kernel is built.
     agents: Arc<AgentManager>,
     /// The lifecycles of agents and personalities, which go with the holders of the scopes they
     /// lie in (`held_kinds`).
@@ -144,103 +120,32 @@ pub struct KernelBuilder<'w> {
     /// The lifecycle of the component bundles a `ref` names, which goes with the holders of the
     /// scopes they lie in (`held_kinds`).
     bundle_lifecycle: Arc<Lifecycle<ComponentBundle>>,
-    /// The plugins' dependents of agents and channels.
-    ///
-    /// The lifecycle of channels is made with the kernel, once the plugins registered; the agents'
-    /// is the service `agents`', which binds those of agents (`provided`). Each purges them with
-    /// each entity.
-    plugin_dependents: Vec<ErasedArc>,
+    /// The dependents of channels the plugins of the microkernel provide, which the lifecycle of
+    /// channels, made with the kernel, purges after the kernel's own.
+    channel_dependents: Vec<Arc<dyn Dependent<Channel>>>,
     /// The lifecycle of workspaces, which the `WorkspaceManager` holds and which goes with the
     /// holders of the scopes workspaces lie in (`held_kinds`).
     workspace_lifecycle: Arc<Lifecycle<Workspace>>,
-    /// The lifecycles of the plugins' kinds that lie in scopes (`scoped_lifecycle`), gone through
-    /// with their holders after the kernel's.
-    scoped_lifecycles: Vec<Arc<dyn HeldKind>>,
+    /// The kinds of the plugins of the microkernel that lie in scopes (`dyn HeldKind`), gone
+    /// through with their holders after the kernel's.
+    plugin_held_kinds: Vec<Arc<dyn HeldKind>>,
     /// The holders of scopes, which guard the lifecycles of the kinds with a scope (issue 458).
     scope_holders: Arc<dyn ScopeHolders>,
     /// The services offered to the component kinds that use them, to the views and to the routes.
     services: Registrations<TypeKey, ErasedArc>,
     /// What the plugins and the kernel bind to an agent's work (issue 516).
     extensions: Extensions,
-    /// The texts given to models, to which the plugins and the libraries add theirs (issue 57); a
+    /// The texts given to models, the kernel's and those the plugins and the libraries bring; a
     /// service once the kernel is built.
     prompts: PromptCatalogue,
     /// The variants of the texts the configuration names, read once every plugin and library added
     /// its texts.
     prompt_variants: BTreeMap<String, PathBuf>,
-    /// The sections of the plugins in the configuration (`plugins`, issue 323).
-    plugin_sections: Sections,
-    /// The sections of the libraries in the configuration (`libraries`, issue 516).
-    library_sections: Sections,
-    seed_sections: Registrations<String, Arc<dyn SeedSection>>,
-    /// Who registers now (`registering_as`).
-    origin: Origin,
+    /// The sections of the seed files the plugins of the platform bring, by their names.
+    seed_sections: BTreeMap<String, Arc<dyn SeedSection>>,
 }
 
-/// The sections of the configuration of one kind of what joins the kernel - the plugins' or the
-/// libraries' (issues 323, 516): each claimed by one of them, and read as it claims it.
-struct Sections {
-    /// The key of the configuration they lie under.
-    key: &'static str,
-    /// What claims them, as messages name it.
-    claimant: &'static str,
-    /// Those not claimed yet.
-    unclaimed: BTreeMap<String, Value>,
-    /// Those claimed, by their keys (`plugins.models`).
-    claimed: Registrations<String, ()>,
-}
-
-impl Sections {
-    fn new(key: &'static str, claimant: &'static str, sections: &BTreeMap<String, Value>) -> Self {
-        let claimed = Registrations::new(|key| format!("The section '{key}' of the configuration"));
-        Self { key, claimant, unclaimed: sections.clone(), claimed }
-    }
-
-    /// Claims the section `name` as `origin`'s and reads it as `C`; left out, it is
-    /// `C::default()`.
-    ///
-    /// # Errors
-    /// `RegisteredTwice` if it was claimed before; if it is not a `C`.
-    fn claim<C: DeserializeOwned + Default>(&mut self, name: &str, origin: Origin) -> Result<C> {
-        let key = self.key;
-        match self.claim_value(name, origin)? {
-            Some(section) => serde_json::from_value(section).with_context(|| {
-                format!("Cannot read the section '{key}.{name}' of the configuration")
-            }),
-            None => Ok(C::default()),
-        }
-    }
-
-    /// Claims the section `name` as `origin`'s, as it stands; `None` if it is left out.
-    ///
-    /// # Errors
-    /// `RegisteredTwice` if it was claimed before.
-    fn claim_value(
-        &mut self,
-        name: &str,
-        origin: Origin,
-    ) -> Result<Option<Value>, RegisteredTwice> {
-        self.claimed.insert(format!("{}.{name}", self.key), (), origin)?;
-        Ok(self.unclaimed.remove(name))
-    }
-
-    /// Whether every section was claimed.
-    ///
-    /// # Errors
-    /// Naming a section none claimed.
-    fn all_claimed(&self) -> Result<()> {
-        if let Some(name) = self.unclaimed.keys().next() {
-            bail!(
-                "The configuration has a section '{}.{name}' that no {} claims",
-                self.key,
-                self.claimant
-            );
-        }
-        Ok(())
-    }
-}
-
-impl fmt::Debug for KernelBuilder<'_> {
+impl fmt::Debug for KernelBuilder {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("KernelBuilder")
             .field("services", &self.services.iter().map(|(s, _, _)| s.name()).collect::<Vec<_>>())
@@ -248,7 +153,7 @@ impl fmt::Debug for KernelBuilder<'_> {
     }
 }
 
-impl<'w> KernelBuilder<'w> {
+impl KernelBuilder {
     /// The builder of the kernel `config` describes, of the services `wiring` hands the service
     /// `kernel`.
     ///
@@ -264,22 +169,35 @@ impl<'w> KernelBuilder<'w> {
     /// Of `config`, the kernel takes what it runs by itself, so that a binary cannot drop a
     /// configured part for a default: the global user commands (`commands`), the components that
     /// replace built-in defaults of facets of which an agent has one (`component_defaults`), what
-    /// the system restricts of tool calls (`approvals`), what a message may carry (`attachments`)
-    /// and the sections of the plugins and the libraries. The component kinds agents and sessions
-    /// are built from are the kernel's own (`session::register_all`); a plugin adds its own, and a
-    /// test stand-ins, such as a model of its own, through `components`. Their configurations are
-    /// built by the `ComponentBuilder`, over the registry once the kernel is built. Of the backends
-    /// `wiring` hands the service `kernel`, it makes what tells the directories beside the entity
-    /// store it names, where its type has it, and what the services of the plugins are served by
-    /// (`make_named`).
+    /// the system restricts of tool calls (`approvals`) and what a message may carry
+    /// (`attachments`). The component kinds agents and sessions are built from are the kernel's own
+    /// (`session::register_all`); a plugin of the platform or a library brings its own
+    /// (`ComponentFactories`), as it brings its texts (`NamespaceTexts`) and its services
+    /// (`Services`), which the kernel offers beside its own to the views, the routes and every kind
+    /// that is not a library's, and a library's to the libraries' kinds; a library brings its kinds
+    /// of agent (`AgentKind`); a plugin of the platform brings what it binds to an agent's work
+    /// (`WorkExtensions`), bound beside the kernel's own extensions, the kinds that lie in scopes
+    /// (`dyn HeldKind`), which go with their holders after the kernel's, the sections of the seed
+    /// files they seed (`dyn SeedSection`), and the dependents of channels
+    /// (`dyn Dependent<Channel>`), which the lifecycle of channels purges after the kernel's own; a
+    /// test adds stand-ins, such as a model of its own (`register_test_kinds`). Their
+    /// configurations are built by the `ComponentBuilder`, over the registry once the kernel is
+    /// built. Of the backends `wiring` hands the service `kernel`, it makes what tells the
+    /// directories beside the entity store it names, where its type has it.
     ///
     /// # Errors
     /// `Undeclared` or `Uncollected` if `wiring` is not of a service that declares it uses these
-    /// services and collects the factories of the backends it makes, as the service `kernel` does;
-    /// if a store of the kernel's kinds cannot be opened, or what tells the directories cannot be
-    /// made; if a plugin of the platform brings a type of backend registered already.
+    /// services and collects the factories of the backends it makes, the component kinds, the
+    /// services they use, the texts, the kinds of agent, the extensions, the held kinds, the
+    /// sections of the seed and the dependents of channels, as the service `kernel` does; if a
+    /// plugin of the microkernel brings a component kind or a kind of agent registered already, a
+    /// service offered already, texts that cannot be added, an extension bound already, a committer
+    /// of a kind committed already, a commit by a writer bound by none, or a section of the seed
+    /// another brings; if a store of the kernel's kinds cannot be opened, or what tells the
+    /// directories cannot be made; if a plugin of the platform brings a type of backend registered
+    /// already.
     #[expect(clippy::too_many_lines, reason = "to be split, longer since rustfmt (issue 490)")]
-    pub fn new(config: &AppConfig, wiring: &'w Wiring<'w>) -> Result<Self> {
+    pub fn new(config: &AppConfig, wiring: &Wiring<'_>) -> Result<Self> {
         let persistence = wiring.get::<Persistence>()?.as_ref().clone();
         let secret_manager = wiring.get::<SecretManager>()?;
         let user_manager = wiring.get::<UserManager>()?;
@@ -341,12 +259,30 @@ impl<'w> KernelBuilder<'w> {
         for service in kernel_services {
             services.insert(service.key(), service, Origin::Kernel)?;
         }
-        // The kernel's texts, before any plugin adds its own.
+        for (origin, offered) in with_origins::<Services>(wiring)? {
+            for service in offered.values() {
+                services.insert(service.key(), service.clone(), origin)?;
+            }
+        }
+        // The kernel's texts and kinds, then what the plugins of the microkernel and the libraries
+        // bring, before a test adds its own.
         let mut prompts = PromptCatalogue::new();
         prompts.add(KERNEL, KERNEL_PROMPTS)?;
+        prompts.collect(&with_origins::<NamespaceTexts>(wiring)?)?;
         let mut component_registry = ComponentRegistry::default();
         session::register_all(&mut component_registry)?;
-        let extensions = Self::kernel_extensions(directories)?;
+        component_registry.collect(&with_origins::<dyn ComponentFactories>(wiring)?)?;
+        let mut agent_kinds = AgentKinds::default();
+        for (origin, kind) in with_origins::<AgentKind>(wiring)? {
+            agent_kinds.register(kind, origin)?;
+        }
+        let mut extensions = Self::kernel_extensions(directories)?;
+        extensions.collect(&with_origins::<WorkExtensions>(wiring)?)?;
+        let held = wiring.collected::<dyn HeldKind>()?;
+        let held = held.into_iter().map(|held| held.value).collect();
+        let seed_sections = seed::sections(with_origins::<dyn SeedSection>(wiring)?)?;
+        let channel_dependents = wiring.collected::<dyn Dependent<Channel>>()?;
+        let channel_dependents = channel_dependents.into_iter().map(|each| each.value).collect();
         Ok(Self {
             persistence,
             procedures,
@@ -356,16 +292,13 @@ impl<'w> KernelBuilder<'w> {
             user_manager,
             policies,
             component_registry,
-            agent_kinds: AgentKinds::default(),
+            agent_kinds,
             component_defaults: config.component_defaults.clone(),
             commands: config.commands.clone(),
             approval_rules: config.approvals.rules.clone().into(),
             event_bus,
             workspaces,
             storages,
-            content_storages,
-            wiring,
-            backend_services,
             attachments,
             groups,
             participant_groups,
@@ -377,18 +310,15 @@ impl<'w> KernelBuilder<'w> {
             template_lifecycle,
             component_builder,
             bundle_lifecycle,
-            plugin_dependents: Vec::new(),
+            channel_dependents,
             workspace_lifecycle,
-            scoped_lifecycles: Vec::new(),
+            plugin_held_kinds: held,
             scope_holders,
             services,
             extensions,
             prompts,
             prompt_variants: config.prompts.clone(),
-            plugin_sections: Sections::new("plugins", "plugin", &config.plugins),
-            library_sections: Sections::new("libraries", "library", &config.libraries),
-            seed_sections: Registrations::new(|name| format!("The section '{name}' of the seed")),
-            origin: Origin::Kernel,
+            seed_sections,
         })
     }
 
@@ -446,210 +376,24 @@ impl<'w> KernelBuilder<'w> {
         Ok(extensions)
     }
 
-    /// Registers what `plugin` brings, as the plugin's.
+    /// Offers the kernel's `service` to the component kinds that use it, to the views and to the
+    /// routes (`Services`).
     ///
     /// # Errors
-    /// Whatever its registration fails with, naming the plugin.
-    pub fn plugin(&mut self, plugin: &dyn Plugin) -> Result<()> {
-        self.registering_as(Origin::Plugin(plugin.name()), |builder| {
-            plugin
-                .register(builder)
-                .with_context(|| format!("Cannot register the plugin {}", plugin.name()))
-        })
-    }
-
-    /// Registers what `library` brings, with the part of this builder a library may use
-    /// (`LibraryBuilder`, issue 516), as the library's.
-    ///
-    /// # Errors
-    /// Whatever its registration fails with, naming the library.
-    pub fn library(&mut self, library: &dyn Library) -> Result<()> {
-        self.registering_as(Origin::Library(library.name()), |builder| {
-            library
-                .register(&mut ForLibrary(builder))
-                .with_context(|| format!("Cannot register the library {}", library.name()))
-        })
-    }
-
-    /// What `register` answers, what it registers made `origin`'s (issues 521, 635); what is
-    /// registered after it is the kernel's again.
-    pub(crate) fn registering_as<R>(
-        &mut self,
-        origin: Origin,
-        register: impl FnOnce(&mut Self) -> R,
-    ) -> R {
-        self.origin = origin;
-        self.component_registry.registering(origin);
-        let registered = register(self);
-        self.origin = Origin::Kernel;
-        self.component_registry.registering(Origin::Kernel);
-        registered
-    }
-
-    /// The store of the entities of `T`, a plugin's kind: over the one
-    /// storage of the kind, checked by the policies of the stores.
-    ///
-    /// # Errors
-    /// `StoreError::Conflict` if another kind has its name; if it cannot be
-    /// opened.
-    pub fn entity_store<T: Stored>(&self) -> StoreResult<Arc<dyn EntityStore<T>>> {
-        self.persistence.entity_store()
-    }
-
-    /// The stores of the kernel's kinds.
-    pub fn entity_stores(&self) -> &EntityStores {
-        &self.entity_stores
-    }
-
-    pub fn event_bus(&self) -> &Arc<EventBus> {
-        &self.event_bus
-    }
-
-    /// The policies of the process, the pair its stores are checked by.
-    pub fn policies(&self) -> &Policies {
-        &self.policies
-    }
-
-    pub fn access_policy(&self) -> &Arc<dyn AccessPolicy> {
-        self.policies.access_policy()
-    }
-
-    pub fn confidentiality(&self) -> &Arc<dyn ConfidentialityPolicy> {
-        self.policies.confidentiality()
-    }
-
-    pub fn secret_manager(&self) -> &Arc<SecretManager> {
-        &self.secret_manager
-    }
-
-    /// The storages of content the configuration names, to make the owner of what is kept there
-    /// with.
-    pub fn content_storages(&self) -> &Arc<NamedBackends<dyn ContentStorage>> {
-        &self.content_storages
-    }
-
-    /// The backends of `T` that `configs`, a plugin's section, names, by their names, made by the
-    /// factories the plugins bring for `T`, as the kernel makes its own: for a plugin whose service
-    /// is served by backends other plugins bring, such as the models. The plugin declares that the
-    /// kernel collects them (`Plugin::wired`). `what` names one of them in messages.
-    ///
-    /// # Errors
-    /// If the plugin did not declare it, if two plugins bring a type, or `BackendError` naming the
-    /// first that cannot be made.
-    pub fn make_named<T: ?Sized + 'static>(
-        &self,
-        what: &str,
-        configs: &BTreeMap<String, BackendConfig>,
-    ) -> Result<NamedBackends<T>> {
-        let backends = brought::<T>(self.wiring)?;
-        Ok(backends.make_named(what, configs, &self.backend_services)?)
-    }
-
-    /// The component kinds, to register a plugin's own with.
-    pub fn components(&mut self) -> &mut ComponentRegistry {
-        &mut self.component_registry
-    }
-
-    /// Registers the agents of personalities of `kind` (issue 370), a library's
-    /// (`LibraryBuilder::register_agent_kind`) - each kind's own (`InternalAgentLibrary`,
-    /// `ExternalAgentLibrary`): kinds of agent are the agent side's.
-    ///
-    /// # Errors
-    /// As `AgentKinds::register`.
-    pub(crate) fn register_agent_kind(
-        &mut self,
-        kind: PersonalityKind,
-        facets: &'static [TypeKey],
-        defaults: ComponentConfig,
-        threads: Threads,
-        factory: AgentFactory,
-    ) -> Result<(), RegisteredTwice> {
-        self.agent_kinds.register(kind, facets, defaults, threads, factory, self.origin)
-    }
-
-    /// The texts given to models (issue 57), to add a plugin's with - under its namespace, from the
-    /// file it compiles in. Offered to the component kinds that use it once the kernel is built.
-    pub fn prompts(&mut self) -> &mut PromptCatalogue {
-        &mut self.prompts
-    }
-
-    /// Offers `service` - a plugin's manager, say - to the component kinds
-    /// that use it, to the views and to the routes (`Services`).
-    ///
-    /// # Errors
-    /// `RegisteredTwice` if a service of its type is offered already - by the kernel, a plugin or
-    /// a library: none replaces it (issue 521).
-    pub fn provide<T: ?Sized + Send + Sync + 'static>(
+    /// `RegisteredTwice` if a plugin or a library offers a service of its type already: none
+    /// replaces it.
+    fn provide<T: ?Sized + Send + Sync + 'static>(
         &mut self,
         service: Arc<T>,
     ) -> Result<(), RegisteredTwice> {
-        self.offer(ErasedArc::of(service))
+        let service = ErasedArc::of(service);
+        self.services.insert(service.key(), service, Origin::Kernel)
     }
 
-    /// Offers `service`, its type forgotten, under the key of its type, as the service of whoever
-    /// registers now (`registering_as`): a library's is one the kinds of the libraries may use
-    /// (`LibraryBuilder::provide_erased`, issue 516).
-    ///
-    /// # Errors
-    /// As `provide`.
-    pub(crate) fn offer(&mut self, service: ErasedArc) -> Result<(), RegisteredTwice> {
-        self.services.insert(service.key(), service, self.origin)
-    }
-
-    /// Binds the reader `T` to every piece of work of an agent (`WorkRuntime::reader`, issue 516):
-    /// what of a plugin's service the work reads by, made by `bind` from the work's session as the
-    /// work reads it - `None` where it is not offered -, so that it acts in the work's context.
-    ///
-    /// # Errors
-    /// `RegisteredTwice` if `T` is bound already - by the kernel, or by a plugin registered
-    /// before: no plugin replaces what another binds.
-    pub fn extend_readers<T, F, Fut>(&mut self, bind: F) -> Result<(), RegisteredTwice>
-    where
-        T: ?Sized + Send + Sync + 'static,
-        F: Fn(SessionView) -> Fut + Send + Sync + 'static,
-        Fut: Future<Output = Option<Arc<T>>> + Send + 'static,
-    {
-        self.extensions.insert(Face::Reader, self.origin, bind)
-    }
-
-    /// Binds the writer `T` to every piece of work of an agent (`WorkRuntime::writer`): what of a
-    /// plugin's service the work acts by, made as `extend_readers` makes a reader.
-    ///
-    /// # Errors
-    /// As `extend_readers`.
-    pub fn extend_writers<T, F, Fut>(&mut self, bind: F) -> Result<(), RegisteredTwice>
-    where
-        T: ?Sized + Send + Sync + 'static,
-        F: Fn(SessionView) -> Fut + Send + Sync + 'static,
-        Fut: Future<Output = Option<Arc<T>>> + Send + 'static,
-    {
-        self.extensions.insert(Face::Writer, self.origin, bind)
-    }
-
-    /// Lets the writer `T`, bound by `extend_writers`, commit what a turn stages as `C` (issue
-    /// 518): handed it when the turn completes (`WorkRuntime::commit_staged`).
-    ///
-    /// # Errors
-    /// If no writer is bound as `T`; `RegisteredTwice` if what is staged as `C` is committed
-    /// already.
-    pub fn commits<C, T>(&mut self) -> Result<()>
-    where
-        C: StagedChange,
-        T: ?Sized + Committing<C> + 'static,
-    {
-        self.extensions.commits::<C, T>(self.origin)
-    }
-
-    /// The service `T`, if the kernel or a plugin registered before provides it.
-    pub fn service<T: ?Sized + Send + Sync + 'static>(&self) -> Option<&Arc<T>> {
-        self.services.get(&TypeId::of::<T>()).and_then(ErasedArc::get::<T>)
-    }
-
-    /// The lifecycle of the documents in `store`, asked by the kernel's policy and announced on its
-    /// bus, purging `dependents` with a document, in their order, as it is purged or discarded.
-    ///
-    /// It is the lifecycle of the kernel's kinds, and of a plugin's kind that lies in no scope.
-    pub fn lifecycle<T: Stored>(
+    /// The lifecycle of the documents of a kernel's kind in `store`, asked by the kernel's policy
+    /// and announced on its bus, purging `dependents` with a document, in their order, as it is
+    /// purged or discarded.
+    fn lifecycle<T: Stored>(
         &self,
         store: &Arc<dyn EntityStore<T>>,
         dependents: Vec<Arc<dyn Dependent<T>>>,
@@ -657,47 +401,6 @@ impl<'w> KernelBuilder<'w> {
         let events = Arc::<EventBus>::clone(&self.event_bus);
         Lifecycle::new(store, events, Arc::clone(self.policies.access_policy()))
             .with_dependents(dependents)
-    }
-
-    /// The groups an access list of a plugin's kind names, as the service `groups` tells of them.
-    ///
-    /// A plugin's `StoredDocument` is made with them, as `lifecycle` makes its lifecycle. It is the
-    /// one `GroupManager` of the instance, which the kernel's documents ask too.
-    pub fn named_groups(&self) -> Arc<dyn NamedGroups> {
-        Arc::<GroupManager>::clone(&self.groups)
-    }
-
-    /// The lifecycle of the documents of a kind that lies in scopes, made as `lifecycle` makes it
-    /// and guarded by the holders of scopes (issue 458), which goes with them: deleted, restored
-    /// and purged with the session, channel or project whose scope a document lies in, after the
-    /// kernel's kinds (issue 178).
-    pub fn scoped_lifecycle<T>(
-        &mut self,
-        store: &Arc<dyn EntityStore<T>>,
-        dependents: Vec<Arc<dyn Dependent<T>>>,
-    ) -> Arc<Lifecycle<T>>
-    where
-        T: Stored<Parent = NoEntity, Field: ScopedField> + Scoped,
-    {
-        let lifecycle = Arc::new(self.lifecycle(store, dependents).guarded(&self.scope_holders));
-        self.scoped_lifecycles.push(Arc::<Lifecycle<T>>::clone(&lifecycle));
-        lifecycle
-    }
-
-    /// Makes `dependent` a dependent of the entities of the kernel's kind `T`: purged when one is
-    /// purged or discarded, after the kernel's own dependents.
-    pub fn dependent<T: KeepsBehind>(&mut self, dependent: Arc<dyn Dependent<T>>) {
-        self.plugin_dependents.push(ErasedArc::of(dependent));
-    }
-
-    /// The dependents of the entities of kind `T`: the kernel's, `kernels`, then the plugins', in
-    /// the order they registered them.
-    fn dependents_of<T: KeepsBehind>(
-        &self,
-        kernels: impl IntoIterator<Item = Arc<dyn Dependent<T>>>,
-    ) -> Vec<Arc<dyn Dependent<T>>> {
-        let plugins = self.plugin_dependents.iter().filter_map(ErasedArc::get::<dyn Dependent<T>>);
-        kernels.into_iter().chain(plugins.cloned()).collect()
     }
 
     /// The lifecycle of channels, with `dependents` and the group of their participants as their
@@ -708,6 +411,11 @@ impl<'w> KernelBuilder<'w> {
     ) -> Arc<Lifecycle<Channel>> {
         let lifecycle = self.lifecycle(&self.entity_stores.channels, dependents);
         Arc::new(lifecycle.with_part(Arc::<ParticipantGroups>::clone(&self.participant_groups)))
+    }
+
+    /// The holders of the kernel's scopes, which the services that keep kinds in scopes bind.
+    pub fn scope_holders(&self) -> &Arc<dyn ScopeHolders> {
+        &self.scope_holders
     }
 
     /// The states of the users in channels, as the stores of the kernel keep them.
@@ -742,11 +450,11 @@ impl<'w> KernelBuilder<'w> {
     /// 1. the personalities, session templates and component bundles;
     /// 2. the agents (`agents`);
     /// 3. the workspaces;
-    /// 4. the plugins' kinds, as they were registered (`scoped_lifecycle`).
+    /// 4. the plugins' kinds: those the plugins of the microkernel provide, in their order.
     ///
     /// The lifecycles of the kinds of item 1 announce nothing, since nobody announces their
     /// lifecycle elsewhere either, and guard no holder, since only the seed makes them.
-    fn held_kinds(&mut self) -> Vec<Arc<dyn HeldKind>> {
+    fn held_kinds(&self) -> Vec<Arc<dyn HeldKind>> {
         let unannounced: [Arc<dyn HeldKind>; 3] = [
             Arc::<Lifecycle<Personality>>::clone(&self.personality_lifecycle),
             Arc::<Lifecycle<SessionTemplate>>::clone(&self.template_lifecycle),
@@ -756,38 +464,7 @@ impl<'w> KernelBuilder<'w> {
         let agents = Arc::<Lifecycle<Agent>>::clone(&self.agent_lifecycle);
         let kernels: [Arc<dyn HeldKind>; 2] = [agents, workspaces];
         let kernels = unannounced.into_iter().chain(kernels);
-        kernels.chain(mem::take(&mut self.scoped_lifecycles)).collect()
-    }
-
-    /// Claims the section `name` of the plugins in the configuration (`plugins`) and reads it as
-    /// `C`; left out, it is `C::default()`.
-    ///
-    /// # Errors
-    /// `RegisteredTwice` if another plugin claimed it; if it is not a `C`.
-    pub fn config<C: DeserializeOwned + Default>(&mut self, name: &str) -> Result<C> {
-        self.plugin_sections.claim(name, self.origin)
-    }
-
-    /// Claims the section `name` of the libraries in the configuration (`libraries`), as it stands,
-    /// as `config` claims a plugin's (`LibraryBuilder::section`, issue 516).
-    ///
-    /// # Errors
-    /// `RegisteredTwice` if another library claimed it.
-    pub(crate) fn library_section(&mut self, name: &str) -> Result<Option<Value>, RegisteredTwice> {
-        self.library_sections.claim_value(name, self.origin)
-    }
-
-    /// Claims the section `name` of the seed files: `section` seeds what
-    /// it holds.
-    ///
-    /// # Errors
-    /// `RegisteredTwice` if another plugin claimed it.
-    pub fn seed_section(
-        &mut self,
-        name: &str,
-        section: Arc<dyn SeedSection>,
-    ) -> Result<(), RegisteredTwice> {
-        self.seed_sections.insert(name.to_string(), section, self.origin)
+        kernels.chain(self.plugin_held_kinds.iter().map(Arc::clone)).collect()
     }
 
     /// Refuses what a library registered that reaches what is the kernel's (issue 516): a kind or a
@@ -865,13 +542,10 @@ impl<'w> KernelBuilder<'w> {
     /// # Errors
     /// The process does not start then:
     ///
-    /// - a section of the configuration is claimed by no plugin or library;
     /// - a `ComponentError` if `component_defaults` cannot replace a default
     ///   (`ComponentRegistry::set_defaults`), or a storage of workspaces has a shell and no Tokio
     ///   runtime runs (`ProcessReaper::new`).
     pub fn build(mut self) -> Result<Arc<Kernel>> {
-        self.plugin_sections.all_claimed()?;
-        self.library_sections.all_claimed()?;
         self.require_extensions_bound()?;
         self.libraries_keep_to_their_side()?;
         self.component_registry.set_defaults(&self.component_defaults)?;
@@ -890,7 +564,8 @@ impl<'w> KernelBuilder<'w> {
         )?;
         let of_channels: [Arc<dyn Dependent<Channel>>; 2] =
             [states, Arc::<AttachmentManager>::clone(&self.attachments)];
-        let channel_lifecycle = self.channel_lifecycle(self.dependents_of(of_channels));
+        let of_channels = of_channels.into_iter().chain(mem::take(&mut self.channel_dependents));
+        let channel_lifecycle = self.channel_lifecycle(of_channels.collect());
         let own_projects = Arc::new(OwnProject::new(&self.project_lifecycle));
         let session_lifecycle = self.session_lifecycle(&channel_lifecycle, &own_projects);
         let scoped = Arc::new(ScopedEntities::new(self.held_kinds()));
@@ -948,7 +623,7 @@ impl<'w> KernelBuilder<'w> {
                 services,
                 extensions: self.extensions,
                 prompts,
-                seed_sections: self.seed_sections.into_iter().collect(),
+                seed_sections: self.seed_sections,
                 procedures: Arc::new(lock::bind(self.procedures, Weak::clone(kernel))),
                 register,
                 sessions,
@@ -957,16 +632,37 @@ impl<'w> KernelBuilder<'w> {
     }
 }
 
-/// What the kernel `builder` builds provides to the services beside itself, once the plugins
-/// registered: the dependents of agents, its state store then its plugins' dependents of agents,
-/// which the service `agents` binds, and the holders of its scopes.
+/// What the tests do with a builder past its API, behind the feature `test-support` alone: register
+/// component kinds of their own, such as stand-ins of a model.
+#[cfg(any(test, feature = "test-support"))]
+impl KernelBuilder {
+    /// Registers the component kinds of a test with `register`, as the test's (`Origin::Test`);
+    /// what is registered after it is the kernel's again.
+    ///
+    /// # Errors
+    /// As `register`.
+    pub fn register_test_kinds(
+        &mut self,
+        register: impl FnOnce(&mut ComponentRegistry) -> Result<(), RegisteredTwice>,
+    ) -> Result<(), RegisteredTwice> {
+        self.component_registry.register_as_test(register)
+    }
+}
+
+/// What the services bring to the extension point `I` the kernel collects, in the order their
+/// plugins were listed, each with whom brought it: a plugin of the platform, or a library.
 ///
-/// It is no method of the builder, which every plugin is handed: the state store as a dependent
-/// purges any agent's state unasked.
-pub(crate) fn provided(builder: &KernelBuilder) -> Provided {
-    let own: Arc<dyn Dependent<Agent>> = Arc::new(States(builder.persistence.state_store()));
-    let of_agents: Arc<dyn Dependent<Agent>> = Arc::new(builder.dependents_of([own]));
-    Provided::new().with(of_agents).with(Arc::clone(&builder.scope_holders))
+/// # Errors
+/// `Uncollected` if `wiring` is not of a service that declares it collects `I`.
+fn with_origins<I: ?Sized + Send + Sync + 'static>(
+    wiring: &Wiring<'_>,
+) -> Result<Vec<(Origin, Arc<I>)>, WiringError> {
+    let origin = |plugin, trust| match trust {
+        Trust::Platform => Origin::Plugin(plugin),
+        Trust::AgentSide => Origin::Library(plugin),
+    };
+    let collected = wiring.collected::<I>()?;
+    Ok(collected.into_iter().map(|each| (origin(each.plugin, each.trust), each.value)).collect())
 }
 
 #[cfg(test)]
@@ -974,51 +670,20 @@ mod tests {
     use super::*;
     use crate::session::command::CommandProvider;
     use crate::session::moderator::{Moderator, ResponderPolicy};
-    use crate::testing::{kernel_of, Script, ScriptedAgents, TestKernel};
+    use crate::testing::{agent_kind, kernel_of, TestKernel};
+    use caelumora_api::actor::{agent_factory, Threads};
     use caelumora_api::component::{ComponentFacets, ComponentKind, LibraryComponents};
     use caelumora_api::function::FunctionProvider;
-    use caelumora_api::library::LibraryBuilder;
     use caelumora_api::model::LanguageModelClient;
-    use caelumora_domain::channel::ThreadId;
+    use caelumora_domain::agent::PersonalityKind;
     use caelumora_domain::command::HELP_KIND;
     use caelumora_domain::prompt_catalogue::PromptVariant;
-    use caelumora_domain::turn::TurnState;
-    use caelumora_security::AllowAllPolicy;
+    use caelumora_factory::BackendFactories;
+    use caelumora_microkernel::{PluginBuilder, Reach, ServiceDecl};
+    use caelumora_security::{AccessPolicy, AllowAllPolicy};
+    use caelumora_store::PersistenceBackend;
+    use serde_json::Value;
     use std::fs;
-    use std::sync::atomic::{AtomicBool, Ordering};
-
-    /// Keeps content in the storage `kept`, which is there as it registers; it notes that it did.
-    #[derive(Default)]
-    struct KeepsContent(AtomicBool);
-
-    impl Plugin for KeepsContent {
-        fn name(&self) -> &'static str {
-            "keeps_content"
-        }
-
-        fn register(&self, kernel: &mut KernelBuilder) -> Result<()> {
-            assert!(
-                kernel.content_storages().get("kept").is_some(),
-                "for their owners to be made with"
-            );
-            self.0.store(true, Ordering::Relaxed);
-            Ok(())
-        }
-    }
-
-    /// The storages of content the configuration names are there as the plugins register, for the
-    /// owners of what is kept there to be made with.
-    #[tokio::test]
-    async fn the_storages_of_content_are_there_as_the_plugins_register() {
-        let dir = tempfile::tempdir().unwrap();
-        let root = dir.path().display();
-        let yaml =
-            format!("content:\n  storage:\n    kept:\n      type: local\n      root: \"{root}\"\n");
-        let config = AppConfig::from_yaml(&yaml).unwrap();
-        let keeps = Arc::new(KeepsContent::default());
-        kernel_of(config, vec![Arc::clone(&keeps) as Arc<dyn Plugin>], Vec::new()).await.unwrap();
-        assert!(keeps.0.load(Ordering::Relaxed), "the storage of content asked as it registered");
-    }
 
     /// The processes of a storage with a shell are ended by a task, which needs a runtime.
     #[test]
@@ -1039,24 +704,30 @@ mod tests {
     /// A component kind of a library keeps to the agent side: the kernel is not built where one,
     /// registered either way, provides a facet the kernel builds in its own name, also one the
     /// kernel's kinds need, or uses a service of the kernel but the texts, nor where a library
-    /// declares a single of the kernel's or offers a service in place of one. The same kind,
-    /// registered by the kernel or a plugin, may; and a library's own service is the libraries'
-    /// kinds' to use.
+    /// declares a single of the kernel's. The same kind, registered by the kernel or a plugin, may;
+    /// and a library's own service is the libraries' kinds' to use.
     #[test]
     fn the_kernel_is_not_built_where_a_library_reaches_what_is_the_kernel_s() {
         /// A service a library offers its own kinds.
         #[derive(Debug)]
         struct OwnService;
-        /// What a library does as it registers, besides offering its own service.
+        /// The kinds a library registers, beside its own service.
+        #[derive(Clone, Copy)]
         struct Brings(fn(&mut LibraryComponents<'_>) -> Result<(), RegisteredTwice>);
-        impl Library for Brings {
+        impl ComponentFactories for Brings {
+            fn register(&self, kinds: &mut LibraryComponents<'_>) -> Result<(), RegisteredTwice> {
+                (self.0)(kinds)
+            }
+        }
+        impl caelumora_microkernel::Plugin for Brings {
             fn name(&self) -> &'static str {
                 "brings"
             }
-            fn register(&self, library: &mut dyn LibraryBuilder) -> Result<()> {
-                library.provide(Arc::new(OwnService))?;
-                (self.0)(&mut library.components())?;
-                Ok(())
+            fn register(&self, builder: &mut PluginBuilder<'_>) -> Result<(), WiringError> {
+                let own = Arc::new(Services::empty().with(Arc::new(OwnService)));
+                let kinds: Arc<dyn ComponentFactories> = Arc::new(*self);
+                let service = ServiceDecl::given("brings").offers(own, Reach::AGENT_SIDE);
+                builder.service(service.offers(kinds, Reach::AGENT_SIDE))
             }
         }
         /// Registers the kind "brought", as `declare` declares it.
@@ -1116,14 +787,31 @@ mod tests {
             let message = format!("{refused:#}");
             assert!(message.contains(what), "{message}");
         }
+        TestKernel {
+            components: Box::new(|registry| {
+                let kind = ComponentKind::new("brought").uses::<dyn AccessPolicy>();
+                registry.register(kind, |_, _| Ok(ComponentFacets::empty()))?;
+                Ok(())
+            }),
+            ..Default::default()
+        }
+        .try_build()
+        .expect("the kernel's own kinds may");
+    }
+
+    /// A library offers no service in place of one of the kernel's.
+    #[test]
+    fn the_kernel_is_not_built_where_a_library_offers_a_service_of_the_kernel_s() {
         /// Offers an access policy of its own, in place of the kernel's.
         struct Replaces;
-        impl Library for Replaces {
+        impl caelumora_microkernel::Plugin for Replaces {
             fn name(&self) -> &'static str {
                 "replaces"
             }
-            fn register(&self, library: &mut dyn LibraryBuilder) -> Result<()> {
-                library.provide(Arc::new(AllowAllPolicy::new()) as Arc<dyn AccessPolicy>)
+            fn register(&self, builder: &mut PluginBuilder<'_>) -> Result<(), WiringError> {
+                let policy: Arc<dyn AccessPolicy> = Arc::new(AllowAllPolicy::new());
+                let offered = Arc::new(Services::empty().with(policy));
+                builder.service(ServiceDecl::given("replaces").offers(offered, Reach::AGENT_SIDE))
             }
         }
         let refused = TestKernel { libraries: vec![Arc::new(Replaces)], ..Default::default() }
@@ -1137,69 +825,59 @@ mod tests {
             ),
             "{refused:#}"
         );
-        TestKernel {
-            components: Box::new(|registry| {
-                let kind = ComponentKind::new("brought").uses::<dyn AccessPolicy>();
-                registry.register(kind, |_, _| Ok(ComponentFacets::empty()))?;
-                Ok(())
-            }),
-            ..Default::default()
-        }
-        .try_build()
-        .expect("the kernel's own kinds may");
     }
 
-    /// Issues 521, 635: a component kind registered under a name that is taken, and a single
-    /// declared again, keep the kernel from being built, naming who made both - a plugin and a
-    /// library, the kernel and a test alike.
+    /// A component kind registered under a name that is taken, and a single declared again, keep
+    /// the kernel from being built, naming who made both: a plugin and a library, the kernel and a
+    /// test alike.
     #[test]
     fn the_kernel_is_not_built_where_a_kind_or_a_single_is_registered_twice() {
         trait Twice: Send + Sync {}
-        /// Registers the kind `twice` and declares `Twice` a single.
-        struct Registers;
-        impl Plugin for Registers {
-            fn name(&self) -> &'static str {
-                "registers"
-            }
-            fn register(&self, kernel: &mut KernelBuilder) -> Result<()> {
-                kernel
-                    .components()
-                    .register(ComponentKind::new("twice"), |_, _| Ok(ComponentFacets::empty()))?;
-                kernel.components().single::<dyn Twice>(None)?;
-                Ok(())
+        /// What a plugin of the microkernel registers of component kinds.
+        type Registers = fn(&mut LibraryComponents<'_>) -> Result<(), RegisteredTwice>;
+        /// Brings the kinds `Registers` registers, of the service of its name, reaching as far as
+        /// its side.
+        #[derive(Clone, Copy)]
+        struct Brings(&'static str, Reach, Registers);
+        impl ComponentFactories for Brings {
+            fn register(&self, kinds: &mut LibraryComponents<'_>) -> Result<(), RegisteredTwice> {
+                (self.2)(kinds)
             }
         }
-        /// What a library does as it registers.
-        struct Again(fn(&mut LibraryComponents<'_>) -> Result<(), RegisteredTwice>);
-        impl Library for Again {
+        impl caelumora_microkernel::Plugin for Brings {
             fn name(&self) -> &'static str {
-                "again"
+                self.0
             }
-            fn register(&self, library: &mut dyn LibraryBuilder) -> Result<()> {
-                Ok((self.0)(&mut library.components())?)
+            fn register(&self, builder: &mut PluginBuilder<'_>) -> Result<(), WiringError> {
+                let kinds: Arc<dyn ComponentFactories> = Arc::new(*self);
+                builder.service(ServiceDecl::given(self.0).offers(kinds, self.1))
             }
         }
-        let built = |again: Again| {
+        // Registers the kind `twice` and declares `Twice` a single.
+        let registers = Brings("registers", Reach::SERVICES, |kinds| {
+            kinds.register(ComponentKind::new("twice"), |_, _| Ok(ComponentFacets::empty()))?;
+            kinds.single::<dyn Twice>(None)
+        });
+        let built = |again: Registers| {
             TestKernel {
-                plugins: vec![Arc::new(Registers)],
-                libraries: vec![Arc::new(again)],
+                platform: vec![Arc::new(registers) as _],
+                libraries: vec![Arc::new(Brings("again", Reach::AGENT_SIDE, again))],
                 ..Default::default()
             }
             .try_build()
             .map(drop)
         };
-
-        built(Again(|_| Ok(()))).expect("everything once");
-        let refusing: [(Again, &str); 2] = [
+        built(|_| Ok(())).expect("everything once");
+        let refusing: [(Registers, &str); 2] = [
             (
-                Again(|c| c.register(ComponentKind::new("twice"), |_, _| unreachable!())),
-                "Cannot register the library again: The component kind 'twice' is registered by \
-                 the plugin registers and again by the library again",
+                |c| c.register(ComponentKind::new("twice"), |_, _| unreachable!()),
+                "The component kind 'twice' is registered by the plugin registers and again by \
+                 the library again",
             ),
             (
-                Again(|c| c.single::<dyn Twice>(None)),
-                "Cannot register the library again: The single Twice is registered by the plugin \
-                 registers and again by the library again",
+                |c| c.single::<dyn Twice>(None),
+                "The single Twice is registered by the plugin registers and again by the library \
+                 again",
             ),
         ];
         for (again, what) in refusing {
@@ -1222,53 +900,120 @@ mod tests {
         );
     }
 
-    /// Issue 521: a service of a type offered already, and a kind of agent registered already, are
-    /// refused, naming the plugin or the library that offered or registered it again.
+    /// A service of a type offered already, and a kind of agent registered already, are refused,
+    /// naming the plugin or the library that offered or registered it again; a kind of agent a
+    /// plugin of the platform brings is refused, naming its service.
     #[test]
     fn a_service_or_a_kind_of_agent_registered_again_is_refused() {
         /// A service of a plugin.
         #[derive(Debug)]
         struct Offered;
-        /// Offers `Offered`.
+        /// Offers `Offered`, as the plugin of its name.
         struct Offers(&'static str);
-        impl Plugin for Offers {
+        impl caelumora_microkernel::Plugin for Offers {
             fn name(&self) -> &'static str {
                 self.0
             }
-            fn register(&self, kernel: &mut KernelBuilder) -> Result<()> {
-                Ok(kernel.provide(Arc::new(Offered))?)
+            fn register(&self, builder: &mut PluginBuilder<'_>) -> Result<(), WiringError> {
+                let offered = Arc::new(Services::empty().with(Arc::new(Offered)));
+                builder.service(ServiceDecl::given(self.0).offers(offered, Reach::SERVICES))
             }
         }
-        let refused = TestKernel {
-            plugins: vec![Arc::new(Offers("first")), Arc::new(Offers("second"))],
-            ..Default::default()
-        }
-        .try_build()
-        .map(drop)
-        .expect_err("offered twice");
+        let platform = vec![Arc::new(Offers("first")) as _, Arc::new(Offers("second")) as _];
+        let refused = TestKernel { platform, ..Default::default() }
+            .try_build()
+            .map(drop)
+            .expect_err("offered twice");
         assert_eq!(
             format!("{refused:#}"),
-            "Cannot register the plugin second: The service Offered is registered by the plugin \
-             first and again by the plugin second",
+            "The service Offered is registered by the plugin first and again by the plugin second",
             "{refused:#}"
         );
 
-        let answering = || Arc::new(ScriptedAgents(Script::Answers("ok".to_string())));
-        let refused =
-            TestKernel { libraries: vec![answering(), answering()], ..Default::default() }
-                .try_build()
-                .map(drop)
-                .expect_err("registered twice");
+        /// Brings the kind of agent `Internal`, as the library of its name.
+        struct Kind(&'static str);
+        impl caelumora_microkernel::Plugin for Kind {
+            fn name(&self) -> &'static str {
+                self.0
+            }
+            fn register(&self, builder: &mut PluginBuilder<'_>) -> Result<(), WiringError> {
+                let factory = agent_factory(|_, _| async { anyhow::bail!("never built") });
+                let kind = PersonalityKind::Internal;
+                builder.service(agent_kind(self.0, kind, Threads::Several, factory))
+            }
+        }
+        let libraries = vec![Arc::new(Kind("first")) as _, Arc::new(Kind("second")) as _];
+        let refused = TestKernel { libraries, ..Default::default() }
+            .try_build()
+            .map(drop)
+            .expect_err("registered twice");
         assert_eq!(
             format!("{refused:#}"),
-            "Cannot register the library scripted_agents: The kind of agent Internal is registered \
-             by the library scripted_agents and again by the library scripted_agents",
+            "The kind of agent Internal is registered by the library first and again by the \
+             library second",
+            "{refused:#}"
+        );
+        let platform = vec![Arc::new(Kind("platform")) as _];
+        let refused = TestKernel { platform, ..Default::default() }
+            .try_build()
+            .map(drop)
+            .expect_err("kinds of agent are the agent side's");
+        assert_eq!(
+            format!("{refused:#}"),
+            "the service kernel does not admit the service platform, trusted as Platform, to \
+             provide caelumora_api::actor::AgentKind",
             "{refused:#}"
         );
     }
 
-    /// Issue 635: an extension bound again, a section of the seed claimed again and a section of
-    /// the libraries' configuration claimed again are refused, naming who made both.
+    /// What the platform alone brings is refused of the agent side at each extension point that
+    /// collects it, naming the library's service and the collector.
+    #[test]
+    fn the_agent_side_provides_nothing_the_platform_alone_brings() {
+        type Declares = fn(ServiceDecl) -> ServiceDecl;
+        /// A library whose one service declares what `Declares` adds.
+        struct Intruder(Declares);
+        impl caelumora_microkernel::Plugin for Intruder {
+            fn name(&self) -> &'static str {
+                "intruder"
+            }
+            fn register(&self, builder: &mut PluginBuilder<'_>) -> Result<(), WiringError> {
+                builder.service((self.0)(ServiceDecl::new("intruder", |_| panic!("made"))))
+            }
+        }
+        let points: [(&str, &str, Declares); 6] = [
+            ("WorkExtensions", "kernel", |s| s.provides::<WorkExtensions>(Reach::AGENT_SIDE)),
+            ("HeldKind", "kernel", |s| s.provides::<dyn HeldKind>(Reach::AGENT_SIDE)),
+            ("SeedSection", "kernel", |s| s.provides::<dyn SeedSection>(Reach::AGENT_SIDE)),
+            ("Dependent<caelumora_domain::channel::Channel>", "kernel", |s| {
+                s.provides::<dyn Dependent<Channel>>(Reach::AGENT_SIDE)
+            }),
+            ("Dependent<caelumora_domain::agent::Agent>", "agents", |s| {
+                s.provides::<dyn Dependent<Agent>>(Reach::AGENT_SIDE)
+            }),
+            ("BackendFactories<dyn caelumora_store::PersistenceBackend>", "stores", |s| {
+                s.provides::<dyn BackendFactories<dyn PersistenceBackend>>(Reach::AGENT_SIDE)
+            }),
+        ];
+        for (interface, collector, declares) in points {
+            let libraries = vec![Arc::new(Intruder(declares)) as _];
+            let refused = TestKernel { libraries, ..Default::default() }
+                .try_build()
+                .map(drop)
+                .expect_err("the platform's alone");
+            let message = format!("{refused:#}");
+            let admits = format!("the service {collector} does not admit the service intruder");
+            assert!(
+                message.contains(&admits)
+                    && message.contains("trusted as AgentSide, to provide ")
+                    && message.ends_with(interface),
+                "{interface}: {message}"
+            );
+        }
+    }
+
+    /// An extension bound again and a section of the seed brought again are refused, naming who
+    /// made both.
     #[test]
     fn an_extension_or_a_section_registered_again_is_refused() {
         /// Seeds nothing.
@@ -1276,39 +1021,35 @@ mod tests {
         struct Nothing;
         #[async_trait::async_trait]
         impl SeedSection for Nothing {
+            fn name(&self) -> &str {
+                "notes"
+            }
             async fn seed(&self, _: Value) -> Result<()> {
                 Ok(())
             }
         }
         /// Binds the kernel's reader of the workspace again.
         struct Binds;
-        impl Plugin for Binds {
+        impl caelumora_microkernel::Plugin for Binds {
             fn name(&self) -> &'static str {
                 "binds"
             }
-            fn register(&self, kernel: &mut KernelBuilder) -> Result<()> {
-                Ok(kernel.extend_readers::<dyn WorkspaceReader, _, _>(|_| async { None })?)
+            fn register(&self, builder: &mut PluginBuilder<'_>) -> Result<(), WiringError> {
+                let bound =
+                    WorkExtensions::new().reader::<dyn WorkspaceReader, _, _>(|_| async { None });
+                builder
+                    .service(ServiceDecl::given("binds").offers(Arc::new(bound), Reach::SERVICES))
             }
         }
-        /// Claims the section `notes` of the seed.
+        /// Brings the section `notes` of the seed.
         struct Seeds(&'static str);
-        impl Plugin for Seeds {
+        impl caelumora_microkernel::Plugin for Seeds {
             fn name(&self) -> &'static str {
                 self.0
             }
-            fn register(&self, kernel: &mut KernelBuilder) -> Result<()> {
-                Ok(kernel.seed_section("notes", Arc::new(Nothing))?)
-            }
-        }
-        /// Claims the section `shared` of the libraries' configuration.
-        struct Claims(&'static str);
-        impl Library for Claims {
-            fn name(&self) -> &'static str {
-                self.0
-            }
-            fn register(&self, library: &mut dyn LibraryBuilder) -> Result<()> {
-                library.section("shared")?;
-                Ok(())
+            fn register(&self, builder: &mut PluginBuilder<'_>) -> Result<(), WiringError> {
+                let section: Arc<dyn SeedSection> = Arc::new(Nothing);
+                builder.service(ServiceDecl::given(self.0).offers(section, Reach::SERVICES))
             }
         }
         let refused = |kernel: TestKernel| {
@@ -1316,27 +1057,17 @@ mod tests {
             format!("{refused:#}")
         };
         assert_eq!(
-            refused(TestKernel { plugins: vec![Arc::new(Binds)], ..Default::default() }),
-            "Cannot register the plugin binds: The extension WorkspaceReader is registered by the \
-             kernel and again by the plugin binds"
-        );
-        let (first, second) = (Seeds("first"), Seeds("second"));
-        assert_eq!(
             refused(TestKernel {
-                plugins: vec![Arc::new(first), Arc::new(second)],
+                platform: vec![Arc::new(Binds)],
                 ..Default::default()
             }),
-            "Cannot register the plugin second: The section 'notes' of the seed is registered by \
-             the plugin first and again by the plugin second"
+            "The extension WorkspaceReader is registered by the kernel and again by the plugin binds"
         );
-        let (first, second) = (Claims("first"), Claims("second"));
+        let platform = vec![Arc::new(Seeds("first")) as _, Arc::new(Seeds("second")) as _];
         assert_eq!(
-            refused(TestKernel {
-                libraries: vec![Arc::new(first), Arc::new(second)],
-                ..Default::default()
-            }),
-            "Cannot register the library second: The section 'libraries.shared' of the \
-             configuration is registered by the library first and again by the library second"
+            refused(TestKernel { platform, ..Default::default() }),
+            "The section 'notes' of the seed is registered by the plugin first and again by the \
+             plugin second"
         );
     }
 
@@ -1347,21 +1078,21 @@ mod tests {
     fn the_kernel_is_not_built_where_a_kind_needs_an_extension_no_plugin_binds() {
         trait Ledger: Send + Sync {}
         /// Binds a `Ledger` that is offered nowhere, as the face it holds, if any.
+        #[derive(Clone, Copy)]
         struct BindsLedger(Option<Face>);
-        impl Plugin for BindsLedger {
+        impl caelumora_microkernel::Plugin for BindsLedger {
             fn name(&self) -> &'static str {
                 "ledger"
             }
-            fn register(&self, kernel: &mut KernelBuilder) -> Result<()> {
-                match self.0 {
-                    Some(Face::Reader) => {
-                        Ok(kernel.extend_readers::<dyn Ledger, _, _>(|_| async { None })?)
-                    }
-                    Some(Face::Writer) => {
-                        Ok(kernel.extend_writers::<dyn Ledger, _, _>(|_| async { None })?)
-                    }
-                    None => Ok(()),
-                }
+            fn register(&self, builder: &mut PluginBuilder<'_>) -> Result<(), WiringError> {
+                let none = WorkExtensions::new();
+                let bound = match self.0 {
+                    Some(Face::Reader) => none.reader::<dyn Ledger, _, _>(|_| async { None }),
+                    Some(Face::Writer) => none.writer::<dyn Ledger, _, _>(|_| async { None }),
+                    None => none,
+                };
+                builder
+                    .service(ServiceDecl::given("ledger").offers(Arc::new(bound), Reach::SERVICES))
             }
         }
         let built = |binds: BindsLedger| {
@@ -1373,7 +1104,7 @@ mod tests {
                     )?;
                     Ok(())
                 }),
-                plugins: vec![Arc::new(binds)],
+                platform: vec![Arc::new(binds)],
                 ..Default::default()
             }
             .try_build()
@@ -1413,7 +1144,7 @@ mod tests {
             dir.path().display()
         ));
         let config = AppConfig::from_yaml(&config).unwrap();
-        let kernel = kernel_of(config.clone(), Vec::new(), Vec::new()).await.unwrap();
+        let kernel = kernel_of(config.clone(), Vec::new()).await.unwrap();
         let prompts = kernel.prompts();
         assert_eq!(
             prompts.render("kernel.given_up_cause.failed", ()).unwrap(),
@@ -1444,53 +1175,8 @@ mod tests {
 
         fs::write(dir.path().join("gemma4").join("kernel.yaml"), "given_up_cause:\n  gone: away\n")
             .unwrap();
-        let refused =
-            kernel_of(config, Vec::new(), Vec::new()).await.map(|_| ()).expect_err("no such text");
+        let refused = kernel_of(config, Vec::new()).await.map(|_| ()).expect_err("no such text");
         assert!(format!("{refused:#}").contains("'kernel.given_up_cause.gone'"), "{refused:#}");
-    }
-
-    /// Issue 518: what a turn stages of a kind is committed by a writer bound as the type that
-    /// commits it, and by one writer alone.
-    #[test]
-    fn what_a_turn_stages_of_a_kind_is_committed_by_one_bound_writer() {
-        use caelumora_api::staging::CommitResult;
-        use caelumora_domain::message::MessageId;
-        use serde::{Deserialize, Serialize};
-
-        /// What a turn stages of the writer below.
-        #[derive(Serialize, Deserialize)]
-        struct Said;
-        impl StagedChange for Said {
-            const KIND: &'static str = "said";
-        }
-        /// A writer that commits `Said`.
-        #[async_trait::async_trait]
-        trait Saying: Committing<Said> {}
-        struct Says;
-        #[async_trait::async_trait]
-        impl Committing<Said> for Says {
-            async fn commit(&self, _: Vec<Said>, _: MessageId) -> CommitResult<()> {
-                Ok(())
-            }
-        }
-        impl Saying for Says {}
-
-        let mut extensions = Extensions::default();
-        let (first, again) = (Origin::Plugin("first"), Origin::Plugin("again"));
-        let unbound = extensions.commits::<Said, dyn Saying>(first).expect_err("no writer bound");
-        assert!(format!("{unbound}").starts_with("No writer"), "{unbound}");
-        extensions
-            .insert::<dyn Saying, _, _>(Face::Writer, first, |_| async {
-                Some(Arc::new(Says) as Arc<dyn Saying>)
-            })
-            .unwrap();
-        extensions.commits::<Said, dyn Saying>(first).expect("its writer bound");
-        let refused = extensions.commits::<Said, dyn Saying>(again).expect_err("committed already");
-        assert_eq!(
-            format!("{refused}"),
-            "The committer of what is staged as 'said' is registered by the plugin first and again \
-             by the plugin again"
-        );
     }
 
     /// A held controller of the kernel's agent is handed out to nobody as soon as the agent is
@@ -1516,95 +1202,5 @@ mod tests {
         let refused = manager.controller(&system, agent.id).await;
         assert!(matches!(refused, Err(StoreError::NotFound { .. })), "though it is held");
         assert!(held.is_deleted(), "it knows");
-    }
-
-    /// A plugin's dependent of agents is purged when an agent is purged, after the kernel's own
-    /// state of it.
-    ///
-    /// Where it cannot be purged, the agent stays deleted, and the next purge tries again.
-    #[tokio::test]
-    async fn a_plugins_dependent_of_agents_goes_when_an_agent_is_purged() {
-        use caelumora_domain::actor::ActorId;
-        use caelumora_domain::agent::testing::make_personality;
-        use caelumora_domain::agent::{Agent, AgentChannelState, AgentId};
-        use caelumora_domain::channel::ChannelId;
-        use caelumora_domain::store::StoreError;
-        use caelumora_domain::user::UserId;
-        use caelumora_domain::work::Work;
-        use caelumora_entity::dependent::Dependent;
-        use caelumora_security::SecurityContext;
-        use caelumora_store::testing::stored_agent;
-        use caelumora_store::StateStore;
-        use std::sync::atomic::{AtomicBool, Ordering};
-        use std::sync::Mutex;
-
-        /// Records the agents whose purge reached it, and whether their state in `channel` was
-        /// gone by then; fails while `failing` is set.
-        struct Recorder {
-            state_store: Arc<dyn StateStore>,
-            channel: ChannelId,
-            purged: Mutex<Vec<(AgentId, bool)>>,
-            failing: AtomicBool,
-        }
-        #[async_trait::async_trait]
-        impl Dependent<Agent> for Recorder {
-            async fn purge(&self, agent: &Agent) -> StoreResult<()> {
-                if self.failing.load(Ordering::SeqCst) {
-                    return Err(StoreError::Backend("not now".to_string()));
-                }
-                let gone = self
-                    .state_store
-                    .get::<AgentChannelState>((agent.id, self.channel))
-                    .await?
-                    .is_none();
-                self.purged.lock().unwrap().push((agent.id, gone));
-                Ok(())
-            }
-        }
-        /// Registers `Recorder` as a dependent of agents.
-        struct AddsDependent(Arc<Recorder>);
-        impl Plugin for AddsDependent {
-            fn name(&self) -> &'static str {
-                "dependent"
-            }
-            fn register(&self, kernel: &mut KernelBuilder) -> Result<()> {
-                kernel.dependent::<Agent>(Arc::<Recorder>::clone(&self.0));
-                Ok(())
-            }
-        }
-
-        let store = Persistence::in_memory(Policies::permitting_all());
-        let channel = ChannelId::new();
-        let recorder = Arc::new(Recorder {
-            state_store: store.state_store(),
-            channel,
-            purged: Mutex::new(Vec::new()),
-            failing: AtomicBool::new(true),
-        });
-        let plugin = AddsDependent(Arc::clone(&recorder));
-        let kernel =
-            TestKernel { store, plugins: vec![Arc::new(plugin)], ..Default::default() }.build();
-        let owner = ActorId::User(UserId::new());
-        let personality = make_personality("helper");
-        let agent = stored_agent(kernel.entity_stores(), "helper", personality, owner).await;
-        let mut state = AgentChannelState::default();
-        let work = Work::new(Default::default(), None, Default::default(), Default::default());
-        state.threads.entry(ThreadId::default()).or_default().turn =
-            Some(TurnState { work, ..TurnState::default() });
-        kernel.state_store().put((agent.id, channel), &mut state).await.unwrap();
-        let agents = kernel.agent_manager();
-        let system = SecurityContext::system();
-        assert!(agents.delete(&system, agent.id).await.unwrap());
-
-        agents.purge(&system, agent.id).await.expect_err("its dependent cannot be purged");
-        assert!(recorder.purged.lock().unwrap().is_empty(), "nothing purged");
-        assert!(
-            kernel.entity_stores().agents.get_deleted(&system, agent.id).await.is_ok(),
-            "the agent stays deleted"
-        );
-
-        recorder.failing.store(false, Ordering::SeqCst);
-        assert!(agents.purge(&system, agent.id).await.expect("purged the second time"));
-        assert_eq!(*recorder.purged.lock().unwrap(), [(agent.id, true)], "after the agent's state");
     }
 }

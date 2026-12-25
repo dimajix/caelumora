@@ -94,3 +94,7 @@ The ten names are the family of the table, ARCHITECTURE.md says it in one paragr
     over `Scope`, one `StoredHolders` a kind, so that no scope with a holder is left without its
     kind. `HolderKind` and `Holder::holder_id` go: the list of kinds was open, but `Scope` is
     closed, so it only let a kind be left out.
+*   2026-12-25: how a service registers a dependent of another's kind is decided by issue
+    [727](727-the-kernels-plugins-into-plugins-of-the-microkernel.md), step 6: it provides it as
+    `dyn Dependent<T>`, which the service that makes the kind's lifecycle collects (`agents` those
+    of agents, the kernel those of channels). `KeepsBehind` is gone.

@@ -4,9 +4,8 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 
-# The kernel's API (issue 516): what a library is given and declares, which the
-# kernel implements. It depends on the domain and the factory, and on no other crate of
-# Caelumora.
+# The kernel's API: what a library is given and declares, which the kernel implements. It depends on
+# the domain and the factory, and on no other crate of Caelumora.
 [dependencies]
 # What a failed request is described with (`describe_request_error`).
 caelumora-commons.workspace = true

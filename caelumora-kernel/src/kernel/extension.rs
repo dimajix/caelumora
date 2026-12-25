@@ -4,6 +4,8 @@
 //! context. A component kind declares the extensions it needs (`ComponentKind::reads`, `writes`),
 //! and the kernel is not built where one is bound by none. A writer may commit what a turn staged
 //! of a kind (`Committing`, issue 518), which is handed to it when the turn completes.
+//!
+//! A plugin of the platform brings its extensions as `WorkExtensions`, which the kernel collects.
 
 use crate::session::view::SessionView;
 use anyhow::{bail, Result};
@@ -62,13 +64,112 @@ impl fmt::Debug for Extensions {
     }
 }
 
+/// The binding of `T` by `bind`, made from the session of a work as the work reads it.
+fn binding<T, F, Fut>(bind: F) -> Binding
+where
+    T: ?Sized + Send + Sync + 'static,
+    F: Fn(SessionView) -> Fut + Send + Sync + 'static,
+    Fut: Future<Output = Option<Arc<T>>> + Send + 'static,
+{
+    Arc::new(move |session| bind(session).map(|made| made.map(ErasedArc::of)).boxed())
+}
+
+/// How the writer `T` is handed what a turn staged as `C`.
+fn committer<C, T>() -> Committer
+where
+    C: StagedChange,
+    T: ?Sized + Committing<C> + 'static,
+{
+    Arc::new(|made, staged, after| {
+        let Some(writer) = made.get::<T>().cloned() else {
+            return future::ready(Err(CommitError::NotOffered(C::KIND.to_string()))).boxed();
+        };
+        match staged.of::<C>() {
+            Ok(changes) => async move { writer.commit(changes, after).await }.boxed(),
+            Err(source) => {
+                let unreadable = CommitError::Unreadable { kind: C::KIND.to_string(), source };
+                future::ready(Err(unreadable)).boxed()
+            }
+        }
+    })
+}
+
+/// The readers and writers a plugin of the platform binds to every piece of work of an agent, each
+/// made from the work's session as the work reads it, and what of a turn each writer commits: what
+/// it provides to the kernel, which collects them.
+#[derive(Default)]
+pub struct WorkExtensions {
+    bindings: Vec<(TypeKey, Face, Binding)>,
+    /// What a writer of `bindings` commits: the kind staged, the writer, how it is handed them.
+    committers: Vec<(&'static str, TypeKey, Committer)>,
+}
+
+impl fmt::Debug for WorkExtensions {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let bound: Vec<_> = self.bindings.iter().map(|(key, face, _)| (key.name(), face)).collect();
+        let committed: Vec<_> = self.committers.iter().map(|(kind, _, _)| kind).collect();
+        f.debug_struct("WorkExtensions")
+            .field("bindings", &bound)
+            .field("committers", &committed)
+            .finish()
+    }
+}
+
+impl WorkExtensions {
+    /// No readers, writers or commits yet.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// With the reader `T` (`WorkRuntime::reader`), made by `bind` from the work's session as the
+    /// work reads it, `None` where it is not offered.
+    #[must_use]
+    pub fn reader<T, F, Fut>(self, bind: F) -> Self
+    where
+        T: ?Sized + Send + Sync + 'static,
+        F: Fn(SessionView) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = Option<Arc<T>>> + Send + 'static,
+    {
+        self.bound(Face::Reader, TypeKey::of::<T>(), binding(bind))
+    }
+
+    /// With the writer `T` (`WorkRuntime::writer`), made as `reader` makes a reader.
+    #[must_use]
+    pub fn writer<T, F, Fut>(self, bind: F) -> Self
+    where
+        T: ?Sized + Send + Sync + 'static,
+        F: Fn(SessionView) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = Option<Arc<T>>> + Send + 'static,
+    {
+        self.bound(Face::Writer, TypeKey::of::<T>(), binding(bind))
+    }
+
+    /// With the writer `T`, bound by it or before, committing what a turn stages as `C`
+    /// (`WorkRuntime::commit_staged`).
+    #[must_use]
+    pub fn commits<C, T>(mut self) -> Self
+    where
+        C: StagedChange,
+        T: ?Sized + Committing<C> + 'static,
+    {
+        self.committers.push((C::KIND, TypeKey::of::<T>(), committer::<C, T>()));
+        self
+    }
+
+    /// With `binding` of the type `key` names, as `face`.
+    fn bound(mut self, face: Face, key: TypeKey, binding: Binding) -> Self {
+        self.bindings.push((key, face, binding));
+        self
+    }
+}
+
 impl Extensions {
     /// Binds `T` as `face` to every piece of work by `bind`, given the work's session as the work
     /// reads it, as `origin`'s.
     ///
     /// # Errors
     /// `RegisteredTwice` if `T` is bound already: what one binds no other replaces.
-    pub(super) fn insert<T, F, Fut>(
+    pub fn insert<T, F, Fut>(
         &mut self,
         face: Face,
         origin: Origin,
@@ -79,39 +180,43 @@ impl Extensions {
         F: Fn(SessionView) -> Fut + Send + Sync + 'static,
         Fut: Future<Output = Option<Arc<T>>> + Send + 'static,
     {
-        let binding: Binding =
-            Arc::new(move |session| bind(session).map(|made| made.map(ErasedArc::of)).boxed());
-        self.bindings.insert(TypeKey::of::<T>(), (face, binding), origin)
+        self.bindings.insert(TypeKey::of::<T>(), (face, binding(bind)), origin)
     }
 
-    /// Lets the writer `T` commit what a turn stages as `C`, as `origin`'s: handed it when the turn
-    /// completes (`commit`).
+    /// Binds what each of `collected` brings, each as whom it names, in their order: its readers
+    /// and writers, then what its writers commit.
     ///
     /// # Errors
-    /// If no writer is bound as `T`; `RegisteredTwice` if what is staged as `C` is committed
-    /// already.
-    pub(super) fn commits<C, T>(&mut self, origin: Origin) -> Result<()>
-    where
-        C: StagedChange,
-        T: ?Sized + Committing<C> + 'static,
-    {
-        let key = TypeKey::of::<T>();
-        if !self.binds(Face::Writer, key) {
-            bail!("No writer {} is bound to commit what is staged as '{}'", key.name(), C::KIND);
-        }
-        let committer: Committer = Arc::new(|made, staged, after| {
-            let Some(writer) = made.get::<T>().cloned() else {
-                return future::ready(Err(CommitError::NotOffered(C::KIND.to_string()))).boxed();
-            };
-            match staged.of::<C>() {
-                Ok(changes) => async move { writer.commit(changes, after).await }.boxed(),
-                Err(source) => {
-                    let unreadable = CommitError::Unreadable { kind: C::KIND.to_string(), source };
-                    future::ready(Err(unreadable)).boxed()
-                }
+    /// As `insert` and `committing`.
+    pub fn collect(&mut self, collected: &[(Origin, Arc<WorkExtensions>)]) -> Result<()> {
+        for &(origin, ref brought) in collected {
+            for (key, face, binding) in &brought.bindings {
+                self.bindings.insert(*key, (*face, Arc::clone(binding)), origin)?;
             }
-        });
-        Ok(self.committers.insert(C::KIND, (key, committer), origin)?)
+            for (kind, key, committer) in &brought.committers {
+                self.committing(kind, *key, Arc::clone(committer), origin)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Lets the writer the type `key` names commit what a turn stages as `kind` by `committer`, as
+    /// `origin`'s.
+    ///
+    /// # Errors
+    /// If no writer is bound as that type; `RegisteredTwice` if what is staged as `kind` is
+    /// committed already.
+    fn committing(
+        &mut self,
+        kind: &'static str,
+        key: TypeKey,
+        committer: Committer,
+        origin: Origin,
+    ) -> Result<()> {
+        if !self.binds(Face::Writer, key) {
+            bail!("No writer {} is bound to commit what is staged as '{kind}'", key.name());
+        }
+        Ok(self.committers.insert(kind, (key, committer), origin)?)
     }
 
     /// Hands what a turn that ended with message `after` staged as `kind` in `staged` to the
@@ -120,7 +225,7 @@ impl Extensions {
     /// # Errors
     /// `NotOffered` if no writer commits `kind`, or none is offered there; `Unreadable` if the
     /// changes are not what it commits; what the writer reports.
-    pub(super) async fn commit(
+    pub async fn commit(
         &self,
         session: SessionView,
         staged: &StagedChanges,
@@ -134,22 +239,100 @@ impl Extensions {
     }
 
     /// Whether the type `key` names is bound as `face`.
-    pub(super) fn binds(&self, face: Face, key: TypeKey) -> bool {
+    pub fn binds(&self, face: Face, key: TypeKey) -> bool {
         self.bindings.get(&key).is_some_and(|(bound, _)| *bound == face)
     }
 
     /// What is bound as the type `key` names, as `face`, made from `session` as a work reads it -
     /// if it is bound as that face and offered there.
-    pub(super) async fn made(
-        &self,
-        face: Face,
-        key: TypeKey,
-        session: SessionView,
-    ) -> Option<ErasedArc> {
+    pub async fn made(&self, face: Face, key: TypeKey, session: SessionView) -> Option<ErasedArc> {
         let (bound, bind) = self.bindings.get(&key.id)?;
         if *bound != face {
             return None;
         }
         bind(session).await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde::{Deserialize, Serialize};
+
+    /// What a turn stages of the writer below.
+    #[derive(Serialize, Deserialize)]
+    struct Said;
+    impl StagedChange for Said {
+        const KIND: &'static str = "said";
+    }
+
+    /// A writer that commits `Said`.
+    trait Saying: Committing<Said> {}
+
+    struct Says;
+
+    #[async_trait::async_trait]
+    impl Committing<Said> for Says {
+        async fn commit(&self, _: Vec<Said>, _: MessageId) -> CommitResult<()> {
+            Ok(())
+        }
+    }
+
+    impl Saying for Says {}
+
+    /// A reader of nothing.
+    trait Ledger: Send + Sync {}
+
+    /// Issue 518: what a turn stages of a kind is committed by a writer bound as the type that
+    /// commits it, and by one writer alone.
+    #[test]
+    fn what_a_turn_stages_of_a_kind_is_committed_by_one_bound_writer() {
+        let first = WorkExtensions::new()
+            .writer::<dyn Saying, _, _>(|_| async { Some(Arc::new(Says) as Arc<dyn Saying>) })
+            .commits::<Said, dyn Saying>();
+        let again = WorkExtensions::new().commits::<Said, dyn Saying>();
+        let mut extensions = Extensions::default();
+        extensions
+            .collect(&[(Origin::Plugin("first"), Arc::new(first))])
+            .expect("its writer bound");
+        let refused = extensions.collect(&[(Origin::Plugin("again"), Arc::new(again))]);
+        let refused = refused.expect_err("committed already");
+        assert_eq!(
+            format!("{refused}"),
+            "The committer of what is staged as 'said' is registered by the plugin first and again \
+             by the plugin again"
+        );
+    }
+
+    /// What a plugin of the platform brings is bound as the face it brought it as, as that
+    /// plugin's, once; its writers are bound before they commit.
+    #[test]
+    fn what_a_plugin_of_the_platform_brings_is_bound_as_its_own() {
+        let says = || async { Some(Arc::new(Says) as Arc<dyn Saying>) };
+        let unbound = WorkExtensions::new().commits::<Said, dyn Saying>();
+        let unbound =
+            Extensions::default().collect(&[(Origin::Plugin("first"), Arc::new(unbound))]);
+        let unbound = unbound.expect_err("no writer brought");
+        assert!(format!("{unbound}").starts_with("No writer"), "{unbound}");
+        let brought = WorkExtensions::new()
+            .commits::<Said, dyn Saying>()
+            .writer::<dyn Saying, _, _>(move |_| says())
+            .reader::<dyn Ledger, _, _>(|_| async { None });
+        let brought = Arc::new(brought);
+        let mut extensions = Extensions::default();
+        extensions
+            .collect(&[(Origin::Plugin("first"), Arc::clone(&brought))])
+            .expect("its writer brought first");
+        let (saying, ledger) = (TypeKey::of::<dyn Saying>(), TypeKey::of::<dyn Ledger>());
+        assert!(extensions.binds(Face::Writer, saying), "a writer bound as a writer");
+        assert!(!extensions.binds(Face::Reader, saying), "and not as a reader");
+        assert!(extensions.binds(Face::Reader, ledger), "a reader bound as a reader");
+        assert!(!extensions.binds(Face::Writer, ledger), "and not as a writer");
+        let refused =
+            extensions.collect(&[(Origin::Plugin("again"), brought)]).expect_err("bound already");
+        assert_eq!(
+            format!("{refused}"),
+            "The extension Saying is registered by the plugin first and again by the plugin again"
+        );
     }
 }

@@ -1,6 +1,6 @@
-//! The kernel's API (issue 516): what a library is given and declares - the interface of the agent
-//! side -, and nothing that decides. It depends on the domain alone; the kernel implements its
-//! traits, and a library links it and the domain, never the kernel.
+//! The kernel's API: the interface of the agent side, what a library is given and brings, and
+//! nothing that decides. It depends on the domain and the factory alone; the kernel implements its
+//! traits, and a library links it, the domain and the microkernel, never the kernel.
 
 pub mod actor;
 pub mod cache;
@@ -13,7 +13,6 @@ pub mod end_on_drop;
 pub mod error;
 pub mod function;
 pub mod image;
-pub mod library;
 pub mod logging;
 pub mod model;
 pub mod operation;

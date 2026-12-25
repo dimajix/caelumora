@@ -23,8 +23,6 @@ use anyhow::Result;
 use async_trait::async_trait;
 use caelumora_api::component::{ComponentError, ComponentFacets, ComponentKind};
 use caelumora_api::error::RegisteredTwice;
-#[cfg(test)]
-use caelumora_api::library::Library;
 use caelumora_api::model::{LanguageModelClient, ModelProfileProvider, ModelResult};
 use caelumora_api::runtime::ActorRuntime;
 #[cfg(test)]
@@ -75,7 +73,7 @@ use tokio::time;
 /// both kinds of agent, whose agents answer nothing (`Script::Hangs`).
 #[cfg(test)]
 pub(crate) async fn world() -> World {
-    let libraries: Vec<Arc<dyn Library>> =
+    let libraries: Vec<Arc<dyn caelumora_microkernel::Plugin>> =
         vec![Arc::new(AgentBodyLibrary), Arc::new(ScriptedAgents(Script::Hangs))];
     World::with(Vec::new(), libraries, |_| Ok(())).await
 }

@@ -7,9 +7,9 @@ license.workspace = true
 [dependencies]
 caelumora-domain.workspace = true
 caelumora-api.workspace = true
+caelumora-microkernel.workspace = true
 caelumora-agent-body.workspace = true
 caelumora-agent-internal.workspace = true
-anyhow.workspace = true
 async-trait.workspace = true
 rmcp.workspace = true
 serde.workspace = true

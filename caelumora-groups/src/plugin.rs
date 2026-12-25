@@ -75,7 +75,7 @@ mod tests {
     use caelumora_domain::value::name::ScopedName;
     use caelumora_entity::document::NamedGroups;
     use caelumora_events::plugin::EventsPlugin;
-    use caelumora_microkernel::{MicrokernelBuilder, Plugin};
+    use caelumora_microkernel::{MicrokernelBuilder, Plugin, Sections};
     use caelumora_secrets::plugin::SecretsPlugin;
     use caelumora_security::plugin::PoliciesPlugin;
     use caelumora_security::{ActionType, SecurityContext};
@@ -120,7 +120,7 @@ mod tests {
             Arc::new(GroupsPlugin),
             Arc::new(probe),
         ];
-        let wired = MicrokernelBuilder::new().with_platform(platform).build();
+        let wired = MicrokernelBuilder::new(Sections::default()).with_platform(platform).build();
         let _microkernel = wired.expect("the services are made").open().await.unwrap();
         let (groups, policies, persistence) = handed.get().expect("what the probe was handed");
         let (alice, bob) = (ActorId::User(UserId::new()), ActorId::User(UserId::new()));

@@ -3,21 +3,34 @@
 
 use crate::component;
 use crate::{NAMESPACE, PROMPTS, SKILLS};
-use anyhow::Result;
-use caelumora_api::library::{Library, LibraryBuilder};
+use caelumora_api::component::{ComponentFactories, LibraryComponents};
+use caelumora_api::error::RegisteredTwice;
+use caelumora_domain::prompt_catalogue::NamespaceTexts;
+use caelumora_microkernel::{Plugin, PluginBuilder, Reach, ServiceDecl, WiringError};
+use std::sync::Arc;
 
 /// Skills, as a library: what of them an agent uses.
 #[derive(Debug, Default)]
 pub struct SkillsLibrary;
 
-impl Library for SkillsLibrary {
+impl Plugin for SkillsLibrary {
     fn name(&self) -> &'static str {
         SKILLS
     }
 
-    fn register(&self, library: &mut dyn LibraryBuilder) -> Result<()> {
-        library.add_prompts(NAMESPACE, PROMPTS)?;
-        component::register(&mut library.components())?;
-        Ok(())
+    /// Registers the service `skills_library`, which brings the kind `skills` and its texts.
+    fn register(&self, builder: &mut PluginBuilder<'_>) -> Result<(), WiringError> {
+        let texts = Arc::new(NamespaceTexts::new(NAMESPACE, PROMPTS));
+        builder.service(
+            ServiceDecl::given("skills_library")
+                .offers::<dyn ComponentFactories>(Arc::new(SkillsLibrary), Reach::AGENT_SIDE)
+                .offers::<NamespaceTexts>(texts, Reach::AGENT_SIDE),
+        )
+    }
+}
+
+impl ComponentFactories for SkillsLibrary {
+    fn register(&self, kinds: &mut LibraryComponents<'_>) -> Result<(), RegisteredTwice> {
+        component::register(kinds)
     }
 }

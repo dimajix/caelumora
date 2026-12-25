@@ -159,7 +159,8 @@ async fn a_service_uses_an_interface_bound() {
 /// The factories would panic: what is declared is refused first.
 #[test]
 fn an_extension_point_is_bound_by_no_service_but_its_collector() {
-    let porch: Declared = || ServiceDecl::new("porch", |_| panic!("made")).collects::<dyn Roster>();
+    let porch: Declared =
+        || ServiceDecl::new("porch", |_| panic!("made")).collects::<dyn Roster>(&[Trust::Platform]);
     let error = refused(house(porch));
     assert!(
         matches!(&error, WiringError::NotTheCollector { client, interface, collector }
@@ -256,7 +257,7 @@ fn a_binding_collected_too_has_one_provider() {
         let gate = ServiceDecl::new("gate", |_| panic!("made"));
         let plain =
             ServiceDecl::given("plain").offers::<dyn Roster>(Arc::new(Plain), Reach::SERVICES);
-        vec![gate.collects::<dyn Roster>().binds::<dyn Roster>(), list(), plain]
+        vec![gate.collects::<dyn Roster>(&[Trust::Platform]).binds::<dyn Roster>(), list(), plain]
     }))]);
     assert!(
         matches!(&error, WiringError::RegisteredTwice { first, again, .. }

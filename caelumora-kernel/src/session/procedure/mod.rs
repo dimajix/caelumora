@@ -1640,10 +1640,9 @@ mod tests {
     /// Where it cannot be purged, the session stays deleted, and the next purge tries again.
     #[tokio::test]
     async fn a_plugins_dependent_of_channels_goes_when_its_session_is_purged() {
-        use crate::kernel::KernelBuilder;
-        use crate::plugin::Plugin;
         use caelumora_domain::store::{StoreError, StoreResult};
         use caelumora_entity::dependent::Dependent;
+        use caelumora_microkernel::{Plugin, PluginBuilder, Reach, ServiceDecl, WiringError};
         use caelumora_store::StateStore;
         use std::sync::atomic::{AtomicBool, Ordering};
         use std::sync::Mutex;
@@ -1666,15 +1665,15 @@ mod tests {
                 Ok(())
             }
         }
-        /// Registers `Recorder` as a dependent of channels.
+        /// Provides `Recorder` as a dependent of channels.
         struct AddsDependent(Arc<Recorder>);
         impl Plugin for AddsDependent {
             fn name(&self) -> &'static str {
                 "dependent"
             }
-            fn register(&self, kernel: &mut KernelBuilder) -> Result<()> {
-                kernel.dependent::<Channel>(Arc::<Recorder>::clone(&self.0));
-                Ok(())
+            fn register(&self, builder: &mut PluginBuilder<'_>) -> Result<(), WiringError> {
+                let dependent: Arc<dyn Dependent<Channel>> = Arc::<Recorder>::clone(&self.0);
+                builder.service(ServiceDecl::given("dependent").offers(dependent, Reach::SERVICES))
             }
         }
 
@@ -1691,8 +1690,8 @@ mod tests {
             Policies::permitting_all(),
         )
         .unwrap();
-        let kernel =
-            TestKernel { store, plugins: vec![Arc::new(plugin)], ..Default::default() }.build();
+        let platform = vec![Arc::new(plugin) as _];
+        let kernel = TestKernel { store, platform, ..Default::default() }.build();
         let ctx = SecurityContext::default();
         let session = make_session("kept", UserId::new());
         let (id, main) = (session.id, session.channels[0]);

@@ -1,11 +1,9 @@
 pub mod backend;
 pub mod component;
-pub mod dependent;
+pub(crate) mod dependent;
 pub mod error;
 pub mod kernel;
-mod library;
 pub mod lock;
-pub mod plugin;
 pub mod procedure;
 pub mod project;
 mod scoped;

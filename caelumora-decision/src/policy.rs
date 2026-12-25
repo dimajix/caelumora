@@ -25,7 +25,7 @@
 
 use crate::NAMESPACE;
 use async_trait::async_trait;
-use caelumora_api::component::{ComponentFacets, ComponentKind};
+use caelumora_api::component::{ComponentFacets, ComponentKind, LibraryComponents};
 use caelumora_api::component::{FactoryError, FactoryResult, Params};
 use caelumora_api::decision::{Answer, DecisionModelClient, Question, MAX_OPTIONS, MAX_QUESTIONS};
 use caelumora_api::error::RegisteredTwice;
@@ -38,7 +38,6 @@ use caelumora_domain::prompt_catalogue::{
     context, PromptCatalogue, PromptError, PromptTexts, PromptVariant,
 };
 use caelumora_domain::value::time_zone::TimeZone;
-use caelumora_kernel::component::ComponentRegistry;
 use caelumora_kernel::kernel::Acting;
 use caelumora_kernel::session::moderator::{ResponderPolicy, Undecided};
 use caelumora_model::ModelManager;
@@ -385,8 +384,8 @@ fn nouls(
         .collect()
 }
 
-pub fn register(registry: &mut ComponentRegistry) -> Result<(), RegisteredTwice> {
-    registry.register(
+pub fn register(kinds: &mut LibraryComponents<'_>) -> Result<(), RegisteredTwice> {
+    kinds.register(
         ComponentKind::new(DECISION_POLICY_KIND)
             .params::<DecisionPolicyParams>()
             .provides::<dyn ResponderPolicy>()
@@ -877,11 +876,8 @@ mod tests {
     /// Issue 551: a policy needs a decision model the platform offers, and is not built without.
     #[tokio::test]
     async fn without_a_decision_model_it_is_not_built() {
-        let kernel = TestKernel {
-            plugins: vec![Arc::new(ModelPlugin), Arc::new(DecisionPlugin)],
-            ..Default::default()
-        }
-        .build();
+        let platform = vec![Arc::new(ModelPlugin) as _, Arc::new(DecisionPlugin) as _];
+        let kernel = TestKernel { platform, ..Default::default() }.build();
         let responders = descriptor("responders", DECISION_POLICY_KIND, json!({}));
         let refused = built::<dyn ResponderPolicy>(&kernel, responders).await.unwrap_err();
         assert!(refused.to_string().contains("no decision model"), "{refused}");
@@ -892,7 +888,7 @@ mod tests {
     #[tokio::test]
     async fn a_request_writes_it_as_any_other_policy() {
         let mut registry = test_registry();
-        register(&mut registry).unwrap();
+        register(&mut registry.library_components()).unwrap();
         let config = make_components(&[("responders", DECISION_POLICY_KIND)]);
         builder_of(registry)
             .require_acceptable(&config, ChannelLoop::COMPONENT_FACETS, &SecurityContext::default())

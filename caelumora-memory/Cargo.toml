@@ -4,8 +4,8 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 
-# The layers of the crate (issue 518), as those of `caelumora-skills`: without features the memory
-# and the document that keeps an agent's.
+# The layers of the crate, as those of `caelumora-skills`: without features the memory and the
+# document that keeps an agent's.
 [features]
 default = ["kernel", "library"]
 # What an agent's work reaches the memory by: the crate's part of the kernel's API, which the plugin
@@ -17,14 +17,20 @@ kernel = [
     "dep:caelumora-kernel",
     "dep:caelumora-entity",
     "dep:caelumora-events",
+    "dep:caelumora-microkernel",
     "dep:caelumora-store",
     "dep:caelumora-security",
     "dep:tokio",
     "dep:tracing",
-    "dep:anyhow",
 ]
 # The component and the library: the agent side.
-library = ["api", "dep:caelumora-agent-body", "dep:caelumora-agent-internal", "dep:anyhow", "dep:serde_json"]
+library = [
+    "api",
+    "dep:caelumora-agent-body",
+    "dep:caelumora-agent-internal",
+    "dep:caelumora-microkernel",
+    "dep:serde_json",
+]
 
 [dependencies]
 caelumora-domain.workspace = true
@@ -34,6 +40,7 @@ caelumora-api = { workspace = true, optional = true }
 caelumora-kernel = { workspace = true, optional = true }
 caelumora-entity = { workspace = true, optional = true }
 caelumora-events = { workspace = true, optional = true }
+caelumora-microkernel = { workspace = true, optional = true }
 caelumora-store = { workspace = true, optional = true }
 caelumora-security = { workspace = true, optional = true }
 caelumora-agent-body = { workspace = true, optional = true }
@@ -41,7 +48,6 @@ caelumora-agent-internal = { workspace = true, optional = true }
 async-trait = { workspace = true, optional = true }
 tokio = { workspace = true, optional = true, features = ["sync"] }
 tracing = { workspace = true, optional = true }
-anyhow = { workspace = true, optional = true }
 serde_json = { workspace = true, optional = true }
 
 [dev-dependencies]

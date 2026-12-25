@@ -98,7 +98,7 @@ fn operations() -> ComponentDescriptor {
 /// given, whose model "remarking" remarks on a tool it calls before it answers - "found it", if it
 /// was given its brief framed as one (issue 619) -, and whose model "silent" answers nothing.
 async fn world(leading: Vec<Answer>) -> World {
-    configured_world(leading, |_| Ok(()), |_| {}).await
+    configured_world(leading, None, |_| Ok(())).await
 }
 
 /// The world `world` makes, with the kind "remote" too: `remote`, the remote agent an external
@@ -106,16 +106,16 @@ async fn world(leading: Vec<Answer>) -> World {
 async fn world_with_remote(leading: Vec<Answer>, remote: Arc<ScriptedExternalAgent>) -> World {
     let register =
         move |registry: &mut ComponentRegistry| register_remote(registry, "remote", remote);
-    configured_world(leading, register, |_| {}).await
+    configured_world(leading, None, register).await
 }
 
-/// The world `world` makes, with the kinds `register` registers too, its configuration changed by
-/// `configure` before the kernel is built - every session given the operations on sub-agents of
-/// `PERSONALITIES`, as the kernel's commands.
+/// The world `world` makes, with the kinds `register` registers too and the sub-agents of the
+/// plugin, whose section of the configuration is `limits` if any. Every session is given the
+/// operations on sub-agents of `PERSONALITIES`, as the kernel's commands.
 async fn configured_world(
     leading: Vec<Answer>,
+    limits: Option<serde_json::Value>,
     register: impl FnOnce(&mut ComponentRegistry) -> Result<(), RegisteredTwice> + Send + 'static,
-    configure: impl FnOnce(&mut AppConfig),
 ) -> World {
     let register = move |registry: &mut ComponentRegistry| -> Result<(), RegisteredTwice> {
         register(registry)?;
@@ -138,12 +138,12 @@ async fn configured_world(
         Ok(())
     };
     let configure = |config: &mut AppConfig| {
+        config.plugins.extend(limits.map(|limits| (SUBAGENTS.to_string(), limits)));
         let subagents = ComponentDescriptor {
             params: serde_json::json!({ "personalities": PERSONALITIES }),
             ..ComponentDescriptor::new("subagents", SUBAGENTS_KIND)
         };
         config.commands.component_nodes.push(subagents);
-        configure(config);
     };
     World::configured(
         vec![Arc::new(SubAgentsPlugin)],
@@ -317,10 +317,7 @@ async fn silent_lead(world: &World) -> (Arc<SessionLoop>, Arc<ChannelLoop>, Acto
 /// configuration.
 async fn limited_world(leading: Vec<Answer>, max_open: usize, max_depth: usize) -> World {
     let limits = serde_json::json!({ "max_open": max_open, "max_depth": max_depth });
-    let configure = |config: &mut AppConfig| {
-        config.plugins.insert(SUBAGENTS.to_string(), limits);
-    };
-    configured_world(leading, |_| Ok(()), configure).await
+    configured_world(leading, Some(limits), |_| Ok(())).await
 }
 
 /// Issue 558: an agent starts a sub-agent of a personality of the session's by its model's call of

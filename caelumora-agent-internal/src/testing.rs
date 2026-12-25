@@ -25,7 +25,6 @@ use caelumora_agent_body::testing::{
 };
 use caelumora_api::component::{ComponentFacets, ComponentKind};
 use caelumora_api::error::RegisteredTwice;
-use caelumora_api::library::{Library, LibraryBuilder};
 use caelumora_api::model::{LanguageModelClient, ModelProfileProvider, ModelResult};
 use caelumora_api::runtime::ActorRuntime;
 use caelumora_domain::actor::{ActorEvent, ActorId, ActorState, Envelope, EventContext};
@@ -57,6 +56,7 @@ use caelumora_kernel::testing::{
     World,
 };
 use caelumora_kernel::workspace::testing::WithWorkspace;
+use caelumora_microkernel::{Plugin, PluginBuilder, WiringError};
 use caelumora_workspaces::WorkspaceSpec;
 use futures::stream;
 use futures::stream::BoxStream;
@@ -273,14 +273,15 @@ pub fn with_agent_kinds(registry: &mut ComponentRegistry) {
 #[derive(Debug, Default)]
 pub struct InternalAgents;
 
-impl Library for InternalAgents {
+impl Plugin for InternalAgents {
     fn name(&self) -> &'static str {
         "internal_agents"
     }
 
-    fn register(&self, library: &mut dyn LibraryBuilder) -> Result<()> {
-        AgentBodyLibrary.register(library)?;
-        InternalAgentLibrary.register(library)
+    /// Registers the services of both.
+    fn register(&self, builder: &mut PluginBuilder<'_>) -> Result<(), WiringError> {
+        AgentBodyLibrary.register(builder)?;
+        InternalAgentLibrary.register(builder)
     }
 }
 

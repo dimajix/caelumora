@@ -11,7 +11,7 @@ use caelumora_domain::actor::ActorId;
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::message::{Message, MessageEvent};
 use caelumora_domain::operation::OperationDescription;
-use caelumora_kernel::backend::NamedBackends;
+use caelumora_factory::NamedBackends;
 use caelumora_kernel::kernel::Acting;
 use caelumora_security::confidentiality::ConfidentialityPolicy;
 use caelumora_security::SecurityContext;

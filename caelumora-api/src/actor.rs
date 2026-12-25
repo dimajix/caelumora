@@ -1,6 +1,7 @@
-//! What the kernel runs of a library's actor (see CHANNELS.md): the `Actor` trait, the turns of
-//! one that answers in turns of its own (`Turns`), and the context an actor answers in
-//! (`Answering`).
+//! What the kernel runs of a library's actor (see CHANNELS.md): the `Actor` trait, the turns of one
+//! that answers in turns of its own (`Turns`), and the context an actor answers in (`Answering`).
+//!
+//! A library brings the kernel what runs the actors of its agents as a kind of agent (`AgentKind`).
 
 use crate::component::ComponentContainer;
 use crate::runtime::ActorRuntime;
@@ -10,12 +11,14 @@ use async_trait::async_trait;
 use caelumora_domain::actor::{
     ActorDescription, ActorEvent, ActorId, ActorState, Envelope, EventContext, EventId,
 };
+use caelumora_domain::agent::PersonalityKind;
 use caelumora_domain::channel::{ChannelId, ThreadId};
 use caelumora_domain::component::ComponentConfig;
 use caelumora_domain::history::{Heard, Takes};
 use caelumora_domain::operation::OperationDescription;
 use caelumora_domain::session::SessionId;
 use caelumora_domain::tool::ToolSet;
+use caelumora_domain::type_map::TypeKey;
 use caelumora_domain::value::name::Name;
 use caelumora_domain::work::{TurnId, Work};
 use futures::future::BoxFuture;
@@ -25,9 +28,9 @@ use std::future::Future;
 use std::sync::Arc;
 use tracing::warn;
 
-/// In how many threads of its channel an agent of a kind can take part (issue 602), as the kind is
-/// registered (`LibraryBuilder::register_agent_kind`): known of the kind, so that it is asked of a
-/// participant whose actor does not run as well (issue 659).
+/// In how many threads of its channel an agent of a kind can take part, as the kind is brought
+/// (`AgentKind`): known of the kind, so that it is asked of a participant whose actor does not run
+/// as well.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Threads {
     /// In any number of them.
@@ -44,6 +47,18 @@ pub type AgentFactory = Box<
         + Send
         + Sync,
 >;
+
+/// A kind of agent, as a library brings it to the service that collects the kinds: the agents of
+/// personalities of `kind` are built by `factory` from the agent's runtime and its components,
+/// which are asked for `facets` and built on `defaults` after the configuration's for the singles
+/// none of them provides, and take part in as many threads of a channel as `threads` says.
+pub struct AgentKind {
+    pub kind: PersonalityKind,
+    pub facets: &'static [TypeKey],
+    pub defaults: ComponentConfig,
+    pub threads: Threads,
+    pub factory: AgentFactory,
+}
 
 /// The factory of `build`, which builds the actor of an agent from its runtime and its components.
 pub fn agent_factory<F, Fut>(build: F) -> AgentFactory

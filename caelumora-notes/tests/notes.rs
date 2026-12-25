@@ -71,7 +71,7 @@ async fn world_noting(text: &str) -> World {
         ..make_message(MessageId::new())
     };
     World::configured(
-        vec![Arc::new(NotesPlugin)],
+        vec![Arc::new(NotesPlugin) as _],
         vec![Arc::new(InternalAgents), Arc::new(NotesLibrary)],
         |registry| register_scripted(registry, "noting", vec![note, answer]),
         with_agent_notes,
@@ -364,7 +364,7 @@ async fn a_board_read_entry_by_entry_holds_what_was_released_and_else_answers_as
 async fn read_notes_reads_of_every_channel_it_reaches_what_was_released() {
     let reading = calling("read_notes", serde_json::json!({}));
     let world = World::configured(
-        vec![Arc::new(NotesPlugin)],
+        vec![Arc::new(NotesPlugin) as _],
         vec![Arc::new(InternalAgents), Arc::new(NotesLibrary)],
         |registry| register_scripted(registry, "reading", vec![reading, saying("read")]),
         |_| {},
@@ -641,7 +641,7 @@ async fn channel_notes_shows_what_the_agents_noted_by_their_authors() {
     // Agents that run, so that they take part.
     let answering = ScriptedAgents(Script::Answers("ok".to_string()));
     let world = World::configured(
-        vec![Arc::new(NotesPlugin)],
+        vec![Arc::new(NotesPlugin) as _],
         vec![Arc::new(answering)],
         |_| Ok(()),
         with_agent_notes,
@@ -689,7 +689,7 @@ async fn channel_notes_shows_what_the_agents_noted_by_their_authors() {
 async fn channel_notes_asks_what_reading_the_channel_asks() {
     let answering = ScriptedAgents(Script::Answers("ok".to_string()));
     let world = World::configured(
-        vec![Arc::new(NotesPlugin)],
+        vec![Arc::new(NotesPlugin) as _],
         vec![Arc::new(answering)],
         |_| Ok(()),
         with_agent_notes,

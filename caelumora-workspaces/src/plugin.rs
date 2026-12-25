@@ -12,10 +12,10 @@ use caelumora_entity::registry::LiveRegistry;
 use caelumora_entity::scoped::ScopeHolders;
 use caelumora_events::bus::EventBus;
 use caelumora_factory::type_map::TypeMap;
-use caelumora_factory::{BackendFactories, Backends, NamedBackends};
+use caelumora_factory::{BackendFactories, Backends, NamedBackends, Origin};
 use caelumora_groups::GroupManager;
 use caelumora_microkernel::{
-    Plugin, PluginBuilder, Provided, Reach, ServiceDecl, Wiring, WiringError,
+    Plugin, PluginBuilder, Provided, Reach, ServiceDecl, Trust, Wiring, WiringError,
 };
 use caelumora_secrets::SecretManager;
 use caelumora_security::Policies;
@@ -65,7 +65,7 @@ impl Plugin for WorkspacesPlugin {
                 .uses::<Policies>()
                 .uses::<SecretManager>()
                 .uses::<GroupManager>()
-                .collects::<dyn BackendFactories<dyn WorkspaceStorage>>()
+                .collects::<dyn BackendFactories<dyn WorkspaceStorage>>(&[Trust::Platform])
                 .binds::<dyn ScopeHolders>()
                 .provides::<WorkspaceManager>(Reach::SERVICES)
                 .provides::<Lifecycle<Workspace>>(Reach::SERVICES)
@@ -115,6 +115,8 @@ fn configured(
     config: &WorkspacesConfig,
 ) -> Result<NamedBackends<dyn WorkspaceStorage>, WiringError> {
     let plugins = wiring.collected::<dyn BackendFactories<dyn WorkspaceStorage>>()?;
+    let plugins = plugins.into_iter().map(|each| (Origin::Plugin(each.plugin), each.value));
+    let plugins: Vec<_> = plugins.collect();
     let mut backends = Backends::new();
     register_backends("the workspaces", &mut backends)
         .and_then(|()| backends.collect(&plugins))
@@ -149,7 +151,7 @@ mod tests {
     use caelumora_events::plugin::EventsPlugin;
     use caelumora_factory::{FactoryError, NoParams, RegisteredTwice};
     use caelumora_groups::plugin::GroupsPlugin;
-    use caelumora_microkernel::{Binding, Microkernel, MicrokernelBuilder};
+    use caelumora_microkernel::{Binding, Microkernel, MicrokernelBuilder, Sections};
     use caelumora_secrets::plugin::SecretsPlugin;
     use caelumora_security::confidentiality::ConfidentialityPolicy;
     use caelumora_security::plugin::PoliciesPlugin;
@@ -328,7 +330,7 @@ mod tests {
             Arc::new(probe),
         ];
         platform.extend(brought.into_iter().map(|brings| Arc::new(brings) as Arc<dyn Plugin>));
-        let wired = MicrokernelBuilder::new().with_platform(platform).build();
+        let wired = MicrokernelBuilder::new(Sections::default()).with_platform(platform).build();
         let wired = wired.map_err(|e| describe_chain(&e))?;
         wired.open().await.map_err(|e| describe_chain(&e))
     }

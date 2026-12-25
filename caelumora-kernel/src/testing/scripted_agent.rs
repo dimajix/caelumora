@@ -6,8 +6,9 @@
 
 use anyhow::Result;
 use async_trait::async_trait;
-use caelumora_api::actor::{agent_factory, Actor, Answering, Threads, Turns};
-use caelumora_api::library::{Library, LibraryBuilder};
+use caelumora_api::actor::{
+    agent_factory, Actor, AgentFactory, AgentKind, Answering, Threads, Turns,
+};
 use caelumora_api::runtime::ActorRuntime;
 use caelumora_api::transport::{EventReceiver, EventSender};
 use caelumora_domain::actor::{ActorEvent, ActorId, ActorState, Envelope};
@@ -18,6 +19,7 @@ use caelumora_domain::message::{Message, MessageId, MessageRole};
 use caelumora_domain::turn::GivenUpReason;
 use caelumora_domain::value::name::Name;
 use caelumora_domain::work::TurnId;
+use caelumora_microkernel::{Plugin, PluginBuilder, Reach, ServiceDecl, WiringError};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use tokio::sync::Notify;
@@ -42,28 +44,42 @@ pub enum Script {
 #[derive(Debug, Clone)]
 pub struct ScriptedAgents(pub Script);
 
-impl Library for ScriptedAgents {
+impl Plugin for ScriptedAgents {
     fn name(&self) -> &'static str {
         "scripted_agents"
     }
 
-    fn register(&self, library: &mut dyn LibraryBuilder) -> Result<()> {
-        for kind in [PersonalityKind::Internal, PersonalityKind::External] {
+    /// Registers the services `scripted_internal_agents` and `scripted_external_agents`, which
+    /// bring the kinds.
+    fn register(&self, builder: &mut PluginBuilder<'_>) -> Result<(), WiringError> {
+        let kinds = [
+            ("scripted_internal_agents", PersonalityKind::Internal),
+            ("scripted_external_agents", PersonalityKind::External),
+        ];
+        for (name, kind) in kinds {
             let script = self.0.clone();
             let factory = agent_factory(move |runtime, _| {
                 let script = script.clone();
                 async move { Ok(Box::new(ScriptedAgent::new(runtime, script)) as Box<dyn Actor>) }
             });
-            library.register_agent_kind(
-                kind,
-                &[],
-                ComponentConfig::default(),
-                Threads::Several,
-                factory,
-            )?;
+            builder.service(agent_kind(name, kind, Threads::Several, factory))?;
         }
         Ok(())
     }
+}
+
+/// The service `name` of a library, which brings the kind of agent `kind` of no facets and no
+/// defaults, its agents taking part in as many threads as `threads` says, their actor built by
+/// `factory`.
+pub(crate) fn agent_kind(
+    name: &'static str,
+    kind: PersonalityKind,
+    threads: Threads,
+    factory: AgentFactory,
+) -> ServiceDecl {
+    let defaults = ComponentConfig::default();
+    let kind = AgentKind { kind, facets: &[], defaults, threads, factory };
+    ServiceDecl::given(name).offers(Arc::new(kind), Reach::AGENT_SIDE)
 }
 
 /// Why a scripted agent was interrupted.

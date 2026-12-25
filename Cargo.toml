@@ -61,19 +61,18 @@ license = "MIT OR Apache-2.0"
 
 [workspace.dependencies]
 aho-corasick = "1.1"
-# Pinned to the version of the npm package the web UI uses (issue 177).
+# Pinned to the version of the npm package the web UI uses.
 any_ascii = "=0.3.3"
 anyhow = "1.0.104"
 arc-swap = "1.9.2"
-# The clipboard and the primary selection the full-screen terminal copies to (issue 576), on
-# Wayland through its data control too; without images.
+# The clipboard and the primary selection the full-screen terminal copies to, on Wayland through its
+# data control too; without images.
 arboard = { version = "3.7", default-features = false, features = ["wayland-data-control"] }
 argon2 = { version = "0.6", default-features = false, features = ["alloc", "password-hash"] }
 async-stream = "0.3.6"
 async-trait = "0.1"
 axum = "0.8.9"
-# The images an Ollama model is given along (issue 282), what the full-screen terminal copies by
-# OSC 52 (issue 576).
+# The images an Ollama model is given along, what the full-screen terminal copies by OSC 52.
 base64 = "0.23"
 bitflags = "2"
 bollard = "0.21"
@@ -84,23 +83,22 @@ clap = { version = "4.6.7", features = ["derive"] }
 crossterm = { version = "0.29", features = ["event-stream"] }
 dashmap = "6.2.1"
 derive_more = { version = "2.1.1", features = ["display"] }
-# The charset of a page `web_fetch` reads (issue 544).
+# The charset of a page `web_fetch` reads.
 encoding_rs = "0.8"
 futures = "0.3"
-# What `web_fetch` gives of a page (issue 544).
+# What `web_fetch` gives of a page.
 htmd = "0.6"
 jsonwebtoken = { version = "12", default-features = false, features = ["rust_crypto"] }
 mime_guess = "2.0.5"
-# The prompt catalogue (issue 57): templates with loops and conditions, no
-# access to files or the network: the catalogue reads its files and adds their
-# texts as templates of owned names and sources.
+# The prompt catalogue: templates with loops and conditions, no access to files or the network: the
+# catalogue reads its files and adds their texts as templates of owned names and sources.
 minijinja = { version = "3", default-features = false, features = ["builtins", "multi_template", "serde"] }
-# What the tool `calculate` evaluates (issue 623).
+# What the tool `calculate` evaluates.
 nanoexpr = "0.2.1"
 nix = { version = "0.32", features = ["signal", "process"] }
 percent-encoding = "2.3"
 rand = "0.10.3"
-# The full-screen terminal (issue 569), drawn with crossterm in the version declared above;
+# The full-screen terminal, drawn with crossterm in the version declared above;
 # `unstable-rendered-line-info` for `Paragraph::line_count`, by which its scrollback counts rows.
 ratatui = { version = "0.30.2", default-features = false, features = ["crossterm_0_29", "unstable-rendered-line-info"] }
 regex = "1.12"
@@ -191,16 +189,16 @@ codegen-units = 1
 unreachable_pub = "allow"
 
 [workspace.lints.cargo]
-# No dependency a crate does not use, in any build of it - the builds without features of the
-# crates on both levels included (CODING-GUIDELINES.md, issue 620). `deny`, not `warn` as the
-# others: the hook's `-D warnings` reaches the lints of rustc and clippy, not Cargo's.
+# No dependency a crate does not use, in any build of it, the builds without features of the crates
+# on both levels included (CODING-GUIDELINES.md). `deny`, not `warn` as the others: the hook's
+# `-D warnings` reaches the lints of rustc and clippy, not Cargo's.
 unused_dependencies = "deny"
 
 [workspace.lints.clippy]
-# Cloning an Arc or Rc says so: Arc::clone(&value) (CODING-GUIDELINES.md, issue 229).
+# Cloning an Arc or Rc says so: Arc::clone(&value) (CODING-GUIDELINES.md).
 clone_on_ref_ptr = "warn"
-# Rules of CODING-GUIDELINES.md a lint checks, and no debugging output or unfinished code
-# (issue 452); clippy.toml allows unwrapping and printing in tests.
+# Rules of CODING-GUIDELINES.md a lint checks, and no debugging output or unfinished code;
+# clippy.toml allows unwrapping and printing in tests.
 unwrap_used = "warn"
 expect_used = "warn"
 print_stdout = "warn"
@@ -209,9 +207,9 @@ dbg_macro = "warn"
 todo = "warn"
 allow_attributes = "warn"
 allow_attributes_without_reason = "warn"
-# No function longer than 100 lines; those that were longer before the lint carry an `expect`,
-# which fires once they are shorter (CODING-GUIDELINES.md, issue 452).
+# No function longer than 100 lines; those that were longer before the lint carry an `expect`, which
+# fires once they are shorter (CODING-GUIDELINES.md).
 too_many_lines = "warn"
-# Imported by name, or a function called by its module; never a longer path (CODING-GUIDELINES.md,
-# issue 452). clippy.toml allows two segments.
+# Imported by name, or a function called by its module; never a longer path (CODING-GUIDELINES.md).
+# clippy.toml allows two segments.
 absolute_paths = "warn"

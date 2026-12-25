@@ -88,7 +88,7 @@ mod tests {
     use caelumora_domain::security::{Grant, SecurityAttributes, Subject};
     use caelumora_domain::session::Session;
     use caelumora_domain::store::Stored;
-    use caelumora_microkernel::MicrokernelBuilder;
+    use caelumora_microkernel::{MicrokernelBuilder, Sections};
     use std::sync::OnceLock;
 
     /// The plugin of a service of groups made of the policies, which tells who belongs to them as
@@ -119,7 +119,10 @@ mod tests {
         let groups = Groups { known: Arc::new(known), ..Groups::default() };
         let made = Arc::clone(&groups.policies);
         let platform: Vec<Arc<dyn Plugin>> = vec![Arc::new(policies), Arc::new(groups)];
-        MicrokernelBuilder::new().with_platform(platform).build().expect("the services are made");
+        MicrokernelBuilder::new(Sections::default())
+            .with_platform(platform)
+            .build()
+            .expect("the services are made");
         Arc::clone(made.get().expect("the policies the groups were made of"))
     }
 

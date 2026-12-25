@@ -3,6 +3,12 @@ pub mod caelumora_api::actor
 pub enum caelumora_api::actor::Threads
 pub caelumora_api::actor::Threads::One
 pub caelumora_api::actor::Threads::Several
+pub struct caelumora_api::actor::AgentKind
+pub caelumora_api::actor::AgentKind::defaults: caelumora_factory::component::config::ComponentConfig
+pub caelumora_api::actor::AgentKind::facets: &'static [caelumora_factory::type_map::TypeKey]
+pub caelumora_api::actor::AgentKind::factory: caelumora_api::actor::AgentFactory
+pub caelumora_api::actor::AgentKind::kind: caelumora_domain::agent::personality::PersonalityKind
+pub caelumora_api::actor::AgentKind::threads: caelumora_api::actor::Threads
 pub struct caelumora_api::actor::Answering
 pub caelumora_api::actor::Answering::event_context: caelumora_domain::actor::envelope::EventContext
 impl caelumora_api::actor::Answering
@@ -80,6 +86,7 @@ pub use caelumora_api::component::ComponentContainer
 pub use caelumora_api::component::ComponentContext
 pub use caelumora_api::component::ComponentError
 pub use caelumora_api::component::ComponentFacets
+pub use caelumora_api::component::ComponentFactories
 pub use caelumora_api::component::ComponentFactory
 pub use caelumora_api::component::ComponentGraph
 pub use caelumora_api::component::ComponentImpl
@@ -196,16 +203,6 @@ pub trait caelumora_api::image::ImageModelClient: core::marker::Send + core::mar
 pub fn caelumora_api::image::ImageModelClient::description(&self) -> &str
 pub fn caelumora_api::image::ImageModelClient::generate<'life0, 'life1, 'async_trait>(&'life0 self, caelumora_domain::actor::ActorId, &'life1 caelumora_api::image::ImageRequest) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = caelumora_api::model::ModelResult<alloc::vec::Vec<caelumora_api::image::Image>>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait, 'life1: 'async_trait
 pub fn caelumora_api::image::ImageModelClient::name(&self) -> &str
-pub mod caelumora_api::library
-pub trait caelumora_api::library::Library: core::marker::Send + core::marker::Sync
-pub fn caelumora_api::library::Library::name(&self) -> &'static str
-pub fn caelumora_api::library::Library::register(&self, &mut dyn caelumora_api::library::LibraryBuilder) -> anyhow::Result<()>
-pub trait caelumora_api::library::LibraryBuilder
-pub fn caelumora_api::library::LibraryBuilder::add_prompts(&mut self, &str, &str) -> anyhow::Result<(), caelumora_domain::prompt_catalogue::PromptError>
-pub fn caelumora_api::library::LibraryBuilder::components(&mut self) -> caelumora_factory::component::LibraryComponents<'_>
-pub fn caelumora_api::library::LibraryBuilder::provide_erased(&mut self, caelumora_factory::type_map::ErasedArc) -> anyhow::Result<()>
-pub fn caelumora_api::library::LibraryBuilder::register_agent_kind(&mut self, caelumora_domain::agent::personality::PersonalityKind, &'static [caelumora_factory::type_map::TypeKey], caelumora_factory::component::config::ComponentConfig, caelumora_api::actor::Threads, caelumora_api::actor::AgentFactory) -> anyhow::Result<()>
-pub fn caelumora_api::library::LibraryBuilder::section(&mut self, &str) -> anyhow::Result<core::option::Option<serde_json::value::Value>>
 pub mod caelumora_api::logging
 pub fn caelumora_api::logging::agent_span(caelumora_domain::agent::AgentId, &str, caelumora_domain::actor::state::ActorState, core::option::Option<&caelumora_domain::actor::envelope::EventContext>) -> tracing::span::Span
 pub fn caelumora_api::logging::envelope_span(&caelumora_domain::actor::envelope::EventContext, &'static str) -> tracing::span::Span

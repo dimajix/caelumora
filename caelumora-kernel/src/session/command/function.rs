@@ -76,14 +76,15 @@ impl ChannelCommand for FunctionCommand {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::component::ComponentFactories;
     use crate::kernel::Acting;
     use crate::session::channel::testing::as_command_error;
     use crate::session::command::CommandExecutor;
     use crate::testing::{permissions, TestKernel, World};
     use anyhow::Result;
-    use caelumora_api::component::{ComponentFacets, ComponentKind};
+    use caelumora_api::component::{ComponentFacets, ComponentKind, LibraryComponents};
+    use caelumora_api::error::RegisteredTwice;
     use caelumora_api::function::{FixedFunctions, FunctionResult};
-    use caelumora_api::library::{Library, LibraryBuilder};
     use caelumora_api::operation;
     use caelumora_domain::command::{CommandVisibility, HELP_KIND};
     use caelumora_domain::component::testing::make_components;
@@ -91,6 +92,7 @@ mod tests {
     use caelumora_domain::config::AppConfig;
     use caelumora_domain::operation::{Invokers, Parameter, Parameters, ValueSchema};
     use caelumora_domain::value::operation_name::OperationName;
+    use caelumora_microkernel::{Plugin, PluginBuilder, Reach, ServiceDecl, WiringError};
     use caelumora_security::SecurityContext;
     use serde::Deserialize;
     use std::sync::Arc;
@@ -124,14 +126,21 @@ mod tests {
     #[derive(Debug)]
     struct Doubling;
 
-    impl Library for Doubling {
+    impl Plugin for Doubling {
         fn name(&self) -> &'static str {
             "doubling"
         }
 
-        fn register(&self, library: &mut dyn LibraryBuilder) -> Result<()> {
+        fn register(&self, builder: &mut PluginBuilder<'_>) -> Result<(), WiringError> {
+            let kinds: Arc<dyn ComponentFactories> = Arc::new(Doubling);
+            builder.service(ServiceDecl::given(self.name()).offers(kinds, Reach::AGENT_SIDE))
+        }
+    }
+
+    impl ComponentFactories for Doubling {
+        fn register(&self, kinds: &mut LibraryComponents<'_>) -> Result<(), RegisteredTwice> {
             let kind = ComponentKind::new("doubling").provides::<dyn FunctionProvider>();
-            library.components().register(kind, |_, _| {
+            kinds.register(kind, |_, _| {
                 // Optional to the line, so that the function itself refuses a call without one.
                 let number = Parameter::optional("number").taking(ValueSchema::number());
                 let double = OperationDescription {
@@ -149,8 +158,7 @@ mod tests {
                 let mut facets = ComponentFacets::empty();
                 facets.insert::<dyn FunctionProvider>(Arc::new(functions));
                 Ok(facets)
-            })?;
-            Ok(())
+            })
         }
     }
 

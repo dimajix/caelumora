@@ -33,10 +33,10 @@ reported.
     `AccessPolicy` (see [SECURITY.md](SECURITY.md)). A plugin asks about its kind by `may`, gives
     it an `EntityView`, extends `Views` by a trait of its own, and adds nothing about its kind to
     the kernel ([PLUGINS.md](PLUGINS.md)).
-*   A library of the agent side links `caelumora-api`, the domain and other libraries, never the
-    kernel, `caelumora-security` or `caelumora-store` (but as dev-dependency for its tests). It
-    registers through its `LibraryBuilder`, asks through `ActorRuntime`, `WorkRuntime`,
-    `Situation` and `Turn`, and reads through the readers.
+*   A library of the agent side links `caelumora-api`, the domain, the microkernel and other
+    libraries, never the kernel, `caelumora-security` or `caelumora-store` (but as dev-dependency
+    for its tests). It asks through `ActorRuntime`, `WorkRuntime`, `Situation` and `Turn`, and
+    reads through the readers.
 *   A new act in someone's name, or a change of what an act asks, comes with its test in the
     security suite (`caelumora-kernel/tests/security_suite.rs`, an agent's in the
     `tests/security_suite.rs` of its kind's crate; a plugin's in its own tests in the suite's world,
@@ -68,7 +68,7 @@ by hand or with another tool.
 | What a library of the agent side may link | `scripts/check-library-deps.sh` |
 | No issue number in a comment a change adds | `scripts/check-comment-issues.sh` |
 | No method or field a change adds with a reach of its own | `scripts/check-member-visibility.sh` |
-| The public API of `caelumora-api` and `caelumora-factory` as their snapshots say | `scripts/check-public-api.sh` |
+| The public API of what the agent side is given, as its snapshots say | `scripts/check-public-api.sh` |
 | The rulebook within its budget | `scripts/check-rules-size.sh` |
 | The graph of the crates in CRATES.md as the manifests say | `scripts/gen-crate-graph.sh --check` |
 | Every document of `docs/` linked from AGENTS.md, *Documentation* | `scripts/check-documents.sh` |
@@ -167,8 +167,8 @@ imports as one block that rustfmt sorts; imports are not grouped by origin.
 
 *   **Compatibility inside the workspace:** a change of `caelumora-domain` keeps the kernel
     compatible; a change of the REST API keeps `caelumora-web-ui` compatible.
-*   **Components:** a new kind is registered in the `ComponentRegistry`, a library's through its
-    `LibraryComponents` ([COMPONENTS.md](COMPONENTS.md)).
+*   **Components:** a new kind is registered in the `ComponentRegistry`, a plugin's or a library's
+    through a `LibraryComponents` ([COMPONENTS.md](COMPONENTS.md)).
 *   **A new crate** takes `version`, `edition` and `license` from `[workspace.package]` and its
     lints from `[workspace.lints]` (`[lints] workspace = true`).
 *   **Dependencies** are declared once in `[workspace.dependencies]` with version,
@@ -198,10 +198,10 @@ A type is the unit of its interface, as a class is:
     value made of it (`SecurityContext::with_roles`) is no change: the one handed out stays as made.
     So with building: what builds is done before what it built is used, and a runtime holds no
     builder; what is to be built while others run is built by a factory (`AgentBuilder`).
-*   **What the agent side is given** (`caelumora-api`, and `caelumora-factory`, whose items it
-    re-exports) is kept in a snapshot of its public API: a change of it is a change of the grants,
-    made with `scripts/check-public-api.sh --update` and reviewed as such. The script needs a
-    nightly toolchain and `cargo-public-api`.
+*   **What the agent side is given** (`caelumora-api`, the `caelumora-factory` it re-exports,
+    `caelumora-microkernel`) is kept in a snapshot of its public API: a change of it is a change of
+    the grants, made with `scripts/check-public-api.sh --update` and reviewed as such. The script
+    needs a nightly toolchain and `cargo-public-api`.
 
 ### A module's manager
 
@@ -334,8 +334,8 @@ A running object (`SessionLoop`, `ChannelLoop`, `ParticipantRuntime`) and the en
     caller must tell the errors apart. Context becomes a variant (`ContextError::Component`). A
     plugin answers in the kernel's types
     ([PLUGINS.md](PLUGINS.md#errors-a-plugin-answers-the-kernel-in-the-kernels-types)). Named
-    exceptions, whose only caller logs the error whole: `Plugin::register`, `Library::register`,
-    `SeedSection::seed`, `Actor::run`, `LibraryBuilder`, `Opens::open`, `Compensation::undo`.
+    exceptions, whose only caller logs the error whole: `SeedSection::seed`, `Actor::run`,
+    `Opens::open`, `Compensation::undo`.
 *   An error that crosses a trust boundary names, in the terms of its interface, what the caller
     may learn: no error of a crate beneath the interface, which would hand the caller that crate
     (`SessionError::RunsElsewhere`, not the executor's `ProcedureError`); the domain's and the

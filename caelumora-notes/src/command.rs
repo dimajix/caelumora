@@ -5,7 +5,7 @@
 use crate::view::AgentNotesBoard;
 use async_trait::async_trait;
 use caelumora_api::command::CommandResult;
-use caelumora_api::component::{ComponentFacets, ComponentKind};
+use caelumora_api::component::{ComponentFacets, ComponentKind, LibraryComponents};
 use caelumora_api::error::RegisteredTwice;
 use caelumora_api::operation::{arguments, Operation};
 use caelumora_domain::command::CommandOutput;
@@ -13,7 +13,6 @@ use caelumora_domain::operation::{
     Invokers, OperationDescription, Parameter, ParameterKind, Parameters,
 };
 use caelumora_domain::value::operation_name::OperationName;
-use caelumora_kernel::component::ComponentRegistry;
 use caelumora_kernel::session::command::{
     command_error, ChannelCommand, CommandContext, CommandProvider,
 };
@@ -93,13 +92,13 @@ impl ChannelCommand for NotesCommand {
     }
 }
 
-/// Registers the kind `agent_notes` with `registry`: a session's component that brings
+/// Registers the kind `agent_notes` with `kinds`: a session's component that brings
 /// `/channel notes`.
 ///
 /// # Errors
 /// `RegisteredTwice` if what it registers is registered already.
-pub(crate) fn register(registry: &mut ComponentRegistry) -> Result<(), RegisteredTwice> {
-    registry.register(
+pub(crate) fn register(kinds: &mut LibraryComponents<'_>) -> Result<(), RegisteredTwice> {
+    kinds.register(
         ComponentKind::new(AGENT_NOTES_KIND).provides::<dyn CommandProvider>(),
         |_descriptor, _context| {
             let mut facets = ComponentFacets::empty();

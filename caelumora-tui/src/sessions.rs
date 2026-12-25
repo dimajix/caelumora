@@ -485,14 +485,13 @@ pub(crate) mod testing {
         };
         let mut config = AppConfig { workspaces, commands, ..Default::default() };
         // The notes bring `/channel notes`, which the program's commands name (`home::commands`).
-        let mut platform: Vec<Arc<dyn microkernel::Plugin>> = Vec::new();
+        let mut platform: Vec<Arc<dyn microkernel::Plugin>> = vec![Arc::new(NotesPlugin)];
         if let Some(shared) = shared {
             SharedStore::configure(&mut config);
             platform.push(Arc::new(shared.clone()));
         }
         let kernel = TestKernel {
             config,
-            plugins: vec![Arc::new(NotesPlugin)],
             platform,
             libraries: vec![Arc::new(ScriptedAgents(agents))],
             ..Default::default()
