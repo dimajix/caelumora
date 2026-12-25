@@ -19,7 +19,6 @@
 //!   otherwise; only the owner's own skills can be changed (`UpdateSkill`).
 
 use super::{joined, reader_in, SkillsComponent, SKILLS_KIND};
-use crate::extension::{SkillError, SkillReader, SkillWriter};
 use crate::NAMESPACE;
 use async_trait::async_trait;
 use caelumora_agent_internal::tool::{
@@ -36,6 +35,7 @@ use caelumora_domain::prompt_catalogue::PromptError;
 use caelumora_domain::scope::Scope;
 use caelumora_domain::store::StoreError;
 use caelumora_domain::value::operation_name::OperationName;
+use caelumora_skills_domain::extension::{SkillError, SkillReader, SkillWriter};
 use serde::Deserialize;
 use serde_json::Value;
 use std::sync::Arc;
@@ -203,34 +203,29 @@ impl SkillScope {
     }
 }
 
-/// What the model is told when reaching or writing a skill failed: what it
-/// can correct, such as a name taken, text that does not fit or a skill not
-/// its owner's, as such; the rest as a failure.
-impl From<SkillError> for ToolError {
-    fn from(error: SkillError) -> Self {
-        match error {
-            SkillError::Invalid(e) | SkillError::Store(StoreError::Invalid(e)) => {
-                ToolError::InvalidParameter(e.to_string())
-            }
-            SkillError::Store(StoreError::NameTaken { .. }) => ToolError::InvalidParameter(
-                "a skill of that name exists there already; update it instead".to_string(),
-            ),
-            SkillError::Store(StoreError::PermissionDenied(_)) => {
-                ToolError::PermissionDenied("you may write only skills of your owner's".to_string())
-            }
-            SkillError::NotFound(_) => {
-                ToolError::InvalidParameter("there is no such skill you may change".to_string())
-            }
-            SkillError::NoSkillNamed(_) => ToolError::InvalidParameter(error.to_string()),
-            SkillError::ClassificationRefused | SkillError::NotCleared => {
-                ToolError::PermissionDenied(
-                    "the skill may not be classified as what you have seen".to_string(),
-                )
-            }
-            SkillError::NotJoined => ToolError::ExecutionFailed(error.to_string()),
-            SkillError::Store(e) => {
-                ToolError::ExecutionFailed(format!("the skill could not be stored: {e}"))
-            }
+/// What the model is told when reaching or writing a skill failed: what it can correct, such as a
+/// name taken, text that does not fit or a skill not its owner's, as such; the rest as a failure.
+fn tool_error(error: SkillError) -> ToolError {
+    match error {
+        SkillError::Invalid(e) | SkillError::Store(StoreError::Invalid(e)) => {
+            ToolError::InvalidParameter(e.to_string())
+        }
+        SkillError::Store(StoreError::NameTaken { .. }) => ToolError::InvalidParameter(
+            "a skill of that name exists there already; update it instead".to_string(),
+        ),
+        SkillError::Store(StoreError::PermissionDenied(_)) => {
+            ToolError::PermissionDenied("you may write only skills of your owner's".to_string())
+        }
+        SkillError::NotFound(_) => {
+            ToolError::InvalidParameter("there is no such skill you may change".to_string())
+        }
+        SkillError::NoSkillNamed(_) => ToolError::InvalidParameter(error.to_string()),
+        SkillError::ClassificationRefused | SkillError::NotCleared => ToolError::PermissionDenied(
+            "the skill may not be classified as what you have seen".to_string(),
+        ),
+        SkillError::NotJoined => ToolError::ExecutionFailed(error.to_string()),
+        SkillError::Store(e) => {
+            ToolError::ExecutionFailed(format!("the skill could not be stored: {e}"))
         }
     }
 }
@@ -254,7 +249,7 @@ impl Tool for ListSkillsTool {
         _invocation: &Invocation<'_>,
         turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
-        let skills = tool_reader(turn).await?.usable_skills().await?;
+        let skills = tool_reader(turn).await?.usable_skills().await.map_err(tool_error)?;
         let listed: Vec<Value> = skills
             .iter()
             .map(|s| {
@@ -298,7 +293,8 @@ impl Tool for LoadSkillTool {
             name: String,
         }
         let Load { name } = operation::arguments(self.description(), invocation.arguments)?;
-        let skill = tool_reader(turn).await?.usable_skill_named(name.trim()).await?;
+        let skill =
+            tool_reader(turn).await?.usable_skill_named(name.trim()).await.map_err(tool_error)?;
         // Its text is given after the step's results (issue 389): the transcript holds every
         // skill as what it is, for a compaction to give it again - unless it stands there as it is
         // already (issue 541) -, in the name of who invoked it: a person who gave the agent the
@@ -373,7 +369,8 @@ impl Tool for CreateSkillTool {
         };
         let made = skills
             .create(name.trim(), scope, &description, &body, turn.situation().label())
-            .await?;
+            .await
+            .map_err(tool_error)?;
         Ok(ToolOutput::of_turn(
             serde_json::json!({
                 "status": "created",
@@ -413,7 +410,8 @@ impl Tool for UpdateSkillTool {
     ) -> ToolResult<ToolOutput> {
         let Update { name, description, body } =
             Update::of(self.description(), invocation.arguments)?;
-        let skill = tool_reader(turn).await?.usable_skill_named(name.trim()).await?;
+        let skill =
+            tool_reader(turn).await?.usable_skill_named(name.trim()).await.map_err(tool_error)?;
         let skills = tool_writer(turn).await?;
         // What the turn saw goes into the skill: raised to it first,
         // so that nothing of it is ever held lower.
@@ -421,13 +419,13 @@ impl Tool for UpdateSkillTool {
             .classification
             .join_within(&turn.situation().label(), &turn.situation().classification());
         if raised != skill.classification {
-            skills.reclassify(skill.id, raised.clone()).await?;
+            skills.reclassify(skill.id, raised.clone()).await.map_err(tool_error)?;
         }
         if let Some(description) = description {
-            skills.describe(skill.id, &description).await?;
+            skills.describe(skill.id, &description).await.map_err(tool_error)?;
         }
         if let Some(body) = body {
-            skills.rewrite(skill.id, &body).await?;
+            skills.rewrite(skill.id, &body).await.map_err(tool_error)?;
         }
         Ok(ToolOutput::of_turn(
             serde_json::json!({

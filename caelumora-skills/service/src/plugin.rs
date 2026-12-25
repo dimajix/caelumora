@@ -6,10 +6,8 @@
 //! `SkillWriter` bound to every piece of work, what the component reaches skills by, and the
 //! section `skills` of the seed files.
 
-use crate::extension::{SkillReader, SkillWriter};
 use crate::manager::{lifecycle_of_skills, SkillManager};
-use crate::skill::Skill;
-use crate::SKILLS;
+use crate::view::{SkillsRead, SkillsWrite};
 use anyhow::Result;
 use async_trait::async_trait;
 use caelumora_api::component::Services;
@@ -23,6 +21,9 @@ use caelumora_microkernel::{
     Plugin, PluginBuilder, Provided, Reach, ServiceDecl, Wiring, WiringError,
 };
 use caelumora_security::Policies;
+use caelumora_skills_domain::extension::{SkillReader, SkillWriter};
+use caelumora_skills_domain::skill::Skill;
+use caelumora_skills_domain::SKILLS;
 use caelumora_store::{EntityStore, Persistence};
 use serde_json::Value;
 use std::fmt;
@@ -80,18 +81,27 @@ fn made(wiring: &Wiring<'_>) -> Result<Provided, WiringError> {
     let lifecycle = Arc::new(lifecycle_of_skills(&store, &events, policy, &holders));
     let groups: Arc<dyn NamedGroups> = wiring.get::<GroupManager>()?;
     let confidentiality = Arc::clone(policies.confidentiality());
-    let manager = SkillManager::new(Arc::clone(&lifecycle), groups, confidentiality);
+    let manager = Arc::new(SkillManager::new(Arc::clone(&lifecycle), groups, confidentiality));
+    let (reading, writing) = (Arc::clone(&manager), Arc::clone(&manager));
     let extensions = WorkExtensions::new()
-        .reader::<dyn SkillReader, _, _>(|session| async move {
-            Some(Arc::new(session.views().clone()) as Arc<dyn SkillReader>)
+        .reader::<dyn SkillReader, _, _>(move |session| {
+            let manager = Arc::clone(&reading);
+            async move {
+                let read = SkillsRead::of_work(session.views().clone(), manager);
+                Some(Arc::new(read) as Arc<dyn SkillReader>)
+            }
         })
-        .writer::<dyn SkillWriter, _, _>(|session| async move {
-            Some(Arc::new(session.views().clone()) as Arc<dyn SkillWriter>)
+        .writer::<dyn SkillWriter, _, _>(move |session| {
+            let manager = Arc::clone(&writing);
+            async move {
+                let write = SkillsWrite::of_work(session.views().clone(), manager);
+                Some(Arc::new(write) as Arc<dyn SkillWriter>)
+            }
         });
     let held: Arc<dyn HeldKind> = lifecycle;
     let seeded: Arc<dyn SeedSection> = Arc::new(SeededSkills(store));
     Ok(Provided::new()
-        .with(Arc::new(Services::empty().with(Arc::new(manager))))
+        .with(Arc::new(Services::empty().with(manager)))
         .with(held)
         .with(Arc::new(extensions))
         .with(seeded))

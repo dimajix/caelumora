@@ -37,10 +37,11 @@
 #   nor `caelumora-microkernel` with one but the factory, nor `caelumora-factory` or
 #   `caelumora-commons` with any; a link to `caelumora-commons`, which every crate may link, is not
 #   counted.
-# - The crates on both sides stay cut (issue 516): whenever Rust code, a Cargo manifest or
-#   `scripts/crates.sh` is part of a commit, the crates on both sides of `scripts/crates.sh` must
-#   build without features (what a client reads), with the feature `library` alone (the agent side
-#   without the platform's) and with `kernel` alone (the platform's without the agents).
+# - The crates on both sides not yet cut by their boundaries stay cut by their features: whenever
+#   Rust code, a Cargo manifest or `scripts/crates.sh` is part of a commit, the crates on both sides
+#   of `scripts/crates.sh` must build without features (what a client reads), with the feature
+#   `library` alone (the agent side without the platform's) and with `kernel` alone (the
+#   platform's without the agents).
 # - The graph of the crates is kept in step with the manifests (docs/CRATES.md): whenever a Cargo
 #   manifest, the binary of a crate, docs/CRATES.md or a script it is written by is part of a
 #   commit, `scripts/gen-crate-graph.sh --check` must find the document as it is staged as it would
@@ -54,8 +55,9 @@
 #   staged.
 # - The public API of the crates at the trust boundary is the snapshot committed with it
 #   (docs/CODING-GUIDELINES.md, "Visibility"): whenever caelumora-api, the factory, the
-#   microkernel, the domain, a Cargo manifest or the script is part of a commit,
-#   `scripts/check-public-api.sh` must find the API of the working tree as the snapshot is staged.
+#   microkernel, the domain, a file of a subject's domain (`caelumora-*/domain/*`), a Cargo manifest
+#   or the script is part of a commit, `scripts/check-public-api.sh` must find the API of the
+#   working tree as the snapshot is staged.
 # - Every document of docs/ is linked from AGENTS.md, "Documentation", and every document linked
 #   there exists: whenever AGENTS.md, a document of docs/ or scripts/check-documents.sh is part of a
 #   commit, `scripts/check-documents.sh` must find none missing.
@@ -146,7 +148,8 @@ if ! git diff --cached --quiet -- '*.rs'; then
 fi
 
 if ! git diff --cached --quiet -- caelumora-api caelumora-factory caelumora-microkernel \
-    caelumora-domain '*Cargo.toml' Cargo.lock scripts/check-public-api.sh; then
+    caelumora-domain 'caelumora-*/domain/*' '*Cargo.toml' Cargo.lock \
+    scripts/check-public-api.sh; then
     scripts/check-public-api.sh
 fi
 

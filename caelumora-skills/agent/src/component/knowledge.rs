@@ -2,12 +2,12 @@
 //! summarises, given again as they are now - where the agent may still load them.
 
 use super::{reader_in, SkillsComponent};
-use crate::skill::Skill;
 use async_trait::async_trait;
 use caelumora_agent_body::situation::Situation;
 use caelumora_compaction::{CompactionError, GivenAgain, KnowledgeRestorer};
 use caelumora_domain::context::KnowledgeSource;
 use caelumora_domain::store::{EntityKind, Stored};
+use caelumora_skills_domain::skill::Skill;
 use std::fmt::Display;
 use tracing::warn;
 

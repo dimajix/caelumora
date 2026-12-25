@@ -3,12 +3,12 @@
 //! holds a skill live (`StoredDocument`). Its manager makes, deletes, restores and purges skills,
 //! and hands their controllers out.
 
-use crate::extension::{SkillError, SkillResult};
-use crate::skill::{Skill, SkillUpdateEvent};
 use caelumora_domain::confidentiality::Classification;
 use caelumora_entity::document::StoredDocument;
 use caelumora_security::confidentiality::{ConfidentialityPolicy, ConfidentialityQuestions};
 use caelumora_security::SecurityContext;
+use caelumora_skills_domain::extension::{SkillError, SkillResult};
+use caelumora_skills_domain::skill::{Skill, SkillUpdateEvent};
 use std::sync::Arc;
 
 /// The writer of one skill, as stored: each change begun from the skill as stored, then stored -

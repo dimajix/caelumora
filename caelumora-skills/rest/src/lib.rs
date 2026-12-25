@@ -1,18 +1,11 @@
-//! Skills (issue 22) in the API: whoever may read them lists and reads them, their owner makes,
-//! changes, deletes and restores them. One of a session's scope is written by an agent in that
-//! session, not here. Using a skill is no request of its own: an agent loads it in a turn, or a
-//! participant gives it to an agent with `/skill`. Served behind the kernel's login
-//! (`PluginRoutes`), each handler with the `SkillManager` in its state.
+//! Skills in the API, the routes of the REST server: whoever may read them lists and reads them,
+//! their owner makes, changes, deletes and restores them.
+//!
+//! One of a session's scope is written by an agent in that session, not here. Using a skill is no
+//! request of its own: an agent loads it in a turn, or a participant gives it to an agent with
+//! `/skill`. Served behind the kernel's login (`SkillsRoutes`, a `PluginRoutes`), each handler with
+//! the `SkillManager` in its state.
 
-use crate::extension::SkillError;
-use crate::manager::SkillManager;
-use crate::plugin::SkillsPlugin;
-use crate::skill::SkillId;
-use crate::view::SkillView;
-use crate::wire::{
-    CreateSkillRequest, RenameSkillRequest, SkillBodyRequest, SkillDescriptionRequest,
-    SkillResponse,
-};
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
@@ -26,6 +19,14 @@ use caelumora_rest_server::error::{ApiError, Json, Path, Query};
 use caelumora_rest_server::plugin::PluginRoutes;
 use caelumora_rest_server::routes::views;
 use caelumora_rest_server::state::AppState;
+use caelumora_skills::manager::SkillManager;
+use caelumora_skills::view::SkillView;
+use caelumora_skills_domain::extension::SkillError;
+use caelumora_skills_domain::skill::SkillId;
+use caelumora_skills_domain::wire::{
+    CreateSkillRequest, RenameSkillRequest, SkillBodyRequest, SkillDescriptionRequest,
+    SkillResponse,
+};
 use std::sync::Arc;
 
 /// What the handlers of skills share: the state of every handler, and the one writer of skills,
@@ -36,7 +37,11 @@ struct Skills {
     manager: Arc<SkillManager>,
 }
 
-impl PluginRoutes for SkillsPlugin {
+/// The routes of the skills, which the program serves among those of its plugins.
+#[derive(Debug, Default)]
+pub struct SkillsRoutes;
+
+impl PluginRoutes for SkillsRoutes {
     fn routes(&self, app: Arc<AppState>) -> Router {
         // Without the plugin joined to the program there are no skills to serve.
         let Some(manager) = app.kernel.services().get::<SkillManager>().map(Arc::clone) else {
@@ -56,25 +61,23 @@ impl PluginRoutes for SkillsPlugin {
 }
 
 /// How the API answers what went wrong with a skill.
-impl From<SkillError> for ApiError {
-    fn from(error: SkillError) -> Self {
-        let detail = error.to_string();
-        match error {
-            SkillError::NotFound(_) | SkillError::NoSkillNamed(_) => {
-                Self::not_found("skill_not_found", detail)
-            }
-            SkillError::ClassificationRefused => {
-                Self::bad_request("invalid_classification", detail)
-            }
-            SkillError::NotCleared => Self::forbidden("not_cleared", detail),
-            SkillError::Invalid(e) => e.into(),
-            SkillError::Store(StoreError::Validation(_)) => {
-                Self::bad_request("invalid_scope", detail)
-            }
-            SkillError::Store(e) => e.into(),
-            // A kernel without skills: not the client's request.
-            SkillError::NotJoined => Self::internal("internal_error", "the request", &error.into()),
+fn api_error(error: SkillError) -> ApiError {
+    let detail = error.to_string();
+    match error {
+        SkillError::NotFound(_) | SkillError::NoSkillNamed(_) => {
+            ApiError::not_found("skill_not_found", detail)
         }
+        SkillError::ClassificationRefused => {
+            ApiError::bad_request("invalid_classification", detail)
+        }
+        SkillError::NotCleared => ApiError::forbidden("not_cleared", detail),
+        SkillError::Invalid(e) => e.into(),
+        SkillError::Store(StoreError::Validation(_)) => {
+            ApiError::bad_request("invalid_scope", detail)
+        }
+        SkillError::Store(e) => e.into(),
+        // A kernel without skills: not the client's request.
+        SkillError::NotJoined => ApiError::internal("internal_error", "the request", &error.into()),
     }
 }
 
@@ -123,7 +126,8 @@ async fn create_skill(
             &request.body,
             classification,
         )
-        .await?;
+        .await
+        .map_err(api_error)?;
     Ok((StatusCode::CREATED, Json(readable(&state, &user, made.id).await?)))
 }
 
@@ -143,7 +147,14 @@ async fn rename_skill(
     Json(request): Json<RenameSkillRequest>,
 ) -> Result<Json<SkillResponse>, ApiError> {
     let ctx = user.security_context();
-    state.manager.controller(&ctx, skill_id).await?.set_name(&ctx, &request.name).await?;
+    state
+        .manager
+        .controller(&ctx, skill_id)
+        .await
+        .map_err(api_error)?
+        .set_name(&ctx, &request.name)
+        .await
+        .map_err(api_error)?;
     Ok(Json(readable(&state, &user, skill_id).await?))
 }
 
@@ -155,8 +166,8 @@ async fn describe_skill(
     Json(request): Json<SkillDescriptionRequest>,
 ) -> Result<Json<SkillResponse>, ApiError> {
     let ctx = user.security_context();
-    let skill = state.manager.controller(&ctx, skill_id).await?;
-    skill.set_description(&ctx, &request.description).await?;
+    let skill = state.manager.controller(&ctx, skill_id).await.map_err(api_error)?;
+    skill.set_description(&ctx, &request.description).await.map_err(api_error)?;
     Ok(Json(readable(&state, &user, skill_id).await?))
 }
 
@@ -168,7 +179,14 @@ async fn rewrite_skill(
     Json(request): Json<SkillBodyRequest>,
 ) -> Result<Json<SkillResponse>, ApiError> {
     let ctx = user.security_context();
-    state.manager.controller(&ctx, skill_id).await?.set_body(&ctx, &request.body).await?;
+    state
+        .manager
+        .controller(&ctx, skill_id)
+        .await
+        .map_err(api_error)?
+        .set_body(&ctx, &request.body)
+        .await
+        .map_err(api_error)?;
     Ok(Json(readable(&state, &user, skill_id).await?))
 }
 
@@ -180,8 +198,8 @@ async fn reclassify_skill(
     Json(classification): Json<Classification>,
 ) -> Result<Json<SkillResponse>, ApiError> {
     let ctx = user.security_context();
-    let skill = state.manager.controller(&ctx, skill_id).await?;
-    skill.set_classification(&ctx, classification).await?;
+    let skill = state.manager.controller(&ctx, skill_id).await.map_err(api_error)?;
+    skill.set_classification(&ctx, classification).await.map_err(api_error)?;
     Ok(Json(readable(&state, &user, skill_id).await?))
 }
 
@@ -191,7 +209,8 @@ async fn delete_skill(
     Path(skill_id): Path<SkillId>,
     user: AuthenticatedUser,
 ) -> Result<StatusCode, ApiError> {
-    let deleted = state.manager.delete(&user.security_context(), skill_id).await?;
+    let deleted =
+        state.manager.delete(&user.security_context(), skill_id).await.map_err(api_error)?;
     match deleted {
         true => Ok(StatusCode::NO_CONTENT),
         false => {
@@ -206,7 +225,7 @@ async fn restore_skill(
     Path(skill_id): Path<SkillId>,
     user: AuthenticatedUser,
 ) -> Result<Json<SkillResponse>, ApiError> {
-    state.manager.restore(&user.security_context(), skill_id).await?;
+    state.manager.restore(&user.security_context(), skill_id).await.map_err(api_error)?;
     Ok(Json(readable(&state, &user, skill_id).await?))
 }
 
@@ -217,7 +236,8 @@ async fn purge_skill(
     Path(skill_id): Path<SkillId>,
     user: AuthenticatedUser,
 ) -> Result<StatusCode, ApiError> {
-    let purged = state.manager.purge(&user.security_context(), skill_id).await?;
+    let purged =
+        state.manager.purge(&user.security_context(), skill_id).await.map_err(api_error)?;
     match purged {
         true => Ok(StatusCode::NO_CONTENT),
         false => Err(ApiError::not_found(

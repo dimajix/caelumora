@@ -58,20 +58,26 @@ and is trusted as the kernel: it is given what the kernel has, the stores, the p
 secrets, the controllers, the system's context. What runs an agent or brings components for an
 agent's facets is a plugin of the agent side, trusted for its honesty alone (see
 [What a plugin of the agent side is](#what-a-plugin-of-the-agent-side-is) and
-[ARCHITECTURE.md](ARCHITECTURE.md#principles)). `caelumora-skills`, `caelumora-artifacts`,
-`caelumora-memory` and `caelumora-notes` stand on both sides, cut by Cargo features (issue
-[516](../issues/516-the-runtime-trusts-the-agents-linked-into-it.md)): what an agent's work does
-with their kind is the crate's part of the API (`api`: the faces, and the errors of their own),
-their manager and, where they have them, views and routes are the kernel's, a plugin of the platform
-that binds the faces (`kernel`, and `server` for the routes: `SkillsPlugin`, `ArtifactsPlugin`,
+[ARCHITECTURE.md](ARCHITECTURE.md#principles)). The skills, the artifacts, the memory and the notes
+stand on both sides: what an agent's work does with their kind is their part of the API (the faces,
+and the errors of their own), their manager and, where they have them, views and routes are the
+kernel's, a plugin of the platform that binds the faces (`SkillsPlugin`, `ArtifactsPlugin`,
 `MemoryPlugin`, `NotesPlugin`), and their components are those of a plugin of the agent side
-(`library`: `SkillsAgentPlugin`, `ArtifactsAgentPlugin`, `MemoryAgentPlugin`, `NotesAgentPlugin`).
+(`SkillsAgentPlugin`, `ArtifactsAgentPlugin`, `MemoryAgentPlugin`, `NotesAgentPlugin`). The skills
+are cut into a crate per boundary (issue
+[728](../issues/728-the-subjects-on-both-sides-into-a-crate-per-boundary.md), see
+[CRATES.md](CRATES.md#what-the-graph-keeps)): the faces in `caelumora-skills-domain`, the service in
+`caelumora-skills`, its plugin of the agent side in `caelumora-skills-agent`, the routes in
+`caelumora-skills-rest`. The other three are cut by Cargo features (issue
+[516](../issues/516-the-runtime-trusts-the-agents-linked-into-it.md)): the faces by `api`, the
+platform's side by `kernel` and `server` for the routes, the agent side by `library`.
 `caelumora-subagents` is a plugin of the platform alone: its operations are commands of the session,
 which an agent's model reaches through `session_operations` (issue 690). Each side builds without
-the other, which the pre-commit hook checks: the plugin of the platform without the agents (`kernel`
-alone), that of the agent side without it (`library` alone), the entity and the wire types without
-either. A program lists both; the plugin of the agent side alone keeps the kernel from being built,
-as no plugin binds what its component reaches.
+the other: the skills' as crates of their own, the other three's as the pre-commit hook checks, the
+plugin of the platform without the agents (`kernel` alone), that of the agent side without it
+(`library` alone), the entity and the wire types without either. A program lists both; the plugin of
+the agent side alone keeps the kernel from being built, as no plugin binds what its component
+reaches.
 
 A test builds the kernel with `testing::TestKernel`, naming the plugins, those of the platform
 (`platform`) and those of the agent side (`agent_side`) it needs. A test of the agents' logic names
@@ -186,12 +192,13 @@ the faces of a plugin's service lie is decided by whether the service belongs to
 by which crate brings it: the models the platform offers (language, image and decision models) give
 their faces in the kernel's API (`caelumora_api::model`, `image`, `decision`), though a plugin
 brings them; an optional feature, which a program may leave out and still be whole (skills,
-artifacts, memory, notes), gives them in its own crate's API (feature `api`), as `caelumora-skills`
-does; sub-agents give none, being operations of the session. A backend of the stores runs the store
-suite in its own tests (`caelumora_store::suite`, feature `test-support`). A plugin's tests use the
-world of the security suite, `caelumora_kernel::testing`, as a dev-dependency with the feature
-`test-support`: the kernel with the recording ownership policy and three users. That world runs no
-agent unless a plugin of the agent side brings them (`World::with(platform, agent_side, …)`).
+artifacts, memory, notes), gives them in its own domain (`caelumora-skills-domain`) or its crate's
+feature `api`; sub-agents give none, being operations of the session. A backend of the stores runs
+the store suite in its own tests (`caelumora_store::suite`, feature `test-support`). A plugin's
+tests use the world of the security suite, `caelumora_kernel::testing`, as a dev-dependency with the
+feature `test-support`: the kernel with the recording ownership policy and three users. That world
+runs no agent unless a plugin of the agent side brings them
+(`World::with(platform, agent_side, …)`).
 
 ## What a plugin of the agent side is
 
@@ -204,8 +211,8 @@ components are `caelumora-tool-mcp` (issue 325), `caelumora-tool-openapi` (issue
 `caelumora-a2a` (issue 326), `caelumora-tool-workspace` (issue 428), `caelumora-compaction` (issue
 464), `caelumora-tool-image` (issue 525), `caelumora-tool-attachment` (issue 533),
 `caelumora-tool-web` (issue 544), and `caelumora-functions` (issue 645) with functions for an
-agent's tools and a person's commands alike. `caelumora-skills`, `caelumora-artifacts`,
-`caelumora-memory` and `caelumora-notes` bring one beside their plugin of the platform
+agent's tools and a person's commands alike. `caelumora-skills-agent`, `caelumora-artifacts`,
+`caelumora-memory` and `caelumora-notes` bring one beside a plugin of the platform
 (`SkillsAgentPlugin`, `ArtifactsAgentPlugin`, `MemoryAgentPlugin`, `NotesAgentPlugin`). Such a
 plugin is linked into the program as a plugin of the platform is, but trusted for its honesty alone:
 the kernel enforces access to its resources in the name of the plugin's actors, and what the plugin

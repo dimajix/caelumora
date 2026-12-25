@@ -1,0 +1,33 @@
+[package]
+name = "caelumora-skills-agent"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+caelumora-skills-domain.workspace = true
+caelumora-domain.workspace = true
+caelumora-api.workspace = true
+caelumora-microkernel.workspace = true
+caelumora-agent-body.workspace = true
+caelumora-agent-internal.workspace = true
+caelumora-compaction.workspace = true
+async-trait.workspace = true
+tracing.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+# The test runs both plugins of the skills in a kernel: the service is linked by the tests alone.
+[dev-dependencies]
+caelumora-skills.workspace = true
+caelumora-security.workspace = true
+caelumora-store = { workspace = true, features = ["test-support"] }
+caelumora-agent-internal = { workspace = true, features = ["test-support"] }
+caelumora-domain = { workspace = true, features = ["test-support"] }
+caelumora-kernel = { workspace = true, features = ["test-support"] }
+anyhow.workspace = true
+tokio = { workspace = true, features = ["full"] }
+tempfile.workspace = true
+
+[lints]
+workspace = true

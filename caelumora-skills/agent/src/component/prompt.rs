@@ -4,14 +4,14 @@
 //! load. Classified as the join of the skills it lists.
 
 use super::{joined, reader_in, SkillsComponent, LOAD_SKILL_TOOL_NAME};
-use crate::extension::SkillError;
-use crate::skill::Skill;
 use crate::NAMESPACE;
 use async_trait::async_trait;
 use caelumora_agent_body::prompt::{ContextError, Prompt, PromptPosition, PromptProvider};
 use caelumora_agent_body::situation::Situation;
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::prompt_catalogue::{context, PromptError};
+use caelumora_skills_domain::extension::SkillError;
+use caelumora_skills_domain::skill::Skill;
 
 impl SkillsComponent {
     /// The catalogue of `skills`: a line each, its name and what it is for;
@@ -36,15 +36,12 @@ impl SkillsComponent {
     }
 }
 
-/// Why the catalogue of skills cannot be given (issue 336): what the store
-/// reported, judged as store errors are; the rest in the words it has,
-/// which are written to be read.
-impl From<SkillError> for ContextError {
-    fn from(error: SkillError) -> Self {
-        match error {
-            SkillError::Store(e) => ContextError::Store(e),
-            error => ContextError::Failed(error.to_string()),
-        }
+/// Why the catalogue of skills cannot be given: what the store reported, judged as store errors
+/// are; the rest in the words it has, which are written to be read.
+fn context_error(error: SkillError) -> ContextError {
+    match error {
+        SkillError::Store(e) => ContextError::Store(e),
+        error => ContextError::Failed(error.to_string()),
     }
 }
 
@@ -58,7 +55,7 @@ impl PromptProvider for SkillsComponent {
         let Some(skills) = reader_in(situation).await else {
             return Ok(Prompt::classified(String::new(), Classification::PUBLIC));
         };
-        let skills = skills.usable_skills().await?;
+        let skills = skills.usable_skills().await.map_err(context_error)?;
         let classification = joined(&skills, &situation.classification());
         Ok(Prompt::classified(self.catalogue(&skills)?, classification))
     }
@@ -73,7 +70,7 @@ mod tests {
 
     #[test]
     fn what_the_catalogue_meets_reaches_the_owner_as_the_kernel_judges_it() {
-        let shown = |error: SkillError| user_message(&Error::new(ContextError::from(error)));
+        let shown = |error: SkillError| user_message(&Error::new(context_error(error)));
         assert_eq!(shown(SkillError::NotJoined).as_deref(), Some("skills are not offered here"));
         assert_eq!(
             shown(SkillError::Store(StoreError::Backend(

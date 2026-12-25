@@ -27,7 +27,7 @@ members = [
     "caelumora-app",
     "caelumora-rest-api",
     "caelumora-rest-server",
-    "caelumora-skills",
+    "caelumora-skills/*",
     "caelumora-memory",
     "caelumora-microkernel",
     "caelumora-notes",
@@ -153,7 +153,10 @@ caelumora-agent-external = { path = "caelumora-agent-external" }
 caelumora-logging = { path = "caelumora-logging" }
 caelumora-rest-api = { path = "caelumora-rest-api" }
 caelumora-rest-server = { path = "caelumora-rest-server" }
-caelumora-skills = { path = "caelumora-skills", default-features = false }
+caelumora-skills = { path = "caelumora-skills/service" }
+caelumora-skills-agent = { path = "caelumora-skills/agent" }
+caelumora-skills-domain = { path = "caelumora-skills/domain" }
+caelumora-skills-rest = { path = "caelumora-skills/rest" }
 caelumora-memory = { path = "caelumora-memory", default-features = false }
 caelumora-microkernel = { path = "caelumora-microkernel" }
 caelumora-notes = { path = "caelumora-notes", default-features = false }

@@ -1,0 +1,121 @@
+pub mod caelumora_skills_domain
+pub mod caelumora_skills_domain::extension
+pub enum caelumora_skills_domain::extension::SkillError
+pub caelumora_skills_domain::extension::SkillError::ClassificationRefused
+pub caelumora_skills_domain::extension::SkillError::Invalid(caelumora_domain::value::ValueError)
+pub caelumora_skills_domain::extension::SkillError::NoSkillNamed(alloc::string::String)
+pub caelumora_skills_domain::extension::SkillError::NotCleared
+pub caelumora_skills_domain::extension::SkillError::NotFound(caelumora_skills_domain::skill::SkillId)
+pub caelumora_skills_domain::extension::SkillError::NotJoined
+pub caelumora_skills_domain::extension::SkillError::Store(caelumora_domain::store::StoreError)
+impl core::convert::From<caelumora_domain::store::StoreError> for caelumora_skills_domain::extension::SkillError
+pub fn caelumora_skills_domain::extension::SkillError::from(caelumora_domain::store::StoreError) -> Self
+pub trait caelumora_skills_domain::extension::SkillReader: core::marker::Send + core::marker::Sync
+pub fn caelumora_skills_domain::extension::SkillReader::usable_skill_named<'life0, 'life1, 'async_trait>(&'life0 self, &'life1 str) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = caelumora_skills_domain::extension::SkillResult<caelumora_skills_domain::skill::Skill>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait, 'life1: 'async_trait
+pub fn caelumora_skills_domain::extension::SkillReader::usable_skills<'life0, 'async_trait>(&'life0 self) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = caelumora_skills_domain::extension::SkillResult<alloc::vec::Vec<caelumora_skills_domain::skill::Skill>>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait
+pub trait caelumora_skills_domain::extension::SkillWriter: core::marker::Send + core::marker::Sync
+pub fn caelumora_skills_domain::extension::SkillWriter::create<'life0, 'life1, 'life2, 'life3, 'async_trait>(&'life0 self, &'life1 str, caelumora_domain::scope::Scope, &'life2 str, &'life3 str, caelumora_domain::confidentiality::classification::Classification) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = caelumora_skills_domain::extension::SkillResult<caelumora_skills_domain::skill::Skill>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait, 'life1: 'async_trait, 'life2: 'async_trait, 'life3: 'async_trait
+pub fn caelumora_skills_domain::extension::SkillWriter::describe<'life0, 'life1, 'async_trait>(&'life0 self, caelumora_skills_domain::skill::SkillId, &'life1 str) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = caelumora_skills_domain::extension::SkillResult<()>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait, 'life1: 'async_trait
+pub fn caelumora_skills_domain::extension::SkillWriter::owner_scope(&self) -> core::option::Option<caelumora_domain::scope::Scope>
+pub fn caelumora_skills_domain::extension::SkillWriter::reclassify<'life0, 'async_trait>(&'life0 self, caelumora_skills_domain::skill::SkillId, caelumora_domain::confidentiality::classification::Classification) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = caelumora_skills_domain::extension::SkillResult<()>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait
+pub fn caelumora_skills_domain::extension::SkillWriter::rewrite<'life0, 'life1, 'async_trait>(&'life0 self, caelumora_skills_domain::skill::SkillId, &'life1 str) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = caelumora_skills_domain::extension::SkillResult<()>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait, 'life1: 'async_trait
+pub type caelumora_skills_domain::extension::SkillResult<T> = core::result::Result<T, caelumora_skills_domain::extension::SkillError>
+pub mod caelumora_skills_domain::skill
+pub enum caelumora_skills_domain::skill::SkillBodyRule
+impl caelumora_domain::value::text::TextRule for caelumora_skills_domain::skill::SkillBodyRule
+pub const caelumora_skills_domain::skill::SkillBodyRule::FIELD: &'static str
+pub const caelumora_skills_domain::skill::SkillBodyRule::MAX_CHARS: usize
+pub const caelumora_skills_domain::skill::SkillBodyRule::ONE_LINE: bool
+pub enum caelumora_skills_domain::skill::SkillUpdateEvent
+pub caelumora_skills_domain::skill::SkillUpdateEvent::BodyChanged(alloc::string::String)
+pub caelumora_skills_domain::skill::SkillUpdateEvent::ClassificationChanged(caelumora_domain::confidentiality::classification::Classification)
+pub struct caelumora_skills_domain::skill::Skill
+pub caelumora_skills_domain::skill::Skill::body: caelumora_skills_domain::skill::SkillBody
+pub caelumora_skills_domain::skill::Skill::classification: caelumora_domain::confidentiality::classification::Classification
+pub caelumora_skills_domain::skill::Skill::created_at: chrono::datetime::DateTime<chrono::offset::utc::Utc>
+pub caelumora_skills_domain::skill::Skill::description: caelumora_domain::value::text::Description
+pub caelumora_skills_domain::skill::Skill::id: caelumora_skills_domain::skill::SkillId
+pub caelumora_skills_domain::skill::Skill::name: caelumora_domain::value::name::ScopedName
+pub caelumora_skills_domain::skill::Skill::record: caelumora_domain::store::StoreRecord
+pub caelumora_skills_domain::skill::Skill::security_attributes: caelumora_domain::security::attributes::SecurityAttributes
+pub caelumora_skills_domain::skill::Skill::updated_at: chrono::datetime::DateTime<chrono::offset::utc::Utc>
+impl caelumora_skills_domain::skill::Skill
+pub fn caelumora_skills_domain::skill::Skill::knowledge(&self, caelumora_domain::channel::ChannelId, caelumora_domain::session::SessionId) -> caelumora_domain::context::item::KnowledgeRef
+pub fn caelumora_skills_domain::skill::Skill::new(caelumora_domain::value::name::ScopedName, caelumora_domain::value::text::Description, caelumora_skills_domain::skill::SkillBody, caelumora_domain::confidentiality::classification::Classification, caelumora_domain::actor::ActorId) -> Self
+impl caelumora_domain::scope::Scoped for caelumora_skills_domain::skill::Skill
+pub fn caelumora_skills_domain::skill::Skill::scoped_name(&self) -> caelumora_domain::value::name::ScopedName
+impl caelumora_domain::security::attributes::Secured for caelumora_skills_domain::skill::Skill
+pub fn caelumora_skills_domain::skill::Skill::security_attributes(&self) -> &caelumora_domain::security::attributes::SecurityAttributes
+impl caelumora_domain::security::attributes::SecuredMut for caelumora_skills_domain::skill::Skill
+pub fn caelumora_skills_domain::skill::Skill::security_attributes_mut(&mut self) -> &mut caelumora_domain::security::attributes::SecurityAttributes
+impl caelumora_domain::store::Stored for caelumora_skills_domain::skill::Skill
+pub type caelumora_skills_domain::skill::Skill::Field = caelumora_domain::scope::ScopeField
+pub type caelumora_skills_domain::skill::Skill::Id = caelumora_skills_domain::skill::SkillId
+pub type caelumora_skills_domain::skill::Skill::Parent = caelumora_domain::store::NoEntity
+pub const caelumora_skills_domain::skill::Skill::KIND: caelumora_domain::store::EntityKind
+pub fn caelumora_skills_domain::skill::Skill::address(&self) -> caelumora_skills_domain::skill::SkillId
+pub fn caelumora_skills_domain::skill::Skill::classification(&self) -> core::option::Option<&caelumora_domain::confidentiality::classification::Classification>
+pub fn caelumora_skills_domain::skill::Skill::id(&self) -> caelumora_skills_domain::skill::SkillId
+pub fn caelumora_skills_domain::skill::Skill::record(&self) -> &caelumora_domain::store::StoreRecord
+pub fn caelumora_skills_domain::skill::Skill::record_mut(&mut self) -> &mut caelumora_domain::store::StoreRecord
+pub fn caelumora_skills_domain::skill::Skill::touch(&mut self, chrono::datetime::DateTime<chrono::offset::utc::Utc>)
+pub fn caelumora_skills_domain::skill::Skill::unique_name(&self) -> core::option::Option<caelumora_domain::value::name::ScopedName>
+pub fn caelumora_skills_domain::skill::Skill::validate(&self) -> core::result::Result<(), alloc::string::String>
+impl caelumora_domain::store::Updatable for caelumora_skills_domain::skill::Skill
+pub type caelumora_skills_domain::skill::Skill::Update = caelumora_skills_domain::skill::SkillUpdateEvent
+pub fn caelumora_skills_domain::skill::Skill::apply(&mut self, &caelumora_skills_domain::skill::SkillUpdateEvent) -> core::result::Result<(), caelumora_domain::value::ValueError>
+impl caelumora_domain::value::name::Named for caelumora_skills_domain::skill::Skill
+pub fn caelumora_skills_domain::skill::Skill::rename(&mut self, caelumora_domain::value::name::Name)
+impl caelumora_domain::value::text::Described for caelumora_skills_domain::skill::Skill
+pub fn caelumora_skills_domain::skill::Skill::describe(&mut self, core::option::Option<caelumora_domain::value::text::Description>) -> core::result::Result<(), caelumora_domain::value::ValueError>
+pub struct caelumora_skills_domain::skill::SkillId(pub uuid::Uuid)
+impl caelumora_skills_domain::skill::SkillId
+pub fn caelumora_skills_domain::skill::SkillId::new() -> Self
+impl core::convert::From<caelumora_skills_domain::skill::SkillId> for caelumora_domain::query::field::FieldValue
+pub fn caelumora_domain::query::field::FieldValue::from(caelumora_skills_domain::skill::SkillId) -> Self
+impl core::convert::From<caelumora_skills_domain::skill::SkillId> for uuid::Uuid
+pub fn uuid::Uuid::from(caelumora_skills_domain::skill::SkillId) -> Self
+impl core::convert::From<uuid::Uuid> for caelumora_skills_domain::skill::SkillId
+pub fn caelumora_skills_domain::skill::SkillId::from(uuid::Uuid) -> Self
+impl core::fmt::Display for caelumora_skills_domain::skill::SkillId
+pub fn caelumora_skills_domain::skill::SkillId::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::str::traits::FromStr for caelumora_skills_domain::skill::SkillId
+pub type caelumora_skills_domain::skill::SkillId::Err = uuid::error::Error
+pub fn caelumora_skills_domain::skill::SkillId::from_str(&str) -> core::result::Result<Self, Self::Err>
+pub struct caelumora_skills_domain::skill::SkillSnapshot
+pub caelumora_skills_domain::skill::SkillSnapshot::can_change: bool
+pub caelumora_skills_domain::skill::SkillSnapshot::classification: caelumora_domain::confidentiality::classification::Classification
+pub caelumora_skills_domain::skill::SkillSnapshot::description: caelumora_domain::value::text::Description
+pub caelumora_skills_domain::skill::SkillSnapshot::id: caelumora_skills_domain::skill::SkillId
+pub caelumora_skills_domain::skill::SkillSnapshot::name: alloc::string::String
+pub caelumora_skills_domain::skill::SkillSnapshot::owner: caelumora_domain::actor::ActorId
+pub caelumora_skills_domain::skill::SkillSnapshot::scope: caelumora_domain::snapshot::ScopeSnapshot
+impl core::convert::From<caelumora_skills_domain::skill::SkillSnapshot> for caelumora_skills_domain::wire::SkillResponse
+pub fn caelumora_skills_domain::wire::SkillResponse::from(caelumora_skills_domain::skill::SkillSnapshot) -> Self
+pub fn caelumora_skills_domain::skill::digest(&str) -> caelumora_domain::digest::Digest
+pub type caelumora_skills_domain::skill::SkillBody = caelumora_domain::value::text::Text<caelumora_skills_domain::skill::SkillBodyRule>
+pub mod caelumora_skills_domain::wire
+pub struct caelumora_skills_domain::wire::CreateSkillRequest
+pub caelumora_skills_domain::wire::CreateSkillRequest::body: alloc::string::String
+pub caelumora_skills_domain::wire::CreateSkillRequest::classification: core::option::Option<caelumora_domain::confidentiality::classification::Classification>
+pub caelumora_skills_domain::wire::CreateSkillRequest::description: alloc::string::String
+pub caelumora_skills_domain::wire::CreateSkillRequest::name: alloc::string::String
+pub caelumora_skills_domain::wire::CreateSkillRequest::scope: caelumora_rest_api::scope::ScopeKind
+pub struct caelumora_skills_domain::wire::RenameSkillRequest
+pub caelumora_skills_domain::wire::RenameSkillRequest::name: alloc::string::String
+pub struct caelumora_skills_domain::wire::SkillBodyRequest
+pub caelumora_skills_domain::wire::SkillBodyRequest::body: alloc::string::String
+pub struct caelumora_skills_domain::wire::SkillDescriptionRequest
+pub caelumora_skills_domain::wire::SkillDescriptionRequest::description: alloc::string::String
+pub struct caelumora_skills_domain::wire::SkillResponse
+pub caelumora_skills_domain::wire::SkillResponse::body: core::option::Option<caelumora_skills_domain::skill::SkillBody>
+pub caelumora_skills_domain::wire::SkillResponse::can_change: bool
+pub caelumora_skills_domain::wire::SkillResponse::classification: caelumora_domain::confidentiality::classification::Classification
+pub caelumora_skills_domain::wire::SkillResponse::description: caelumora_domain::value::text::Description
+pub caelumora_skills_domain::wire::SkillResponse::id: caelumora_skills_domain::skill::SkillId
+pub caelumora_skills_domain::wire::SkillResponse::name: alloc::string::String
+pub caelumora_skills_domain::wire::SkillResponse::owner: caelumora_domain::actor::ActorId
+pub caelumora_skills_domain::wire::SkillResponse::scope: caelumora_rest_api::scope::ScopeResponse
+impl core::convert::From<caelumora_skills_domain::skill::SkillSnapshot> for caelumora_skills_domain::wire::SkillResponse
+pub fn caelumora_skills_domain::wire::SkillResponse::from(caelumora_skills_domain::skill::SkillSnapshot) -> Self
+pub const caelumora_skills_domain::SKILLS: &str

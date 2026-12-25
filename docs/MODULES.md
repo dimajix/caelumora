@@ -768,26 +768,44 @@ is in [ARCHITECTURE.md](ARCHITECTURE.md#crates). A file whose line is empty has 
 | `caelumora-security/src/privacy.rs` | The policies of privacy between sessions (issue 134): whom a session lets read what was said in it (`PrivacyPolicy`), one for each policy a session may choose (`PrivacyConfig`). |
 | `caelumora-security/src/testing.rs` | What tests decide by: the policies a test opens the stores by (`Policies::permitting_all`, `Policies::by_default_rules`), for the tests of this crate and of others; and what this crate's tests share (`fixtures`). |
 
-## caelumora-skills
+## caelumora-skills/agent
 
 | File | Responsibility |
 |---|---|
-| `caelumora-skills/src/access.rs` | What a skill is asked about beside what every kind is (issues 22, 640): the skill's own verb, which `AccessQuestions::may` asks like the verbs every kind has. |
-| `caelumora-skills/src/agent_plugin.rs` | Skills as a plugin of the agent side: the `skills` component, which reaches skills through the `SkillReader` and the `SkillWriter` the plugin binds, and its texts. |
-| `caelumora-skills/src/component/knowledge.rs` | The facet `KnowledgeRestorer` of `skills` (issue 323): the skills loaded in what a compaction summarises, given again as they are now - where the agent may still load them. |
-| `caelumora-skills/src/component/mod.rs` | The component kind `skills` (issues 22, 534): what an agent can look up - skills, instructions written down for it to follow - and how a skill reaches it; configured with where its catalogue goes and whether writing a skill is asked. |
-| `caelumora-skills/src/component/prompt.rs` | The facet `PromptProvider` of `skills` (issue 22): the catalogue - name and description of every skill the agent may load where it is (`SkillReader::usable_skills`), in the system prompt by default (parameter `position`) - it changes rarely, and the model has to know what it could load. |
-| `caelumora-skills/src/component/tool.rs` | The tools of `skills` (issues 22, 281, 301, 584): those that list and load the skills the agent may load, and write and change those of its owner's, each a type of its own. |
-| `caelumora-skills/src/controller.rs` | `SkillController`: the one writer of a skill's attributes (issue 677) - its name, what it is for, what it tells the model and how it is classified -, writing it as stored, since nothing holds a skill live (`StoredDocument`). |
-| `caelumora-skills/src/extension.rs` | The part of the kernel's API that is skills': what an agent's work does with them, and what that fails with. |
-| `caelumora-skills/src/lib.rs` | Skills: instructions written down for agents to follow, a service of the platform and a plugin of the agent side. |
-| `caelumora-skills/src/manager.rs` | The one maker of skills (issue 22): it makes, deletes, restores and purges them - stored first, then announced -, and hands out their controllers, which change them (`SkillController`, issue 677). |
-| `caelumora-skills/src/plugin.rs` | How skills are joined to a program: as the service `skills` of the microkernel, which makes their `SkillManager` (`SkillsPlugin`). |
-| `caelumora-skills/src/routes.rs` | Skills (issue 22) in the API: whoever may read them lists and reads them, their owner makes, changes, deletes and restores them. |
-| `caelumora-skills/src/skill.rs` | A skill (issue 22): a named, self-contained piece of procedural knowledge - "how we write a release note" - that exists apart from any personality and is loaded into a turn when it is needed. |
-| `caelumora-skills/src/view.rs` | Skills as a viewer reaches them (issue 22): among the skills they may read - the node of a skill (`SkillView`, an `EntityView` of the kernel's views, issue 640) and what else the plugin's views offer (`SkillViews`, issue 323). |
-| `caelumora-skills/src/wire.rs` | The wire of skills (issue 22): as whoever may read them sees them, and how they are written. |
-| `caelumora-skills/tests/skills.rs` | Skills through the whole kernel (issues 22, 323): the plugin joined to the world of the security suite - the ownership policy, recording what it is asked, and alice, bob and carol (`caelumora_kernel::testing`). |
+| `caelumora-skills/agent/src/component/knowledge.rs` | The facet `KnowledgeRestorer` of `skills` (issue 323): the skills loaded in what a compaction summarises, given again as they are now - where the agent may still load them. |
+| `caelumora-skills/agent/src/component/mod.rs` | The component kind `skills` (issues 22, 534): what an agent can look up - skills, instructions written down for it to follow - and how a skill reaches it; configured with where its catalogue goes and whether writing a skill is asked. |
+| `caelumora-skills/agent/src/component/prompt.rs` | The facet `PromptProvider` of `skills` (issue 22): the catalogue - name and description of every skill the agent may load where it is (`SkillReader::usable_skills`), in the system prompt by default (parameter `position`) - it changes rarely, and the model has to know what it could load. |
+| `caelumora-skills/agent/src/component/tool.rs` | The tools of `skills` (issues 22, 281, 301, 584): those that list and load the skills the agent may load, and write and change those of its owner's, each a type of its own. |
+| `caelumora-skills/agent/src/lib.rs` | Skills on the agent side: the `skills` component, which reaches skills through the `SkillReader` and the `SkillWriter` the platform binds, and the plugin that registers it with its texts. |
+| `caelumora-skills/agent/src/plugin.rs` | How skills are joined to the agent side: the plugin that registers the `skills` component and its texts (`SkillsAgentPlugin`). |
+| `caelumora-skills/agent/tests/skills.rs` | Skills through the whole kernel as an agent reaches them: both plugins of skills joined to the world of the security suite - the ownership policy, recording what it is asked, and alice, bob and carol (`caelumora_kernel::testing`). |
+
+## caelumora-skills/domain
+
+| File | Responsibility |
+|---|---|
+| `caelumora-skills/domain/src/extension.rs` | The part of the kernel's API that is skills': what an agent's work does with them, and what that fails with. |
+| `caelumora-skills/domain/src/lib.rs` | What every trust names of skills: the skill, what an agent's work does with skills, and the wire. |
+| `caelumora-skills/domain/src/skill.rs` | A skill (issue 22): a named, self-contained piece of procedural knowledge - "how we write a release note" - that exists apart from any personality and is loaded into a turn when it is needed. |
+| `caelumora-skills/domain/src/wire.rs` | The wire of skills (issue 22): as whoever may read them sees them, and how they are written. |
+
+## caelumora-skills/rest
+
+| File | Responsibility |
+|---|---|
+| `caelumora-skills/rest/src/lib.rs` | Skills in the API, the routes of the REST server: whoever may read them lists and reads them, their owner makes, changes, deletes and restores them. |
+
+## caelumora-skills/service
+
+| File | Responsibility |
+|---|---|
+| `caelumora-skills/service/src/access.rs` | What a skill is asked about beside what every kind is (issues 22, 640): the skill's own verb, which `AccessQuestions::may` asks like the verbs every kind has. |
+| `caelumora-skills/service/src/controller.rs` | `SkillController`: the one writer of a skill's attributes (issue 677) - its name, what it is for, what it tells the model and how it is classified -, writing it as stored, since nothing holds a skill live (`StoredDocument`). |
+| `caelumora-skills/service/src/lib.rs` | Skills: instructions written down for agents to follow, as the service of the platform that keeps them. |
+| `caelumora-skills/service/src/manager.rs` | The one maker of skills (issue 22): it makes, deletes, restores and purges them - stored first, then announced -, and hands out their controllers, which change them (`SkillController`, issue 677). |
+| `caelumora-skills/service/src/plugin.rs` | How skills are joined to a program: as the service `skills` of the microkernel, which makes their `SkillManager` (`SkillsPlugin`). |
+| `caelumora-skills/service/src/view.rs` | Skills as a viewer reaches them: among the skills they may read, the node of a skill (`SkillView`, an `EntityView` of the kernel's views) and what else the plugin's views offer (`SkillViews`). |
+| `caelumora-skills/service/tests/skills.rs` | The service of skills through the whole kernel: the plugin joined to the world of the security suite (`caelumora_kernel::testing`), with agents to own a session but no plugin of the agent side of skills. |
 
 ## caelumora-store-home
 

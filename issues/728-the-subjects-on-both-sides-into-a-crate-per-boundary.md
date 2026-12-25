@@ -1,6 +1,6 @@
 # 728 — The subjects on both sides into a crate per boundary
 
-**Status:** open
+**Status:** in progress
 **Type:** refactoring
 **Priority:** medium
 **Area:** Code structure
@@ -90,3 +90,41 @@ Steps:
   this issue are given to the agent side too: as they come, the script's list of crates is derived
   from the rule, every crate the agent side links that is not of it, from `scripts/crates.sh`, not
   written by hand.
+- 2026-12-25 — Step 1, the skills as the pattern: `caelumora-skills/` holds `service/`
+  (`caelumora-skills`, the name the design gives the service, kept), `domain/`
+  (`caelumora-skills-domain`), `agent/` (`caelumora-skills-agent`) and `rest/`
+  (`caelumora-skills-rest`), which the workspace takes by the pattern `caelumora-skills/*`; their
+  features are gone. No behaviour changes.
+  - **The words of [725](725-the-words-of-the-cut.md).** The agent crate's plugin keeps the name
+    `SkillsAgentPlugin`, as the plugin of the agent side of a subject on both sides is named, in its
+    module `plugin`; it and the service's `SkillsPlugin` keep the plugin name and the namespace of
+    the texts `skills`, the subject's, not the crate's (`skills_agent`).
+  - **The orphan rule.** What the split made foreign on both sides of an impl is held by a type or a
+    function of the crate that needs it, as the notes and the memory already do. The reader and the
+    writer of a work are `SkillsRead` and `SkillsWrite` (`view`), each made with the views of the
+    work and the manager the plugin holds, as `NotesRead` is, where the domain's traits were
+    implemented on the kernel's `Views`; the writer was named for writing, as its trait is. The
+    routes are `SkillsRoutes`, where `PluginRoutes` was implemented on `SkillsPlugin`, and answer a
+    `SkillError` by a function (`api_error`); the component's `From<SkillError>` for `ContextError`
+    and `ToolError` became functions (`context_error`, `tool_error`). The rule of REST errors says
+    so: the conversion lies beside the handlers, a `From` where their crate owns the error, else a
+    function.
+  - **The tests.** What runs the service alone lies in the service's `tests/skills.rs`: the seed,
+    deleting and restoring with a session, and writing, describing, reclassifying and reaching a
+    skill. What runs the agent side lies in the agent crate's, which links the service as a
+    dev-dependency, as the crates of the agent side alone link the kernel's world with
+    `test-support` (`check-library-deps.sh` counts normal links alone). The test of what the reader
+    of a work loads moved into the service (`view`), as it reaches the reader the plugin binds. The
+    skills' 27 tests are kept.
+  - **Scripts.** `scripts/crates.sh` lists the service among the plugins of the platform and the
+    agent crate among those of the agent side, and its unused list of the files of the agent side is
+    gone; the module map names a crate by its directory (`caelumora-skills/service`); the snapshots
+    of the public API take the domain of every subject cut so (`caelumora-*/domain`), and
+    `check-library-deps.sh` refuses one that links more than the domain, `caelumora-rest-api` and
+    the factory.
+  - **The snapshots depart from the entry before**, for the maintainer to confirm: their list is
+    not derived from the links of the agent side, which would add `caelumora-domain` (about 4,500
+    lines), `caelumora-rest-api` and `caelumora-commons`, but names the domain of each subject by
+    its directory.
+  - **The build.** An incremental build of `caelumora-app` took 16 s before the split and 15 s
+    after; the TUI links no axum.

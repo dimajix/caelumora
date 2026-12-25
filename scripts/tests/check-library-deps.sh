@@ -1,8 +1,9 @@
 #!/bin/sh
 # Tests `scripts/check-library-deps.sh` against a `cargo` of its own: one that fails, which fails
 # the check too, as it does not pass on the empty lists a failed `cargo tree` leaves; and one whose
-# tree of each crate is that crate alone but for the microkernel, which links what `LINKS` names:
-# the factory passes, the kernel fails. Silent where it passes, it prints what the check did
+# tree of each crate is that crate alone but for the one `LINKER` names, which links what `LINKS`
+# names: the microkernel and the skills' domain pass with what they may link and fail with the
+# kernel. Silent where it passes, it prints what the check did
 # otherwise, and fails.
 #
 #   scripts/tests/check-library-deps.sh
@@ -37,14 +38,20 @@ while [ $# -gt 0 ]; do
     shift
 done
 echo "$crate v0.1.0"
-if [ "$crate" = caelumora-microkernel ]; then
+if [ "$crate" = "$LINKER" ]; then
     for each in $LINKS; do
         echo "$each v0.1.0"
     done
 fi
 EOF
-export LINKS=caelumora-factory
+export LINKER=caelumora-microkernel LINKS=caelumora-factory
 expect 0 "the microkernel linking the factory"
 LINKS=caelumora-kernel
 expect 1 "the microkernel linking the kernel" \
     "check-library-deps.sh: caelumora-microkernel depends on a crate of Caelumora but the factory"
+LINKER=caelumora-skills-domain LINKS="caelumora-domain caelumora-rest-api caelumora-factory"
+expect 0 "a subject's domain linking the domain, the REST API and the factory"
+LINKS=caelumora-kernel
+beyond="but the domain, the REST API and the factory"
+expect 1 "a subject's domain linking the kernel" \
+    "check-library-deps.sh: caelumora-skills-domain depends on a crate of Caelumora $beyond"

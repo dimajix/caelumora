@@ -57,8 +57,8 @@ handlers need - its manager among the kernel's services - into a state of their 
 handler does not reach it through the kernel at every request. `routes::api` merges the routes of
 every plugin the program lists behind the same login as the kernel's (`require_auth`). A handler
 builds on the public modules of this crate - `auth`, `error`, `state`, `sse` -, answers its errors
-as the kernel's do (a plugin implements `From<…> for ApiError` for its own error types, see
-[Errors](#errors)), and its paths are the plugin's to choose, as long as no kernel route has them.
+as the kernel's do ([Errors](#errors)), and its paths are the plugin's to choose, as long as no
+kernel route has them.
 
 ## How a handler works
 
@@ -121,7 +121,7 @@ list (`AccessEntry`), is a bare UUID.
 | `GET`, `POST /agents`; `GET`, `PATCH`, `DELETE /agents/{id}`; `POST /agents/{id}/restore`, `…/purge`; `GET /personalities` | Agents: list, make one of a personality in the user's scope, the global one or a session's or channel's they may read, fetch with the channels it takes part in that the user may read, rename, delete (it rests in its channels as a former participant), restore (back into them), purge; the personalities the user may make an agent of |
 | `GET`, `POST /workspaces`; `GET /workspaces/storages`; `GET`, `PATCH`, `DELETE /workspaces/{id}`; `PUT /workspaces/{id}/access`, `…/description`, `…/classification`; `POST /workspaces/{id}/restore`, `…/purge` | Workspaces: list, make, the storages they can be made in, fetch, rename, delete, share, describe, reclassify, restore, purge |
 | `GET /workspaces/{id}/files?path=`; `GET`, `PUT`, `DELETE /workspaces/{id}/files/{path}` | List a directory of a workspace, download, upload or delete a file |
-| `GET`, `POST /skills`; `GET`, `PATCH`, `DELETE /skills/{id}`; `PUT /skills/{id}/description`, `…/body`, `…/classification`; `POST /skills/{id}/restore`, `…/purge` | Skills, served by the plugin `caelumora-skills`: list without bodies, make, fetch with body, rename, delete, change, restore, purge |
+| `GET`, `POST /skills`; `GET`, `PATCH`, `DELETE /skills/{id}`; `PUT /skills/{id}/description`, `…/body`, `…/classification`; `POST /skills/{id}/restore`, `…/purge` | Skills, served by their routes `caelumora-skills-rest`: list without bodies, make, fetch with body, rename, delete, change, restore, purge |
 | `GET`, `POST /groups`; `GET`, `PATCH`, `DELETE /groups/{id}`; `PUT /groups/{id}/members`; `POST /groups/{id}/restore`, `…/purge` | Teams, and the groups of the participants of a session or channel, or of the members of a project (`scope: project`, `project_id`), the user reads: list, make, fetch, rename, delete, set a team's members, restore, purge |
 | `GET`, `POST /projects`; `GET`, `PATCH`, `DELETE /projects/{id}`; `GET /projects/{id}/sessions`; `PUT /projects/{id}/description`, `…/members`, `…/access`; `POST /projects/{id}/lift`, `…/restore`, `…/purge` | Projects (issue 467): list the shared ones the user reaches, make one, fetch any they read - a session's own too, `name: own` with its `session_id` -, list the sessions in it they read, rename, describe, set its members, share, lift a session's own into the user's scope or the global one, delete with its sessions and what lies in it, restore, purge. An access entry names a project's members as `kind: project` with the project's id |
 | `GET /artifacts`; `GET`, `DELETE /artifacts/{id}`; `PUT /artifacts/{id}/description`, `…/access`; `POST /artifacts/{id}/restore`, `…/purge`; `GET /projects/{id}/artifacts` | Artifacts, served by the plugin `caelumora-artifacts`: list the user's own and those shared with them, fetch, delete, describe, share, restore, purge; those that lie in a project (issue 467) |
@@ -270,8 +270,10 @@ of `error.rs` in place of axum's: a malformed body is `invalid_request_body`, a 
 `invalid_path`, a malformed query string - `?limit=abc` - `400 invalid_query` (issue 384).
 
 Every error answers itself, by its type and its variant, not by what the handler was doing (issue
-323): each error type that reaches a handler implements `From<…> for ApiError` in `error.rs` - or,
-for a plugin's, in the plugin - and a handler passes it on with `?`. A plugin's error reaches only
+323), and a handler passes it on with `?`. Each error type that reaches a handler is converted to
+an `ApiError` beside the handlers: by `From<…> for ApiError` where their crate owns the error (the
+kernel's in `error.rs`, a plugin's beside its routes), else by a function of their crate
+(`caelumora-skills-rest`, whose errors are the skills' domain's). A plugin's error reaches only
 the plugin's own handlers; to the kernel, a plugin answers in the kernel's types (see
 [PLUGINS.md](PLUGINS.md#errors-a-plugin-answers-the-kernel-in-the-kernels-types)).
 

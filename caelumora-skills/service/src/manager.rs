@@ -12,8 +12,6 @@
 //! reach it: read and cleared for (issues 312, 322).
 
 use crate::controller::{require_classification, SkillController};
-use crate::extension::SkillResult;
-use crate::skill::{Skill, SkillBody, SkillId};
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::removal::Removal;
 use caelumora_domain::scope::Scope;
@@ -27,6 +25,8 @@ use caelumora_events::bus::EventBus;
 use caelumora_security::confidentiality::ConfidentialityPolicy;
 use caelumora_security::AccessPolicy;
 use caelumora_security::SecurityContext;
+use caelumora_skills_domain::extension::SkillResult;
+use caelumora_skills_domain::skill::{Skill, SkillBody, SkillId};
 use caelumora_store::EntityStore;
 use std::fmt;
 use std::sync::Arc;

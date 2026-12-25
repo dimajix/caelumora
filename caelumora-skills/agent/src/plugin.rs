@@ -1,12 +1,13 @@
-//! Skills as a plugin of the agent side: the `skills` component, which reaches skills through the
-//! `SkillReader` and the `SkillWriter` the plugin binds, and its texts.
+//! How skills are joined to the agent side: the plugin that registers the `skills` component and
+//! its texts (`SkillsAgentPlugin`).
 
 use crate::component;
-use crate::{NAMESPACE, PROMPTS, SKILLS};
+use crate::{NAMESPACE, PROMPTS};
 use caelumora_api::component::{ComponentFactories, ComponentRegistration};
 use caelumora_api::error::RegisteredTwice;
 use caelumora_domain::prompt_catalogue::NamespaceTexts;
 use caelumora_microkernel::{Plugin, PluginBuilder, Reach, ServiceDecl, WiringError};
+use caelumora_skills_domain::SKILLS;
 use std::sync::Arc;
 
 /// Skills, as a plugin of the agent side: what of them an agent uses.

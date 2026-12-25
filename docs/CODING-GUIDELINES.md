@@ -33,10 +33,9 @@ reported.
     `AccessPolicy` (see [SECURITY.md](SECURITY.md)). A plugin with a kind asks about it by `may`,
     gives it an `EntityView`, extends `Views` by a trait of its own, and adds nothing about its kind
     to the kernel ([PLUGINS.md](PLUGINS.md)).
-*   A plugin of the agent side links `caelumora-api`, the domain, the microkernel and others of its
-    side, never the kernel, `caelumora-security` or `caelumora-store` (but as dev-dependency for its
-    tests). It asks through `ActorRuntime`, `WorkRuntime`, `Situation` and `Turn`, and reads through
-    the readers.
+*   A plugin of the agent side links nothing that decides: not the kernel, `caelumora-security` or
+    `caelumora-store` (`scripts/check-library-deps.sh`). It asks through `ActorRuntime`,
+    `WorkRuntime`, `Situation` and `Turn`, and reads through the readers.
 *   A new act in someone's name, or a change of what an act asks, comes with its test in the
     security suite (`caelumora-kernel/tests/security_suite.rs`, an agent's in the
     `tests/security_suite.rs` of its kind's crate; a plugin's in its own tests in the suite's world,
@@ -198,8 +197,8 @@ A type is the unit of its interface, as a class is:
     value made of it (`SecurityContext::with_roles`) is no change: the one handed out stays as made.
     So with building: what builds is done before what it built is used, and a runtime holds no
     builder; what is to be built while others run is built by a factory (`AgentBuilder`).
-*   **What the agent side is given** (`caelumora-api`, the `caelumora-factory` it re-exports,
-    `caelumora-microkernel`) is kept in a snapshot of its public API: a change of it is a change of
+*   **What the agent side is given** (`caelumora-api`, `caelumora-factory`, `caelumora-microkernel`,
+    a subject's `-domain`) is kept in a snapshot of its public API: a change of it is a change of
     the grants, made with `scripts/check-public-api.sh --update` and reviewed as such. The script
     needs a nightly toolchain and `cargo-public-api`.
 
@@ -383,9 +382,9 @@ the kernel's with the reason, never the failure's message; of a failed tool call
 
 ### REST errors
 
-*   Errors pass on with `?`; an error type that reaches a handler implements `From<…> for
-    ApiError`, answering each variant with a status and a code
-    ([REST-SERVER.md](REST-SERVER.md#errors)).
+*   Errors pass on with `?`; an error type that reaches a handler is converted beside the handlers,
+    each variant to a status and a code: by `From<…> for ApiError` if their crate owns it, else a
+    function ([REST-SERVER.md](REST-SERVER.md#errors)).
 *   A refusal carries the `Refused` of `Enforcement::require` as `#[source]`, never
     `#[error(transparent)]` around it. Exception: `CommandError::PermissionDenied`, a plugin's
     refusal as text.

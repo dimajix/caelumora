@@ -573,6 +573,9 @@ dependencies = [
  "caelumora-secrets",
  "caelumora-security",
  "caelumora-skills",
+ "caelumora-skills-agent",
+ "caelumora-skills-domain",
+ "caelumora-skills-rest",
  "caelumora-store",
  "caelumora-store-json",
  "caelumora-store-postgres",
@@ -1190,29 +1193,72 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "async-trait",
- "axum",
- "caelumora-agent-body",
  "caelumora-agent-internal",
  "caelumora-api",
- "caelumora-compaction",
  "caelumora-domain",
  "caelumora-entity",
  "caelumora-events",
  "caelumora-groups",
  "caelumora-kernel",
  "caelumora-microkernel",
- "caelumora-rest-api",
- "caelumora-rest-server",
  "caelumora-security",
+ "caelumora-skills-domain",
  "caelumora-store",
- "chrono",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
+name = "caelumora-skills-agent"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "caelumora-agent-body",
+ "caelumora-agent-internal",
+ "caelumora-api",
+ "caelumora-compaction",
+ "caelumora-domain",
+ "caelumora-kernel",
+ "caelumora-microkernel",
+ "caelumora-security",
+ "caelumora-skills",
+ "caelumora-skills-domain",
+ "caelumora-store",
  "serde",
  "serde_json",
  "tempfile",
- "thiserror",
  "tokio",
  "tracing",
+]
+
+[[package]]
+name = "caelumora-skills-domain"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "caelumora-domain",
+ "caelumora-rest-api",
+ "chrono",
+ "serde",
+ "serde_json",
+ "thiserror",
  "uuid",
+]
+
+[[package]]
+name = "caelumora-skills-rest"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "caelumora-domain",
+ "caelumora-rest-api",
+ "caelumora-rest-server",
+ "caelumora-skills",
+ "caelumora-skills-domain",
+ "tracing",
 ]
 
 [[package]]
@@ -1518,6 +1564,8 @@ dependencies = [
  "caelumora-secrets",
  "caelumora-security",
  "caelumora-skills",
+ "caelumora-skills-agent",
+ "caelumora-skills-domain",
  "caelumora-store",
  "caelumora-store-home",
  "caelumora-store-json",

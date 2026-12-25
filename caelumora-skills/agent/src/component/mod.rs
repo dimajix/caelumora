@@ -22,8 +22,6 @@ pub use tool::{
     SKILL_PRESENTATION, SKILL_SHORT_FORM, UPDATE_SKILL_TOOL_NAME,
 };
 
-use crate::extension::{SkillReader, SkillWriter};
-use crate::skill::Skill;
 use crate::NAMESPACE;
 use caelumora_agent_body::prompt::{
     texts_of, writing_for_the_model, PromptPosition, PromptProvider,
@@ -35,6 +33,8 @@ use caelumora_api::error::RegisteredTwice;
 use caelumora_compaction::KnowledgeRestorer;
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::prompt_catalogue::{context, PromptError, PromptTexts};
+use caelumora_skills_domain::extension::{SkillReader, SkillWriter};
+use caelumora_skills_domain::skill::Skill;
 use serde::Deserialize;
 use std::sync::Arc;
 
