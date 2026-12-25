@@ -186,3 +186,16 @@ The words, as proposed (to be settled in the work, each with its glossary entry)
   the section of its name under its trust's key. A personality lists or includes its components;
   no document or comment says it wires them. No document or comment says library in the old sense.
   The key `libraries` and `AppConfig::libraries` keep their names until issue 696.
+- 2026-12-25 — Three rules that reviewers of this work found broken more than once are checked by
+  tools, as the maintainer approved. `scripts/check-wrapping.sh` reads the comments of shell and awk
+  scripts, TOML and the hooks too; which files the rules of prose cover and how a file's lines are
+  read is decided by `scripts/prose.awk` alone. `scripts/check-module-docs.sh` refuses a first
+  sentence of module docs over two lines where a change edits the first paragraph, by a mechanical
+  change too; 298 of 762 modules break the rule today. `scripts/check-asides.sh` refuses a dash set
+  off by spaces, an em or an en dash that a change brings into prose, but for the issues, whose form
+  sets an entry of History apart by a dash. A dash's key is the dash with up to two words on each
+  side. A dash whose key is in the lines the change removes was there before, so that breaking a
+  paragraph anew, moving a line or renaming a word away from the dash brings none. Checked against
+  the empty tree, 8,723 lines of prose outside the issues hold a dash today, and 9,492 lines of the
+  issues. The rulebook's budget is 26,100 tokens, so that the table of tools needs no rule cut
+  short.

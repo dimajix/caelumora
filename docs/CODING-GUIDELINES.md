@@ -67,6 +67,7 @@ by hand or with another tool.
 | A tuple binding on one line of at most 100 characters | `scripts/check-tuple-bindings.sh` |
 | What a crate may link by its trust | `scripts/check-crate-links.sh` |
 | No issue number in a comment a change adds | `scripts/check-comment-issues.sh` |
+| No dash set off by spaces, nor an em or en dash, that a change brings into prose | `scripts/check-asides.sh` |
 | No method or field a change adds with a reach of its own | `scripts/check-member-visibility.sh` |
 | The public API of what the agent side is given, as its snapshots say | `scripts/check-public-api.sh` |
 | The rulebook within its budget | `scripts/check-rules-size.sh` |
@@ -114,9 +115,9 @@ What no tool checks:
 *   **Doc comments** (`///`) on public items. The first sentence says what it is or does and stands
     alone. Then only what the signature does not say: preconditions, invariants, order, errors
     (`# Errors`). A parameter or return value only where its name and type do not say it.
-*   **Plain sentences.** One statement per sentence, main clause first. No asides between dashes
-    (` - … -`); a list instead of a chain of semicolons. A doc comment longer than its code is a
-    sign the concept is not clear.
+*   **Plain sentences.** One statement per sentence, main clause first. No asides between dashes:
+    no dash set off by spaces, nor an em or en dash; a list instead of a chain of semicolons. A doc
+    comment longer than its code is a sign the concept is not clear.
 *   **Module docs** (`//!`): the first sentence names the module's one responsibility, without "and
     also"; details follow. It is the module's line in [MODULES.md](MODULES.md), which is searched to
     find where something lies. So the first sentence stands alone, says the concept in the words the

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Eighteen checks before a commit, enabled per clone with `git config core.hooksPath .githooks`:
+# Nineteen checks before a commit, enabled per clone with `git config core.hooksPath .githooks`:
 #
 # - issues/INDEX.md and issues/OPEN.md are kept in step with the issue files: whenever something in
 #   issues/ is part of a commit, both are generated from the issue files as they are staged and
@@ -45,6 +45,11 @@
 # - No issue number in a comment a commit adds (docs/CODING-GUIDELINES.md, "Comments and
 #   documentation"): `scripts/check-comment-issues.sh --cached` must find none in the Rust and
 #   TypeScript lines staged.
+# - No dash set off by spaces, nor an em or en dash, that a commit brings into prose
+#   (docs/CODING-GUIDELINES.md, "Comments and documentation"): `scripts/check-asides.sh --cached`
+#   must find none in the lines staged of the files whose prose the rules cover, but for the issues.
+#   A dash's key is the dash with up to two words on each side, and a dash whose key is in the lines
+#   the commit removes was there before.
 # - A module's first sentence takes at most two lines of `//!` (docs/CODING-GUIDELINES.md,
 #   "Comments and documentation"): `scripts/check-module-docs.sh --cached` must find none longer in
 #   the Rust files whose first paragraph of module docs a commit adds or changes, read as staged.
@@ -69,7 +74,7 @@
 # - The rulebook stays within its budget (AGENTS.md, "The rulebook"): whenever one of its files is
 #   part of a commit, `scripts/check-rules-size.sh` must find the sum within it.
 #
-# `git commit --no-verify` skips all eighteen.
+# `git commit --no-verify` skips all nineteen.
 set -eu
 
 if ! git diff --cached --quiet -- issues/; then
@@ -131,6 +136,8 @@ fi
 if ! git diff --cached --quiet -- '*.rs' '*.ts' '*.tsx'; then
     scripts/check-comment-issues.sh --cached
 fi
+
+scripts/check-asides.sh --cached
 
 if ! git diff --cached --quiet -- '*.rs'; then
     scripts/check-module-docs.sh --cached

@@ -240,9 +240,9 @@ The graph is not only what has grown, but holds rules of the design:
     `caelumora-open-terminal` links `caelumora-workspaces`. A crate of a service that the
     `KernelPlugin` registers, as `caelumora-locks`, links what the service uses and neither: it lies
     beneath the kernel.
-*   Nothing but the programs depends on a plugin of the platform - but a crate whose code names the
-    interface of a service of the microkernel, which links the plugin of that service until it is
-    handed the interface by the wiring (`caelumora-security`, linked by every crate that asks the
+*   Nothing but the programs depends on a plugin of the platform, but for a crate whose code names
+    the interface of a service of the microkernel, which links the plugin of that service until it
+    is handed the interface by the wiring (`caelumora-security`, linked by every crate that asks the
     policies; `caelumora-events`, linked by the kernel, the users, the groups, the agents, the
     projects, the workspaces, the skills, the artifacts, the notes, the memory and the REST server;
     `caelumora-store`, linked by the kernel, `caelumora-entity`, the users, the groups, the agents,

@@ -120,23 +120,27 @@ function spans_closed(s,    i, n) {
     return 1
 }
 
+# The length of what begins at `i` of `s` and is not broken: a code span where `spans`, whether
+# all of them close in `s` (`spans_closed`), or a link; 0 where neither does.
+function unbreakable_at(s, i, spans,    n) {
+    n = spans ? span_at(s, i) : 0
+    if (!n && substr(s, i, 1) == "[" && match(substr(s, i), /^\[[^]]*\]\([^)]*\)/)) n = RLENGTH
+    return n
+}
+
 # `s` with the spaces in its links, and in its code spans where all of them close in `s`, replaced
 # by `\001`: neither is broken.
 function unbroken(s,    joined, part, spans, i, n) {
     spans = spans_closed(s)
     joined = ""
     for (i = 1; i <= length(s); i += n) {
-        n = spans ? span_at(s, i) : 0
-        if (n) {
-            part = substr(s, i, n)
-        } else if (substr(s, i, 1) == "[" && match(substr(s, i), /^\[[^]]*\]\([^)]*\)/)) {
-            n = RLENGTH
-            part = substr(s, i, n)
-        } else {
+        n = unbreakable_at(s, i, spans)
+        if (!n) {
             n = 1
             joined = joined substr(s, i, 1)
             continue
         }
+        part = substr(s, i, n)
         gsub(/ /, "\001", part)
         joined = joined part
     }

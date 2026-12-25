@@ -386,9 +386,9 @@ mod tests {
     /// The kernel of the program, with its plugins of the platform and of the agent side, over
     /// `store`, with the policy of the example configuration, which knows the roles the example
     /// seed names, its models and its component defaults, on which the example seed's models build,
-    /// its variants of the texts, which they are given, the workflows its image models run - read
-    /// from where the program runs, the root of the sources -, and its vaults of secrets, which the
-    /// seed's components name.
+    /// its variants of the texts, which they are given, the workflows its image models run, and its
+    /// vaults of secrets, which the seed's components name. The workflows are read from where the
+    /// program runs, the root of the sources.
     async fn kernel() -> (Arc<Kernel>, Persistence) {
         let config = AppConfig::load(example("config.yaml")).unwrap();
         let root = root();
