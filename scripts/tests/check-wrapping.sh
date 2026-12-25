@@ -2,9 +2,10 @@
 # Tests `scripts/check-wrapping.sh` in a repository of its own. A comment too long in a hook of
 # `.githooks/` is reported, also where the hook is named from its directory, and so is a dash that
 # goes on with the sentence before in a shell script. A file the rules do not cover is named on
-# stderr, and nothing fails. Without files, a line changed in a document is reported, also where
-# git is set to write no prefixes in its diffs. Silent where every case passes, it prints what a
-# case did otherwise, and fails.
+# stderr, and nothing fails. Without files, a line changed in a document is reported, also where git
+# is set to write no prefixes in its diffs, after an added line that begins with `++`, and in a file
+# whose name holds a space. Silent where every case passes, it prints what a case did otherwise, and
+# fails.
 #
 #   scripts/tests/check-wrapping.sh
 set -eu
@@ -59,6 +60,16 @@ if ! grep -q "README.md is not covered" stderr; then
 fi
 printf '%s\n' "$long" >>docs/a.md
 run "a changed line" . "docs/a.md:4: 150 characters" 1
+printf '++ It begins so.\n%s\n' "$long" >>docs/a.md
+run "a changed line after one beginning with ++" . \
+    "$(printf 'docs/a.md:4: 150 characters\ndocs/a.md:6: 150 characters')" 1
+git checkout -q -- docs/a.md
+printf '%s\n' "$long" >>docs/a.md
+printf '# A document\n\n%s\n' "$long" >'docs/a b.md'
+git add 'docs/a b.md'
+run "a file whose name holds a space" . \
+    "$(printf 'docs/a b.md:3: 150 characters\ndocs/a.md:4: 150 characters')" 1
 git config diff.noprefix true
-run "a changed line, git set to write no prefixes" . "docs/a.md:4: 150 characters" 1
+run "a changed line, git set to write no prefixes" . \
+    "$(printf 'docs/a b.md:3: 150 characters\ndocs/a.md:4: 150 characters')" 1
 exit "$failed"

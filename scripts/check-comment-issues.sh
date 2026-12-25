@@ -12,29 +12,38 @@
 set -eu
 
 cd "$(git rev-parse --show-toplevel)"
-git diff ${1:-HEAD} -U0 --no-color --src-prefix=a/ --dst-prefix=b/ -- '*.rs' '*.ts' '*.tsx' \
-    | LC_ALL=C awk '
+# A line of a hunk is told from a header by the hunk's lengths, and a name is read unquoted.
+git -c core.quotePath=false diff ${1:-HEAD} -U0 --no-color --src-prefix=a/ --dst-prefix=b/ -- \
+    '*.rs' '*.ts' '*.tsx' | LC_ALL=C awk '
     # The text of a line of the diff, without its sign and its indentation.
     function bare(diff_line,    text) {
         text = substr(diff_line, 2)
         sub(/^[ \t]+/, "", text)
         return text
     }
-    /^(\+\+\+|---) / { lines[++count] = $0; next }
-    /^-/ { removed[bare($0)]++; next }
-    { lines[++count] = $0 }
+    # The number of lines of a side of a hunk header, `-12,3` or `+12`: 1 where it names none.
+    function length_of(side,    parts) {
+        return split(side, parts, ",") > 1 ? parts[2] + 0 : 1
+    }
+    old + new == 0 && /^\+\+\+ / {
+        file = substr($0, 7)
+        sub(/\t$/, "", file)
+        lines[++count] = "F" file
+        next
+    }
+    old + new == 0 && /^@@ / {
+        old = length_of($2)
+        new = length_of($3)
+        lines[++count] = "@" (substr($3, 2) + 0)
+        next
+    }
+    old > 0 && /^-/ { old--; removed[bare($0)]++; next }
+    new > 0 && /^\+/ { new--; lines[++count] = $0 }
     END {
         for (n = 1; n <= count; n++) {
             diff_line = lines[n]
-            if (diff_line ~ /^--- /) continue
-            if (diff_line ~ /^\+\+\+ /) { file = substr(diff_line, 7); split_at = 0; continue }
-            if (diff_line ~ /^@@/) {
-                split(diff_line, fields, " ")
-                split(fields[3], a, ",")
-                line = substr(a[1], 2) + 0
-                continue
-            }
-            if (diff_line !~ /^\+/) continue
+            if (diff_line ~ /^F/) { file = substr(diff_line, 2); split_at = 0; continue }
+            if (diff_line ~ /^@/) { line = substr(diff_line, 2) + 0; continue }
             text = substr(diff_line, 2)
             comment = ""
             if (match(text, /\/\/.*/)) comment = substr(text, RSTART)

@@ -48,14 +48,28 @@ PROGRAM
 if [ $# -eq 0 ]; then
     cd "$top"
     {
-        git diff -U0 --no-color --src-prefix=a/ --dst-prefix=b/ HEAD | awk '
-            /^\+\+\+ / { file = substr($0, 7); if ($2 == "/dev/null") file = ""; next }
-            /^@@/ && file != "" {
-                match($0, /\+[0-9]+(,[0-9]+)?/)
-                n = split(substr($0, RSTART + 1, RLENGTH - 1), range, ",")
-                count = n > 1 ? range[2] : 1
-                for (i = 0; i < count; i++) print file ":" range[1] + i
-            }'
+        # A line of a hunk is told from a header by the hunk's lengths, and a name is read
+        # unquoted.
+        git -c core.quotePath=false diff -U0 --no-color --src-prefix=a/ --dst-prefix=b/ HEAD \
+            | awk '
+            # The number of lines of a side of a hunk header, `-12,3` or `+12`: 1 where it names
+            # none.
+            function length_of(side,    parts) {
+                return split(side, parts, ",") > 1 ? parts[2] + 0 : 1
+            }
+            left == 0 && /^\+\+\+ / {
+                file = substr($0, 7)
+                sub(/\t$/, "", file)
+                if ($2 == "/dev/null") file = ""
+                next
+            }
+            left == 0 && /^@@ / {
+                left = length_of($2) + length_of($3)
+                start = substr($3, 2) + 0
+                if (file != "") for (i = 0; i < length_of($3); i++) print file ":" start + i
+                next
+            }
+            left > 0 && /^[-+]/ { left-- }'
         git ls-files --others --exclude-standard | sed 's/$/:*/'
     } | LC_ALL=C awk -f scripts/prose.awk -f "$parts/covered.awk" >"$checked"
 else
@@ -67,6 +81,10 @@ else
     cd "$top"
 fi
 [ -s "$checked" ] || exit 0
+# The paths are passed whole: split at line ends alone, and never expanded.
+set -f
+IFS='
+'
 set -- $(sed 's/:[^:]*$//' "$checked" | sort -u)
 
 LC_ALL=C awk -v max="$max" -f scripts/prose.awk -f scripts/wrapping.awk "$checked" "$@"
