@@ -1,8 +1,8 @@
 //! Plugins: subjects joined to the kernel as crates linked into the program, not loaded at run
 //! time. With the kernel's services and managers made (`KernelBuilder`), a plugin registers its
-//! component kinds, the stores of its kinds and the managers that keep them, as services, the
-//! members of a scope, its sections of the configuration and of the seed. Which plugins are in is
-//! the program's choice; the kernel knows none.
+//! component kinds, the stores of its kinds and the managers that keep them, as services, and its
+//! section of the configuration. Which plugins are in is the program's choice; the kernel knows
+//! none.
 
 use crate::kernel::KernelBuilder;
 use anyhow::Result;
@@ -25,10 +25,8 @@ mod tests {
     use super::*;
     use crate::kernel::Acting;
     use crate::kernel::Kernel;
-    use crate::seed::SeedSection;
     use crate::session::view::Viewer;
     use crate::testing::TestKernel;
-    use async_trait::async_trait;
     use caelumora_api::component::{ComponentFacets, ComponentKind};
     use caelumora_domain::component::testing::make_components;
     use caelumora_domain::config::AppConfig;
@@ -41,8 +39,6 @@ mod tests {
     use caelumora_security::{Policies, SecurityContext};
     use caelumora_store::{EntityStore, Persistence};
     use serde::{Deserialize, Serialize};
-    use serde_json::Value;
-    use std::fs;
     use std::sync::Arc;
 
     define_id!(NoteId);
@@ -95,16 +91,6 @@ mod tests {
         greeting: String,
     }
 
-    #[async_trait]
-    impl SeedSection for Notebook {
-        async fn seed(&self, section: Value) -> Result<()> {
-            for mut note in serde_json::from_value::<Vec<Note>>(section)? {
-                self.notes.create(&SecurityContext::system(), &mut note).await?;
-            }
-            Ok(())
-        }
-    }
-
     /// The plugin's section of the configuration.
     #[derive(Debug, Default, Deserialize)]
     #[serde(deny_unknown_fields)]
@@ -126,7 +112,6 @@ mod tests {
                 greeting: config.greeting,
             });
             kernel.provide(Arc::clone(&notebook))?;
-            kernel.seed_section("notes", notebook)?;
             kernel.components().register(
                 ComponentKind::new("notebook").provides::<Notebook>().uses::<Notebook>(),
                 |_, context| {
@@ -187,7 +172,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_plugin_brings_its_kind_its_manager_its_component_and_its_sections() {
+    async fn a_plugin_brings_its_kind_its_manager_its_component_and_its_section() {
         let store = Persistence::in_memory(Policies::permitting_all());
         let config = AppConfig::from_yaml("plugins:\n  notes:\n    greeting: hello\n").unwrap();
         let kernel = TestKernel {
@@ -213,22 +198,15 @@ mod tests {
             .await
             .expect("built with its service");
 
-        // Its seed section, into the store of its kind - the one the backend
-        // gives whoever asks.
-        let dir = tempfile::tempdir().unwrap();
-        let seed = dir.path().join("seed.yaml");
-        fs::write(&seed, "notes:\n- id: 3f9a5e56-e5ea-43f9-9114-2098a6f417a9\n  text: remember\n")
-            .unwrap();
-        kernel.seed(&[seed]).await.unwrap();
+        // The store of its kind, the one the backend gives whoever asks.
+        let id = "3f9a5e56-e5ea-43f9-9114-2098a6f417a9";
+        let mut note: Note =
+            serde_json::from_value(serde_json::json!({ "id": id, "text": "remember" })).unwrap();
+        notebook.notes.create(&SecurityContext::system(), &mut note).await.unwrap();
         let notes = store.entity_store::<Note>().unwrap();
-        let note = notes
-            .get(
-                &SecurityContext::system(),
-                "3f9a5e56-e5ea-43f9-9114-2098a6f417a9".parse().unwrap(),
-            )
-            .await
-            .expect("seeded");
-        assert_eq!(note.text, "remember");
+        let note =
+            notes.get(&SecurityContext::system(), id.parse().unwrap()).await.expect("kept there");
+        assert_eq!(note.text, "remember", "the note made through its manager");
     }
 
     #[test]

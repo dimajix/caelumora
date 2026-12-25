@@ -38,9 +38,9 @@ struct Skills {
 
 impl PluginRoutes for SkillsPlugin {
     fn routes(&self, app: Arc<AppState>) -> Router {
-        // Without the plugin registered with the kernel there are no skills to serve.
+        // Without the plugin joined to the program there are no skills to serve.
         let Some(manager) = app.kernel.services().get::<SkillManager>().map(Arc::clone) else {
-            tracing::error!("The skills plugin serves no routes: the kernel was built without it");
+            tracing::error!("The skills serve no routes: the program was built without the plugin");
             return Router::new();
         };
         Router::new()

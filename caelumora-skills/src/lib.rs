@@ -5,7 +5,7 @@
 //! and what that fails with (`extension`), the crate's part of the kernel's API; `kernel` adds the
 //! one maker of skills (`manager`), the writer of each (`controller`), how a viewer reaches them,
 //! and an agent's work through them (`view`), the verb of using one (`access`) and the plugin that
-//! joins all of it to the kernel (`plugin`); `library` adds the `skills` component and the library
+//! joins all of it to the program (`plugin`); `library` adds the `skills` component and the library
 //! that registers it (`library`); `server` adds the routes.
 
 pub mod skill;

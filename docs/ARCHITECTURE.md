@@ -94,9 +94,9 @@ components, which bind their kinds (`ComponentsPlugin`), the workspaces, which b
 scopes (`WorkspacesPlugin`), the content (`ContentPlugin`), the kernel, which loads its seed as it
 opens and provides what the services bind (`KernelPlugin`), and those of the plugins, which provide
 their factories to the service they serve (`BackendFactories`), or what the kernel collects
-(`decision`, `subagents`, `model`, which collects the models' backends, `artifacts`). The kernel
-reaches the frontends alone. Its plugins and libraries register with the `KernelBuilder`. What
-leaves the kernel, and when, is epic [692](../issues/692-epic-a-service-architecture.md).
+(`decision`, `subagents`, `model`, which collects the models' backends, `artifacts`, `skills`). The
+kernel reaches the frontends alone. Its plugins and libraries register with the `KernelBuilder`.
+What leaves the kernel, and when, is epic [692](../issues/692-epic-a-service-architecture.md).
 
 ## Plugins
 

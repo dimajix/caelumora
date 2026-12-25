@@ -16,7 +16,7 @@ use crate::library::ForLibrary;
 use crate::lock;
 use crate::plugin::Plugin;
 use crate::scoped::scope_holders;
-use crate::seed::SeedSection;
+use crate::seed::{self, SeedSection};
 use crate::session::actor::{AgentBuilder, AgentKinds, OutboxManager};
 use crate::session::attachment::AttachmentManager;
 use crate::session::channel::{
@@ -50,15 +50,13 @@ use caelumora_domain::project::Project;
 use caelumora_domain::prompt_catalogue::{
     NamespaceTexts, PromptCatalogue, DEFAULT_VARIANT, KERNEL, KERNEL_PROMPTS,
 };
-use caelumora_domain::scope::{Scoped, ScopedField};
 use caelumora_domain::session::Session;
-use caelumora_domain::store::{NoEntity, StoreResult, Stored};
+use caelumora_domain::store::{StoreResult, Stored};
 use caelumora_domain::template::SessionTemplate;
 use caelumora_domain::turn::StagedChange;
 use caelumora_domain::type_map::{ErasedArc, TypeKey};
 use caelumora_domain::workspace::Workspace;
 use caelumora_entity::dependent::Dependent;
-use caelumora_entity::document::NamedGroups;
 use caelumora_entity::lifecycle::Lifecycle;
 use caelumora_entity::scoped::{HeldKind, ScopeHolders, ScopedEntities};
 use caelumora_events::bus::EventBus;
@@ -69,7 +67,6 @@ use caelumora_locks::{ProcedureExecutor, SessionLeases};
 use caelumora_microkernel::{Provided, Wiring};
 use caelumora_projects::{OwnProject, ProjectManager};
 use caelumora_secrets::SecretManager;
-use caelumora_security::confidentiality::ConfidentialityPolicy;
 use caelumora_security::{AccessPolicy, Policies};
 use caelumora_store::directories::StoreDirectories;
 use caelumora_store::{EntityStore, EntityStores, Persistence};
@@ -146,10 +143,9 @@ pub struct KernelBuilder {
     /// The lifecycle of workspaces, which the `WorkspaceManager` holds and which goes with the
     /// holders of the scopes workspaces lie in (`held_kinds`).
     workspace_lifecycle: Arc<Lifecycle<Workspace>>,
-    /// The lifecycles of the plugins' kinds that lie in scopes, gone through with their holders
-    /// after the kernel's: those the plugins of the microkernel provide (`dyn HeldKind`), then
-    /// those of the plugins of the kernel (`scoped_lifecycle`).
-    scoped_lifecycles: Vec<Arc<dyn HeldKind>>,
+    /// The kinds of the plugins of the microkernel that lie in scopes (`dyn HeldKind`), gone
+    /// through with their holders after the kernel's.
+    plugin_held_kinds: Vec<Arc<dyn HeldKind>>,
     /// The holders of scopes, which guard the lifecycles of the kinds with a scope (issue 458).
     scope_holders: Arc<dyn ScopeHolders>,
     /// The services offered to the component kinds that use them, to the views and to the routes.
@@ -166,7 +162,8 @@ pub struct KernelBuilder {
     plugin_sections: Sections,
     /// The sections of the libraries in the configuration (`libraries`, issue 516).
     library_sections: Sections,
-    seed_sections: Registrations<String, Arc<dyn SeedSection>>,
+    /// The sections of the seed files the plugins of the platform bring, by their names.
+    seed_sections: BTreeMap<String, Arc<dyn SeedSection>>,
     /// Who registers now (`registering_as`).
     origin: Origin,
 }
@@ -202,22 +199,24 @@ impl KernelBuilder {
     /// plugin of the microkernel brings its own (`ComponentFactories`), as it brings its texts
     /// (`NamespaceTexts`) and services (`Services`), which the kernel offers beside its own to
     /// every kind that is not a library's, the views and the routes, what it binds to an agent's
-    /// work (`WorkExtensions`), bound beside the kernel's own extensions, and the kinds that lie in
-    /// scopes (`dyn HeldKind`), which go with their holders before those of the plugins of the
-    /// kernel; a plugin of the kernel adds its own, and a test stand-ins, such as a model of its
-    /// own, through `components`. Their configurations are built by the `ComponentBuilder`, over
-    /// the registry once the kernel is built. Of the backends `wiring` hands the service `kernel`,
-    /// it makes what tells the directories beside the entity store it names, where its type has it.
+    /// work (`WorkExtensions`), bound beside the kernel's own extensions, the kinds that lie in
+    /// scopes (`dyn HeldKind`), which go with their holders after the kernel's, and the sections of
+    /// the seed files they seed (`dyn SeedSection`); a plugin of the kernel adds its own, and a
+    /// test stand-ins, such as a model of its own, through `components`. Their configurations are
+    /// built by the `ComponentBuilder`, over the registry once the kernel is built. Of the backends
+    /// `wiring` hands the service `kernel`, it makes what tells the directories beside the entity
+    /// store it names, where its type has it.
     ///
     /// # Errors
     /// `Undeclared` or `Uncollected` if `wiring` is not of a service that declares it uses these
     /// services and collects the factories of the backends it makes, the component kinds, the
-    /// services they use, the texts, the extensions and the held kinds, as the service `kernel`
-    /// does; if a plugin of the microkernel brings a kind registered already, a service offered
-    /// already, texts that cannot be added, an extension bound already, a committer of a kind
-    /// committed already, or a commit by a writer bound by none; if a store of the kernel's kinds
-    /// cannot be opened, or what tells the directories cannot be made; if a plugin of the platform
-    /// brings a type of backend registered already.
+    /// services they use, the texts, the extensions, the held kinds and the sections of the seed,
+    /// as the service `kernel` does; if a plugin of the microkernel brings a kind registered
+    /// already, a service offered already, texts that cannot be added, an extension bound already,
+    /// a committer of a kind committed already, a commit by a writer bound by none, or a section of
+    /// the seed another brings; if a store of the kernel's kinds cannot be opened, or what tells
+    /// the directories cannot be made; if a plugin of the platform brings a type of backend
+    /// registered already.
     #[expect(clippy::too_many_lines, reason = "to be split, longer since rustfmt (issue 490)")]
     pub fn new(config: &AppConfig, plugin_sections: Sections, wiring: &Wiring<'_>) -> Result<Self> {
         let persistence = wiring.get::<Persistence>()?.as_ref().clone();
@@ -297,6 +296,7 @@ impl KernelBuilder {
         let mut extensions = Self::kernel_extensions(directories)?;
         extensions.collect(&wiring.collected::<WorkExtensions>()?)?;
         let held = wiring.collected::<dyn HeldKind>()?.into_iter().map(|(_, kind)| kind).collect();
+        let seed_sections = seed::sections(wiring.collected::<dyn SeedSection>()?)?;
         Ok(Self {
             persistence,
             procedures,
@@ -326,7 +326,7 @@ impl KernelBuilder {
             bundle_lifecycle,
             plugin_dependents: Vec::new(),
             workspace_lifecycle,
-            scoped_lifecycles: held,
+            plugin_held_kinds: held,
             scope_holders,
             services,
             extensions,
@@ -334,7 +334,7 @@ impl KernelBuilder {
             prompt_variants: config.prompts.clone(),
             plugin_sections,
             library_sections: Sections::of_libraries(config),
-            seed_sections: Registrations::new(|name| format!("The section '{name}' of the seed")),
+            seed_sections,
             origin: Origin::Kernel,
         })
     }
@@ -461,10 +461,6 @@ impl KernelBuilder {
         self.policies.access_policy()
     }
 
-    pub fn confidentiality(&self) -> &Arc<dyn ConfidentialityPolicy> {
-        self.policies.confidentiality()
-    }
-
     pub fn secret_manager(&self) -> &Arc<SecretManager> {
         &self.secret_manager
     }
@@ -584,31 +580,6 @@ impl KernelBuilder {
             .with_dependents(dependents)
     }
 
-    /// The groups an access list of a plugin's kind names, as the service `groups` tells of them.
-    ///
-    /// A plugin's `StoredDocument` is made with them, as `lifecycle` makes its lifecycle. It is the
-    /// one `GroupManager` of the instance, which the kernel's documents ask too.
-    pub fn named_groups(&self) -> Arc<dyn NamedGroups> {
-        Arc::<GroupManager>::clone(&self.groups)
-    }
-
-    /// The lifecycle of the documents of a kind that lies in scopes, made as `lifecycle` makes it
-    /// and guarded by the holders of scopes (issue 458), which goes with them: deleted, restored
-    /// and purged with the session, channel or project whose scope a document lies in, after the
-    /// kernel's kinds (issue 178).
-    pub fn scoped_lifecycle<T>(
-        &mut self,
-        store: &Arc<dyn EntityStore<T>>,
-        dependents: Vec<Arc<dyn Dependent<T>>>,
-    ) -> Arc<Lifecycle<T>>
-    where
-        T: Stored<Parent = NoEntity, Field: ScopedField> + Scoped,
-    {
-        let lifecycle = Arc::new(self.lifecycle(store, dependents).guarded(&self.scope_holders));
-        self.scoped_lifecycles.push(Arc::<Lifecycle<T>>::clone(&lifecycle));
-        lifecycle
-    }
-
     /// Makes `dependent` a dependent of the entities of the kernel's kind `T`: purged when one is
     /// purged or discarded, after the kernel's own dependents.
     pub fn dependent<T: KeepsBehind>(&mut self, dependent: Arc<dyn Dependent<T>>) {
@@ -667,12 +638,11 @@ impl KernelBuilder {
     /// 1. the personalities, session templates and component bundles;
     /// 2. the agents (`agents`);
     /// 3. the workspaces;
-    /// 4. the plugins' kinds: those the plugins of the microkernel provide, in their order, then
-    ///    those of the plugins of the kernel, as they were registered (`scoped_lifecycle`).
+    /// 4. the plugins' kinds: those the plugins of the microkernel provide, in their order.
     ///
     /// The lifecycles of the kinds of item 1 announce nothing, since nobody announces their
     /// lifecycle elsewhere either, and guard no holder, since only the seed makes them.
-    fn held_kinds(&mut self) -> Vec<Arc<dyn HeldKind>> {
+    fn held_kinds(&self) -> Vec<Arc<dyn HeldKind>> {
         let unannounced: [Arc<dyn HeldKind>; 3] = [
             Arc::<Lifecycle<Personality>>::clone(&self.personality_lifecycle),
             Arc::<Lifecycle<SessionTemplate>>::clone(&self.template_lifecycle),
@@ -682,7 +652,7 @@ impl KernelBuilder {
         let agents = Arc::<Lifecycle<Agent>>::clone(&self.agent_lifecycle);
         let kernels: [Arc<dyn HeldKind>; 2] = [agents, workspaces];
         let kernels = unannounced.into_iter().chain(kernels);
-        kernels.chain(mem::take(&mut self.scoped_lifecycles)).collect()
+        kernels.chain(self.plugin_held_kinds.iter().map(Arc::clone)).collect()
     }
 
     /// Claims the section `name` of the plugins in the configuration (`plugins`) and reads it as
@@ -710,19 +680,6 @@ impl KernelBuilder {
             Origin::Plugin(name) | Origin::Library(name) => name,
             _ => "kernel",
         }
-    }
-
-    /// Claims the section `name` of the seed files: `section` seeds what
-    /// it holds.
-    ///
-    /// # Errors
-    /// `RegisteredTwice` if another plugin claimed it.
-    pub fn seed_section(
-        &mut self,
-        name: &str,
-        section: Arc<dyn SeedSection>,
-    ) -> Result<(), RegisteredTwice> {
-        self.seed_sections.insert(name.to_string(), section, self.origin)
     }
 
     /// Refuses what a library registered that reaches what is the kernel's (issue 516): a kind or a
@@ -883,7 +840,7 @@ impl KernelBuilder {
                 services,
                 extensions: self.extensions,
                 prompts,
-                seed_sections: self.seed_sections.into_iter().collect(),
+                seed_sections: self.seed_sections,
                 procedures: Arc::new(lock::bind(self.procedures, Weak::clone(kernel))),
                 register,
                 sessions,
@@ -1168,15 +1125,19 @@ mod tests {
         );
     }
 
-    /// Issue 635: an extension bound again, a section of the seed claimed again and a section of
-    /// the libraries' configuration claimed again are refused, naming who made both.
+    /// An extension bound again, a section of the seed brought again and a section of the
+    /// libraries' configuration claimed again are refused, naming who made both.
     #[test]
     fn an_extension_or_a_section_registered_again_is_refused() {
+        use caelumora_microkernel::{PluginBuilder, Reach, ServiceDecl, WiringError};
         /// Seeds nothing.
         #[derive(Debug)]
         struct Nothing;
         #[async_trait::async_trait]
         impl SeedSection for Nothing {
+            fn name(&self) -> &str {
+                "notes"
+            }
             async fn seed(&self, _: Value) -> Result<()> {
                 Ok(())
             }
@@ -1191,14 +1152,15 @@ mod tests {
                 Ok(kernel.extend_readers::<dyn WorkspaceReader, _, _>(|_| async { None })?)
             }
         }
-        /// Claims the section `notes` of the seed.
+        /// Brings the section `notes` of the seed.
         struct Seeds(&'static str);
-        impl Plugin for Seeds {
+        impl caelumora_microkernel::Plugin for Seeds {
             fn name(&self) -> &'static str {
                 self.0
             }
-            fn register(&self, kernel: &mut KernelBuilder) -> Result<()> {
-                Ok(kernel.seed_section("notes", Arc::new(Nothing))?)
+            fn register(&self, builder: &mut PluginBuilder<'_>) -> Result<(), WiringError> {
+                let section: Arc<dyn SeedSection> = Arc::new(Nothing);
+                builder.service(ServiceDecl::given(self.0).offers(section, Reach::SERVICES))
             }
         }
         /// Claims the section `shared` of the libraries' configuration.
@@ -1221,14 +1183,13 @@ mod tests {
             "Cannot register the plugin binds: The extension WorkspaceReader is registered by the \
              kernel and again by the plugin binds"
         );
-        let (first, second) = (Seeds("first"), Seeds("second"));
+        let platform = Box::new(|_: &mut _| {
+            vec![Arc::new(Seeds("first")) as _, Arc::new(Seeds("second")) as _]
+        });
         assert_eq!(
-            refused(TestKernel {
-                plugins: vec![Arc::new(first), Arc::new(second)],
-                ..Default::default()
-            }),
-            "Cannot register the plugin second: The section 'notes' of the seed is registered by \
-             the plugin first and again by the plugin second"
+            refused(TestKernel { platform, ..Default::default() }),
+            "The section 'notes' of the seed is registered by the plugin first and again by the \
+             plugin second"
         );
         let (first, second) = (Claims("first"), Claims("second"));
         assert_eq!(

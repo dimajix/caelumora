@@ -50,12 +50,12 @@ the deletion went through the scope - is taken back, purged or marked deleted ag
 carried. A channel's session is asked as well, since a channel is not marked with its session.
 
 Each kind that may lie in a scope goes with its holder by its `Lifecycle` (issues 323, 639), and
-`ScopedEntities` goes through them in order, the kernel's kinds first, then the plugins' as they
-were registered (`KernelBuilder::scoped_lifecycle`); what is done with them is the same for every
-kind. What has a manager of its own - agents, workspaces, skills, artifacts - goes by the lifecycle
-its manager holds, which announces each deletion and restoring as the manager announces its own
-(issues 319, 316, 593), and the dependents of an entity, such as an agent's states in its channels
-and its memory, a workspace's place or an artifact's content, are purged before the entity is.
+`ScopedEntities` goes through them in order, the kernel's kinds first, then the plugins' in the
+order their plugins are listed (`dyn HeldKind`); what is done with them is the same for every kind.
+What has a manager of its own - agents, workspaces, skills, artifacts - goes by the lifecycle its
+manager holds, which announces each deletion and restoring as the manager announces its own (issues
+319, 316, 593), and the dependents of an entity, such as an agent's states in its channels and its
+memory, a workspace's place or an artifact's content, are purged before the entity is.
 Personalities, session templates and component bundles, which have none, go by a lifecycle that
 announces nothing.
 

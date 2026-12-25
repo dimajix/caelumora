@@ -172,3 +172,25 @@ sessions service, the end of 696.
   "artifact" before "skill", a text that reaches clients in `409 scope_not_empty`; and the publisher
   and the manager are registered before what the plugins of the kernel bind and offer, so that in a
   double registration the other side is refused now.
+- **2026-12-25** — Step 5 done: `caelumora-skills` is a plugin of the microkernel. Its service
+  `skills` opens the store of skills of `Persistence`, makes their lifecycle itself, guarded by the
+  holders of scopes it binds (`lifecycle_of_skills`), and makes the `SkillManager` over it with the
+  `GroupManager` as the groups its lists name. It provides the kernel its manager (`Services`), its
+  lifecycle (`dyn HeldKind`), its reader and writer (`WorkExtensions`) and the section `skills` of
+  the seed files. That section is the new extension point: a plugin provides a `dyn SeedSection`,
+  which names itself (`SeedSection::name`), and the kernel collects them, so that the seed service
+  of issue 696 can collect them as they are. A section two plugins bring is refused as the kernel
+  is built, a section of the files nobody brings as they are seeded, as before. With no plugin of
+  the kernel left that seeds, keeps a kind in scopes or names groups, `KernelBuilder::seed_section`,
+  `scoped_lifecycle`, `named_groups` and `confidentiality` are gone. The routes stay on
+  `SkillsPlugin`, a unit struct, which the app lists in its platform and among its routes, as the
+  harmless doubling of step 4 the notes keep until step 6. Both rules of the seed's sections lie in
+  `seed`: one is brought once (`seed::sections`), and one in the files is brought by a plugin. Five
+  behaviours change: a store of skills that cannot be opened fails the service `skills`, no longer
+  the registration of the plugin; the store, the lifecycle and the manager of skills are made
+  before the service `kernel` is; a section of the seed brought twice is refused without "Cannot
+  register the plugin …" in front, as "The section 'skills' of the seed is registered by the plugin
+  … and again by the plugin …"; a section of the files no plugin brings is refused as "The seed has
+  a section '…' that no plugin brings", no longer "claims"; and the manager, the reader, the writer
+  and the section are registered before what the plugins of the kernel bring, so that in a double
+  registration the other side is refused now.

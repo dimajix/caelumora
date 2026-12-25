@@ -508,8 +508,8 @@ state](#deleting-state)).
 
 Demo data is not part of any binary. The files the configuration's `seed` names hold component
 bundles, personalities and session templates as the stores keep them, with fixed ids, and the
-sections of the plugins - `skills` among them -, each seeded by the plugin that claims it
-(`SeedSection`); a section no plugin claims is an error before anything is stored. At startup both
+sections of the plugins - `skills` among them -, each seeded by the plugin that brings it
+(`SeedSection`); a section no plugin brings is an error before anything is stored. At startup both
 binaries put into the stores whatever they do not have yet, by id, as the system
 (`Kernel::seed`): restarting changes nothing, and a document changed in the store stays as
 it is. So does one that was deleted, whose id stays taken: every seeder creates through

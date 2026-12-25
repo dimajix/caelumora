@@ -83,9 +83,9 @@ flowchart TD
     both -. "kernel" .-> entity
     both -. "kernel" .-> events
     artifacts -. "kernel" .-> factory
-    artifacts -. "kernel" .-> groups
+    artifacts & skills -. "kernel" .-> groups
     both -. "kernel" .-> kernel
-    artifacts -. "kernel" .-> microkernel
+    artifacts & skills -. "kernel" .-> microkernel
     artifacts & rest_server & skills --> rest_api
     notes -. "server" .-> rest_api
     artifacts & notes & skills -. "server" .-> rest_server
@@ -197,8 +197,8 @@ The graph is not only what has grown, but holds rules of the design:
     the workspaces, the models, the REST server and the backends that read a secret;
     `caelumora-users`, linked by the kernel, the groups, the agents, the projects and the REST
     server; `caelumora-groups`, linked by the kernel, the agents, the projects, the workspaces, the
-    artifacts and the REST server; `caelumora-agents`, linked by the kernel, the REST server and the
-    sub-agents; `caelumora-projects`, linked by the kernel and the REST server;
+    artifacts, the skills and the REST server; `caelumora-agents`, linked by the kernel, the REST
+    server and the sub-agents; `caelumora-projects`, linked by the kernel and the REST server;
     `caelumora-components`, linked by the kernel; `caelumora-workspaces`, linked by the kernel, the
     REST server and the backends of workspaces; `caelumora-content`, linked by the kernel, the
     artifacts and the backends of content), a plugin that brings a backend of another plugin's

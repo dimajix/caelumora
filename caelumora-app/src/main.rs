@@ -261,12 +261,12 @@ fn plugin_routes() -> Vec<Arc<dyn PluginRoutes>> {
 
 /// Every plugin of the kernel.
 fn plugins() -> Vec<Arc<dyn Plugin>> {
-    vec![Arc::new(SkillsPlugin), Arc::new(NotesPlugin), Arc::new(MemoryPlugin)]
+    vec![Arc::new(NotesPlugin), Arc::new(MemoryPlugin)]
 }
 
 /// The plugins of the microkernel beside the services of the platform: those that bring backends of
 /// the kernel's services and of the models', component kinds and texts, and the services of the
-/// models and the artifacts. Those with a section claim it of `sections`.
+/// models, the artifacts and the skills. Those with a section claim it of `sections`.
 ///
 /// # Errors
 /// As `Sections::claim`.
@@ -276,6 +276,7 @@ fn platform(sections: &mut Sections) -> Result<Vec<Arc<dyn microkernel::Plugin>>
         Arc::new(SubAgentsPlugin::configured(sections)?),
         Arc::new(ModelPlugin::configured(sections)?),
         Arc::new(ArtifactsPlugin::configured(sections)?),
+        Arc::new(SkillsPlugin),
         Arc::new(OpenTerminalPlugin),
         Arc::new(OllamaModelPlugin),
         Arc::new(ComfyUiModelPlugin),

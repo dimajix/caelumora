@@ -6,12 +6,14 @@
 
 use anyhow::{bail, Context, Result};
 use async_trait::async_trait;
+use caelumora_api::error::RegisteredTwice;
 use caelumora_domain::agent::Personality;
 use caelumora_domain::component::ComponentBundle;
 use caelumora_domain::config::{parse_yaml, unread_fields};
 use caelumora_domain::store::{StoreResult, StoreResultExt, Stored};
 use caelumora_domain::template::SessionTemplate;
 use caelumora_domain::value::name::ScopedName;
+use caelumora_factory::{Origin, Registrations};
 use caelumora_security::confidentiality::ConfidentialityPolicy;
 use caelumora_security::SecurityContext;
 use caelumora_store::{EntityStore, EntityStores};
@@ -24,8 +26,25 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tracing::{info, warn};
 
+/// The sections of the seed files the plugins bring, by their names, of those `collected` with the
+/// plugin that brings each.
+///
+/// # Errors
+/// `RegisteredTwice` if two plugins bring a section of one name, naming both: which of them seeded
+/// it would depend on the order the plugins are listed in.
+pub fn sections(
+    collected: Vec<(&'static str, Arc<dyn SeedSection>)>,
+) -> Result<BTreeMap<String, Arc<dyn SeedSection>>, RegisteredTwice> {
+    let mut sections =
+        Registrations::new(|name: &String| format!("The section '{name}' of the seed"));
+    for (plugin, section) in collected {
+        sections.insert(section.name().to_string(), section, Origin::Plugin(plugin))?;
+    }
+    Ok(sections.into_iter().collect())
+}
+
 /// The documents of one seed file. A key it does not know is a section of
-/// a plugin's; one that no plugin claims is an error when it is seeded.
+/// a plugin's; one that no plugin brings is an error when it is seeded.
 #[derive(Debug, Default, Deserialize)]
 #[serde(default)]
 pub struct Seed {
@@ -35,15 +54,18 @@ pub struct Seed {
     pub personalities: Vec<SeedPersonality>,
     pub session_templates: Vec<SessionTemplate>,
     /// The sections of the plugins, by name, as they were written: each
-    /// seeded by the plugin that claims it (`SeedSection`, issue 323).
+    /// seeded by the plugin that brings it (`SeedSection`).
     #[serde(flatten)]
     pub plugins: BTreeMap<String, Value>,
 }
 
-/// A section of the seed files a plugin claims (issue 323,
-/// `KernelBuilder::seed_section`): what it seeds of its kinds.
+/// A section of the seed files a plugin of the platform brings, which the kernel collects: what it
+/// seeds of its kinds.
 #[async_trait]
 pub trait SeedSection: Debug + Send + Sync {
+    /// Its name, the key it is written under in the seed files.
+    fn name(&self) -> &str;
+
     /// Puts what `section` holds into the plugin's stores as the system,
     /// each document whose id they do not have yet (`create_unless_taken`) -
     /// so that seeding again changes nothing, and a document changed or
@@ -139,10 +161,10 @@ impl Seed {
     /// it is. Stored as the system: the seed belongs to it, every user may use it and only the
     /// system may change it. The roles it names are resolved by the roles `confidentiality` is
     /// configured with (issue 23). The sections of the plugins are seeded last, each by the
-    /// `SeedSection` of `sections` that claims it.
+    /// `SeedSection` of `sections` that brings it.
     ///
     /// # Errors
-    /// A section no plugin claims, before anything is stored; a role that
+    /// A section no plugin brings, before anything is stored; a role that
     /// is not configured; whatever the stores report. What was stored
     /// before stays.
     pub async fn apply(
@@ -152,7 +174,7 @@ impl Seed {
         sections: &BTreeMap<String, Arc<dyn SeedSection>>,
     ) -> Result<()> {
         if let Some(name) = self.plugins.keys().find(|name| !sections.contains_key(*name)) {
-            bail!("The seed has a section '{name}' that no plugin claims");
+            bail!("The seed has a section '{name}' that no plugin brings");
         }
         for bundle in &self.component_bundles {
             let mut bundle = bundle.clone();
@@ -330,6 +352,10 @@ mod tests {
 
     #[async_trait]
     impl SeedSection for Given {
+        fn name(&self) -> &str {
+            "notes"
+        }
+
         async fn seed(&self, section: Value) -> Result<()> {
             self.0.lock().unwrap().push(section);
             Ok(())
@@ -337,7 +363,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_plugins_section_is_seeded_by_it_and_one_nobody_claims_is_refused_before_anything_is_stored(
+    async fn a_plugins_section_is_seeded_by_it_and_one_nobody_brings_is_refused_before_anything_is_stored(
     ) {
         let store = Persistence::in_memory(Policies::permitting_all());
         let stores = EntityStores::open(&store).unwrap();

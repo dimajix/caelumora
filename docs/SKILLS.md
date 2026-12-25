@@ -122,8 +122,9 @@ given to it to its remote agent with its next call.
     skills - stored first, then announced to whoever may read the skill -, and hands out the
     controller of one to whom reaches it (`SkillManager::controller`): the `SkillController`
     (`caelumora_skills::controller`) is the one writer of its name, its description, its body and
-    its classification, writing it as stored (issue 677). The plugin offers the manager as a
-    service of the kernel, which the views and the routes reach; an
+    its classification, writing it as stored (issue 677). The plugin, the service `skills` of the
+    microkernel, makes the manager over the lifecycle of skills, guarded by the holders of scopes it
+    binds, and offers it to the kernel as a service, which the views and the routes reach; an
     agent's work reads skills through the `SkillReader` and writes them through the `SkillWriter`
     the plugin binds to the views of every piece of work of an agent (`Situation::reader`,
     `Turn::writer`, issue 516), in the work's context, and never reaches the manager.
@@ -131,7 +132,7 @@ given to it to its remote agent with its next call.
     scope is written by an agent in it.
 *   **The web UI** lists them and shows one on a page of its own, where its owner edits it (see
     [WEB-UI.md](WEB-UI.md#skills)).
-*   **A seed** may hold skills of the system in its section `skills`, which the plugin claims (see
+*   **A seed** may hold skills of the system in its section `skills`, which the plugin brings (see
     [CONFIGURATION.md](CONFIGURATION.md)).
 
 ## Where the code lives
@@ -143,14 +144,14 @@ which a client reads; `api` adds what an agent's work does with skills (`extensi
 `kernel` adds the `SkillManager` (`manager`), the `SkillController` (`controller`), the node of a
 skill (`view::SkillView`, an `EntityView`) and what else the views offer of skills
 (`view::SkillViews`), which serve the reader and the writer too, the verb of using a skill
-(`access::USE`), and `SkillsPlugin` (`plugin`), which joins them to the kernel; `library` adds the
+(`access::USE`), and `SkillsPlugin` (`plugin`), which joins them to the program; `library` adds the
 `skills` component (`component`) and `SkillsLibrary` (`library`), which registers it with its
 texts; `server` adds the routes and how a `SkillError` is answered (`routes`). The plugin's side
 builds without the agents (`kernel` alone), the library's without the plugin (`library` alone) and
 links no kernel, which the pre-commit hook checks; the library without the plugin keeps the kernel
 from being built, as no plugin binds the reader it reaches skills by. Its tests run in the world of
-the security suite (`tests/skills.rs`). `caelumora-app` lists the plugin with its routes and the
-library, `caelumora-tui` the plugin and the library without the routes.
+the security suite (`tests/skills.rs`). `caelumora-app` lists the plugin in its platform, its routes
+and the library, `caelumora-tui` the plugin and the library without the routes.
 
 ## Not decided yet
 

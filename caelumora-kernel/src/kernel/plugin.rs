@@ -4,6 +4,7 @@ use super::{provided, Kernel, KernelBuilder, WorkExtensions};
 use crate::backend::brought;
 use crate::component::{ComponentFactories, ComponentRegistry};
 use crate::plugin::Plugin;
+use crate::seed::SeedSection;
 use anyhow::Result;
 use async_trait::async_trait;
 use caelumora_agents::AgentManager;
@@ -166,9 +167,10 @@ fn kernel(composition: &Arc<Composition>) -> ServiceDecl {
 
 /// The service `kernel`, made by `factory`, with what it uses, collects and provides: the services
 /// the kernel is made of, the backends of what it serves, the component kinds, the services, the
-/// texts, the extensions of the work and the kinds held in scopes the plugins of the microkernel
-/// bring, what its builder provides to the services beside the kernel (`provided`), and the
-/// registry of the kinds of components, which the kernel provides once it is built.
+/// texts, the extensions of the work, the kinds held in scopes and the sections of the seed the
+/// plugins of the microkernel bring, what its builder provides to the services beside the kernel
+/// (`provided`), and the registry of the kinds of components, which the kernel provides once it is
+/// built.
 pub(crate) fn kernel_service(
     factory: impl Fn(&Wiring<'_>) -> Result<Provided, WiringError> + Send + Sync + 'static,
 ) -> ServiceDecl {
@@ -199,6 +201,7 @@ pub(crate) fn kernel_service(
         .collects::<NamespaceTexts>()
         .collects::<WorkExtensions>()
         .collects::<dyn HeldKind>()
+        .collects::<dyn SeedSection>()
         .provides::<dyn Dependent<Agent>>(Reach::SERVICES)
         .provides::<dyn ScopeHolders>(Reach::SERVICES)
         .provides::<ComponentRegistry>(Reach::SERVICES)
@@ -237,7 +240,6 @@ impl Opens for Seeding {
 mod tests {
     use super::*;
     use crate::lock::testing::Held;
-    use crate::seed::SeedSection;
     use crate::session::testing::SharedStore;
     use crate::testing::{kernel_of, BackendPlugin};
     use caelumora_agents::plugin::AgentsPlugin;
@@ -316,19 +318,26 @@ mod tests {
 
     #[async_trait]
     impl SeedSection for Notes {
+        fn name(&self) -> &str {
+            "noted"
+        }
+
         async fn seed(&self, _section: Value) -> Result<()> {
             self.0.note("seeded");
             Ok(())
         }
     }
 
-    impl Plugin for Notes {
+    impl caelumora_microkernel::Plugin for Notes {
         fn name(&self) -> &'static str {
             "notes"
         }
 
-        fn register(&self, kernel: &mut KernelBuilder) -> Result<()> {
-            Ok(kernel.seed_section("noted", Arc::new(Notes(Arc::clone(&self.0))))?)
+        fn register(&self, builder: &mut PluginBuilder<'_>) -> Result<(), WiringError> {
+            let section: Arc<dyn SeedSection> = Arc::new(Notes(Arc::clone(&self.0)));
+            builder.service(
+                ServiceDecl::given("notes").offers::<dyn SeedSection>(section, Reach::SERVICES),
+            )
         }
     }
 
@@ -342,7 +351,6 @@ mod tests {
         let stores = "  entity_store:\n    type: noting\n  state_store:\n    type: noting\n";
         let yaml = format!("persistence:\n{stores}seed:\n- \"{}\"\n", seed.display());
         let log = Arc::new(Log::default());
-        let notes: Arc<dyn Plugin> = Arc::new(Notes(Arc::clone(&log)));
         let config = AppConfig::from_yaml(&yaml).unwrap();
         let policies = Arc::new(PoliciesPlugin::new(&config));
         let secrets = Arc::new(SecretsPlugin::new(config.secrets.clone()));
@@ -352,7 +360,7 @@ mod tests {
         let content = Arc::new(ContentPlugin::new(config.content.clone()));
         let stores = Arc::new(StorePlugin::new(config.persistence.clone()));
         let sections = Sections::of_plugins(&config);
-        let plugin = Arc::new(KernelPlugin::new(config, sections, vec![notes], vec![]));
+        let plugin = Arc::new(KernelPlugin::new(config, sections, vec![], vec![]));
         let noted = Arc::clone(&log);
         let noting = Arc::new(BackendPlugin::<dyn PersistenceBackend>::new(
             "noting",
@@ -379,6 +387,7 @@ mod tests {
             Arc::new(WorkspacesPlugin::new(workspaces)),
             content,
             stores,
+            Arc::new(Notes(Arc::clone(&log))),
             plugin,
         ];
         let wired = MicrokernelBuilder::new().with_platform(platform).build().unwrap();
