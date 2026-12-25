@@ -1,6 +1,6 @@
 # 727 — The kernel's plugins into plugins of the microkernel
 
-**Status:** open
+**Status:** done
 **Type:** refactoring
 **Priority:** medium
 **Area:** Code structure
@@ -88,8 +88,8 @@ sessions service, the end of 696.
 - The kernel's plugins are plugins of the microkernel, and `caelumora_kernel::plugin::Plugin` is
   gone.
 - The libraries are joined as decided under *Considerations*.
-- The `KernelBuilder` keeps only what makes the kernel itself, and the texts and the seed can be
-  made as services of their own.
+- The `KernelBuilder` keeps only what makes the kernel itself, but for the component kinds, which
+  issue 697 takes; the texts and the seed can be made as services of their own.
 
 ## History
 
@@ -332,3 +332,8 @@ sessions service, the end of 696.
   [728](728-the-subjects-on-both-sides-into-a-crate-per-boundary.md); a dependent of a kind whose
   lifecycle collects none, and the keys a kind is to declare, in
   [729](729-a-kind-declares-what-it-is-keyed-by-and-goes-with-it.md).
+- 2026-12-25 — Done. With the maintainer, the component kinds stay collected by the kernel and the
+  registry bound by the service `components`: moving the collection there is taken by
+  [697](697-one-container-for-services-and-components.md), whose engine changes the registry anyway,
+  and the kernel's own kinds leave with the subjects of
+  [696](696-the-subjects-into-crates-of-their-own.md). *Done when* says so; its other points hold.
