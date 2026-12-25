@@ -29,10 +29,12 @@ use caelumora_domain::value::operation_name::OperationName;
 use caelumora_kernel::component::ComponentRegistry;
 use caelumora_kernel::session::view::Viewer;
 use caelumora_kernel::testing::{Checks, World};
+use caelumora_procedures::testing::world_with;
 use caelumora_tool_workspace::component::WORKSPACE_KIND;
 use caelumora_tool_workspace::plugin::WorkspaceToolPlugin;
 use caelumora_workspaces::WorkspaceSpec;
 use serde_json::Value;
+use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::time;
@@ -47,15 +49,15 @@ async fn asked_for_a_call_on_the_workspace(
     made: &str,
     owner: fn(&World) -> UserId,
 ) -> Checks {
-    let world =
-        World::with(Vec::new(), vec![Arc::new(InternalAgents), Arc::new(WorkspaceToolPlugin)], {
-            let call = calling(function, arguments);
-            move |registry| register_scripted(registry, ONCE_MODEL_KIND, vec![call])
-        })
-        .await;
+    let agent_side = vec![Arc::new(InternalAgents) as _, Arc::new(WorkspaceToolPlugin) as _];
+    let (world, procedures) = world_with(Vec::new(), agent_side, {
+        let call = calling(function, arguments);
+        move |registry| register_scripted(registry, ONCE_MODEL_KIND, vec![call])
+    })
+    .await;
     let kind = WORKSPACE_KIND;
-    asked_for_a_call(&world, kind, present, |_, place| place.join(made).is_file(), owner(&world))
-        .await
+    let done = |_: &Path, place: &Path| place.join(made).is_file();
+    asked_for_a_call(&world, &procedures, kind, present, done, owner(&world)).await
 }
 
 /// An agent's command (issue 251).
@@ -144,7 +146,7 @@ async fn an_agent_reaches_the_workspace_of_a_session_its_owner_does_not_take_par
 async fn an_agent_is_offered_the_workspace_tools_its_list_lets_it_call_in_its_channel() {
     let write =
         calling("write_file", serde_json::json!({ "path": "notes/a.md", "content": "written" }));
-    let world = World::with(
+    let (world, procedures) = world_with(
         Vec::new(),
         vec![Arc::new(InternalAgents), Arc::new(WorkspaceToolPlugin)],
         |registry| register_scripted(registry, ONCE_MODEL_KIND, vec![write]),
@@ -181,7 +183,7 @@ async fn an_agent_is_offered_the_workspace_tools_its_list_lets_it_call_in_its_ch
         .await
         .unwrap();
     let session = world.shared_session(&[helper], &[]).await;
-    world.kernel.attach_workspace(&alice, session.id(), docs.id, Some(Grant::Read)).await.unwrap();
+    procedures.attach_workspace(&alice, session.id(), docs.id, Some(Grant::Read)).await.unwrap();
     let main = Arc::clone(&session.channels()[0]);
     world.kernel.open_session(&bob, session.id()).await.expect("he opens it");
     let mut watch = main.user_actor(world.bob).expect("he takes part").watch();
@@ -253,7 +255,7 @@ async fn an_agent_is_offered_the_workspace_tools_its_list_lets_it_call_in_its_ch
         ),
         "what only reads"
     );
-    world.kernel.attach_workspace(&alice, session.id(), docs.id, Some(Grant::Write)).await.unwrap();
+    procedures.attach_workspace(&alice, session.id(), docs.id, Some(Grant::Write)).await.unwrap();
     let (changing, unavailable) = offered().await;
     assert_eq!(
         (changing.len(), unavailable),
@@ -277,7 +279,7 @@ async fn an_agent_is_offered_the_workspace_tools_its_list_lets_it_call_in_its_ch
 /// operation for them; `greeter` has one (`greet`), so the line is unknown.
 #[tokio::test]
 async fn a_person_does_not_have_an_agent_carry_out_a_tool_of_the_workspace() {
-    let world = World::with(
+    let (world, procedures) = world_with(
         Vec::new(),
         vec![Arc::new(InternalAgents), Arc::new(WorkspaceToolPlugin)],
         |registry| {
@@ -324,7 +326,7 @@ async fn a_person_does_not_have_an_agent_carry_out_a_tool_of_the_workspace() {
         .await
         .unwrap();
     let session = world.shared_session(&[helper, greeter], &[]).await;
-    world.kernel.attach_workspace(&alice, session.id(), docs.id, Some(Grant::Write)).await.unwrap();
+    procedures.attach_workspace(&alice, session.id(), docs.id, Some(Grant::Write)).await.unwrap();
     let main = Arc::clone(&session.channels()[0]);
     let actor = main.user_actor(world.alice).expect("she takes part");
     let place = world.files.path().join("shell").join(docs.id.to_string());

@@ -248,17 +248,8 @@ pub async fn history_of(channel: &ChannelLoop, count: usize) -> Vec<Message> {
 /// down past zero, it never fails again. For tests of what an operation sets back when a step of it
 /// cannot be stored.
 pub fn failing_kernel(kind: EntityKind) -> (Arc<Kernel>, Arc<AtomicUsize>) {
-    failing_kernel_configured(kind, AppConfig::default())
-}
-
-/// The kernel `failing_kernel` makes, built with `config` - with the storages of workspaces a test
-/// makes one in, say.
-pub fn failing_kernel_configured(
-    kind: EntityKind,
-    config: AppConfig,
-) -> (Arc<Kernel>, Arc<AtomicUsize>) {
     let (store, passing) = failing_store(kind);
-    (TestKernel { store, config, ..Default::default() }.build(), passing)
+    (TestKernel { store, ..Default::default() }.build(), passing)
 }
 
 /// The stores of `failing_kernel`, whose entities are kept in memory, and whose documents of `kind`

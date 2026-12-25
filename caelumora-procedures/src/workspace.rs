@@ -2,9 +2,7 @@
 //! document names the workspace, and the workspaces, which are shared with the session's
 //! participants.
 
-use crate::kernel::Kernel;
-use crate::session::procedure::{found, lock_if_there, refused};
-use crate::session::SessionError;
+use crate::Procedures;
 use anyhow::Error;
 use async_trait::async_trait;
 use caelumora_api::workspace::WorkspaceError;
@@ -16,6 +14,8 @@ use caelumora_domain::session::{Session, SessionId};
 use caelumora_domain::store::{StoreError, Stored};
 use caelumora_domain::workspace::{Workspace, WorkspaceId};
 use caelumora_entity::compensation::CompensationLog;
+use caelumora_kernel::session::procedure::{found, lock_if_there, refused};
+use caelumora_kernel::session::SessionError;
 use caelumora_locks::{Conflict, Locks, Procedure, ProcedureError};
 use caelumora_security::{ActionType, Enforcement, SecurityContext};
 use tracing::info;
@@ -51,11 +51,15 @@ impl Procedure for AttachWorkspace {
     type Plan = bool;
     type Output = ();
     type Error = SessionError;
-    type Context = Kernel;
+    type Context = Procedures;
 
     /// Not one there is none of.
-    async fn enumerate(&self, kernel: &Kernel, locks: &mut Locks<'_>) -> Result<bool, Conflict> {
-        lock_if_there(kernel, locks, self.id).await
+    async fn enumerate(
+        &self,
+        procedures: &Procedures,
+        locks: &mut Locks<'_>,
+    ) -> Result<bool, Conflict> {
+        lock_if_there(procedures.kernel(), locks, self.id).await
     }
 
     /// # Errors
@@ -64,16 +68,20 @@ impl Procedure for AttachWorkspace {
     async fn carry_out(
         self,
         there: bool,
-        kernel: &Kernel,
+        procedures: &Procedures,
         locks: &Locks<'_>,
         log: &mut CompensationLog,
     ) -> Result<(), SessionError> {
         let Self { context, id, workspace, share } = self;
-        attach(log, kernel, there, &context, id, locks, Some(workspace), share).await
+        attach(log, procedures, there, &context, id, locks, Some(workspace), share).await
     }
 
-    async fn refused(self, kernel: &Kernel, refusal: ProcedureError) -> Result<(), SessionError> {
-        Err(refused(kernel, &self.context, self.id, refusal).await)
+    async fn refused(
+        self,
+        procedures: &Procedures,
+        refusal: ProcedureError,
+    ) -> Result<(), SessionError> {
+        Err(refused(procedures.kernel(), &self.context, self.id, refusal).await)
     }
 }
 
@@ -97,11 +105,15 @@ impl Procedure for DetachWorkspace {
     type Plan = bool;
     type Output = ();
     type Error = SessionError;
-    type Context = Kernel;
+    type Context = Procedures;
 
     /// Not one there is none of.
-    async fn enumerate(&self, kernel: &Kernel, locks: &mut Locks<'_>) -> Result<bool, Conflict> {
-        lock_if_there(kernel, locks, self.id).await
+    async fn enumerate(
+        &self,
+        procedures: &Procedures,
+        locks: &mut Locks<'_>,
+    ) -> Result<bool, Conflict> {
+        lock_if_there(procedures.kernel(), locks, self.id).await
     }
 
     /// # Errors
@@ -110,15 +122,19 @@ impl Procedure for DetachWorkspace {
     async fn carry_out(
         self,
         there: bool,
-        kernel: &Kernel,
+        procedures: &Procedures,
         locks: &Locks<'_>,
         log: &mut CompensationLog,
     ) -> Result<(), SessionError> {
-        attach(log, kernel, there, &self.context, self.id, locks, None, None).await
+        attach(log, procedures, there, &self.context, self.id, locks, None, None).await
     }
 
-    async fn refused(self, kernel: &Kernel, refusal: ProcedureError) -> Result<(), SessionError> {
-        Err(refused(kernel, &self.context, self.id, refusal).await)
+    async fn refused(
+        self,
+        procedures: &Procedures,
+        refusal: ProcedureError,
+    ) -> Result<(), SessionError> {
+        Err(refused(procedures.kernel(), &self.context, self.id, refusal).await)
     }
 }
 
@@ -151,7 +167,7 @@ impl Procedure for DetachWorkspace {
 )]
 async fn attach(
     log: &mut CompensationLog,
-    kernel: &Kernel,
+    procedures: &Procedures,
     there: bool,
     context: &SecurityContext,
     id: SessionId,
@@ -162,18 +178,22 @@ async fn attach(
     if !there {
         return Err(SessionError::NotFound(id));
     }
-    let reached = found(kernel, context, id).await?;
+    let reached = found(procedures.kernel(), context, id).await?;
     let document = reached.controller().load();
     let changing = ActionType::update(Session::KIND, &document.security_attributes);
-    kernel.access_policy().require(context, changing, StoreError::PermissionDenied).await?;
+    procedures
+        .policies()
+        .access_policy()
+        .require(context, changing, StoreError::PermissionDenied)
+        .await?;
     if let Some(workspace) = workspace {
-        require_attachable(kernel, context, workspace, id).await?;
+        require_attachable(procedures, context, workspace, id).await?;
     }
     let locked = locks.locked(Key::Session(id))?;
     let attaching = reached.set_workspace(&locked, context, workspace).await?;
     log.keep("attaching a workspace to a session", attaching);
     if let (Some(workspace), Some(grant)) = (workspace, share) {
-        let controller = kernel.workspace_manager().controller(context, workspace).await?;
+        let controller = procedures.workspace_manager().controller(context, workspace).await?;
         let participants = Subject::Group(GroupId::of_session(id));
         controller.share(context, participants, grant).await.map_err(Error::from)?;
     }
@@ -201,15 +221,19 @@ async fn attach(
 ///   they may not change it, or with whatever else the store reports;
 /// - `SessionError::WorkspaceOutOfScope`.
 pub(super) async fn require_attachable(
-    kernel: &Kernel,
+    procedures: &Procedures,
     context: &SecurityContext,
     id: WorkspaceId,
     session_id: SessionId,
 ) -> Result<(), SessionError> {
     let reached = async {
-        let workspace = kernel.entity_stores().workspaces.get(context, id).await?;
+        let workspace = procedures.entity_stores().workspaces.get(context, id).await?;
         let changing = ActionType::update(Workspace::KIND, &workspace.security_attributes);
-        kernel.access_policy().require(context, changing, StoreError::PermissionDenied).await?;
+        procedures
+            .policies()
+            .access_policy()
+            .require(context, changing, StoreError::PermissionDenied)
+            .await?;
         Ok::<_, WorkspaceError>(workspace)
     };
     let workspace = reached.await.map_err(Error::from)?;
@@ -222,35 +246,30 @@ pub(super) async fn require_attachable(
 #[cfg(test)]
 mod tests {
     use super::{AttachWorkspace, DetachWorkspace};
-    use crate::session::procedure::in_session::SessionAt;
-    use crate::session::testing::*;
-    use crate::session::SessionError;
-    use crate::testing::World;
+    use crate::testing::{built, world};
     use caelumora_domain::actor::ActorId;
     use caelumora_domain::config::{AppConfig, BackendConfig, WorkspacesConfig};
     use caelumora_domain::group::GroupId;
-    use caelumora_domain::lock::Key;
     use caelumora_domain::scope::Scope;
     use caelumora_domain::security::{Grant, Subject};
     use caelumora_domain::session::testing::make_session;
-    use caelumora_domain::session::SessionId;
     use caelumora_domain::store::Stored;
     use caelumora_domain::user::UserId;
     use caelumora_domain::workspace::Workspace;
-    use caelumora_locks::testing::TestLocks;
-    use caelumora_locks::Uncovered;
+    use caelumora_kernel::session::testing::*;
+    use caelumora_kernel::session::view::Viewer;
+    use caelumora_kernel::testing::{TestKernel, World};
     use caelumora_security::SecurityContext;
     use caelumora_workspaces::WorkspaceSpec;
     use serde_json::json;
     use std::sync::atomic::Ordering;
-    use std::sync::Arc;
 
     /// A workspace is attached to a session that does not run, shared with its participants, and
     /// taken away again, without the session being started, its document changed by its controller;
     /// attached to one that runs, its loop holds it.
     #[tokio::test]
     async fn a_workspace_is_attached_to_a_session_that_does_not_run_without_starting_it() {
-        let world = World::new().await;
+        let (world, procedures) = world().await;
         let alice = World::as_user(world.alice);
         let hers = Scope::UserScope { user_id: world.alice };
         let workspaces = world.kernel.workspace_manager();
@@ -260,21 +279,21 @@ mod tests {
         let id = session.id();
         drop(session);
         assert!(world.kernel.stop_session(&alice, id).await.unwrap());
-        let procedures = world.kernel.procedures();
-        let not_started = || world.kernel.session_register().running(id).is_none();
+        let views = world.kernel.views(Viewer::new(SecurityContext::system()));
+        let not_started = async || !views.session(id).await.unwrap().runs();
         let stores = world.kernel.entity_stores();
         let attached = async || stores.sessions.get(&alice, id).await.unwrap().workspace;
 
         let attaching = AttachWorkspace::new(&alice, id, docs, Some(Grant::Read));
         procedures.run(attaching).await.expect("attached");
-        assert!(not_started(), "not started to attach it");
+        assert!(not_started().await, "not started to attach it");
         assert_eq!(attached().await, Some(docs), "stored");
         let acl = stores.workspaces.get(&alice, docs).await.unwrap().security_attributes.acl;
         let participants = Subject::Group(GroupId::of_session(id));
         let shared = acl.iter().any(|entry| entry.subject == participants);
         assert!(shared, "shared with its participants: {acl:?}");
         procedures.run(DetachWorkspace::new(&alice, id)).await.expect("taken away");
-        assert!(not_started(), "nor to take it away");
+        assert!(not_started().await, "nor to take it away");
         assert_eq!(attached().await, None, "stored");
 
         let session = world.kernel.open_session(&alice, id).await.unwrap();
@@ -297,7 +316,8 @@ mod tests {
         let main = BackendConfig::new("local", json!({ "root": files.path() }));
         let workspaces = WorkspacesConfig { storage: [("main".to_string(), main)].into() };
         let config = AppConfig { workspaces, ..Default::default() };
-        let (kernel, passing) = failing_kernel_configured(Workspace::KIND, config);
+        let (store, passing) = failing_store(Workspace::KIND);
+        let (kernel, procedures) = built(TestKernel { store, config, ..Default::default() });
         let owner = UserId::new();
         let ctx = SecurityContext::new(ActorId::User(owner));
         let session = create(&kernel, &ctx, make_session("hers", owner)).await.unwrap();
@@ -308,40 +328,13 @@ mod tests {
         passing.store(0, Ordering::SeqCst);
 
         let attaching = AttachWorkspace::new(&ctx, id, docs, Some(Grant::Read));
-        kernel.procedures().run(attaching).await.expect_err("its sharing fails");
+        procedures.run(attaching).await.expect_err("its sharing fails");
         assert_eq!(attached().await.workspace, None, "taken back");
         assert!(session.workspace().is_err(), "and not held by the running session");
         kernel.stop_session(&ctx, id).await.unwrap();
         passing.store(0, Ordering::SeqCst);
         let attaching = AttachWorkspace::new(&ctx, id, docs, Some(Grant::Read));
-        kernel.procedures().run(attaching).await.expect_err("its sharing fails");
+        procedures.run(attaching).await.expect_err("its sharing fails");
         assert_eq!(attached().await.workspace, None, "taken back, the session not running");
-    }
-
-    /// A session holds a workspace by the proof of its lock alone: one of another session is
-    /// refused, and the session neither stores nor holds it.
-    #[tokio::test]
-    async fn a_workspace_is_attached_by_the_proof_of_the_sessions_lock_alone() {
-        let world = World::new().await;
-        let alice = World::as_user(world.alice);
-        let hers = Scope::UserScope { user_id: world.alice };
-        let spec = WorkspaceSpec::new("docs", hers, "main");
-        let docs = world.kernel.workspace_manager().create(&alice, spec).await.unwrap().id;
-        let session = world.session_of(&[world.bob], &[], &[]).await;
-        let other = Key::Session(SessionId::new());
-        let held = TestLocks::default();
-        let locks = held.holding(other);
-        let reached = SessionAt::Running(Arc::clone(&session));
-
-        let locked = locks.locked(other).expect("held");
-        let refused = reached.set_workspace(&locked, &alice, Some(docs)).await;
-        let uncovered = match &refused {
-            Err(SessionError::Failed(cause)) => cause.downcast_ref::<Uncovered>().is_some(),
-            _ => false,
-        };
-        assert!(uncovered, "refused, uncovered: {:?}", refused.err());
-        assert_eq!(session.session().workspace, None, "not stored");
-        assert!(session.workspace().is_err(), "nor held");
-        world.kernel.stop_session(&alice, session.id()).await.unwrap();
     }
 }

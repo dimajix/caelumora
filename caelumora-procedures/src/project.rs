@@ -2,9 +2,7 @@
 //! sessions, whose document names the project, and the projects, which are shared with the
 //! session's participants.
 
-use crate::kernel::Kernel;
-use crate::session::procedure::{found, lock_if_there, refused};
-use crate::session::{SessionController, SessionError};
+use crate::Procedures;
 use anyhow::{Error, Result};
 use async_trait::async_trait;
 use caelumora_domain::group::GroupId;
@@ -14,6 +12,8 @@ use caelumora_domain::security::{Grant, Subject};
 use caelumora_domain::session::{Session, SessionId};
 use caelumora_domain::store::{StoreError, StoreResultExt, Stored};
 use caelumora_entity::compensation::CompensationLog;
+use caelumora_kernel::session::procedure::{found, lock_if_there, refused};
+use caelumora_kernel::session::{SessionController, SessionError};
 use caelumora_locks::{Conflict, Locks, Procedure, ProcedureError};
 use caelumora_projects::ProjectError;
 use caelumora_security::{ActionType, Enforcement, SecurityContext};
@@ -47,11 +47,15 @@ impl Procedure for Move {
     type Plan = bool;
     type Output = ();
     type Error = SessionError;
-    type Context = Kernel;
+    type Context = Procedures;
 
     /// Not one there is none of.
-    async fn enumerate(&self, kernel: &Kernel, locks: &mut Locks<'_>) -> Result<bool, Conflict> {
-        if !lock_if_there(kernel, locks, self.id).await? {
+    async fn enumerate(
+        &self,
+        procedures: &Procedures,
+        locks: &mut Locks<'_>,
+    ) -> Result<bool, Conflict> {
+        if !lock_if_there(procedures.kernel(), locks, self.id).await? {
             return Ok(false);
         }
         if let Some(project) = self.project {
@@ -68,7 +72,7 @@ impl Procedure for Move {
     async fn carry_out(
         self,
         there: bool,
-        kernel: &Kernel,
+        procedures: &Procedures,
         locks: &Locks<'_>,
         log: &mut CompensationLog,
     ) -> Result<(), SessionError> {
@@ -76,12 +80,16 @@ impl Procedure for Move {
             return Err(SessionError::NotFound(self.id));
         }
         let Self { context, id, project } = self;
-        let session = found(kernel, &context, id).await?;
-        move_to(log, kernel, session.controller(), &context, locks, project).await
+        let session = found(procedures.kernel(), &context, id).await?;
+        move_to(log, procedures, session.controller(), &context, locks, project).await
     }
 
-    async fn refused(self, kernel: &Kernel, refusal: ProcedureError) -> Result<(), SessionError> {
-        Err(refused(kernel, &self.context, self.id, refusal).await)
+    async fn refused(
+        self,
+        procedures: &Procedures,
+        refusal: ProcedureError,
+    ) -> Result<(), SessionError> {
+        Err(refused(procedures.kernel(), &self.context, self.id, refusal).await)
     }
 }
 
@@ -107,24 +115,24 @@ impl Procedure for Move {
 /// reports.
 pub(super) async fn move_to(
     log: &mut CompensationLog,
-    kernel: &Kernel,
+    procedures: &Procedures,
     session: &SessionController,
     context: &SecurityContext,
     locks: &Locks<'_>,
     project: Option<ProjectId>,
 ) -> Result<(), SessionError> {
-    let found = project_to_move_to(kernel, session, context, project).await?;
+    let found = project_to_move_to(procedures, session, context, project).await?;
     let Some(target) = found else {
         return Ok(());
     };
-    let projects = kernel.project_manager();
+    let projects = procedures.project_manager();
     let system = SecurityContext::system();
     let lying_in = session.project();
-    let left = kernel.entity_stores().projects.get(&system, lying_in).await.optional()?;
+    let left = procedures.entity_stores().projects.get(&system, lying_in).await.optional()?;
     let left = left.filter(|left| !left.is_own());
     let to = match target {
         MoveTarget::NewOwn => {
-            let owns = Arc::clone(kernel.session_manager().own_projects());
+            let owns = Arc::clone(procedures.own_projects());
             let own = owns.make_anew(&session.load()).await?;
             let to = own.id;
             log.record(
@@ -192,15 +200,19 @@ enum MoveTarget {
 /// `ProjectError::NotFound` if there is no project they may read,
 /// `SessionError::ProjectOutOfScope` for another session's own; whatever reading reports.
 async fn project_to_move_to(
-    kernel: &Kernel,
+    procedures: &Procedures,
     session: &SessionController,
     context: &SecurityContext,
     project: Option<ProjectId>,
 ) -> Result<Option<MoveTarget>> {
     let document = session.load();
     let changing = ActionType::update(Session::KIND, &document.security_attributes);
-    kernel.access_policy().require(context, changing, StoreError::PermissionDenied).await?;
-    let stores = kernel.entity_stores();
+    procedures
+        .policies()
+        .access_policy()
+        .require(context, changing, StoreError::PermissionDenied)
+        .await?;
+    let stores = procedures.entity_stores();
     let target = match project {
         Some(id) => {
             let target = stores.projects.get(context, id).await.map_err(ProjectError::from)?;
@@ -212,7 +224,7 @@ async fn project_to_move_to(
                 shared => MoveTarget::Shared(shared),
             }
         }
-        None => match kernel.session_manager().own_projects().find(&document).await? {
+        None => match procedures.own_projects().find(&document).await? {
             Some(own) => MoveTarget::Own(own),
             None => MoveTarget::NewOwn,
         },
@@ -227,24 +239,24 @@ async fn project_to_move_to(
 #[cfg(test)]
 mod tests {
     use super::Move;
-    use crate::lock::testing::{waits_for, Held};
-    use crate::session::testing::*;
-    use crate::session::SessionError;
-    use crate::testing::World;
+    use crate::testing::{built, waits_for, world};
     use caelumora_domain::actor::ActorId;
     use caelumora_domain::channel::testing::main_channel;
     use caelumora_domain::event::EntityChange;
     use caelumora_domain::group::GroupId;
     use caelumora_domain::lock::Key;
-    use caelumora_domain::project::{Project, ProjectId};
+    use caelumora_domain::project::Project;
     use caelumora_domain::scope::Scope;
     use caelumora_domain::security::Subject;
     use caelumora_domain::session::testing::make_session;
     use caelumora_domain::session::{Session, SessionId};
     use caelumora_domain::store::Stored;
     use caelumora_domain::user::UserId;
-    use caelumora_locks::testing::TestLocks;
-    use caelumora_locks::Uncovered;
+    use caelumora_kernel::lock::testing::Held;
+    use caelumora_kernel::session::testing::*;
+    use caelumora_kernel::session::view::Viewer;
+    use caelumora_kernel::session::SessionError;
+    use caelumora_kernel::testing::{TestKernel, World};
     use caelumora_projects::ProjectSpec;
     use caelumora_security::SecurityContext;
     use std::sync::atomic::Ordering;
@@ -254,12 +266,13 @@ mod tests {
     /// answers as for what is not there.
     #[tokio::test]
     async fn moving_no_session_holds_nothing() {
-        let (kernel, locks) = shared_kernel();
+        let (kernel, locks) = shared_test_kernel();
+        let (_, procedures) = built(kernel);
         let ctx = SecurityContext::default();
         let id = SessionId::new();
         locks.elsewhere.lock().unwrap().insert(id);
 
-        let moved = kernel.move_session(&ctx, id, None).await.expect_err("refused");
+        let moved = procedures.move_session(&ctx, id, None).await.expect_err("refused");
         let not_found =
             matches!(moved.downcast_ref(), Some(SessionError::NotFound(it)) if *it == id);
         assert!(not_found, "not moved: {moved:#}");
@@ -269,7 +282,7 @@ mod tests {
     /// Moving a session holds the project it goes to, which is not deleted meanwhile.
     #[tokio::test]
     async fn moving_a_session_holds_the_project_it_goes_to() {
-        let world = World::new().await;
+        let (world, procedures) = world().await;
         let executor = Arc::clone(world.kernel.procedures());
         let alice = World::as_user(world.alice);
         let id = world.shared_session(&[], &[]).await.id();
@@ -278,14 +291,15 @@ mod tests {
 
         let held = Held::key(&executor, Key::Project(project), true).await;
         let moving = Move::new(&alice, id, Some(project));
-        waits_for(held, &executor, moving).await.expect("moved once it is let go");
+        waits_for(held, &procedures, moving).await.expect("moved once it is let go");
     }
 
     /// A session whose move into a project cannot be stored leaves the project as it was, not
     /// shared with its participants, and lies where it lay.
     #[tokio::test]
     async fn a_session_that_cannot_be_put_into_a_project_leaves_it_unshared() {
-        let (kernel, passing) = failing_kernel(Session::KIND);
+        let (store, passing) = failing_store(Session::KIND);
+        let (kernel, procedures) = built(TestKernel { store, ..Default::default() });
         let stores = kernel.entity_stores().clone();
         let owner = UserId::new();
         let ctx = SecurityContext::new(ActorId::User(owner));
@@ -298,7 +312,7 @@ mod tests {
             .unwrap();
 
         passing.store(0, Ordering::SeqCst);
-        kernel
+        procedures
             .move_session(&ctx, session.id(), Some(project.id))
             .await
             .expect_err("the session cannot be stored");
@@ -322,7 +336,7 @@ mod tests {
     /// changed by its controller, and taken out of the project again the same way.
     #[tokio::test]
     async fn a_session_that_does_not_run_is_moved_without_starting_it() {
-        let kernel = test_kernel();
+        let (kernel, procedures) = built(TestKernel::default());
         let owner = UserId::new();
         let ctx = SecurityContext::new(ActorId::User(owner));
         let session = make_session("moving", owner);
@@ -334,13 +348,15 @@ mod tests {
             .await
             .unwrap();
         let stored = async || kernel.entity_stores().sessions.get(&ctx, id).await.unwrap();
+        let views = kernel.views(Viewer::new(SecurityContext::system()));
+        let runs = async || views.session(id).await.unwrap().runs();
 
-        kernel.move_session(&ctx, id, Some(project.id)).await.unwrap();
+        procedures.move_session(&ctx, id, Some(project.id)).await.unwrap();
         assert_eq!(stored().await.project, project.id, "it lies in the project");
-        assert!(kernel.session_register().running(id).is_none(), "and was not started");
-        kernel.move_session(&ctx, id, None).await.unwrap();
+        assert!(!runs().await, "and was not started");
+        procedures.move_session(&ctx, id, None).await.unwrap();
         assert_ne!(stored().await.project, project.id, "taken out again");
-        assert!(kernel.session_register().running(id).is_none(), "still not started");
+        assert!(!runs().await, "still not started");
     }
 
     /// A session taken out of a shared project into a new own, since the one in its scope was
@@ -348,7 +364,8 @@ mod tests {
     /// again.
     #[tokio::test]
     async fn a_session_that_cannot_be_taken_into_a_new_own_leaves_none_behind() {
-        let (kernel, passing) = failing_kernel(Session::KIND);
+        let (store, passing) = failing_store(Session::KIND);
+        let (kernel, procedures) = built(TestKernel { store, ..Default::default() });
         let mut events = kernel.event_bus().subscribe_all();
         let owner = UserId::new();
         let ctx = SecurityContext::new(ActorId::User(owner));
@@ -358,26 +375,21 @@ mod tests {
             .create(&ctx, ProjectSpec::new("report", Scope::UserScope { user_id: owner }))
             .await
             .unwrap();
-        kernel.move_session(&ctx, session.id(), Some(project.id)).await.unwrap();
+        procedures.move_session(&ctx, session.id(), Some(project.id)).await.unwrap();
         // Its own gone, as lifting it takes it out of the session's scope.
-        let own = kernel
-            .session_manager()
-            .own_projects()
-            .find(&session.session())
-            .await
-            .unwrap()
-            .expect("its own");
+        let own =
+            procedures.own_projects().find(&session.session()).await.unwrap().expect("its own");
         let kept = Scope::UserScope { user_id: owner };
         kernel.lift_project(&ctx, own.id, "kept", kept).await.unwrap();
 
         events.drain().await;
         passing.store(0, Ordering::SeqCst);
-        kernel
+        procedures
             .move_session(&ctx, session.id(), None)
             .await
             .expect_err("the session cannot be stored");
         assert_eq!(session.session().project, project.id, "it lies where it lay");
-        let made = kernel.session_manager().own_projects().find(&session.session()).await.unwrap();
+        let made = procedures.own_projects().find(&session.session()).await.unwrap();
         assert!(made.is_none(), "the own made for it is purged: {made:?}");
         // Announced as made, and as taken back, as it happened.
         let changes: Vec<_> = events
@@ -390,27 +402,5 @@ mod tests {
             matches!(changes.as_slice(), [EntityChange::Created, EntityChange::Deleted]),
             "created, then deleted: {changes:?}"
         );
-    }
-
-    /// A session is put into a project by the proof of its lock alone: one of another session is
-    /// refused, and the session stays where it lies.
-    #[tokio::test]
-    async fn a_session_is_put_into_a_project_by_the_proof_of_its_lock_alone() {
-        let world = World::new().await;
-        let alice = World::as_user(world.alice);
-        let session = world.shared_session(&[], &[]).await;
-        let lying_in = session.session().project;
-        let other = Key::Session(SessionId::new());
-        let held = TestLocks::default();
-        let locks = held.holding(other);
-
-        let locked = locks.locked(other).expect("held");
-        let refused = session.controller().set_project(&locked, &alice, ProjectId::new()).await;
-        let uncovered = match &refused {
-            Err(SessionError::Failed(cause)) => cause.downcast_ref::<Uncovered>().is_some(),
-            _ => false,
-        };
-        assert!(uncovered, "refused, uncovered: {refused:?}");
-        assert_eq!(session.session().project, lying_in, "lies where it lay");
     }
 }

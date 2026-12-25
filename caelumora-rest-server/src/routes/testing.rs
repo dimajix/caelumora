@@ -15,6 +15,7 @@ use caelumora_domain::session::SessionId;
 use caelumora_domain::user::UserId;
 use caelumora_kernel::session::testing::create;
 use caelumora_kernel::testing::{staff_rules, TestKernel};
+use caelumora_procedures::testing::built;
 use caelumora_security::AllowAllPolicy;
 use caelumora_security::Policies;
 use caelumora_security::SecurityContext;
@@ -51,7 +52,7 @@ pub(super) fn state_with_alice_on_the_staff() -> Arc<AppState> {
 /// parameters of that user backend, gives them.
 fn state_of(mut kernel: TestKernel, accept_any: Value) -> Arc<AppState> {
     kernel.config.users.backends = vec![BackendConfig::new("accept_any", accept_any)];
-    let kernel = kernel.build();
+    let (kernel, procedures) = built(kernel);
     let auth = Arc::new(Auth {
         tokens: TokenService::new(b"0123456789abcdef0123456789abcdef", &AuthConfig::default())
             .unwrap(),
@@ -62,6 +63,7 @@ fn state_of(mut kernel: TestKernel, accept_any: Value) -> Arc<AppState> {
     Arc::new(AppState {
         auth,
         kernel,
+        procedures,
         compartments: Default::default(),
         shutdown: Default::default(),
     })

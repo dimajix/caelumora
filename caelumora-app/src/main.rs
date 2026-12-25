@@ -43,6 +43,7 @@ use caelumora_notes::plugin::NotesPlugin;
 use caelumora_notes_agent::plugin::NotesAgentPlugin;
 use caelumora_notes_rest::NotesRoutes;
 use caelumora_open_terminal::plugin::OpenTerminalPlugin;
+use caelumora_procedures::{Procedures, ProceduresPlugin};
 use caelumora_projects::plugin::ProjectsPlugin;
 use caelumora_rest_server::auth::{Auth, TokenService};
 use caelumora_rest_server::error::{self, ApiError};
@@ -92,9 +93,9 @@ struct Args {
     config: Option<PathBuf>,
 }
 
-/// The kernel of the program, as `config` describes it, with the program's plugins of the agent
-/// side, under the policies of `policies`, over the stores of `stores`: built, its stores opened
-/// and its seed loaded.
+/// The kernel of the program and its procedures across services, as `config` describes it, with
+/// the program's plugins of the agent side, under the policies of `policies`, over the stores of
+/// `stores`: built, its stores opened and its seed loaded.
 ///
 /// # Errors
 /// As `MicrokernelBuilder::build`, such as for a section a plugin cannot read or `config` has and
@@ -103,7 +104,7 @@ async fn kernel_of(
     config: &AppConfig,
     policies: PoliciesPlugin,
     stores: StorePlugin,
-) -> Result<Arc<Kernel>> {
+) -> Result<(Arc<Kernel>, Arc<Procedures>)> {
     let secrets = SecretsPlugin::new(config.secrets.clone());
     let users = UsersPlugin::new(config.users.clone());
     let workspaces = WorkspacesPlugin::new(config.workspaces.clone());
@@ -123,12 +124,15 @@ async fn kernel_of(
         Arc::new(content),
         Arc::new(stores),
         Arc::new(plugin),
+        Arc::new(ProceduresPlugin),
     ];
     let microkernel = microkernel_of(config).with_platform([events]).with_platform(platform());
     let microkernel = microkernel.with_platform(kernel).with_agent_side(agent_side());
     let wired = microkernel.build()?;
-    let server = FrontendDecl::new("rest server", |wiring| wiring.get::<Kernel>());
-    Ok(wired.open().await?.frontend(server.uses::<Kernel>())?)
+    let server = FrontendDecl::new("rest server", |wiring| {
+        Ok((wiring.get::<Kernel>()?, wiring.get::<Procedures>()?))
+    });
+    Ok(wired.open().await?.frontend(server.uses::<Kernel>().uses::<Procedures>())?)
 }
 
 #[tokio::main]
@@ -146,7 +150,7 @@ async fn main() -> Result<()> {
     let plugin_routes = plugin_routes();
     let policies = PoliciesPlugin::new(&config);
     let stores = StorePlugin::new(config.persistence.clone());
-    let kernel = kernel_of(&config, policies, stores).await?;
+    let (kernel, procedures) = kernel_of(&config, policies, stores).await?;
     // Whether the agents of the running sessions exist, and the delegations let go in them,
     // followed as long as the server runs.
     let _followed = SessionFollower::spawn(&kernel);
@@ -173,6 +177,7 @@ async fn main() -> Result<()> {
     let state = Arc::new(AppState {
         auth,
         kernel,
+        procedures,
         compartments: Arc::new(config.compartments.clone()),
         shutdown: shutdown.clone(),
     });
@@ -424,7 +429,7 @@ mod tests {
         let store = Persistence::in_memory(policies.clone());
         let stores = StorePlugin::over(store.clone());
         let policies = PoliciesPlugin::over(policies, Binding::default());
-        (kernel_of(&config, policies, stores).await.unwrap(), store)
+        (kernel_of(&config, policies, stores).await.unwrap().0, store)
     }
 
     /// Every component kind of the program refuses a parameter it does not
@@ -724,7 +729,7 @@ mod tests {
             );
             let stores = StorePlugin::over(Persistence::in_memory(policies.clone()));
             let policies = PoliciesPlugin::over(policies, Binding::default());
-            kernel_of(&config, policies, stores).await
+            kernel_of(&config, policies, stores).await.map(|(kernel, _)| kernel)
         };
         let example = AppConfig::load(example("config.yaml")).unwrap();
         let kernel = kernel_with(example.workspaces).await.expect("every type is known");

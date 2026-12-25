@@ -15,6 +15,7 @@ caelumora-projects.workspace = true
 caelumora-store.workspace = true
 caelumora-api.workspace = true
 caelumora-kernel.workspace = true
+caelumora-procedures.workspace = true
 caelumora-workspaces.workspace = true
 caelumora-events.workspace = true
 caelumora-rest-api.workspace = true
@@ -38,6 +39,7 @@ caelumora-security = { workspace = true, features = ["test-support"] }
 caelumora-store.workspace = true
 caelumora-domain = { workspace = true, features = ["test-support"] }
 caelumora-kernel = { workspace = true, features = ["test-support"] }
+caelumora-procedures = { workspace = true, features = ["test-support"] }
 tower.workspace = true
 tempfile.workspace = true
 # `start_paused`: tests that wait for a token to expire without waiting.

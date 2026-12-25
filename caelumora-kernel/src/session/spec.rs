@@ -1,6 +1,7 @@
-//! What a caller chooses of a new session and of a new channel: `SessionSpec`, taken by
-//! `procedure::template::Create::from_template`, and `ChannelSpec`, taken by
-//! `session::procedure::channel::Create`.
+//! What a caller chooses of a new session and of a new channel: `SessionSpec` and `ChannelSpec`.
+//!
+//! `SessionSpec` is taken by `caelumora_procedures::template::Create::from_template`,
+//! `ChannelSpec` by `session::procedure::channel::Create`.
 
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::channel;

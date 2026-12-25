@@ -4,7 +4,8 @@
 //! The running session is the `SessionLoop`. The `SessionRegister` knows those that run here, each
 //! leased against the other processes (`SessionLeases`). The `SessionManager` keeps the lifecycles
 //! of sessions and their channels, and the one controller of each, which writes its document. The
-//! procedures of a session and of what lies in it are in `procedure`.
+//! procedures of a session and of what lies in it are in `procedure`, those across it and other
+//! services in `caelumora_procedures`.
 
 pub mod actor;
 pub mod attachment;

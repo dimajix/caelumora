@@ -1,6 +1,6 @@
 # 731 — The procedures across services into a crate of their own
 
-**Status:** open
+**Status:** done
 **Type:** refactoring
 **Priority:** medium
 **Area:** Code structure
@@ -56,3 +56,19 @@ and what they use of the other services is declared, not reached through the ker
   [696](696-the-subjects-into-crates-of-their-own.md), after the workspaces'
   ([726](726-the-workspaces-into-a-service-of-their-own.md)), as the maintainer decided: the type is
   `Procedures`, and the steps of the sessions are `pub` as `thread::open` is.
+- **2026-12-25** — Done in two steps, with two refactorings between them:
+  - the steps of the sessions the procedures take are `pub` (`establish`, `record_creation`,
+    `lock_if_there`, `refused`, `found` with `SessionAt`, `participant::take_in` by the channel's
+    id with `Entry`); `ChannelAt` stays the kernel's, as `take_in` finds the channel itself. The
+    kernel's tests that moved a session or attached a workspace only to set a case up do it by the
+    session's controller (`lay_in`, `hold_workspace`);
+  - between them: the loop of a session requires that every channel of it runs
+    (`require_channels_running`), and a kernel of a test provides itself and takes a plugin of the
+    platform beside its stores;
+  - the four procedures lie in `caelumora-procedures`, carried out by `Procedures`, which the
+    service `procedures` (`ProceduresPlugin`) makes of the kernel, the agents, the workspaces, the
+    projects, the policies, the stores and the process's executor and provides to the frontends;
+    the REST server and the terminal carry them out by it. A test reaches it as a program does, by
+    the wiring: the plugin `TestProcedures` of its kernel hands out what its service made, as the
+    test kernel captures the kernel; the world of the kernel is never opened. The two tests of a
+    lock's proof alone, which test the kernel's steps, stay in the kernel.

@@ -40,6 +40,7 @@ flowchart TD
             kernel["caelumora-kernel"]
             locks["caelumora-locks"]
             model["caelumora-model"]
+            procedures["caelumora-procedures"]
             projects["caelumora-projects"]
             secrets["caelumora-secrets"]
             security["caelumora-security"]
@@ -112,27 +113,27 @@ flowchart TD
 
     the_microkernel --> factory
     platform --> domain
-    kernel & rest_server & subagents --> agents
-    artifacts & artifacts_domain & content & kernel & memory & memory_domain & model & notes & notes_domain & rest_server & skills & workspaces --> api
+    kernel & procedures & rest_server & subagents --> agents
+    artifacts & artifacts_domain & content & kernel & memory & memory_domain & model & notes & notes_domain & procedures & rest_server & skills & workspaces --> api
     artifacts & artifacts_agent & artifacts_rest --> artifacts_domain
     kernel --> components
     artifacts & kernel & store_home --> content
-    agents & artifacts & components & groups & kernel & locks & memory & notes & projects & skills & subagents & templates & users & workspaces --> entity
+    agents & artifacts & components & groups & kernel & locks & memory & notes & procedures & projects & skills & subagents & templates & users & workspaces --> entity
     agents & artifacts & groups & kernel & memory & notes & projects & rest_server & skills & users & workspaces --> events
     agents & artifacts & kernel & projects & rest_server & skills & workspaces --> groups
-    artifacts & artifacts_rest & memory & model & notes & rest_server & skills --> kernel
-    kernel & projects & store_home & subagents --> locks
+    artifacts & artifacts_rest & memory & model & notes & procedures & rest_server & skills --> kernel
+    kernel & procedures & projects & store_home & subagents --> locks
     memory & memory_agent --> memory_domain
-    agents & artifacts & components & content & events & groups & kernel & memory & model & notes & projects & secrets & security & skills & store & templates & users & workspaces --> microkernel
+    agents & artifacts & components & content & events & groups & kernel & memory & model & notes & procedures & projects & secrets & security & skills & store & templates & users & workspaces --> microkernel
     notes & notes_agent & notes_rest --> notes_domain
-    kernel & rest_server --> projects
+    kernel & procedures & rest_server --> projects
     components & content & kernel & model & model_systemone & open_terminal & rest_server & store & store_postgres & users & workspaces --> secrets
-    agents & artifacts & components & content & events & groups & kernel & memory & model & model_systemone & notes & open_terminal & projects & rest_server & secrets & skills & store & store_json & store_postgres & templates & users & workspaces --> security
+    agents & artifacts & components & content & events & groups & kernel & memory & model & model_systemone & notes & open_terminal & procedures & projects & rest_server & secrets & skills & store & store_json & store_postgres & templates & users & workspaces --> security
     skills & skills_agent & skills_rest --> skills_domain
-    agents & artifacts & components & groups & kernel & memory & notes & projects & rest_server & skills & store_home & store_json & store_postgres & templates & users & workspaces --> store
+    agents & artifacts & components & groups & kernel & memory & notes & procedures & projects & rest_server & skills & store_home & store_json & store_postgres & templates & users & workspaces --> store
     kernel -. "test-support" .-> templates
     agents & groups & kernel & projects & rest_server --> users
-    kernel & open_terminal & rest_server --> workspaces
+    kernel & open_terminal & procedures & rest_server --> workspaces
     backends --> api
     backends --> factory
     backends --> microkernel
@@ -144,6 +145,7 @@ flowchart TD
     components --> security
     artifacts_rest --> artifacts
     notes_rest --> notes
+    rest_server --> procedures
     routes --> rest_api
     artifacts_rest & notes_rest & skills_rest --> rest_server
     skills_rest --> skills
@@ -158,6 +160,7 @@ flowchart TD
     agent_side --> domain
     agent_body & agent_external & agent_internal -. "test-support" .-> kernel
     agent_side --> microkernel
+    agent_internal -. "test-support" .-> procedures
     agent_internal -. "test-support" .-> workspaces
     outside --> domain
     api & artifacts_domain & logging & memory_domain & notes_domain & skills_domain --> domain
@@ -207,7 +210,7 @@ The graph is not only what has grown, but holds rules of the design:
     name. `scripts/check-crate-links.sh` checks it, from the pre-commit hook. The agents' crates
     (`caelumora-agent-body`, `-internal`, `-external`) link the kernel only with `test-support`, the
     feature their tests and those of the other crates of the agent side build the kernel's world
-    with, and `caelumora-agent-internal` the workspaces too.
+    with, and `caelumora-agent-internal` the workspaces and the procedures too.
 *   No crate of the platform links one of the agent side, not even that of its own subject: the two
     sides meet in the subject's domain and in the program. `scripts/check-crate-links.sh` checks it.
 *   `caelumora-microkernel` links `caelumora-factory` alone, and the factory and `caelumora-commons`
@@ -239,33 +242,36 @@ The graph is not only what has grown, but holds rules of the design:
     `BackendFactories` it provides, and the crate of the service it serves, as
     `caelumora-open-terminal` links `caelumora-workspaces`. A crate of a service that the
     `KernelPlugin` registers, as `caelumora-locks`, links what the service uses and neither: it lies
-    beneath the kernel.
+    beneath the kernel. The procedures across services (`caelumora-procedures`) lie above it: they
+    take the kernel's steps of the sessions, and their crate links the kernel beside the services
+    they act by.
 *   Nothing but the programs depends on a plugin of the platform, but for a crate whose code names
     the interface of a service of the microkernel, which links the plugin of that service until it
     is handed the interface by the wiring (`caelumora-security`, linked by every crate that asks the
     policies; `caelumora-events`, linked by the kernel, the users, the groups, the agents, the
     projects, the workspaces, the skills, the artifacts, the notes, the memory and the REST server;
-    `caelumora-store`, linked by the kernel, `caelumora-entity`, the users, the groups, the agents,
-    the projects, the templates, the components, the workspaces, the REST server and the backends of
-    the stores; `caelumora-secrets`, linked by the kernel, the stores, the users, the content, the
-    components, the workspaces, the models, the REST server and the backends that read a secret;
-    `caelumora-users`, linked by the kernel, the groups, the agents, the projects and the REST
-    server; `caelumora-groups`, linked by the kernel, the agents, the projects, the workspaces, the
-    artifacts, the skills and the REST server; `caelumora-agents`, linked by the kernel, the REST
-    server and the sub-agents; `caelumora-projects`, linked by the kernel and the REST server;
-    `caelumora-components`, linked by the kernel; `caelumora-workspaces`, linked by the kernel, the
-    REST server and the backends of workspaces; `caelumora-content`, linked by the kernel, the
-    artifacts and the backends of content), a plugin that brings a backend of another plugin's
-    service, as `caelumora-model-ollama`, `caelumora-model-comfyui` and `caelumora-model-systemone`
-    bring ones of the models of `caelumora-model` (issues 520, 525, 551), or asks that service, as
-    `caelumora-decision` asks it for a decision model's client, or builds a backend on the one of
-    another plugin -, the kernel with `test-support`, whose world (`testing`) is wired with
-    `TemplatesPlugin`, the service of a subject cut by its boundaries, linked by its routes
-    (`caelumora-skills` by `caelumora-skills-rest`, `caelumora-artifacts` by
+    `caelumora-store`, linked by the kernel, the procedures, `caelumora-entity`, the users, the
+    groups, the agents, the projects, the templates, the components, the workspaces, the REST server
+    and the backends of the stores; `caelumora-secrets`, linked by the kernel, the stores, the
+    users, the content, the components, the workspaces, the models, the REST server and the backends
+    that read a secret; `caelumora-users`, linked by the kernel, the groups, the agents, the
+    projects and the REST server; `caelumora-groups`, linked by the kernel, the agents, the
+    projects, the workspaces, the artifacts, the skills and the REST server; `caelumora-agents`,
+    linked by the kernel, the procedures, the REST server and the sub-agents; `caelumora-projects`,
+    linked by the kernel, the procedures and the REST server; `caelumora-procedures`, linked by the
+    REST server; `caelumora-components`, linked by the kernel; `caelumora-workspaces`, linked by the
+    kernel, the procedures, the REST server and the backends of workspaces; `caelumora-content`,
+    linked by the kernel, the artifacts and the backends of content), a plugin that brings a backend
+    of another plugin's service, as `caelumora-model-ollama`, `caelumora-model-comfyui` and
+    `caelumora-model-systemone` bring ones of the models of `caelumora-model` (issues 520, 525,
+    551), or asks that service, as `caelumora-decision` asks it for a decision model's client, or
+    builds a backend on the one of another plugin -, the kernel with `test-support`, whose world
+    (`testing`) is wired with `TemplatesPlugin`, the procedures with `test-support`, whose world
+    carries them out for the tests of other crates, the service of a subject cut by its boundaries,
+    linked by its routes (`caelumora-skills` by `caelumora-skills-rest`, `caelumora-artifacts` by
     `caelumora-artifacts-rest`, `caelumora-notes` by `caelumora-notes-rest`), and only the routes of
     a subject (`caelumora-skills-rest`, `caelumora-artifacts-rest`, `caelumora-notes-rest`) on
     `caelumora-rest-server`.
-
 ## How a crate is named
 
 A crate is named after its subject - `caelumora-skills`, `caelumora-compaction`,

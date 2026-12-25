@@ -13,6 +13,7 @@ path = "src/main.rs"
 caelumora-domain.workspace = true
 caelumora-api.workspace = true
 caelumora-kernel.workspace = true
+caelumora-procedures.workspace = true
 caelumora-workspaces.workspace = true
 caelumora-microkernel.workspace = true
 caelumora-events.workspace = true
@@ -81,6 +82,7 @@ tracing.workspace = true
 [dev-dependencies]
 caelumora-domain = { workspace = true, features = ["test-support"] }
 caelumora-kernel = { workspace = true, features = ["test-support"] }
+caelumora-procedures = { workspace = true, features = ["test-support"] }
 caelumora-store = { workspace = true, features = ["test-support"] }
 tempfile.workspace = true
 

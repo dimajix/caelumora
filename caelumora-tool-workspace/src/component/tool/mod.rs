@@ -195,6 +195,7 @@ mod tests {
     use caelumora_domain::security::Grant;
     use caelumora_kernel::testing::World;
     use caelumora_kernel::workspace::testing::session_with_workspace;
+    use caelumora_procedures::testing::world_with;
     use caelumora_security::SecurityContext;
     use caelumora_workspaces::WorkspaceSpec;
     use serde_json::{json, Value};
@@ -205,12 +206,8 @@ mod tests {
     /// to read -, and is never asked whether the agent may change them.
     #[tokio::test]
     async fn a_read_of_a_file_asks_what_reading_asks_and_never_a_change() {
-        let world = World::with(
-            Vec::new(),
-            vec![Arc::new(InternalAgents), Arc::new(WorkspaceToolPlugin)],
-            |_| Ok(()),
-        )
-        .await;
+        let agent_side = vec![Arc::new(InternalAgents) as _, Arc::new(WorkspaceToolPlugin) as _];
+        let (world, procedures) = world_with(Vec::new(), agent_side, |_| Ok(())).await;
         let personality = world.personality("plain", None, &[]).await;
         let helper = world.agent("helper", world.alice, &personality).await;
         let alice = World::as_user(world.alice);
@@ -224,8 +221,7 @@ mod tests {
             .await
             .unwrap();
         let session = world.shared_session(&[helper], &[]).await;
-        world
-            .kernel
+        procedures
             .attach_workspace(&alice, session.id(), docs.id, Some(Grant::Write))
             .await
             .unwrap();

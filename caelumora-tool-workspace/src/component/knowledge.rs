@@ -145,7 +145,7 @@ mod tests {
     /// Where the agent's channel may use no workspace, nothing is given again: all of it is lost.
     #[tokio::test]
     async fn nothing_is_given_again_where_no_workspace_may_be_used() {
-        let world = testing::world().await;
+        let (world, _) = testing::world().await;
         let personality = world.personality("plain", None, &[]).await;
         let helper = world.agent("helper", world.alice, &personality).await;
         let session = world.shared_session(&[helper], &[]).await;

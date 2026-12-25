@@ -11,13 +11,13 @@ how the channel's state is stored in [STORAGE.md](STORAGE.md), and how clients f
 
 A **session** is the container of one interaction. Its `SessionLoop` runs its channels.
 
-A session is made from a **session template**, which names every participant (users, and agents
-with their personality and scope) and the channels, which name the participants and their internal
+A session is made from a **session template**, which names every participant (users, and agents with
+their personality and scope) and the channels, which name the participants and their internal
 actors. The domain builds the session and its channels from the users it is given, without a store
-(`SessionTemplate::build`). The kernel then finds the owner and the personalities, stores and starts
-the session, finds or makes each agent in exactly the scope the template asks for, and takes it in
-as anyone is taken into a running session. If that fails, the session is taken back
-(`procedure::template::Create`). REST and the terminal make sessions this way.
+(`SessionTemplate::build`). The procedure then finds the owner and the personalities, stores and
+starts the session, finds or makes each agent in exactly the scope the template asks for, and takes
+it in as anyone is taken into a running session. If that fails, the session is taken back
+(`caelumora_procedures::template::Create`). REST and the terminal make sessions this way.
 
 Every channel is a document of its own; the session lists its channels by id, in order. Creating a
 session stores its channels with it, deleting it keeps them - hidden with it, since a channel is

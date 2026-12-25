@@ -7,13 +7,9 @@
 //! the `AgentManager`, a workspace by the `WorkspaceManager` (`find_or_create`). The agents are
 //! found or made once the session is, and taken into it as anyone is taken into a running session.
 
-use crate::kernel::Kernel;
-use crate::procedure::project::move_to;
-use crate::procedure::workspace::require_attachable;
-use crate::session::procedure::participant::{take_in, Entry};
-use crate::session::procedure::SessionAt;
-use crate::session::procedure::{establish, record_creation};
-use crate::session::{SessionError, SessionLoop, SessionSpec};
+use crate::project::move_to;
+use crate::workspace::require_attachable;
+use crate::Procedures;
 use anyhow::{Error, Result};
 use async_trait::async_trait;
 use caelumora_agents::AgentSpec;
@@ -33,6 +29,10 @@ use caelumora_domain::value::name::Name;
 use caelumora_domain::value::time_zone::TimeZone;
 use caelumora_domain::workspace::{WorkspaceChoice, WorkspaceId};
 use caelumora_entity::compensation::CompensationLog;
+use caelumora_kernel::session::procedure::participant::{take_in, Entry};
+use caelumora_kernel::session::procedure::SessionAt;
+use caelumora_kernel::session::procedure::{establish, record_creation};
+use caelumora_kernel::session::{SessionError, SessionLoop, SessionSpec};
 use caelumora_locks::{Conflict, Locks, Procedure};
 use caelumora_security::{ActionType, Enforcement, SecurityContext};
 use caelumora_store::EntityStores;
@@ -67,9 +67,9 @@ impl Procedure for Create {
     type Plan = ();
     type Output = Arc<SessionLoop>;
     type Error = SessionError;
-    type Context = Kernel;
+    type Context = Procedures;
 
-    async fn enumerate(&self, _: &Kernel, locks: &mut Locks<'_>) -> Result<(), Conflict> {
+    async fn enumerate(&self, _: &Procedures, locks: &mut Locks<'_>) -> Result<(), Conflict> {
         locks.exclusive(Key::Session(self.id))?;
         // The project it is put into, which must not go meanwhile.
         if let Some(project) = self.spec.project {
@@ -83,13 +83,13 @@ impl Procedure for Create {
     async fn carry_out(
         self,
         (): (),
-        kernel: &Kernel,
+        procedures: &Procedures,
         locks: &Locks<'_>,
         log: &mut CompensationLog,
     ) -> Result<Arc<SessionLoop>, SessionError> {
         let Self { context, id, template_id, spec } = self;
-        record_creation(log, &kernel.session_register().kernel()?, id);
-        make_from_template(log, kernel, &context, locks, id, template_id, spec).await
+        record_creation(log, procedures.kernel(), id);
+        make_from_template(log, procedures, &context, locks, id, template_id, spec).await
     }
 }
 
@@ -127,14 +127,14 @@ impl Procedure for Create {
 /// - as `establish` and `complete`.
 async fn make_from_template(
     log: &mut CompensationLog,
-    kernel: &Kernel,
+    procedures: &Procedures,
     context: &SecurityContext,
     locks: &Locks<'_>,
     id: SessionId,
     template_id: SessionTemplateId,
     spec: SessionSpec,
 ) -> Result<Arc<SessionLoop>, SessionError> {
-    let stores = kernel.entity_stores();
+    let stores = procedures.entity_stores();
     let owner = stores.sessions.owner_of_new(context)?;
     // Before anything is found or made for it.
     let name = Name::optional(spec.name.as_deref()).map_err(Error::from)?;
@@ -149,11 +149,15 @@ async fn make_from_template(
         })?;
     let attributes = Session::attributes_of(id, owner, &template.access);
     let creating = ActionType::create(Session::KIND, &attributes);
-    kernel.access_policy().require(context, creating, StoreError::PermissionDenied).await?;
-    let workspaces = kernel.workspace_manager();
+    procedures
+        .policies()
+        .access_policy()
+        .require(context, creating, StoreError::PermissionDenied)
+        .await?;
+    let workspaces = procedures.workspace_manager();
     let existing = match &spec.workspace {
         Some(WorkspaceChoice::Existing { id: chosen, .. }) => {
-            require_attachable(kernel, context, *chosen, id).await?;
+            require_attachable(procedures, context, *chosen, id).await?;
             Some(*chosen)
         }
         _ => None,
@@ -163,7 +167,7 @@ async fn make_from_template(
     let built = template.build(id, owner, name, language, time_zone, users.clone());
     let (mut session, channels) = built.map_err(Error::from)?;
     session.workspace = existing;
-    let session_loop = establish(kernel, context, session, channels).await?;
+    let session_loop = establish(procedures.kernel(), context, session, channels).await?;
     session_loop.require_channels_running()?;
     let wanted = wanted_workspace(&template, &spec, &session_loop);
     let resolved = match &wanted {
@@ -185,7 +189,8 @@ async fn make_from_template(
         log.keep("attaching the session's workspace", attaching);
     }
     let participants = (users, agents);
-    complete(log, kernel, context, locks, &template, &session_loop, &spec, participants).await?;
+    complete(log, procedures, context, locks, &template, &session_loop, &spec, participants)
+        .await?;
     Ok(session_loop)
 }
 
@@ -229,7 +234,7 @@ fn wanted_workspace(
 )]
 async fn complete(
     log: &mut CompensationLog,
-    kernel: &Kernel,
+    procedures: &Procedures,
     context: &SecurityContext,
     locks: &Locks<'_>,
     template: &SessionTemplate,
@@ -237,14 +242,14 @@ async fn complete(
     spec: &SessionSpec,
     participants: TemplateParticipants,
 ) -> Result<(), SessionError> {
-    take_in_participants(log, kernel, context, locks, template, session, participants).await?;
+    take_in_participants(log, procedures, context, locks, template, session, participants).await?;
     if let Some(WorkspaceChoice::Existing { id, share: Some(grant) }) = &spec.workspace {
-        let controller = kernel.workspace_manager().controller(context, *id).await?;
+        let controller = procedures.workspace_manager().controller(context, *id).await?;
         let group = Subject::Group(GroupId::of_session(session.id()));
         controller.share(context, group, *grant).await.map_err(Error::from)?;
     }
     if let Some(project) = spec.project {
-        move_to(log, kernel, session.controller(), context, locks, Some(project)).await?;
+        move_to(log, procedures, session.controller(), context, locks, Some(project)).await?;
     }
     Ok(())
 }
@@ -308,7 +313,7 @@ async fn resolve_participants(
 /// the session; as `participant::take_in`; who took part before stays.
 async fn take_in_participants(
     log: &mut CompensationLog,
-    kernel: &Kernel,
+    procedures: &Procedures,
     context: &SecurityContext,
     locks: &Locks<'_>,
     template: &SessionTemplate,
@@ -321,20 +326,35 @@ async fn take_in_participants(
     let mut founders: Vec<(String, ActorId)> =
         users.into_iter().map(|(name, user)| (name, user.actor_id())).collect();
     for (name, spec) in agents {
-        let (agent, _) = kernel.agent_manager().find_or_create(context, &spec).await?;
+        let (agent, _) = procedures.agent_manager().find_or_create(context, &spec).await?;
         let participant = ActorId::Agent(agent.id);
         let document = session.session();
         let changing = ActionType::update(Session::KIND, &document.security_attributes);
-        kernel.access_policy().require(context, changing, StoreError::PermissionDenied).await?;
+        procedures
+            .policies()
+            .access_policy()
+            .require(context, changing, StoreError::PermissionDenied)
+            .await?;
         let added = Entry::Added;
-        take_in(log, kernel, &in_session, context, locks, participant, added, None).await?;
+        take_in(log, procedures.kernel(), &in_session, context, locks, participant, added, None)
+            .await?;
         founders.push((name, participant));
     }
     for (name, participant) in founders {
         for channel in template.channels_of(&name, &channels) {
             let into = Some((channel, HistoryAccess::None, ThreadId::line(channel)));
             let founding = Entry::Founding;
-            take_in(log, kernel, &in_session, context, locks, participant, founding, into).await?;
+            take_in(
+                log,
+                procedures.kernel(),
+                &in_session,
+                context,
+                locks,
+                participant,
+                founding,
+                into,
+            )
+            .await?;
         }
     }
     Ok(())
@@ -370,9 +390,7 @@ async fn resolve_workspace(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::component::BUNDLE_REF_KIND;
-    use crate::scoped::scope_holders;
-    use crate::session::testing::*;
+    use crate::testing::built;
     use caelumora_agents::AgentError;
     use caelumora_agents::AgentManager;
     use caelumora_domain::agent::testing::make_personality;
@@ -402,6 +420,10 @@ mod tests {
     use caelumora_domain::value::ValueError;
     use caelumora_domain::workspace::Workspace;
     use caelumora_events::bus::EventBus;
+    use caelumora_kernel::component::BUNDLE_REF_KIND;
+    use caelumora_kernel::kernel::Kernel;
+    use caelumora_kernel::session::testing::*;
+    use caelumora_kernel::testing::{scope_holders, TestKernel};
     use caelumora_security::{AccessPolicy, ActionType, Policies, Verb};
     use caelumora_store::testing::record_users;
     use caelumora_store::EntityStore;
@@ -916,14 +938,14 @@ mod tests {
     #[tokio::test]
     #[expect(clippy::too_many_lines, reason = "to be split, longer since rustfmt")]
     async fn a_session_is_created_from_a_template_for_its_owner() {
-        let kernel = test_kernel();
+        let (kernel, procedures) = built(TestKernel::default());
         let (owner, template) = pairing(&kernel).await;
         let hers = SecurityContext::new(ActorId::User(owner));
         let mut profile = UserProfile::new(owner, None);
         profile.preferred_language = Some(Language::new("de").unwrap());
         kernel.entity_stores().user_profiles.create(&hers, &mut profile).await.unwrap();
 
-        let session = kernel
+        let session = procedures
             .create_session_from_template(&hers, template.id, SessionSpec::default())
             .await
             .expect("created and started");
@@ -945,12 +967,15 @@ mod tests {
             "an approver deciding as the template says"
         );
         assert!(
-            stored.internal_actors.iter().all(|internal| main.actor(internal.actor_id()).is_some()),
+            stored
+                .internal_actors
+                .iter()
+                .all(|internal| main.actor_of(internal.actor_id()).is_some()),
             "and its actor runs"
         );
         kernel.stop_session(&SecurityContext::system(), session.id()).await.unwrap();
 
-        let missing = kernel
+        let missing = procedures
             .create_session_from_template(&hers, SessionTemplateId::new(), SessionSpec::default())
             .await
             .expect_err("no such template");
@@ -961,7 +986,7 @@ mod tests {
             ),
             "{missing}"
         );
-        let not_a_user = kernel
+        let not_a_user = procedures
             .create_session_from_template(
                 &SecurityContext::system(),
                 template.id,
@@ -977,7 +1002,7 @@ mod tests {
             "{not_a_user}"
         );
 
-        let asked = kernel
+        let asked = procedures
             .create_session_from_template(
                 &hers,
                 template.id,
@@ -1000,7 +1025,7 @@ mod tests {
             Some(Language::new("fr").unwrap()),
             "stored, not only in memory"
         );
-        let no_tag = kernel
+        let no_tag = procedures
             .create_session_from_template(
                 &hers,
                 template.id,
@@ -1013,7 +1038,7 @@ mod tests {
             .await
             .expect_err("no language tag");
         assert!(no_tag.downcast_ref::<ValueError>().is_some(), "{no_tag}");
-        let zoned = kernel
+        let zoned = procedures
             .create_session_from_template(
                 &hers,
                 template.id,
@@ -1030,7 +1055,7 @@ mod tests {
             Some(TimeZone::new("Europe/Berlin").unwrap()),
             "issue 424"
         );
-        let no_zone = kernel
+        let no_zone = procedures
             .create_session_from_template(
                 &hers,
                 template.id,
@@ -1066,7 +1091,7 @@ mod tests {
             .create(&SecurityContext::system(), &mut broken)
             .await
             .unwrap();
-        let refused = kernel
+        let refused = procedures
             .create_session_from_template(&hers, broken.id, SessionSpec::default())
             .await
             .expect_err("a bundle she cannot read");
@@ -1087,7 +1112,8 @@ mod tests {
     /// cannot be shared with its participants as asked, as one that cannot be completed is not.
     #[tokio::test]
     async fn a_session_whose_workspace_cannot_be_shared_is_not_made() {
-        let (kernel, passing) = failing_kernel(Workspace::KIND);
+        let (store, passing) = failing_store(Workspace::KIND);
+        let (kernel, procedures) = built(TestKernel { store, ..Default::default() });
         let stores = kernel.entity_stores().clone();
         let (owner, template) = pairing(&kernel).await;
         let hers = SecurityContext::new(ActorId::User(owner));
@@ -1101,7 +1127,7 @@ mod tests {
         stores.workspaces.create(&system, &mut docs).await.unwrap();
 
         passing.store(0, Ordering::SeqCst);
-        kernel
+        procedures
             .create_session_from_template(
                 &hers,
                 template.id,
@@ -1129,7 +1155,8 @@ mod tests {
         let dev = BackendConfig::new("local", json!({ "root": files.path() }));
         let workspaces = WorkspacesConfig { storage: [("dev".to_string(), dev)].into() };
         let config = AppConfig { workspaces, ..Default::default() };
-        let (kernel, passing) = failing_kernel_configured(Session::KIND, config);
+        let (store, passing) = failing_store(Session::KIND);
+        let (kernel, procedures) = built(TestKernel { store, config, ..Default::default() });
         let stores = kernel.entity_stores().clone();
         let (owner, template) = pairing(&kernel).await;
         let mut template = SessionTemplate {
@@ -1150,7 +1177,7 @@ mod tests {
 
         // The session is stored, then fails to be changed as the workspace is attached to it.
         passing.store(0, Ordering::SeqCst);
-        kernel
+        procedures
             .create_session_from_template(&hers, template.id, SessionSpec::default())
             .await
             .expect_err("the session cannot be changed");
@@ -1169,7 +1196,8 @@ mod tests {
         let dev = BackendConfig::new("local", json!({ "root": files.path() }));
         let workspaces = WorkspacesConfig { storage: [("dev".to_string(), dev)].into() };
         let config = AppConfig { workspaces, ..Default::default() };
-        let (kernel, _) = failing_kernel_configured(Session::KIND, config);
+        let (store, _) = failing_store(Session::KIND);
+        let (kernel, procedures) = built(TestKernel { store, config, ..Default::default() });
         let stores = kernel.entity_stores().clone();
         let (owner, template) = pairing(&kernel).await;
         let mut template = SessionTemplate {
@@ -1191,7 +1219,7 @@ mod tests {
 
         // Put into a project that is not there, after its workspace was attached.
         let spec = SessionSpec { project: Some(ProjectId::new()), ..SessionSpec::default() };
-        kernel
+        procedures
             .create_session_from_template(&hers, template.id, spec)
             .await
             .expect_err("no such project");
@@ -1217,11 +1245,12 @@ mod tests {
     /// of what held it against the other processes.
     #[tokio::test]
     async fn a_session_not_created_leaves_nothing_of_its_hold_behind() {
-        let (kernel, locks) = shared_kernel();
+        let (kernel, locks) = shared_test_kernel();
+        let (_, procedures) = built(kernel);
         let ctx = SecurityContext::default();
         let template = SessionTemplateId::new();
         let creating = Create::from_template(&ctx, template, SessionSpec::default());
-        kernel.procedures().run(creating).await.expect_err("no such template");
+        procedures.run(creating).await.expect_err("no such template");
         let forgotten = locks.forgotten.lock().unwrap();
         assert_eq!(forgotten.len(), 1, "what held it removed: {forgotten:?}");
     }

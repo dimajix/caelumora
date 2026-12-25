@@ -3,7 +3,6 @@ pub(crate) mod dependent;
 pub mod error;
 pub mod kernel;
 pub mod lock;
-pub mod procedure;
 pub mod project;
 mod scoped;
 pub mod seed;

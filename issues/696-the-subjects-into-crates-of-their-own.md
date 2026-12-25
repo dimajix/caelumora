@@ -164,3 +164,7 @@ microkernel checks hold for the kernel's own subjects.
 - 2026-12-25 — What lies past this issue's cut, the wire of the routes in crates of their own, the
   routes of the other services in their `rest` crates and the domain cut by its subjects, is epic
   [730](730-epic-the-services-cut-by-subject.md), which begins once epic 692 is done.
+- **2026-12-25** — The procedures across services lie in `caelumora-procedures` (issue
+  [731](731-the-procedures-across-services-into-a-crate-of-their-own.md)), carried out by
+  `Procedures`, which the service `procedures` provides to the frontends; the kernel offers them the
+  steps of the sessions.

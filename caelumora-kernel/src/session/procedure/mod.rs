@@ -12,10 +12,10 @@
 //! sessions and their channels, each change announced as it is stored, by the cascade of a holder
 //! (`holder`), by the session's loop and controller, and by the services of the kernel.
 //!
-//! The procedures over a session and other subjects lie in `crate::procedure`. They are
-//! built of the steps offered here: a session made (`establish`, `record_creation`), locked
-//! (`lock_if_there`), found, refused to who may not read it (`refused`), and someone taken into it
-//! (`participant::take_in`).
+//! The procedures across a session and other services lie above the kernel, in
+//! `caelumora_procedures`. They are built of the steps offered here: a session made (`establish`,
+//! `record_creation`), locked (`lock_if_there`), found, refused to who may not read it (`refused`),
+//! and someone taken into it (`participant::take_in`).
 
 #[macro_use]
 pub(crate) mod in_session;
@@ -247,14 +247,15 @@ type Change = Box<
 >;
 
 /// Changes an attribute of session `id` on behalf of `context`, running or not, by its controller
-/// (`SessionController::set_*`, each asking `UpdateSession` as it stores): held for it against
-/// the other processes, so that the session's one writer stays the process that holds it - one that
-/// another process holds refuses it (`SessionError::RunsElsewhere`) -, and one that does not run
-/// is not started. Where it runs, its loop reads what it holds of it live. A procedure within the
+/// (`SessionController::set_*`, each asking `UpdateSession` as it stores): held for it against the
+/// other processes, so that the session's one writer stays the process that holds it - one that
+/// another process holds refuses it (`SessionError::RunsElsewhere`) -, and one that does not run is
+/// not started. Where it runs, its loop reads what it holds of it live. A procedure within the
 /// session (`InSession`), which holds a session that runs shared: an attribute conflicts with no
 /// structural change, only with another write of it, which its revision keeps apart. Unlike it,
-/// `procedure::project::Move` and `procedure::workspace::AttachWorkspace`, which share a project or
-/// a workspace with the group of the session's participants, hold it exclusively.
+/// `caelumora_procedures::project::Move` and `caelumora_procedures::workspace::AttachWorkspace`,
+/// which share a project or a workspace with the group of the session's participants, hold it
+/// exclusively.
 pub struct Update {
     context: SecurityContext,
     id: SessionId,

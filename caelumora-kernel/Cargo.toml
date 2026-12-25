@@ -71,6 +71,8 @@ tokio = { workspace = true, features = ["full", "test-util"] }
 axum.workspace = true
 tempfile.workspace = true
 caelumora-kernel = { workspace = true, features = ["test-support"] }
+# The security suite carries the procedures across services out, of the crate above the kernel.
+caelumora-procedures = { workspace = true, features = ["test-support"] }
 
 [lints]
 workspace = true

@@ -55,7 +55,6 @@ use caelumora_domain::workspace::{ProcessState, ProcessStatus, Workspace, Worksp
 use caelumora_events::bus::{EventSubscription, SubscriptionTopic};
 use caelumora_groups::{GroupError, GroupSpec};
 use caelumora_kernel::component::BUNDLE_REF_KIND;
-use caelumora_kernel::procedure::workspace::{AttachWorkspace, DetachWorkspace};
 use caelumora_kernel::session::actor::user::UserActor;
 use caelumora_kernel::session::channel::testing::{as_command_error, given_from};
 use caelumora_kernel::session::channel::{ChannelError, ChannelLoop, ThreadSpec};
@@ -73,6 +72,8 @@ use caelumora_kernel::testing::{
     Script, ScriptedAgents, World, STAFF,
 };
 use caelumora_kernel::workspace::testing::{files_in, reader_in, shell_in};
+use caelumora_procedures::testing::{configured, world};
+use caelumora_procedures::workspace::{AttachWorkspace, DetachWorkspace};
 use caelumora_projects::{ProjectError, ProjectSpec};
 use caelumora_security::SecurityContext;
 use caelumora_store::testing::record_users;
@@ -89,12 +90,11 @@ use tokio::time;
 /// P1: a personality the user may not read makes no agent and no session.
 #[tokio::test]
 async fn a_session_cannot_be_made_with_a_personality_the_user_may_not_read() {
-    let world = World::new().await;
+    let (world, procedures) = world().await;
     let bobs = world.personality("bobs-own", Some(world.bob), &[]).await;
     let template = world.template(Some(world.alice), &[], "helper", &bobs).await;
 
-    let refused = world
-        .kernel
+    let refused = procedures
         .create_session_from_template(
             &World::as_user(world.alice),
             template,
@@ -3250,7 +3250,7 @@ async fn a_project_another_may_not_read_keeps_its_name_from_being_found_or_made(
 /// called alike.
 #[tokio::test]
 async fn a_project_is_seen_by_who_reads_it() {
-    let world = World::new().await;
+    let (world, procedures) = world().await;
     let session = world.shared_session(&[], &[]).await;
     let alice = World::as_user(world.alice);
     let bob = World::as_user(world.bob);
@@ -3301,7 +3301,7 @@ async fn a_project_is_seen_by_who_reads_it() {
 
     let hers = world.session_of(&[], &[], &[]).await;
     for lying_there in [&session, &hers] {
-        world.kernel.move_session(&alice, lying_there.id(), Some(project.id)).await.unwrap();
+        procedures.move_session(&alice, lying_there.id(), Some(project.id)).await.unwrap();
     }
     let in_it = |ctx: SecurityContext| {
         let views = views(&ctx);
@@ -3325,7 +3325,7 @@ async fn a_project_is_seen_by_who_reads_it() {
     assert_eq!(in_it(alice.clone()).await, both, "its owner reads both sessions in it");
     assert_eq!(in_it(bob.clone()).await, [session.id()], "a member those he reads alone");
     for lying_there in [&session, &hers] {
-        world.kernel.move_session(&alice, lying_there.id(), None).await.unwrap();
+        procedures.move_session(&alice, lying_there.id(), None).await.unwrap();
     }
 
     let shown = views(&bob)
@@ -3362,7 +3362,7 @@ async fn a_project_is_seen_by_who_reads_it() {
 /// session in.
 #[tokio::test]
 async fn a_session_is_put_into_a_project_by_who_may_change_it_and_read_the_project() {
-    let world = World::new().await;
+    let (world, procedures) = world().await;
     let session = world.shared_session(&[], &[]).await;
     let (alice, bob) = (World::as_user(world.alice), World::as_user(world.bob));
     let own = session.session().project;
@@ -3383,21 +3383,18 @@ async fn a_session_is_put_into_a_project_by_who_may_change_it_and_read_the_proje
         .unwrap();
     let projects = &world.kernel.entity_stores().projects;
 
-    let refused = world
-        .kernel
+    let refused = procedures
         .move_session(&bob, session.id(), Some(project.id))
         .await
         .expect_err("bob may not change the session");
     assert!(denied(&refused), "{refused}");
-    let refused = world
-        .kernel
+    let refused = procedures
         .move_session(&alice, session.id(), Some(carols.id))
         .await
         .expect_err("alice does not read carol's");
     assert!(not_found(&refused), "{refused}");
     let other = world.shared_session(&[], &[]).await;
-    let refused = world
-        .kernel
+    let refused = procedures
         .move_session(&alice, session.id(), Some(other.session().project))
         .await
         .expect_err("another session's own");
@@ -3407,7 +3404,7 @@ async fn a_session_is_put_into_a_project_by_who_may_change_it_and_read_the_proje
     );
 
     let (put, asked) =
-        world.asked(world.kernel.move_session(&alice, session.id(), Some(project.id))).await;
+        world.asked(procedures.move_session(&alice, session.id(), Some(project.id))).await;
     put.expect("hers to put it there");
     assert_eq!(
         asked.permissions(),
@@ -3421,7 +3418,7 @@ async fn a_session_is_put_into_a_project_by_who_may_change_it_and_read_the_proje
         "its own stays, with what lies in it"
     );
 
-    world.kernel.move_session(&alice, session.id(), None).await.expect("and to take it out");
+    procedures.move_session(&alice, session.id(), None).await.expect("and to take it out");
     assert_eq!(session.session().project, own, "into its own again");
     assert!(
         projects.get(&bob, project.id).await.is_err(),
@@ -3431,9 +3428,9 @@ async fn a_session_is_put_into_a_project_by_who_may_change_it_and_read_the_proje
     // One that does not run is asked the same and not started (issue 659).
     let id = session.id();
     assert!(world.kernel.stop_session(&alice, id).await.unwrap());
-    let refused = world.kernel.move_session(&bob, id, Some(project.id)).await;
+    let refused = procedures.move_session(&bob, id, Some(project.id)).await;
     assert!(denied(&refused.expect_err("not his, running or not")));
-    let (put, asked) = world.asked(world.kernel.move_session(&alice, id, Some(project.id))).await;
+    let (put, asked) = world.asked(procedures.move_session(&alice, id, Some(project.id))).await;
     put.expect("hers, running or not");
     assert_eq!(asked.permissions(), permissions(&["alice: UpdateSession(alice's) yes"]));
     assert_eq!(
@@ -3449,7 +3446,7 @@ async fn a_session_is_put_into_a_project_by_who_may_change_it_and_read_the_proje
 /// project of its own, and the lifted one is no longer shared with its participants.
 #[tokio::test]
 async fn lifting_a_sessions_own_project_makes_it_shared_with_the_session_in_it() {
-    let world = World::new().await;
+    let (world, procedures) = world().await;
     let session = world.shared_session(&[], &[]).await;
     let (alice, bob) = (World::as_user(world.alice), World::as_user(world.bob));
     let own = session.session().project;
@@ -3493,7 +3490,7 @@ async fn lifting_a_sessions_own_project_makes_it_shared_with_the_session_in_it()
     let refused = kernel.lift_project(&alice, own, "again", Scope::GlobalScope).await;
     assert!(matches!(refused, Err(ProjectError::InvalidScope)), "lifted once: {refused:?}");
 
-    world.kernel.move_session(&alice, session.id(), None).await.expect("taken out");
+    procedures.move_session(&alice, session.id(), None).await.expect("taken out");
     let anew = session.session().project;
     assert_ne!(anew, own, "into a new project of its own");
     assert_eq!(
@@ -3511,7 +3508,7 @@ async fn lifting_a_sessions_own_project_makes_it_shared_with_the_session_in_it()
 #[tokio::test]
 #[expect(clippy::too_many_lines, reason = "to be split, longer since rustfmt (issue 490)")]
 async fn deleting_a_project_deletes_its_sessions_and_what_lies_in_it_as_far_as_the_deleter_may() {
-    let world = World::new().await;
+    let (world, procedures) = world().await;
     let session = world.shared_session(&[], &[]).await;
     let alice = World::as_user(world.alice);
     let own = session.session().project;
@@ -3525,7 +3522,7 @@ async fn deleting_a_project_deletes_its_sessions_and_what_lies_in_it_as_far_as_t
         .create(&alice, ProjectSpec::new("report", Scope::UserScope { user_id: world.alice }))
         .await
         .unwrap();
-    world.kernel.move_session(&alice, session.id(), Some(project.id)).await.unwrap();
+    procedures.move_session(&alice, session.id(), Some(project.id)).await.unwrap();
     let mut bobs = ComponentBundle {
         components: quiet(),
         security_attributes: attributes(Some(world.bob), &[]),
@@ -3568,8 +3565,7 @@ async fn deleting_a_project_deletes_its_sessions_and_what_lies_in_it_as_far_as_t
         .unwrap();
     let his =
         create(&world.kernel, &bob, make_session("his", world.bob)).await.expect("bob's session");
-    world
-        .kernel
+    procedures
         .move_session(&bob, his.id(), Some(project.id))
         .await
         .expect("a member puts his session into it");
@@ -3584,7 +3580,7 @@ async fn deleting_a_project_deletes_its_sessions_and_what_lies_in_it_as_far_as_t
         "{refused:?}"
     );
     world.kernel.restore_session(&alice, session.id()).await.expect("hers restored by hand");
-    world.kernel.move_session(&bob, his.id(), None).await.expect("bob takes his out");
+    procedures.move_session(&bob, his.id(), None).await.expect("bob takes his out");
     assert!(
         world.kernel.delete_project(&alice, project.id).await.unwrap(),
         "nothing of anybody else's is left"
@@ -4370,7 +4366,7 @@ async fn a_session_another_process_holds_is_told_of_only_to_who_sees_it() {
 /// its sessions and the group of its members stay, and its purge is not begun (issue 496).
 #[tokio::test]
 async fn purging_a_project_is_not_its_owners() {
-    let world = World::new().await;
+    let (world, procedures) = world().await;
     let (alice, system) = (World::as_user(world.alice), World::system());
     let stores = world.kernel.entity_stores();
     let session = world.shared_session(&[], &[]).await;
@@ -4380,7 +4376,7 @@ async fn purging_a_project_is_not_its_owners() {
         .create(&alice, ProjectSpec::new("report", Scope::UserScope { user_id: world.alice }))
         .await
         .unwrap();
-    world.kernel.move_session(&alice, session.id(), Some(project.id)).await.unwrap();
+    procedures.move_session(&alice, session.id(), Some(project.id)).await.unwrap();
     world.kernel.delete_project(&alice, project.id).await.unwrap();
 
     let (refused, asked) = world.asked(world.kernel.purge_project(&alice, project.id)).await;
@@ -4801,12 +4797,12 @@ async fn a_workspace_another_may_not_read_keeps_its_name_from_being_found_or_mad
 #[expect(clippy::too_many_lines, reason = "one reader's whole reach of one channel, in order")]
 async fn a_person_not_cleared_for_a_channel_reads_what_was_released_and_acts_nowhere_in_it() {
     use caelumora_domain::confidentiality::Reading;
-    let world = World::new().await;
+    let (world, procedures) = world().await;
     let alice = World::as_user(world.alice);
     let spec = WorkspaceSpec::new("docs", Scope::UserScope { user_id: world.alice }, "main");
     let docs = world.kernel.workspace_manager().create(&alice, spec).await.unwrap();
     let session = world.shared_session(&[], &[]).await;
-    world.kernel.attach_workspace(&alice, session.id(), docs.id, None).await.unwrap();
+    procedures.attach_workspace(&alice, session.id(), docs.id, None).await.unwrap();
     let main = Arc::clone(&session.channels()[0]);
     let purpose = (Some("what main is for"), Some("what to know in main"));
     main.controller().set_purpose(&alice, purpose.0, purpose.1).await.unwrap();
@@ -5227,7 +5223,7 @@ async fn a_session_is_changed_while_it_does_not_run_asking_the_same() {
 /// away ask in a session that does not run what they ask in one that runs, and start it not.
 #[tokio::test]
 async fn a_workspace_is_attached_to_a_session_that_does_not_run_asking_the_same() {
-    let world = World::new().await;
+    let (world, procedures) = world().await;
     let workspaces = world.kernel.workspace_manager();
     let alice = World::as_user(world.alice);
     let hers = Scope::UserScope { user_id: world.alice };
@@ -5239,7 +5235,6 @@ async fn a_workspace_is_attached_to_a_session_that_does_not_run_asking_the_same(
     let session = world.shared_session(&[], &[]).await;
     let id = session.id();
     drop(session);
-    let procedures = world.kernel.procedures();
     let in_turn = async |workspace| {
         let attaching = AttachWorkspace::new(&alice, id, workspace, Some(Grant::Read));
         let (attached, asked) = world.asked(procedures.run(attaching)).await;
@@ -5265,7 +5260,7 @@ async fn a_workspace_is_attached_to_a_session_that_does_not_run_asking_the_same(
 #[tokio::test]
 #[expect(clippy::too_many_lines, reason = "to be split, longer since rustfmt (issue 490)")]
 async fn only_its_owner_attaches_a_workspace_to_a_session_they_may_change() {
-    let world = World::new().await;
+    let (world, procedures) = world().await;
     let workspaces = world.kernel.workspace_manager();
     let (alice, bob) = (World::as_user(world.alice), World::as_user(world.bob));
     let hers = workspaces
@@ -5282,7 +5277,7 @@ async fn only_its_owner_attaches_a_workspace_to_a_session_they_may_change() {
     let session = world.shared_session(&[], &[]).await;
 
     let (refused, asked) =
-        world.asked(world.kernel.attach_workspace(&bob, session.id(), his.id, None)).await;
+        world.asked(procedures.attach_workspace(&bob, session.id(), his.id, None)).await;
     assert!(denied(&refused.unwrap_err()), "bob's own, into alice's session");
     assert_eq!(
         asked.permissions(),
@@ -5290,7 +5285,7 @@ async fn only_its_owner_attaches_a_workspace_to_a_session_they_may_change() {
         "refused as changing the session"
     );
     let (refused, asked) =
-        world.asked(world.kernel.attach_workspace(&alice, session.id(), his.id, None)).await;
+        world.asked(procedures.attach_workspace(&alice, session.id(), his.id, None)).await;
     assert!(not_found(&refused.unwrap_err()), "bob's, by alice");
     assert_eq!(
         asked.permissions(),
@@ -5302,7 +5297,7 @@ async fn only_its_owner_attaches_a_workspace_to_a_session_they_may_change() {
         lent.security_attributes.granting(Subject::Actor(ActorId::User(world.alice)), Grant::Read);
     stores.workspaces.update(&World::system(), &mut lent).await.unwrap();
     let (refused, asked) =
-        world.asked(world.kernel.attach_workspace(&alice, session.id(), his.id, None)).await;
+        world.asked(procedures.attach_workspace(&alice, session.id(), his.id, None)).await;
     assert!(denied(&refused.unwrap_err()), "bob's, which alice reads but may not attach");
     assert_eq!(
         asked.permissions(),
@@ -5311,7 +5306,7 @@ async fn only_its_owner_attaches_a_workspace_to_a_session_they_may_change() {
     );
 
     let (attached, asked) =
-        world.asked(world.kernel.attach_workspace(&alice, session.id(), hers.id, None)).await;
+        world.asked(procedures.attach_workspace(&alice, session.id(), hers.id, None)).await;
     attached.expect("hers, into her session");
     assert_eq!(
         asked.permissions(),
@@ -5333,8 +5328,7 @@ async fn only_its_owner_attaches_a_workspace_to_a_session_they_may_change() {
         "attaching alone shares nothing"
     );
 
-    world
-        .kernel
+    procedures
         .attach_workspace(&alice, session.id(), hers.id, Some(Grant::Read))
         .await
         .expect("shared with its members to read");
@@ -5348,8 +5342,7 @@ async fn only_its_owner_attaches_a_workspace_to_a_session_they_may_change() {
         .security_attributes
         .acl;
     assert_eq!(acl, [AclEntry { subject: members, grant: Grant::Read }]);
-    world
-        .kernel
+    procedures
         .attach_workspace(&alice, session.id(), hers.id, Some(Grant::Write))
         .await
         .expect("and widened to write");
@@ -5365,10 +5358,10 @@ async fn only_its_owner_attaches_a_workspace_to_a_session_they_may_change() {
     assert_eq!(acl, [AclEntry { subject: members, grant: Grant::Write }], "one entry, widened");
 
     assert!(
-        denied(&world.kernel.detach_workspace(&bob, session.id()).await.unwrap_err()),
+        denied(&procedures.detach_workspace(&bob, session.id()).await.unwrap_err()),
         "bob does not take it away"
     );
-    world.kernel.detach_workspace(&alice, session.id()).await.expect("alice does");
+    procedures.detach_workspace(&alice, session.id()).await.expect("alice does");
     assert_eq!(session.session().workspace, None);
     assert_eq!(
         world
@@ -5395,7 +5388,7 @@ async fn only_its_owner_attaches_a_workspace_to_a_session_they_may_change() {
 #[tokio::test]
 async fn a_workspace_is_used_in_a_channel_by_its_participants_as_its_list_lets_them_where_both_flow(
 ) {
-    let world = World::new().await;
+    let (world, procedures) = world().await;
     let workspaces = world.kernel.workspace_manager();
     let (alice, bob) = (World::as_user(world.alice), World::as_user(world.bob));
     let docs = workspaces
@@ -5406,7 +5399,7 @@ async fn a_workspace_is_used_in_a_channel_by_its_participants_as_its_list_lets_t
         .await
         .unwrap();
     let session = world.shared_session(&[], &[]).await;
-    world.kernel.attach_workspace(&alice, session.id(), docs.id, None).await.unwrap();
+    procedures.attach_workspace(&alice, session.id(), docs.id, None).await.unwrap();
     let (session_id, main) = (session.id(), session.channels()[0].id());
     let in_main = |ctx: &SecurityContext| {
         let views = world.kernel.views(Viewer::new(ctx.clone()));
@@ -5488,7 +5481,7 @@ async fn a_workspace_is_used_in_a_channel_by_its_participants_as_its_list_lets_t
 /// the process.
 #[tokio::test]
 async fn a_process_runs_on_only_while_some_participant_could_start_it_in_its_channel() {
-    let world = World::new().await;
+    let (world, procedures) = world().await;
     let workspaces = world.kernel.workspace_manager();
     let alice = World::as_user(world.alice);
     let docs = workspaces
@@ -5499,7 +5492,7 @@ async fn a_process_runs_on_only_while_some_participant_could_start_it_in_its_cha
         .await
         .unwrap();
     let session = world.shared_session(&[], &[]).await;
-    world.kernel.attach_workspace(&alice, session.id(), docs.id, Some(Grant::Read)).await.unwrap();
+    procedures.attach_workspace(&alice, session.id(), docs.id, Some(Grant::Read)).await.unwrap();
     let (_, shell) = shell_in(&session, session.channels()[0].id(), &alice).await.unwrap();
     let shell = shell.expect("a shell");
     let id = shell.start("sleep 30").await.unwrap();
@@ -5577,7 +5570,7 @@ async fn a_process_runs_on_only_while_some_participant_could_start_it_in_its_cha
 /// the views ask it).
 #[tokio::test]
 async fn a_process_is_ended_in_its_channel_by_who_may_change_the_workspace_there() {
-    let world = World::new().await;
+    let (world, procedures) = world().await;
     let workspaces = world.kernel.workspace_manager();
     let (alice, bob) = (World::as_user(world.alice), World::as_user(world.bob));
     let docs = workspaces
@@ -5588,7 +5581,7 @@ async fn a_process_is_ended_in_its_channel_by_who_may_change_the_workspace_there
         .await
         .unwrap();
     let session = world.shared_session(&[], &[]).await;
-    world.kernel.attach_workspace(&alice, session.id(), docs.id, Some(Grant::Read)).await.unwrap();
+    procedures.attach_workspace(&alice, session.id(), docs.id, Some(Grant::Read)).await.unwrap();
     let (session_id, main) = (session.id(), session.channels()[0].id());
     // As `run_command` starts them: in the shell of the channel.
     let (_, shell) = shell_in(&session, main, &alice).await.unwrap();
@@ -5642,7 +5635,7 @@ async fn a_person_runs_a_command_in_the_workspace_if_they_may_change_its_files_t
         let group = ComponentDescriptor::new("shell", SHELL_KIND);
         config.commands.component_nodes.push(group);
     };
-    let world = World::configured(Vec::new(), Vec::new(), |_| Ok(()), with_workspace).await;
+    let (world, procedures) = configured(Vec::new(), Vec::new(), |_| Ok(()), with_workspace).await;
     let alice = World::as_user(world.alice);
     let docs = world
         .kernel
@@ -5654,7 +5647,7 @@ async fn a_person_runs_a_command_in_the_workspace_if_they_may_change_its_files_t
         .await
         .unwrap();
     let session = world.shared_session(&[], &[]).await;
-    world.kernel.attach_workspace(&alice, session.id(), docs.id, Some(Grant::Read)).await.unwrap();
+    procedures.attach_workspace(&alice, session.id(), docs.id, Some(Grant::Read)).await.unwrap();
     let main = Arc::clone(&session.channels()[0]);
     world.kernel.open_session(&World::as_user(world.bob), session.id()).await.expect("he opens it");
     let bob = main.user_actor(world.bob).unwrap();
@@ -6176,7 +6169,7 @@ async fn the_group_of_a_channels_participants_follows_who_takes_part() {
 /// say.
 #[tokio::test]
 async fn a_workspace_is_not_used_in_a_channel_by_who_is_not_in_it() {
-    let world = World::new().await;
+    let (world, procedures) = world().await;
     let global = world.personality("global", None, &[]).await;
     let waiting = world.agent("waiting", world.alice, &global).await;
     let alice = World::as_user(world.alice);
@@ -6190,7 +6183,7 @@ async fn a_workspace_is_not_used_in_a_channel_by_who_is_not_in_it() {
         .await
         .unwrap();
     let session = world.shared_session(&[], &[waiting]).await;
-    world.kernel.attach_workspace(&alice, session.id(), docs.id, Some(Grant::Write)).await.unwrap();
+    procedures.attach_workspace(&alice, session.id(), docs.id, Some(Grant::Write)).await.unwrap();
     // Continued for the agent with its owner's roles, as its controller gives them (issue 304).
     let as_agent = alice
         .next(ActorId::Agent(waiting), ActorId::User(world.alice), ActorId::User(world.alice))

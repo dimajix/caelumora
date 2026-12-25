@@ -195,7 +195,7 @@ pub(crate) fn kernel_service(
         .collects::<dyn HeldKind>(&[Trust::Platform])
         .collects::<dyn SeedSection>(&[Trust::Platform])
         .collects::<dyn Dependent<Channel>>(&[Trust::Platform])
-        .provides::<Kernel>(Reach::of(Trust::Platform, &[Role::Frontend]))
+        .provides::<Kernel>(Reach::of(Trust::Platform, &[Role::Service, Role::Frontend]))
         .provides::<dyn ScopeHolders>(Reach::SERVICES)
         .provides::<ComponentRegistry>(Reach::SERVICES)
 }

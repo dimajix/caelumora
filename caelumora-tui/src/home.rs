@@ -334,9 +334,10 @@ mod tests {
         fs::create_dir_all(&here).unwrap();
         home.first_start().unwrap();
         let config = with_local_model(home.config(&here).unwrap());
-        let kernel = kernel_of(&config, LogTarget::File(home.log())).await.unwrap();
+        let (kernel, procedures) = kernel_of(&config, LogTarget::File(home.log())).await.unwrap();
         let template = "default".to_string();
-        let (_, sessions) = sessions_for(&kernel, &config, &here, "user", template).await.unwrap();
+        let found = sessions_for(&kernel, &procedures, &config, &here, "user", template).await;
+        let (_, sessions) = found.unwrap();
 
         let started = sessions.open(&Opening::Start { template: None }).await;
         let (session_loop, _) = started.expect("started from the template written");

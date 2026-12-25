@@ -38,7 +38,8 @@ Each layer uses what its row names, through what that offers.
 | **Agent side** | the kernel's API: `ActorRuntime`, `WorkRuntime`, `ComponentContext`, `Situation`, `Turn`, readers and writers | the kernel, `caelumora-security`, `caelumora-store` |
 
 Who makes a procedure (a frontend, a command, a plugin's writer, the session follower) has the
-`KernelExecutor` carry it out. Details: [ARCHITECTURE.md](ARCHITECTURE.md).
+`KernelExecutor` carry it out, or `Procedures` one across services. Details:
+[ARCHITECTURE.md](ARCHITECTURE.md).
 
 ## Documents and state
 

@@ -43,7 +43,7 @@ their own, attached as the session is made, or one made for the session alone. A
 in a session's scope only by whoever may read the session: what lies there keeps the session from
 being deleted by whoever may not delete it. Otherwise only the workspace's owner attaches it, to a
 session they may change - not one of another session's scope; whoever may change the session takes
-it away. Both are procedures over the two (`procedure::workspace::AttachWorkspace`,
+it away. Both are procedures over the two (`caelumora_procedures::workspace::AttachWorkspace`,
 `DetachWorkspace`), which change the session's document by its controller whether it runs or not,
 without starting it; a running session holds the workspace attached as it follows (issue 659).
 

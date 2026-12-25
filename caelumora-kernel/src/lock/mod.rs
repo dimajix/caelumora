@@ -3,10 +3,10 @@
 //!
 //! A procedure (`caelumora_locks::Procedure`) is a change that has to hold objects a key names
 //! (`caelumora_domain::lock::Key`) against other such changes: the lifecycle of a session, a
-//! channel, a thread or a shared project, a channel's classification, what a session is put into
-//! or given, and who takes part where. A session's attributes are changed by one too, as that
-//! holds the session against other processes. A procedure lies with the subject whose object it is
-//! about (`session::procedure`, `project::procedure`), one over several subjects in `procedure`.
+//! channel, a thread or a shared project, a channel's classification, what a session is put into or
+//! given, and who takes part where. A session's attributes are changed by one too, as that holds
+//! the session against other processes. A procedure lies with the subject whose object it is about
+//! (`session::procedure`, `project::procedure`), one across services in `caelumora_procedures`.
 //!
 //! Whether a change is one is decided by that conflict, not by what it changes: putting a session
 //! into another project changes an attribute, and is a procedure since deleting the project

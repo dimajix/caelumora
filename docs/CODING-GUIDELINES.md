@@ -311,9 +311,9 @@ A running object (`SessionLoop`, `ChannelLoop`, `ParticipantRuntime`) and the en
 *   It holds what it uses, not the kernel. Services that go together travel as a small context of
     exactly those (`ComponentContext`, `Views`). A scoped runtime does not hand out the kernel
     behind it. A component is handed a narrow context, not its actor's runtime; an actor its own
-    channel, not the session. A procedure alone is handed the `Kernel` as it is carried out; its
-    undo holds what the undo touches, but an undo that is itself such an action holds the kernel
-    (`session::procedure::record_creation`).
+    channel, not the session. A procedure alone is handed the `Kernel`, or `Procedures`, as it is
+    carried out; its undo holds what the undo touches, but an undo that is itself such an action
+    holds the kernel (`session::procedure::record_creation`).
 *   A type or function that asks both policies takes and holds `Policies` (`may_reach`,
     `channel_reading`). A kernel component takes each policy from its `ComponentContext`; one of the
     agent side holds none.

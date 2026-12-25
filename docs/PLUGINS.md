@@ -50,7 +50,9 @@ the plugins brought: the lifecycle of channels with the dependents of channels t
 (`dyn Dependent<Channel>`), and the `ScopedEntities` over the lifecycles of the kinds that lie in
 scopes. The kernel provides the registry of the kinds of components to the service `components`,
 which binds it for its builder, and the holders of its scopes to the services `agents`,
-`workspaces`, `artifacts` and `skills`, which bind them for their lifecycles.
+`workspaces`, `artifacts` and `skills`, which bind them for their lifecycles. Once it is built, the
+procedures across services (`ProceduresPlugin`) are made of it and of the services they act by, and
+provided to the frontends beside it.
 
 A plugin of the platform brings what is the kernel's (a backend, a kind of entity with its manager,
 views and routes, a component of a channel such as the `ResponderPolicy` of `caelumora-decision`)
