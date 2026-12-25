@@ -51,7 +51,7 @@ LC_ALL=C awk -f scripts/prose.awk -f scripts/diff.awk -f "$parts/changes.awk" \
 [ -s "$parts/added" ] || exit 0
 
 # The files are read as the change has them: staged, or in the working tree.
-sed 's/:[^:]*$//' "$parts/added" | sort -u >"$parts/files"
+sed 's/:[^:]*$//' "$parts/added" | LC_ALL=C sort -u >"$parts/files"
 prefix=
 if [ "${1:-}" = --cached ]; then
     prefix=$parts/staged/

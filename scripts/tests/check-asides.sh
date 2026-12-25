@@ -2,16 +2,16 @@
 # Tests `scripts/check-asides.sh` in a repository of its own. A dash a change brings fails: one
 # between spaces, two hyphens so, one before a comma, a semicolon or a colon, one ending a line, an
 # em and an en dash; in a document, in a comment of Rust and of a script, in a file moved and
-# edited, in a file whose name holds a space or an umlaut, after a line that begins with `++`, and
-# in a line copied. Passes: a dash in a code span or a link, an em dash too, one in a code block, a
-# table row or a heading, a list item, an option (`--all`), code outside comments, an issue; and a
-# dash that was there before: its paragraph broken anew, also a comment's, its spaces changed, a
-# word renamed away from it, also the third word before or after it, its line moved to another file,
-# also out of a file deleted. A word renamed beside the dash brings it, also the second before or
-# after, and so does a key that a longer word before or after it in the removed text holds. With
-# `--cached` the staged file counts, not the working tree, and git set to write no prefixes changes
-# nothing. A name git quotes fails with 2. Silent where every case passes, it prints what a case did
-# otherwise, and fails.
+# edited, in a file whose name holds a space or an umlaut or reads as a pattern, after a line that
+# begins with `++`, and in a line copied. Passes: a dash in a code span or a link, an em dash too,
+# one in a code block, a table row or a heading, a list item, an option (`--all`), code outside
+# comments, an issue; and a dash that was there before: its paragraph broken anew, also a comment's,
+# its spaces changed, a word renamed away from it, also the third word before or after it, its line
+# moved to another file, also out of a file deleted. A word renamed beside the dash brings it, also
+# the second before or after, and so does a key that a longer word before or after it in the removed
+# text holds. With `--cached` the staged file counts, not the working tree, and git set to write no
+# prefixes changes nothing. A name git quotes fails with 2. Silent where every case passes, it
+# prints what a case did otherwise, and fails.
 #
 #   scripts/tests/check-asides.sh
 set -eu
@@ -77,14 +77,16 @@ run "a dash before a comma" "$(add 'It holds, as written -, and more.' docs/a.md
     "docs/a.md:4: It holds, as written -, and more."
 run "a dash before a semicolon" "$(add 'It holds -; more.' docs/a.md)" - \
     "docs/a.md:4: It holds -; more."
-run "a dash before a colon" "$(add 'It holds -: more.' docs/a.md)" - "docs/a.md:4: It holds -: more."
+run "a dash before a colon" "$(add 'It holds -: more.' docs/a.md)" - \
+    "docs/a.md:4: It holds -: more."
 run "a dash ending the line" "$(add 'It holds, as written -' docs/a.md)" - \
     "docs/a.md:4: It holds, as written -"
 run "an em dash" "$(add 'It holds — as written.' docs/a.md)" - "docs/a.md:4: It holds — as written."
 run "an en dash" "$(add 'Pages 1–5.' docs/a.md)" - "docs/a.md:4: Pages 1–5."
 run "a comment of Rust" "$(add '// It holds - as written.' src/a.rs)" - \
     "src/a.rs:4: It holds - as written."
-run "a comment of a script" "$(add '# It holds - as written.' scripts/x.sh) && git add -A" --cached \
+run "a comment of a script" "$(add '# It holds - as written.' scripts/x.sh) && git add -A" \
+    --cached \
     "scripts/x.sh:1: It holds - as written."
 run "a code span" "$(add 'It holds as `a - b` and `a — b` say.' docs/a.md)" - ""
 run "a link" "$(add 'It holds as [a - b](b.md) and [a — b](c.md) say.' docs/a.md)" - ""
@@ -95,9 +97,13 @@ run "an option" "$(add 'It is run with --all.' docs/a.md)" - ""
 run "code" "$(add 'fn c() -> i32 { 1 - 2 }' src/a.rs)" - ""
 run "an issue" "$(add '- **2026-12-25** — It holds — as written.' issues/1-a.md) && git add -A" \
     --cached ""
-run "two hyphens" "$(add 'It holds -- as written.' docs/a.md)" - "docs/a.md:4: It holds -- as written."
+run "two hyphens" "$(add 'It holds -- as written.' docs/a.md)" - \
+    "docs/a.md:4: It holds -- as written."
 run "a name with a space" "$(add 'It holds - as written.' 'docs/a b.md') && git add -A" - \
     "docs/a b.md:1: It holds - as written."
+run "a name that reads as a pattern" \
+    "$(add 'It holds - as written.' 'docs/[ab].md') && git add -A" - \
+    "docs/[ab].md:1: It holds - as written."
 run "a name with an umlaut" "$(add 'It holds - as written.' docs/ä.md) && git add -A" - \
     "docs/ä.md:1: It holds - as written."
 run "after a line beginning with ++" \
