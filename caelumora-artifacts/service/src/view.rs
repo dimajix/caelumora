@@ -5,11 +5,11 @@
 //! published in a channel they read through the channel, and those that lie in a project they read
 //! through the project: the plugin extends the kernel's views (`ArtifactViews`, for itself), the
 //! channel's (`ArtifactChannelViews`) and the project's (`ArtifactProjectViews`). What an agent's
-//! work publishes is the publisher's (`ArtifactsPublish`), in the context of the work's views. An
-//! artifact is read by its list, wherever the viewer acts and cleared for its classification, with
-//! the versions whose own list they are read by as well (`Artifact::version_attributes`). Nothing
-//! of its content is reachable past it but through `content`, which hands out only a version it
-//! holds.
+//! work publishes is the publisher's (`WorkArtifactPublisher`), in the context of the work's views.
+//! An artifact is read by its list, wherever the viewer acts and cleared for its classification,
+//! with the versions whose own list they are read by as well (`Artifact::version_attributes`).
+//! Nothing of its content is reachable past it but through `content`, which hands out only a
+//! version it holds.
 
 use crate::manager::ArtifactManager;
 use async_trait::async_trait;
@@ -280,12 +280,12 @@ impl ArtifactView {
 
 /// What a piece of work publishes as artifacts, in the name of its views' viewer: what the plugin
 /// binds.
-pub(crate) struct ArtifactsPublish {
+pub(crate) struct WorkArtifactPublisher {
     views: Views,
     manager: Arc<ArtifactManager>,
 }
 
-impl ArtifactsPublish {
+impl WorkArtifactPublisher {
     /// What the work of `views` publishes into the artifacts `manager` keeps.
     pub fn of_work(views: Views, manager: Arc<ArtifactManager>) -> Self {
         Self { views, manager }
@@ -293,7 +293,7 @@ impl ArtifactsPublish {
 }
 
 #[async_trait]
-impl ArtifactPublisher for ArtifactsPublish {
+impl ArtifactPublisher for WorkArtifactPublisher {
     async fn publish(
         &self,
         channel: Address<Channel>,

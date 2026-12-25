@@ -8,7 +8,7 @@
 
 use crate::command;
 use crate::manager::NotesManager;
-use crate::view::{NotesRead, NotesUse};
+use crate::view::{WorkNotesReader, WorkNotesWriter};
 use caelumora_api::component::{ComponentRegistration, Services};
 use caelumora_api::error::RegisteredTwice;
 use caelumora_domain::agent::Agent;
@@ -86,14 +86,14 @@ fn made(wiring: &Wiring<'_>) -> Result<Provided, WiringError> {
         .reader::<dyn NotesReader, _, _>(move |session| {
             let manager = Arc::clone(&reading);
             async move {
-                let read = NotesRead::of_work(session, manager).await?;
+                let read = WorkNotesReader::of_work(session, manager).await?;
                 Some(Arc::new(read) as Arc<dyn NotesReader>)
             }
         })
         .writer::<dyn NotesWriter, _, _>(move |session| {
             let manager = Arc::clone(&writing);
             async move {
-                let used = NotesUse::of_work(session, &manager).await?;
+                let used = WorkNotesWriter::of_work(session, &manager).await?;
                 Some(Arc::new(used) as Arc<dyn NotesWriter>)
             }
         })

@@ -199,3 +199,7 @@ The words, as proposed (to be settled in the work, each with its glossary entry)
   the empty tree, 8,723 lines of prose outside the issues hold a dash today, and 9,492 lines of the
   issues. The rulebook's budget is 26,100 tokens, so that the table of tools needs no rule cut
   short.
+- 2026-12-25 — The types by which a service offers the faces of a work are named by the face they
+  implement and the work they are bound to, as the maintainer asked: `WorkSkillReader`,
+  `WorkSkillWriter`, `WorkNotesReader`, `WorkNotesWriter`, `WorkMemoryReader`, `WorkMemoryWriter`,
+  `WorkArtifactPublisher`, where their names were verbs (`SkillsRead`, `NotesUse`, ...).

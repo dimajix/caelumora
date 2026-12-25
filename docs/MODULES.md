@@ -622,7 +622,7 @@ is in [ARCHITECTURE.md](ARCHITECTURE.md#crates). A file whose line is empty has 
 | `caelumora-memory/service/src/manager.rs` | `MemoryManager`: the one keeper of agents' memory. |
 | `caelumora-memory/service/src/plugin.rs` | How an agent's memory is joined to a program: as the service `memory` of the microkernel, which makes the `MemoryManager` (`MemoryPlugin`). |
 | `caelumora-memory/service/src/testing.rs` | What the tests of agents' memory share, behind the feature `test-support` as the kernel's `testing` is. |
-| `caelumora-memory/service/src/view.rs` | How an agent's work reaches its memory: its reader (`RecalledMemory`) and its writer (`MemoryUse`), made by the plugin from the session of every piece of work. |
+| `caelumora-memory/service/src/view.rs` | How an agent's work reaches its memory: its reader (`WorkMemoryReader`) and its writer (`WorkMemoryWriter`), made by the plugin from the session of every piece of work. |
 | `caelumora-memory/service/tests/memory.rs` | The service of agents' memory through the whole kernel, without the plugin of its agent side. |
 
 ## caelumora-microkernel

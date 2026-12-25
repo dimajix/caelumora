@@ -1,5 +1,5 @@
-//! How an agent's work reaches its memory: its reader (`RecalledMemory`) and its writer
-//! (`MemoryUse`), made by the plugin from the session of every piece of work.
+//! How an agent's work reaches its memory: its reader (`WorkMemoryReader`) and its writer
+//! (`WorkMemoryWriter`), made by the plugin from the session of every piece of work.
 //!
 //! They decide what of the memory may be recalled where the work reads from, and check every change
 //! a turn staged as they commit it, in the work's context.
@@ -37,12 +37,12 @@ use tracing::warn;
 
 /// What of its agent's memory a work may recall where it reads from, as the memory was when it was
 /// made: the reader.
-pub(crate) struct RecalledMemory {
+pub(crate) struct WorkMemoryReader {
     recalled: Vec<Memory>,
     digest: Option<Digest>,
 }
 
-impl RecalledMemory {
+impl WorkMemoryReader {
     /// The memory the work that reads `session` may recall, of its agent; `None` for a work of no
     /// agent's, that reads from no place, or whose agent's memory cannot be read - which is
     /// logged.
@@ -60,7 +60,7 @@ impl RecalledMemory {
     }
 }
 
-impl MemoryReader for RecalledMemory {
+impl MemoryReader for WorkMemoryReader {
     fn recalled(&self) -> &[Memory] {
         &self.recalled
     }
@@ -72,7 +72,7 @@ impl MemoryReader for RecalledMemory {
 
 /// What a turn of a work changes of its agent's memory, committed in the work's context: the
 /// writer.
-pub(crate) struct MemoryUse {
+pub(crate) struct WorkMemoryWriter {
     session: SessionView,
     /// Where the work reads from, which every change it commits is made at.
     here: Place,
@@ -80,9 +80,9 @@ pub(crate) struct MemoryUse {
     memory: Arc<MemoryController>,
 }
 
-impl MemoryUse {
+impl WorkMemoryWriter {
     /// The memory the work that reads `session` changes, of its agent; `None` as for
-    /// `RecalledMemory::of_work`.
+    /// `WorkMemoryReader::of_work`.
     pub async fn of_work(session: SessionView, manager: &MemoryManager) -> Option<Self> {
         let (agent, here) = work_of(&session)?;
         Some(Self { session, here, memory: manager.controller(agent).await })
@@ -121,7 +121,7 @@ impl MemoryUse {
 }
 
 #[async_trait]
-impl Committing<MemoryChange> for MemoryUse {
+impl Committing<MemoryChange> for WorkMemoryWriter {
     /// Applies `changes` to the memory as it is stored now, made at the work's place, if every one
     /// is the work's to make: a new entry of a number reserved and never given, nor added before in
     /// `changes`; an entry changed that may be recalled here or was added before in `changes`; each
@@ -147,7 +147,7 @@ impl Committing<MemoryChange> for MemoryUse {
     }
 }
 
-impl MemoryUse {
+impl WorkMemoryWriter {
     /// Refuses `changes` unless every one is the work's to make on `memory` (see `commit`).
     async fn check(&self, memory: &AgentMemory, changes: &[MemoryChange]) -> CommitResult<()> {
         let recalled = recallable(&self.session, &self.here, memory.ledger.current()).await;
@@ -187,7 +187,7 @@ impl MemoryUse {
 }
 
 #[async_trait]
-impl MemoryWriter for MemoryUse {
+impl MemoryWriter for WorkMemoryWriter {
     async fn reserve_id(&self) -> StoreResult<MemoryId> {
         self.memory.reserve_id(self.session.views().context()).await
     }

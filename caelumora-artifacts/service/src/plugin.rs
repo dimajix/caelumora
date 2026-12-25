@@ -7,7 +7,7 @@
 //! publishes through.
 
 use crate::manager::{lifecycle_of_artifacts, ArtifactManager, ArtifactsConfig};
-use crate::view::ArtifactsPublish;
+use crate::view::WorkArtifactPublisher;
 use caelumora_api::component::Services;
 use caelumora_artifacts_domain::artifact::Artifact;
 use caelumora_artifacts_domain::extension::ArtifactPublisher;
@@ -99,7 +99,7 @@ fn made(wiring: &Wiring<'_>, config: &ArtifactsConfig) -> Result<Provided, Wirin
     let extensions = WorkExtensions::new().writer::<dyn ArtifactPublisher, _, _>(move |session| {
         let manager = publishing.clone();
         async move {
-            let publish = ArtifactsPublish::of_work(session.views().clone(), manager?);
+            let publish = WorkArtifactPublisher::of_work(session.views().clone(), manager?);
             Some(Arc::new(publish) as Arc<dyn ArtifactPublisher>)
         }
     });

@@ -7,7 +7,7 @@
 //! section `skills` of the seed files.
 
 use crate::manager::{lifecycle_of_skills, SkillManager};
-use crate::view::{SkillsRead, SkillsWrite};
+use crate::view::{WorkSkillReader, WorkSkillWriter};
 use anyhow::Result;
 use async_trait::async_trait;
 use caelumora_api::component::Services;
@@ -87,14 +87,14 @@ fn made(wiring: &Wiring<'_>) -> Result<Provided, WiringError> {
         .reader::<dyn SkillReader, _, _>(move |session| {
             let manager = Arc::clone(&reading);
             async move {
-                let read = SkillsRead::of_work(session.views().clone(), manager);
+                let read = WorkSkillReader::of_work(session.views().clone(), manager);
                 Some(Arc::new(read) as Arc<dyn SkillReader>)
             }
         })
         .writer::<dyn SkillWriter, _, _>(move |session| {
             let manager = Arc::clone(&writing);
             async move {
-                let write = SkillsWrite::of_work(session.views().clone(), manager);
+                let write = WorkSkillWriter::of_work(session.views().clone(), manager);
                 Some(Arc::new(write) as Arc<dyn SkillWriter>)
             }
         });

@@ -147,7 +147,7 @@ The directory `caelumora-skills/` holds a crate per boundary (issue 728, see
 *   `service/`, `caelumora-skills`, the service of the platform: the `SkillManager` (`manager`), the
     `SkillController` (`controller`), the node of a skill (`view::SkillView`, an `EntityView`), what
     else the views offer of skills (`view::SkillViews`), the reader and the writer of a work
-    (`view::SkillsRead`, `SkillsWrite`), the verb of using a skill (`access::USE`), and
+    (`view::WorkSkillReader`, `WorkSkillWriter`), the verb of using a skill (`access::USE`), and
     `SkillsPlugin` (`plugin`), which joins them to the program. Its tests (`tests/skills.rs`) run it
     in the world of the security suite without the agent side: seeding, deleting with a session,
     writing and reaching a skill.

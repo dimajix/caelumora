@@ -6,7 +6,7 @@
 //! agents.
 
 use crate::manager::MemoryManager;
-use crate::view::{MemoryUse, RecalledMemory};
+use crate::view::{WorkMemoryReader, WorkMemoryWriter};
 use caelumora_domain::agent::Agent;
 use caelumora_entity::dependent::Dependent;
 use caelumora_entity::lifecycle::Lifecycle;
@@ -68,14 +68,14 @@ fn made(wiring: &Wiring<'_>) -> Result<Provided, WiringError> {
         .reader::<dyn MemoryReader, _, _>(move |session| {
             let manager = Arc::clone(&reading);
             async move {
-                let recalled = RecalledMemory::of_work(&session, &manager).await?;
+                let recalled = WorkMemoryReader::of_work(&session, &manager).await?;
                 Some(Arc::new(recalled) as Arc<dyn MemoryReader>)
             }
         })
         .writer::<dyn MemoryWriter, _, _>(move |session| {
             let manager = Arc::clone(&writing);
             async move {
-                let used = MemoryUse::of_work(session, &manager).await?;
+                let used = WorkMemoryWriter::of_work(session, &manager).await?;
                 Some(Arc::new(used) as Arc<dyn MemoryWriter>)
             }
         })

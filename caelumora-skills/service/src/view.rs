@@ -2,8 +2,8 @@
 //! (`SkillView`, an `EntityView` of the kernel's views) and what else the plugin's views offer
 //! (`SkillViews`).
 //!
-//! What an agent's work loads is the reader's (`SkillsRead`), what it writes the writer's
-//! (`SkillsWrite`), each in the context of the work's views. A node decides nothing: whoever
+//! What an agent's work loads is the reader's (`WorkSkillReader`), what it writes the writer's
+//! (`WorkSkillWriter`), each in the context of the work's views. A node decides nothing: whoever
 //! changes or loads it asks again.
 
 use crate::access::USE;
@@ -91,12 +91,12 @@ impl SkillView {
 
 /// What a work reads of skills, through the views of the work in their viewer's name: the reader,
 /// which the plugin binds.
-pub(crate) struct SkillsRead {
+pub(crate) struct WorkSkillReader {
     views: Views,
     manager: Arc<SkillManager>,
 }
 
-impl SkillsRead {
+impl WorkSkillReader {
     /// What the work of `views` reads of the skills `manager` keeps.
     pub fn of_work(views: Views, manager: Arc<SkillManager>) -> Self {
         Self { views, manager }
@@ -104,7 +104,7 @@ impl SkillsRead {
 }
 
 #[async_trait]
-impl SkillReader for SkillsRead {
+impl SkillReader for WorkSkillReader {
     async fn usable_skills(&self) -> SkillResult<Vec<Skill>> {
         let views = &self.views;
         let Some(place) = views.viewer().place() else { return Ok(Vec::new()) };
@@ -145,12 +145,12 @@ impl SkillReader for SkillsRead {
 
 /// What a work writes of its owner's skills, in the context of the work's views: the writer, which
 /// the plugin binds.
-pub(crate) struct SkillsWrite {
+pub(crate) struct WorkSkillWriter {
     views: Views,
     manager: Arc<SkillManager>,
 }
 
-impl SkillsWrite {
+impl WorkSkillWriter {
     /// What the work of `views` writes of the skills `manager` keeps.
     pub fn of_work(views: Views, manager: Arc<SkillManager>) -> Self {
         Self { views, manager }
@@ -158,7 +158,7 @@ impl SkillsWrite {
 }
 
 #[async_trait]
-impl SkillWriter for SkillsWrite {
+impl SkillWriter for WorkSkillWriter {
     fn owner_scope(&self) -> Option<Scope> {
         let user_id = self.views.context().principal_id.as_user_id()?;
         Some(Scope::UserScope { user_id })
@@ -292,7 +292,7 @@ mod tests {
             classification: Classification::CHANNEL_DEFAULT,
             session: SessionPrivacy { id: session_id, ..SessionPrivacy::default() },
         };
-        let read = |viewer| SkillsRead::of_work(world.kernel.views(viewer), manager(&world));
+        let read = |viewer| WorkSkillReader::of_work(world.kernel.views(viewer), manager(&world));
         let views = read(Viewer::from_place(context, from));
         let usable: Vec<(String, Scope)> = views
             .usable_skills()

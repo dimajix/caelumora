@@ -1,9 +1,9 @@
 //! How agents' notes are reached: by an agent's work, through its reader and its writer, and by
 //! whoever reads a channel or an agent, through the extensions of the kernel's views.
 //!
-//! The reader (`NotesRead`) and the writer (`NotesUse`) of a work are made by the plugin from the
-//! session of every piece of work as the work reads it. The extensions are the channel's board
-//! (`AgentNotesBoard`) and an agent's private notes (`SessionAgentNotes`).
+//! The reader (`WorkNotesReader`) and the writer (`WorkNotesWriter`) of a work are made by the
+//! plugin from the session of every piece of work as the work reads it. The extensions are the
+//! channel's board (`AgentNotesBoard`) and an agent's private notes (`SessionAgentNotes`).
 //!
 //! The board of a channel holds the notes of the agents taking part in it
 //! ([581](../../../issues/581-the-notes-of-an-agent-that-left-fall-off-the-board.md)), read as the
@@ -163,7 +163,7 @@ fn work_of(session: &SessionView) -> Option<(AgentId, Place)> {
 }
 
 /// What a work reads of notes: the reader.
-pub(crate) struct NotesRead {
+pub(crate) struct WorkNotesReader {
     session: SessionView,
     agent: AgentId,
     here: ChannelId,
@@ -172,7 +172,7 @@ pub(crate) struct NotesRead {
     manager: Arc<NotesManager>,
 }
 
-impl NotesRead {
+impl WorkNotesReader {
     /// What the work that reads `session` reads of notes; `None` for a work of no agent's, that
     /// reads from no place, or whose agent's notes cannot be read - which is logged.
     pub async fn of_work(session: SessionView, manager: Arc<NotesManager>) -> Option<Self> {
@@ -190,7 +190,7 @@ impl NotesRead {
 }
 
 #[async_trait]
-impl NotesReader for NotesRead {
+impl NotesReader for WorkNotesReader {
     fn own(&self, kind: NoteKind) -> &NoteLedger {
         self.own.ledger(kind)
     }
@@ -245,7 +245,7 @@ impl NotesReader for NotesRead {
 
 /// What a turn of a work changes of its agent's notes, committed in the work's context: the
 /// writer.
-pub(crate) struct NotesUse {
+pub(crate) struct WorkNotesWriter {
     session: SessionView,
     agent: AgentId,
     /// Where the work reads from, whose channel's notes it changes.
@@ -254,9 +254,9 @@ pub(crate) struct NotesUse {
     notes: Arc<NotesController>,
 }
 
-impl NotesUse {
+impl WorkNotesWriter {
     /// The notes the work that reads `session` changes, of its agent in its channel; `None` as for
-    /// `NotesRead::of_work`.
+    /// `WorkNotesReader::of_work`.
     pub async fn of_work(session: SessionView, manager: &NotesManager) -> Option<Self> {
         let (agent, here) = work_of(&session)?;
         let notes = manager.controller(agent, here.channel).await;
@@ -352,7 +352,7 @@ impl NotesUse {
 }
 
 #[async_trait]
-impl Committing<NoteChange> for NotesUse {
+impl Committing<NoteChange> for WorkNotesWriter {
     /// Applies `changes` to the notes of the work's agent in the work's channel as they are stored
     /// now, if every one is the work's to make: a new note of a number reserved and never given in
     /// its ledger, nor added before in `changes`; a note changed that stands or was added before in
@@ -376,7 +376,7 @@ impl Committing<NoteChange> for NotesUse {
 }
 
 #[async_trait]
-impl NotesWriter for NotesUse {
+impl NotesWriter for WorkNotesWriter {
     async fn reserve_id(&self, kind: NoteKind) -> StoreResult<NoteId> {
         self.notes.reserve_id(self.session.views().context(), kind).await
     }
